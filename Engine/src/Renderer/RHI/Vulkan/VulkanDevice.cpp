@@ -87,7 +87,7 @@ namespace Flux::Vk {
         vmaFunctions.vkGetDeviceProcAddr = vkGetDeviceProcAddr;
 
         VmaAllocatorCreateInfo allocatorInfo{};
-        allocatorInfo.vulkanApiVersion = VK_API_VERSION_1_3;
+        allocatorInfo.vulkanApiVersion = device->m_adapter.GetApiVersionNumber(); // 1.4 : fonctions du cœur, sans KHR
         allocatorInfo.instance = device->m_instance->GetHandle();
         allocatorInfo.physicalDevice = device->m_adapter.GetHandle();
         allocatorInfo.device = device->m_device.device;

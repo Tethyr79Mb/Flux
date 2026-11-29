@@ -56,7 +56,7 @@ namespace Flux::Vk {
         }
         auto physicalDevice = selector.select();
         if (!physicalDevice) {
-            return std::unexpected(std::format("aucun GPU compatible Vulkan 1.3 : {}", physicalDevice.error().message()));
+            return std::unexpected(std::format("aucun GPU compatible Vulkan 1.3 (minimum) : {}", physicalDevice.error().message()));
         }
         adapter.m_physicalDevice = physicalDevice.value();
         // G-buffer du rendu différé : 8 cibles de couleur par passe (RHI::MaxColorTargets), 8 sur tous les GPU de bureau.
@@ -140,16 +140,29 @@ namespace Flux::Vk {
             vkGetPhysicalDeviceProperties2(adapter.m_physicalDevice.physical_device, &properties);
             adapter.m_scratchAlignment = std::max(structureProperties.minAccelerationStructureScratchOffsetAlignment, 1u);
         }
-        // VK_KHR_maintenance5 : le code SPIR-V passe directement à la création du pipeline, sans VkShaderModule à créer
-        // puis détruire. Pilotes récents de toutes les cartes de la configuration recommandée ; sans elle, les modules.
-        // FLUX_INLINE_SHADERS=0 l'ignore : diagnostic d'un pilote fautif, et vérification du repli.
-        if (adapter.m_physicalDevice.is_extension_present(VK_KHR_MAINTENANCE_5_EXTENSION_NAME)
-            && Platform::ReadEnvironment("FLUX_INLINE_SHADERS") != "0") {
-            VkPhysicalDeviceMaintenance5FeaturesKHR maintenance5{};
-            maintenance5.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR;
-            maintenance5.maintenance5 = VK_TRUE;
-            adapter.m_inlineShaders = adapter.m_physicalDevice.enable_extension_features_if_present(maintenance5)
-                                      && adapter.m_physicalDevice.enable_extension_if_present(VK_KHR_MAINTENANCE_5_EXTENSION_NAME);
+        // Version utilisée : la plus petite de l'instance et du pilote. Le device ne dépasse jamais la version de
+        // l'instance, même si le pilote en accepte une plus récente.
+        const uint32_t supported = adapter.m_physicalDevice.properties.apiVersion;
+        const uint32_t used = std::min(instance.GetApiVersion(), supported);
+        adapter.m_apiVersionNumber = VK_MAKE_API_VERSION(0, VK_API_VERSION_MAJOR(used), VK_API_VERSION_MINOR(used), 0);
+        const bool vulkan14 = adapter.m_apiVersionNumber >= VK_API_VERSION_1_4;
+        // maintenance5 : le code SPIR-V passe directement à la création du pipeline, sans VkShaderModule à créer puis
+        // détruire. Dans le cœur de Vulkan 1.4 (VkPhysicalDeviceVulkan14Features, qui interdit d'y chaîner aussi la
+        // structure de l'extension) ; en 1.3, l'extension VK_KHR_maintenance5 des pilotes récents ; sans elle, les
+        // modules. FLUX_INLINE_SHADERS=0 l'ignore : diagnostic d'un pilote fautif, et vérification du repli.
+        if (Platform::ReadEnvironment("FLUX_INLINE_SHADERS") != "0") {
+            if (vulkan14) {
+                VkPhysicalDeviceVulkan14Features features14{};
+                features14.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES;
+                features14.maintenance5 = VK_TRUE;
+                adapter.m_inlineShaders = adapter.m_physicalDevice.enable_extension_features_if_present(features14);
+            } else if (adapter.m_physicalDevice.is_extension_present(VK_KHR_MAINTENANCE_5_EXTENSION_NAME)) {
+                VkPhysicalDeviceMaintenance5FeaturesKHR maintenance5{};
+                maintenance5.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_5_FEATURES_KHR;
+                maintenance5.maintenance5 = VK_TRUE;
+                adapter.m_inlineShaders = adapter.m_physicalDevice.enable_extension_features_if_present(maintenance5)
+                                          && adapter.m_physicalDevice.enable_extension_if_present(VK_KHR_MAINTENANCE_5_EXTENSION_NAME);
+            }
         }
         // Diagnostic d'un GPU bloqué, facultatif : repères écrits par le GPU (AMD) et description de la panne.
         adapter.m_bufferMarkers = adapter.m_physicalDevice.enable_extension_if_present(VK_AMD_BUFFER_MARKER_EXTENSION_NAME);
@@ -161,9 +174,6 @@ namespace Flux::Vk {
                                     && adapter.m_physicalDevice.enable_extension_if_present(VK_EXT_DEVICE_FAULT_EXTENSION_NAME);
         }
 
-        // Le device ne dépasse jamais la version demandée à l'instance, même si le pilote en accepte une plus récente.
-        const uint32_t supported = adapter.m_physicalDevice.properties.apiVersion;
-        const uint32_t used = std::min(instance.GetApiVersion(), supported);
         adapter.m_apiVersion = std::format("{}.{} (GPU : {}.{}.{})", VK_API_VERSION_MAJOR(used), VK_API_VERSION_MINOR(used),
                                            VK_API_VERSION_MAJOR(supported), VK_API_VERSION_MINOR(supported),
                                            VK_API_VERSION_PATCH(supported));

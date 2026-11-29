@@ -23,7 +23,7 @@ namespace Flux::Vk {
 
         VkInstance GetHandle() const { return m_instance.instance; }
         const vkb::Instance& Get() const { return m_instance; }
-        // Version demandée (1.3) : le device ne la dépasse pas.
+        // Version demandée (1.4 si le chargeur la connaît, sinon 1.3) : le device ne la dépasse pas.
         std::uint32_t GetApiVersion() const { return m_instance.api_version; }
         // VK_EXT_debug_utils activée : repères nommés dans les listes de commandes (sinon ses fonctions sont interdites).
         bool HasDebugLabels() const { return m_debugLabels; }

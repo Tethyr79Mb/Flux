@@ -81,6 +81,7 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
   d'accélération faites (2026-11-10), liaison aux shaders à faire.
   Fichiers rangés : un en-tête par interface, types communs dans `RHITypes.hpp`, un fichier par bloc Vulkan
   (instance, surface, choix du GPU, device, files, swapchain, images en vol, heures du GPU, diagnostic, envois).
+- 🔧 Vulkan 1.4 sur les cartes qui l'ont (2026-11-29), 1.3 minimum sinon (`FLUX_VULKAN_14=0` force 1.3) ; version au panneau Moteur. Seule maintenance5 vient du cœur de 1.4 ; à mesurer avant de les prendre : push descriptors, host image copy, maintenance6.
 - ✅ Shaders Slang compilés par CMake.
 - ✅ Caméra en reverse-Z, plan lointain infini, rendu relatif à la caméra (mondes géants).
 - 🔧 Modèles glTF : matériaux PBR métal/rugosité, normales, occlusion, émissif, transparence triée ; fichiers compressés par gltfpack (EXT_meshopt_compression : la station passe de 34 à 5,1 Mo). À améliorer : transparents triés par objet (deux objets qui s'entrecroisent peuvent mal se superposer), `.gltf` non accepté, pas de morph targets, coordonnées de texture quantifiées (KHR_texture_transform) ignorées : compresser avec `-vtf`.
