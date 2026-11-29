@@ -21,8 +21,10 @@ namespace Flux::Vk {
         const vkb::PhysicalDevice& Get() const { return m_physicalDevice; }
         VkPhysicalDevice GetHandle() const { return m_physicalDevice.physical_device; }
         const std::string& GetName() const { return m_physicalDevice.name; }
-        // « 1.3 (GPU : 1.4.303) » : la version que le moteur utilise, puis la plus haute que le pilote accepte.
+        // « 1.4 (GPU : 1.4.303) » : la version que le moteur utilise, puis la plus haute que le pilote accepte.
         const std::string& GetApiVersion() const { return m_apiVersion; }
+        // Même version en nombre (VK_API_VERSION_1_3 ou 1_4) : VMA et les chemins propres à 1.4.
+        std::uint32_t GetApiVersionNumber() const { return m_apiVersionNumber; }
         // Nanosecondes par tic des heures du GPU sur cette famille de files ; 0 si elle ne note pas l'heure.
         float GetTimestampPeriod(std::uint32_t family) const;
 
@@ -39,7 +41,7 @@ namespace Flux::Vk {
         bool HasRayTracing() const { return m_rayTracing; }
         // minAccelerationStructureScratchOffsetAlignment : alignement de la mémoire de travail d'une construction.
         std::uint32_t GetScratchAlignment() const { return m_scratchAlignment; }
-        // VK_KHR_maintenance5 activée : pipelines créés depuis le SPIR-V, sans VkShaderModule.
+        // maintenance5 activée (cœur de 1.4 ou extension VK_KHR_maintenance5 en 1.3) : pipelines créés depuis le SPIR-V, sans VkShaderModule.
         bool HasInlineShaders() const { return m_inlineShaders; }
         // VK_AMD_buffer_marker activé : le GPU peut noter où il en est (RhiCommandList::BeginStep).
         bool HasBufferMarkers() const { return m_bufferMarkers; }
@@ -49,6 +51,7 @@ namespace Flux::Vk {
         private:
         vkb::PhysicalDevice m_physicalDevice;
         std::string m_apiVersion;
+        std::uint32_t m_apiVersionNumber = VK_API_VERSION_1_3;
         bool m_anisotropy = false;
         bool m_textureCompressionBC = false;
         bool m_meshShaders = false;
