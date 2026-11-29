@@ -1,5 +1,7 @@
 #include "Renderer/RHI/Vulkan/VulkanInstance.hpp"
 
+#include "Flux/Platform/Environment.hpp"
+
 #include <cstdio>
 #include <cstring>
 #include <format>
@@ -32,11 +34,16 @@ namespace Flux::Vk {
         // Le constructeur est privé : pas de std::make_unique.
         std::unique_ptr<Instance> instance(new Instance());
 
+        // Vulkan 1.4 quand le chargeur (vulkan-1.dll) la connaît, 1.3 sinon : la version de l'instance borne celle du
+        // device, qui prend ensuite la plus petite des deux (Adapter::Select). Un chargeur 1.3 refuserait une instance
+        // 1.4 et un device 1.4 sans lui. FLUX_VULKAN_14=0 reste en 1.3 : vérification du repli sur une carte récente.
+        const std::uint32_t loaderVersion = volkGetInstanceVersion();
+        const bool vulkan14 = loaderVersion >= VK_API_VERSION_1_4 && Platform::ReadEnvironment("FLUX_VULKAN_14") != "0";
         vkb::InstanceBuilder builder(vkGetInstanceProcAddr);
         builder.set_app_name("Flux")
                .set_engine_name("FluxEngine")
                .set_headless(headless)
-               .require_api_version(1, 3, 0);
+               .require_api_version(vulkan14 ? VK_API_VERSION_1_4 : VK_API_VERSION_1_3);
 #ifndef NDEBUG
         // Actives seulement si le SDK Vulkan est installé ; sinon on continue sans.
         builder.request_validation_layers(true)

@@ -81,6 +81,7 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
   d'accélération faites (2026-11-10), liaison aux shaders à faire.
   Fichiers rangés : un en-tête par interface, types communs dans `RHITypes.hpp`, un fichier par bloc Vulkan
   (instance, surface, choix du GPU, device, files, swapchain, images en vol, heures du GPU, diagnostic, envois).
+- 🔧 Vulkan 1.4 sur les cartes qui l'ont (2026-11-29), 1.3 minimum sinon (`FLUX_VULKAN_14=0` force 1.3) ; version au panneau Moteur. Seule maintenance5 vient du cœur de 1.4 ; à mesurer avant de les prendre : push descriptors, host image copy, maintenance6.
 - ✅ Shaders Slang compilés par CMake.
 - ✅ Caméra en reverse-Z, plan lointain infini, rendu relatif à la caméra (mondes géants).
 - 🔧 Modèles glTF : matériaux PBR métal/rugosité, normales, occlusion, émissif, transparence triée ; fichiers compressés par gltfpack (EXT_meshopt_compression : la station passe de 34 à 5,1 Mo). À améliorer : transparents triés par objet (deux objets qui s'entrecroisent peuvent mal se superposer), `.gltf` non accepté, pas de morph targets, coordonnées de texture quantifiées (KHR_texture_transform) ignorées : compresser avec `-vtf`.
@@ -267,9 +268,11 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
 - 🔨 Vallées et rivières par érosion hydraulique (choix de Bruno du 2026-11-24) : carte d'environ 1 km par maille
   calculée au chargement depuis la graine, sur le CPU et déterministe, gardée dans `bin/Cache` (`ErosionMap`, voir
   l'étape 9 de `PLANETOLOGY.md`). Fait : la carte (lacs, débit, vallées creusées) et ses tests, dans le relief affiché et
-  la collision (composant « Érosion »). À faire : lits des rivières, berges et végétation, eau des rivières et des lacs ;
-  calcul encore long sur les grandes planètes (28 s la première fois pour 1 000 km de rayon sur 4 cœurs à 2 GHz,
-  le remplissage des creux reste sur un seul fil).
+  la collision (composant « Érosion ») ; lits des rivières (3 à 60 m, tracé lissé, sable et gravier, berges humides et
+  boisées, sans arbre ni herbe dans le lit). À faire : eau des rivières et des lacs, puis cascades (chutes là où le lit
+  descend fort, brume) ; calcul encore long sur les grandes planètes (28 s la première fois pour 1 000 km de rayon sur
+  4 cœurs à 2 GHz, le remplissage des creux reste sur un seul fil) ; lits coûteux sur les tuiles grossières (jusqu'à
+  0,5 ms par tuile).
 - 🔧 Arbres semés et triés par le GPU (`VegetationComponent`) : 3 niveaux de détail (détaillé, simplifié qui fait
   aussi les ombres, imposteur octaédrique au loin), vent, jusqu'à 5 km par défaut, puis la couleur des forêts sur le
   sol (visible de haut et de l'espace). Imposteurs (`TreeImpostors`) : le modèle détaillé de chaque espèce pris par le

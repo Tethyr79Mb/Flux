@@ -365,6 +365,8 @@ namespace Flux {
         float valleyDepth = 0.3f;   // creusement le plus profond, en fraction du relief
         float valleySlope = 20.0f;  // °, pente des versants des vallées
         float channelArea = 4.0f;   // mailles drainées à partir desquelles l'eau creuse (en dessous : crêtes intactes)
+        float riverArea = 50.0f;    // km² drainés à partir desquels un cours d'eau a son lit (sable, berges, forêts)
+        float riverWidth = 60.0f;   // m, largeur du lit des plus grands fleuves (0 : pas de lit)
     };
 
     // Végétation d'une planète (sur l'entité de son PlanetComponent) : des arbres semés par le GPU autour de la caméra,

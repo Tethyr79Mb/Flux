@@ -70,14 +70,14 @@ float3 ReadGrassPosition(uint draw, uint firstVertex, uint index)
     return position + float3(pageMorph[m], pageMorph[m + 1], pageMorph[m + 2]) * PlanetMorph(draw, position);
 }
 
-// Climat des grandes échelles au sommet `index` (PlanetClimate), avec l'humidité du relief de ce sommet (uv.y), et en z
-// la profondeur de la terre (SoilDepth), comme le sol (PlanetVertex) : l'herbe pousse là où il la montre.
+// Climat des grandes échelles au sommet `index` (PlanetClimate), avec l'humidité du sol de ce sommet (uv.y, UnpackGround),
+// et en z la profondeur de la terre (SoilDepth), comme le sol (PlanetVertex) : l'herbe pousse là où il la montre.
 float3 GrassClimate(uint draw, uint firstVertex, uint index, float3 local)
 {
     const DrawData d = draws[draw];
     const PlanetData planet = frame[0].planets[asuint(d.rim.w)];
     const uint v = (firstVertex + index) * 8;
-    const float wet = pageVertices[v + 7];
+    const float wet = UnpackGround(pageVertices[v + 7]).x;
     const float3 lithology = Lithology(normalize(d.rim.xyz + local) * planet.shape.x, UnpackZones(pageVertices[v + 6]).y);
     return float3(PlanetClimate(planet, d.rim.xyz + local) + float2(0.0, ReliefHumidity * wet), SoilDepth(wet, lithology));
 }
@@ -155,15 +155,31 @@ uint GrassSeed(uint draw)
     return GroundHash(asuint(center.x) ^ GroundHash(asuint(center.y) ^ GroundHash(asuint(center.z))));
 }
 
+// Lit d'une rivière au sommet `index` de la tuile (UnpackGround) : pas d'herbe.
+float GrassRiverBed(uint firstVertex, uint index)
+{
+    return UnpackGround(pageVertices[(firstVertex + index) * 8 + 7]).y;
+}
+
+// Le même au point (s, t) de la grille de la tuile, entre ses quatre sommets.
+float GrassRiverBedAt(uint firstVertex, float2 st)
+{
+    const uint2 q = min(uint2(st), uint2(GrassTileQuads - 1));
+    const float2 f = saturate(st - float2(q));
+    const uint a = q.y * GrassTileSide + q.x;
+    return lerp(lerp(GrassRiverBed(firstVertex, a), GrassRiverBed(firstVertex, a + 1), f.x),
+                lerp(GrassRiverBed(firstVertex, a + GrassTileSide), GrassRiverBed(firstVertex, a + GrassTileSide + 1), f.x), f.y);
+}
+
 // Le sol montre de l'herbe en ce point de la tuile (part de 0 à 1, comme fragmentPlanet).
-float GrassShareAt(uint draw, float3 position, float3 normal, float3 climate)
+float GrassShareAt(uint draw, float3 position, float3 normal, float3 climate, float riverBed)
 {
     const DrawData d = draws[draw];
     const PlanetData planet = frame[0].planets[asuint(d.rim.w)];
     const float3 local = d.rim.xyz + position;
     const float3 up = normalize(local);
     const float distance = length(Transform(d.world, position).xyz);
-    const GroundCover cover = GetGroundCover(planet, local, dot(normal, up), length(local) - planet.shape.x, climate, distance);
+    const GroundCover cover = GetGroundCover(planet, local, dot(normal, up), length(local) - planet.shape.x, climate, riverBed, distance);
     return GrassShare(cover);
 }
 
@@ -261,7 +277,8 @@ GrassBlade MakeGrassBlade(uint draw, uint firstVertex, uint seed, uint index, fl
         return blade; // sous l'eau
     }
     const float3 up = normalize(local);
-    const GroundCover cover = GetGroundCover(planet, local, dot(normal, up), length(local) - planet.shape.x, climate, distance);
+    const GroundCover cover = GetGroundCover(planet, local, dot(normal, up), length(local) - planet.shape.x, climate,
+                                             GrassRiverBedAt(firstVertex, st), distance);
     // Autant de brins que d'herbe sur le sol ; plus courts au bord d'une zone d'herbe.
     grow *= saturate((GrassShare(cover) - r1.x * 0.9) * 4.0);
     if (grow < 0.05) {

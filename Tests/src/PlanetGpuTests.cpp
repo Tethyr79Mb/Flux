@@ -282,16 +282,17 @@ bool RunPlanetGpuTests() {
                                                                          .smallShare = 1.2, .depth = 0.18, .rimHeight = 0.05,
                                                                          .wear = 0.6, .complexRadius = 1500.0}});
     CHECK(moon.GetCraterOctaves() == 10 && moon.GetCraterShift() == 5);
-    // La petite planète creusée par sa carte d'érosion (TileInputs::carve), avec la mer.
+    // La petite planète creusée par sa carte d'érosion (TileInputs::carve), avec la mer, et ses rivières
+    // (TileInputs::river).
     Planetology::ErosionSettings valleys;
     valleys.sea = true;
     valleys.seaHeight = -0.1 * small.GetRelief();
     const Planetology::Terrain eroded = [&] {
-        Planetology::Terrain terrain = small;
+        Planetology::Terrain terrain(60000.0, 800.0, 5, Planetology::ReliefShape{.eroded = true, .valleys = valleys, .riverWidth = 60.0});
         terrain.SetErosion(std::make_shared<const Planetology::ErosionMap>(Planetology::ErosionMap::Build(small, valleys)));
         return terrain;
     }();
-    CHECK(eroded.GetErosion() && eroded.GetErosionDepth() > 0.0);
+    CHECK(eroded.GetErosion() && eroded.GetErosionDepth() > 0.0 && eroded.GetRiverSettings().width > 0.0);
     std::vector<Case> cases;
     for (const Planetology::Terrain* terrain : {&small, &large, &earth, &moon, &eroded}) {
         const std::uint32_t max = terrain->GetMaxLevel();
@@ -344,6 +345,16 @@ bool RunPlanetGpuTests() {
             cases.push_back({terrain, Planetology::FindTile(river, map->GetLevel())});
             cases.push_back({terrain, Planetology::FindTile(river, map->GetLevel() + 3)});
             cases.push_back({terrain, Planetology::FindTile(river, max)});
+            // Sur le lit d'une rivière (un point d'où part un gros débit), au niveau des sommets de ~6 m.
+            std::uint32_t biggest = 0;
+            for (std::uint32_t node = 0; node < map->GetNodeCount(); ++node) {
+                if (map->GetFlowDirection(node) != Planetology::ErosionMap::Outlet && map->GetFlow(node) > map->GetFlow(biggest)
+                    && map->GetFlow(node) < 0.5f * static_cast<float>(terrain->GetRiverSettings().fullFlow)) {
+                    biggest = node;
+                }
+            }
+            CHECK(terrain->GetRiver(map->GetNodeDirection(biggest)).depth > 0.4);
+            cases.push_back({terrain, Planetology::FindTile(map->GetNodeDirection(biggest), max - 2)});
             const std::uint32_t edge = map->GetLevel() + 1;
             cases.push_back({terrain, {1, static_cast<std::uint8_t>(edge), (1u << edge) - 1u, (1u << edge) / 3u}});
         }
@@ -363,12 +374,15 @@ bool RunPlanetGpuTests() {
 
     std::vector<ModelVertex> vertices(Planetology::TileVertexCount);
     std::vector<Planetology::MorphVertex> morph(Planetology::TileVertexCount);
+    std::uint32_t riverVertices = 0; // sommets au fond d'un lit
     for (std::size_t n = 0; n < cases.size(); ++n) {
         const Case& c = cases[n];
         Planetology::TileMesh mesh;
         Planetology::BuildTile(*c.terrain, c.key, mesh);
         Planetology::WetnessGrid wetness;
         Planetology::BuildWetnessGrid(*c.terrain, c.key, wetness);
+        std::array<std::uint32_t, Planetology::TileGpuInputs::RiverWords> rivers{};
+        Planetology::GetTileRivers(*c.terrain, c.key, rivers);
         (*compute)->ReadTile(tiles[n], vertices.data(), morph.data());
         // Erreur permise : le float du relief, le millimètre, et celui de la position et de la déformation, relatifs au
         // centre de la tuile : quelques 1e-5 de sa taille aux pointes des sommets (30 cm sur une tuile de 20 km d'une
@@ -390,19 +404,29 @@ bool RunPlanetGpuTests() {
             const float hills = std::floor(vertices[v].uv.x / 1024.0f);
             CHECK(std::abs(hills / 1023.0f - mesh.vertices[v].uv.x) < 3.0e-3f);
             CHECK(std::abs((vertices[v].uv.x - hills * 1024.0f) / 1023.0f - mesh.vertices[v].uv.y) < 3.0e-3f);
-            // Humidité du relief dans uv.y : la grille du CPU, en double (les jupes prennent celle de leur bord).
+            // Sol dans uv.y (PackGround : humidité du relief, lit et berges, 8 bits chacun) : la grille d'humidité du
+            // CPU, en double, et ses rivières (les jupes prennent celles de leur bord).
             if (v < Planetology::TileSide * Planetology::TileSide) {
                 const double wet = Planetology::SampleWetness(wetness, v % Planetology::TileSide, v / Planetology::TileSide);
-                if (std::abs(vertices[v].uv.y - wet) > 0.05) {
-                    std::printf("ÉCHEC tuile %zu (niveau %u), sommet %u : humidité du relief %.3f, CPU %.3f\n", n,
-                                static_cast<unsigned>(c.key.level), v, vertices[v].uv.y, wet);
+                const auto packed = static_cast<std::uint32_t>(vertices[v].uv.y);
+                CHECK(static_cast<float>(packed) == vertices[v].uv.y && packed < (1u << 24));
+                const double gpuWet = static_cast<double>(packed >> 16) * (2.0 / 255.0) - 1.0;
+                const double gpuBed = static_cast<double>((packed >> 8) & 255u) / 255.0;
+                const double gpuBank = static_cast<double>(packed & 255u) / 255.0;
+                const Planetology::TileRiver river = Planetology::GetTileRiver(rivers, v % Planetology::TileSide + 2, v / Planetology::TileSide + 2);
+                if (std::abs(gpuWet - wet) > 0.05 || std::abs(gpuBed - river.bed) > 0.01 || std::abs(gpuBank - river.bank) > 0.01) {
+                    std::printf("ÉCHEC tuile %zu (niveau %u), sommet %u : humidité du relief %.3f, CPU %.3f ; lit %.3f, CPU %.3f ; "
+                                "berges %.3f, CPU %.3f\n", n, static_cast<unsigned>(c.key.level), v, gpuWet, wet, gpuBed, river.bed,
+                                gpuBank, river.bank);
                     return false;
                 }
+                riverVertices += river.bed > 0.5f ? 1u : 0u;
             }
         }
         CHECK(std::abs(stats[n].lowest - mesh.lowest) < 2.0 * tolerance + 1.0e-6 * mesh.lowest);
         CHECK(std::abs(stats[n].radius - mesh.radius) < 2.0 * tolerance);
         CHECK(CheckMeshlets(**compute, tiles[n], vertices, morph));
     }
+    CHECK(riverVertices > 0);
     return CheckTurningCamera(**device) && CheckMovingCamera(**device);
 }

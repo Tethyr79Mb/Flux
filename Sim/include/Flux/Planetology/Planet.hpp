@@ -110,6 +110,9 @@ namespace Flux::Planetology {
         // Carte d'érosion (ErosionComponent) : vallées creusées par l'eau, ajoutées par MakeTerrain.
         bool eroded = false;
         ErosionSettings valleys;
+        // Lits des rivières sur la carte (ErosionComponent::riverArea, riverWidth).
+        double riverArea = 50.0; // km²
+        double riverWidth = 0.0; // m, 0 : aucun
 
         bool operator==(const ReliefShape&) const = default;
     };
@@ -140,9 +143,17 @@ namespace Flux::Planetology {
         double GetCraterRise() const { return m_craterRise; }
         // Carte d'érosion ajoutée au relief (nullptr : aucune) et ce qu'elle creuse au plus (m, positif) : le relief va
         // aussi jusqu'à GetErosionDepth() plus bas.
+        // Les lits des rivières (GetRiver) creusent encore ErosionMap::MaxRiverDepth au plus.
         void SetErosion(std::shared_ptr<const ErosionMap> erosion);
         const ErosionMap* GetErosion() const { return m_erosion.get(); }
-        double GetErosionDepth() const { return m_erosion ? m_erosion->GetDepth() : 0.0; }
+        double GetErosionDepth() const {
+            return m_erosion ? m_erosion->GetDepth() + (m_rivers.width > 0.0 ? ErosionMap::MaxRiverDepth : 0.0) : 0.0;
+        }
+        // Lit des rivières dans une direction (unitaire) : rien sans carte ; GetHeight en retire déjà la profondeur.
+        RiverPoint GetRiver(const Math::Vector3d& direction) const {
+            return m_erosion && m_rivers.width > 0.0 ? m_erosion->GetRiver(direction, m_rivers) : RiverPoint{};
+        }
+        const RiverSettings& GetRiverSettings() const { return m_rivers; }
         // Niveau le plus fin utile : environ un mètre et demi entre deux sommets.
         std::uint32_t GetMaxLevel() const { return m_maxLevel; }
         // Octaves du bruit pour une tuile de ce niveau : celles dont le détail est plus grand que l'écart de ses
@@ -242,6 +253,9 @@ namespace Flux::Planetology {
         ShapeConstants m_shape{};
         std::array<std::uint8_t, 512> m_permutation{};
         std::shared_ptr<const ErosionMap> m_erosion;
+        double m_riverArea = 0.0;  // km² (ReliefShape)
+        double m_riverWidth = 0.0; // m
+        RiverSettings m_rivers;    // pour la carte en cours (vide sans elle)
     };
 
     // Terrain d'une planète, avec ses cratères et son érosion. La carte d'érosion se relit ou se calcule sur un fil à
@@ -328,10 +342,31 @@ namespace Flux::Planetology {
         // wetness.w vaut 1 : calculé ici comme Terrain::GetHeight le fait, le GPU n'a qu'à l'ajouter (ou l'interpoler
         // en bilinéaire entre les sommets pour les arbres). Trois de plus : la taille reste un multiple de 16 octets.
         std::array<float, Columns * Columns + 3> carve{};
+        // Lits des rivières (Terrain::GetRiver) aux mêmes points, si wetness.w a son bit 1 : deux points par entier (le
+        // premier dans les 16 bits bas), chacun berges sur 8 bits, lit sur 7, et le bit 15 là où le lit creuse (carve
+        // le compte déjà). Trois de plus : multiple de 16 octets.
+        static constexpr std::uint32_t RiverWords = (Columns * Columns + 1) / 2 + 3;
+        std::array<std::uint32_t, RiverWords> river{};
     };
     static_assert(sizeof(TileGpuInputs) == 96 + 80 + 16 * (TileGpuInputs::Columns + 2 * TileGpuInputs::Octaves) + 512
-                                               + 4 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3));
+                                               + 4 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3) + 4 * TileGpuInputs::RiverWords);
     FLUX_SIM_API void PrepareTileGpu(const Terrain& terrain, TileKey key, TileGpuInputs& inputs);
+    // Les lits des rivières d'une tuile, comme PrepareTileGpu les envoie (TileGpuInputs::river) ; depth (Columns x
+    // Columns floats, facultatif) reçoit leur creusement (m, positif). Faux si aucun point n'est près d'une rivière.
+    FLUX_SIM_API bool GetTileRivers(const Terrain& terrain, TileKey key, std::array<std::uint32_t, TileGpuInputs::RiverWords>& river,
+                                    float* depth = nullptr);
+    // Un point (ci, cj) de cette grille, tel que le GPU le lit (RiverAt dans shaders/PlanetTile.slang).
+    struct TileRiver
+    {
+        float bed = 0.0f;
+        float bank = 0.0f;
+        bool carved = false; // le lit creuse ce point
+    };
+    inline TileRiver GetTileRiver(const std::array<std::uint32_t, TileGpuInputs::RiverWords>& river, std::uint32_t ci, std::uint32_t cj) {
+        const std::uint32_t p = cj * TileGpuInputs::Columns + ci;
+        const std::uint32_t bits = (river[p / 2] >> ((p & 1u) * 16u)) & 0xFFFFu;
+        return {static_cast<float>((bits >> 8) & 127u) / 127.0f, static_cast<float>(bits & 255u) / 255.0f, (bits >> 15) != 0};
+    }
 
     // Surface seule d'une tuile, pour la collision : ses TileSide x TileSide sommets (sans jupe, normales ni
     // glissement), relatifs à `center`, identiques à ceux de BuildTile (le sol touché est celui qu'on voit de près).

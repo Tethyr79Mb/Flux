@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <atomic>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -103,6 +104,34 @@ namespace Flux::Planetology {
                 pool.emplace_back(run);
             }
             run();
+        }
+
+        // Lits des rivières : pas autour de chaque coin de la maille où sont cherchés les cours d'eau qui la touchent,
+        // et ceux couverts par m_nearFlow (un de plus : les quatre coins à partir de l'un d'eux).
+        constexpr std::uint32_t RiverSearch = 3;
+        constexpr std::uint32_t RiverReach = RiverSearch + 1;
+        // Le lit et ses berges restent à RiverCap mailles du tracé, et le tracé à 0,6 longueur de corde au plus de sa
+        // corde : un point ne voit que les cours d'eau partis à RiverSearch pas au plus de sa maille.
+        constexpr double RiverCap = 0.6;
+        constexpr double RiverMaxWidth = 0.2;  // largeur la plus grande du lit, en mailles
+        constexpr double MeanderShare = 0.12;  // écart le plus grand du méandre au milieu d'un pas, en longueur de corde
+        constexpr std::uint32_t RiverPieces = 8; // morceaux droits du tracé d'un pas, pour la distance
+
+        std::uint16_t FlowCode(float flow) { return static_cast<std::uint16_t>(std::bit_cast<std::uint32_t>(flow) >> 16); }
+
+        double SmoothStep(double edge0, double edge1, double x) {
+            const double t = std::clamp((x - edge0) / (edge1 - edge0), 0.0, 1.0);
+            return t * t * (3.0 - 2.0 * t);
+        }
+
+        // De 0 à 1 (exclu), tiré du numéro d'un point.
+        double NodeRandom(std::uint32_t x) {
+            x ^= x >> 16;
+            x *= 0x7feb352du;
+            x ^= x >> 15;
+            x *= 0x846ca68bu;
+            x ^= x >> 16;
+            return static_cast<double>(x >> 8) * (1.0 / 16777216.0);
         }
 
         struct Hash
@@ -604,7 +633,320 @@ namespace Flux::Planetology {
             map.m_flow[node] = map.m_flow[canonical];
             map.m_direction[node] = map.m_direction[canonical];
         }
+        map.BuildNearFlow(threads);
         return map;
+    }
+
+    void ErosionMap::BuildNearFlow(unsigned threads) {
+        if (threads == 0) {
+            threads = std::max(1u, std::thread::hardware_concurrency());
+        }
+        const std::uint32_t count = GetNodeCount();
+        std::vector<std::uint16_t> current(count);
+        std::vector<std::uint16_t> next(count);
+        for (std::uint32_t node = 0; node < count; ++node) {
+            current[node] = FlowCode(m_flow[node]);
+        }
+        // Un pas de plus à chaque passe ; seuls les représentants comptent (les voisins en sont tous).
+        for (std::uint32_t pass = 0; pass < RiverReach; ++pass) {
+            ParallelRange(count, threads, [&](std::uint32_t begin, std::uint32_t end) {
+                for (std::uint32_t node = begin; node < end; ++node) {
+                    std::uint16_t code = current[node];
+                    if (GetCanonical(node) == node) {
+                        std::uint32_t neighbors[8];
+                        GetNeighbors(node, neighbors);
+                        for (const std::uint32_t other : neighbors) {
+                            code = other != NoNode ? std::max(code, current[other]) : code;
+                        }
+                    }
+                    next[node] = code;
+                }
+            });
+            current.swap(next);
+        }
+        m_nearFlow = std::move(current);
+    }
+
+    namespace {
+        // Profil d'un lit de cette largeur (m) : creusement, lit, berges à la distance s (m) du tracé. extent : où il
+        // s'arrête (au plus cap, croît avec la largeur).
+        struct RiverProfile
+        {
+            double half = 0.0, depth = 0.0, slope = 0.0, banks = 0.0;
+
+            RiverProfile(double width, double cap)
+                : half(0.5 * width), depth(std::clamp(0.06 * width, 0.5, ErosionMap::MaxRiverDepth)),
+                  slope(std::min(std::max({4.0 * depth, 0.5 * width, 5.0}), cap - half)),
+                  banks(std::min(3.0 * width + 20.0, cap - half)) {}
+            double Extent() const { return half + std::max(slope, banks); }
+            // Fond arrondi jusqu'au bord du lit (0,65 de la profondeur), puis le talus jusqu'au sol ; le sable et le
+            // gravier jusqu'au haut du talus, les berges humides plus loin.
+            void Apply(double s, RiverPoint& point) const {
+                double carve = 0.0;
+                if (s < half) {
+                    carve = depth * (1.0 - 0.35 * (s / half) * (s / half));
+                } else if (s < half + slope) {
+                    carve = 0.65 * depth * (1.0 - SmoothStep(0.0, slope, s - half));
+                }
+                point.depth = std::max(point.depth, carve);
+                point.bed = std::max(point.bed, 1.0 - SmoothStep(0.8 * half, half + 0.5 * slope, s));
+                point.bank = std::max(point.bank, 1.0 - SmoothStep(half, half + banks, s));
+            }
+        };
+
+        // Tracé d'un pas d'un cours d'eau (BuildRiverCurves) : ses morceaux, sa corde et l'écart du tracé à elle, pour
+        // écarter vite les points qu'il ne touche pas (unités du rayon).
+        struct RiverCurve
+        {
+            std::array<Math::Vector3d, RiverPieces + 1> points;
+            std::array<Math::Vector3d, RiverPieces> pieces;
+            std::array<double, RiverPieces> inverse; // 1 / |morceau|²
+            Math::Vector3d chord;
+            double chordInverse = 0.0;
+            double reach = 0.0; // écart du tracé à la corde, plus ce que touche le lit
+            double startWidth = 0.0;
+            double endWidth = 0.0;
+            double extent = 0.0; // m
+
+            // Distance (unités du rayon) de q à la corde.
+            double ChordDistance(const Math::Vector3d& q) const {
+                const Math::Vector3d from = q - points[0];
+                const double f = std::clamp(Math::Dot(from, chord) * chordInverse, 0.0, 1.0);
+                return Math::Length(from - chord * f);
+            }
+        };
+        // Tracés qui peuvent toucher une maille, gardés pour la suivante : les points voisins (une tuile, la collision
+        // autour du joueur) tombent presque tous dans la même maille.
+        struct RiverCell
+        {
+            const ErosionMap* map = nullptr;
+            std::uint64_t key = 0;
+            RiverSettings settings;
+            std::uint32_t face = 0, i = 0, j = 0;
+            std::vector<RiverCurve> curves;
+            std::vector<const RiverCurve*> near; // ceux qui approchent les points de l'appel en cours
+        };
+    }
+
+    RiverPoint ErosionMap::GetRiver(const Math::Vector3d& direction, const RiverSettings& settings) const {
+        RiverPoint point;
+        GetRivers(std::span(&direction, 1), settings, std::span(&point, 1));
+        return point;
+    }
+
+    void ErosionMap::GetRivers(std::span<const Math::Vector3d> directions, const RiverSettings& settings, std::span<RiverPoint> out) const {
+        GetRiverGrid(0, {}, {}, directions, settings, out);
+    }
+
+    void ErosionMap::GetRiverGrid(std::uint32_t gridFace, std::span<const double> gridU, std::span<const double> gridV,
+                                  std::span<const Math::Vector3d> directions, const RiverSettings& settings, std::span<RiverPoint> out) const {
+        std::fill(out.begin(), out.end(), RiverPoint{});
+        if (IsEmpty() || m_nearFlow.empty() || !(settings.width > 0.0) || !(settings.radius > 0.0) || directions.empty()) {
+            return;
+        }
+        const std::uint32_t n = m_resolution;
+        const double size = static_cast<double>(n);
+        const auto minFlow = static_cast<float>(settings.minFlow);
+        const double radius = settings.radius;
+        const double cellMeters = radius * (std::numbers::pi / 2.0) / size; // m entre deux points (projection équi-angle)
+        const double cap = RiverCap * cellMeters;
+        const double maxWidth = std::max(MinRiverWidth, std::min(settings.width, RiverMaxWidth * cellMeters));
+        // Sphère des points demandés : seuls les tracés qui l'approchent sont lus pour chacun (rien n'est perdu).
+        Math::Vector3d center{};
+        for (const Math::Vector3d& d : directions) {
+            center += d;
+        }
+        center = center / static_cast<double>(directions.size());
+        double bound = 0.0;
+        for (const Math::Vector3d& d : directions) {
+            bound = std::max(bound, Math::Length(d - center));
+        }
+        // Quatre mailles gardées : une tuile à cheval sur deux les visite tour à tour à chaque rangée.
+        thread_local std::array<RiverCell, 4> cells;
+        thread_local std::uint32_t nextCell = 0;
+        std::array<bool, 4> nearReady{};
+        for (std::size_t k = 0; k < directions.size(); ++k) {
+            const Math::Vector3d& q = directions[k];
+            std::uint32_t face = gridFace;
+            double u = gridU.empty() ? -1.0 : gridU[k % gridU.size()];
+            double v = gridV.empty() ? -1.0 : gridV[k / std::max<std::size_t>(gridU.size(), 1)];
+            if (u < 0.0 || u > size || v < 0.0 || v > size) {
+                Locate(q, face, u, v);
+            }
+            const auto i0 = static_cast<std::uint32_t>(std::min(std::floor(u), size - 1.0));
+            const auto j0 = static_cast<std::uint32_t>(std::min(std::floor(v), size - 1.0));
+            if (m_nearFlow[Canonical(face, i0, j0)] < FlowCode(minFlow)) {
+                continue; // aucun cours d'eau assez gros à RiverReach pas
+            }
+            std::uint32_t slot = 0;
+            while (slot < cells.size() && !(cells[slot].map == this && cells[slot].key == m_key && cells[slot].face == face
+                                             && cells[slot].i == i0 && cells[slot].j == j0 && cells[slot].settings == settings)) {
+                ++slot;
+            }
+            if (slot == cells.size()) {
+                slot = nextCell;
+                nextCell = (nextCell + 1) % cells.size();
+                RiverCell& cell = cells[slot];
+                cell.map = this;
+                cell.key = m_key;
+                cell.settings = settings;
+                cell.face = face;
+                cell.i = i0;
+                cell.j = j0;
+                cell.curves.clear();
+                BuildRiverCurves(face, i0, j0, settings, [&](const Math::Vector3d* points, double startWidth, double endWidth) {
+                    RiverCurve curve;
+                    std::copy(points, points + RiverPieces + 1, curve.points.begin());
+                    for (std::uint32_t p = 0; p < RiverPieces; ++p) {
+                        curve.pieces[p] = points[p + 1] - points[p];
+                        const double piece2 = Math::Dot(curve.pieces[p], curve.pieces[p]);
+                        curve.inverse[p] = piece2 > 0.0 ? 1.0 / piece2 : 0.0;
+                    }
+                    curve.chord = points[RiverPieces] - points[0];
+                    const double chord2 = Math::Dot(curve.chord, curve.chord);
+                    curve.chordInverse = chord2 > 0.0 ? 1.0 / chord2 : 0.0;
+                    curve.startWidth = std::min(startWidth, maxWidth);
+                    curve.endWidth = std::min(endWidth, maxWidth);
+                    curve.extent = RiverProfile(std::max(curve.startWidth, curve.endWidth), cap).Extent();
+                    // La distance à la corde est convexe : un morceau s'en écarte au plus à l'un de ses bouts.
+                    for (const Math::Vector3d& p : curve.points) {
+                        curve.reach = std::max(curve.reach, curve.ChordDistance(p));
+                    }
+                    curve.reach += curve.extent / radius;
+                    cell.curves.push_back(curve);
+                });
+                nearReady[slot] = false;
+            }
+            RiverCell& cell = cells[slot];
+            if (!nearReady[slot]) {
+                cell.near.clear();
+                for (const RiverCurve& curve : cell.curves) {
+                    if (curve.ChordDistance(center) < curve.reach + bound) {
+                        cell.near.push_back(&curve);
+                    }
+                }
+                nearReady[slot] = true;
+            }
+            RiverPoint& point = out[k];
+            for (const RiverCurve* curve : cell.near) {
+                if (curve->ChordDistance(q) >= curve->reach) {
+                    continue;
+                }
+                double nearest2 = std::numeric_limits<double>::max();
+                double nearestT = 0.0;
+                for (std::uint32_t p = 0; p < RiverPieces; ++p) {
+                    const Math::Vector3d from = q - curve->points[p];
+                    const double f = std::clamp(Math::Dot(from, curve->pieces[p]) * curve->inverse[p], 0.0, 1.0);
+                    const Math::Vector3d gap = from - curve->pieces[p] * f;
+                    const double distance2 = Math::Dot(gap, gap);
+                    if (distance2 < nearest2) {
+                        nearest2 = distance2;
+                        nearestT = (static_cast<double>(p) + f) / RiverPieces;
+                    }
+                }
+                const double s = std::sqrt(nearest2) * radius;
+                if (s < curve->extent) {
+                    RiverProfile(curve->startWidth + (curve->endWidth - curve->startWidth) * nearestT, cap).Apply(s, point);
+                }
+            }
+        }
+    }
+
+    void ErosionMap::BuildRiverCurves(std::uint32_t face, std::uint32_t i0, std::uint32_t j0, const RiverSettings& settings,
+                                      const std::function<void(const Math::Vector3d*, double, double)>& add) const {
+        // Points d'où part un cours d'eau à RiverSearch pas au plus d'un coin de la maille : la grille de la face loin
+        // de son bord, sinon de voisin en voisin (coutures comprises).
+        const std::uint32_t n = m_resolution;
+        const auto minFlow = static_cast<float>(settings.minFlow);
+        thread_local std::vector<std::uint32_t> nodes;
+        nodes.clear();
+        const auto keep = [&](std::uint32_t node) { return m_flow[node] >= minFlow && m_direction[node] != Outlet; };
+        if (i0 > RiverSearch && j0 > RiverSearch && i0 + RiverSearch + 2 <= n && j0 + RiverSearch + 2 <= n) {
+            for (std::uint32_t j = j0 - RiverSearch; j <= j0 + RiverSearch + 1; ++j) {
+                for (std::uint32_t i = i0 - RiverSearch; i <= i0 + RiverSearch + 1; ++i) {
+                    const std::uint32_t node = GetNode(face, i, j);
+                    if (keep(node)) {
+                        nodes.push_back(node);
+                    }
+                }
+            }
+        } else {
+            thread_local std::vector<std::uint32_t> seen;
+            seen.clear();
+            const auto visit = [&](std::uint32_t node) {
+                if (node != NoNode && std::find(seen.begin(), seen.end(), node) == seen.end()) {
+                    seen.push_back(node);
+                }
+            };
+            for (std::uint32_t k = 0; k < 4; ++k) {
+                visit(Canonical(face, i0 + (k & 1), j0 + (k >> 1)));
+            }
+            std::size_t begin = 0;
+            for (std::uint32_t step = 0; step < RiverSearch; ++step) {
+                const std::size_t end = seen.size();
+                for (std::size_t k = begin; k < end; ++k) {
+                    std::uint32_t neighbors[8];
+                    GetNeighbors(seen[k], neighbors);
+                    for (const std::uint32_t other : neighbors) {
+                        visit(other);
+                    }
+                }
+                begin = end;
+            }
+            for (const std::uint32_t node : seen) {
+                if (keep(node)) {
+                    nodes.push_back(node);
+                }
+            }
+        }
+
+        const auto widthOf = [&](double flow) {
+            const double share = settings.fullFlow > 0.0 ? std::min(flow / settings.fullFlow, 1.0) : 1.0;
+            return std::max(settings.width * std::sqrt(share), MinRiverWidth);
+        };
+        // L'affluent le plus gros d'un point (NoNode s'il n'en a pas) : le tracé le prolonge sans cassure.
+        const auto mainDonor = [&](std::uint32_t node) {
+            std::uint32_t neighbors[8];
+            GetNeighbors(node, neighbors);
+            std::uint32_t best = NoNode;
+            for (const std::uint32_t other : neighbors) {
+                if (other == NoNode || m_direction[other] == Outlet || GetReceiver(other) != node) {
+                    continue;
+                }
+                if (best == NoNode || m_flow[other] > m_flow[best] || (m_flow[other] == m_flow[best] && other < best)) {
+                    best = other;
+                }
+            }
+            return best;
+        };
+        for (const std::uint32_t node : nodes) {
+            const std::uint32_t down = GetReceiver(node);
+            const Math::Vector3d a = GetNodeDirection(node);
+            const Math::Vector3d b = GetNodeDirection(down);
+            const Math::Vector3d chord = b - a;
+            const double length = Math::Length(chord);
+            // Catmull-Rom de l'amont (affluent principal) à l'aval du suivant, plus un méandre nul et plat aux deux
+            // bouts (16.t²(1 - t)²) : le tracé reste lisse d'un pas à l'autre.
+            const std::uint32_t donor = mainDonor(node);
+            const Math::Vector3d p0 = donor != NoNode ? GetNodeDirection(donor) : a * 2.0 - b;
+            const std::uint32_t after = GetReceiver(down);
+            const Math::Vector3d p3 = after != down ? GetNodeDirection(after) : b * 2.0 - a;
+            const Math::Vector3d side = Math::Normalize(Math::Cross(chord, a + b));
+            const double meander = (NodeRandom(node) - 0.5) * 2.0 * MeanderShare * length;
+            std::array<Math::Vector3d, RiverPieces + 1> points;
+            for (std::uint32_t k = 0; k <= RiverPieces; ++k) {
+                const double t = static_cast<double>(k) / RiverPieces;
+                const double t2 = t * t;
+                const double t3 = t2 * t;
+                const double bump = 16.0 * t2 * (1.0 - t) * (1.0 - t);
+                points[k] = (a * 2.0 + (b - p0) * t + (p0 * 2.0 - a * 5.0 + b * 4.0 - p3) * t2 + (a * 3.0 - p0 - b * 3.0 + p3) * t3) * 0.5
+                          + side * (meander * bump);
+            }
+            // Largeur : celle du point, qui rejoint celle de l'aval sur le cours principal (un affluent garde la
+            // sienne jusqu'au confluent).
+            const double startWidth = widthOf(m_flow[node]);
+            add(points.data(), startWidth, mainDonor(down) == node ? widthOf(m_flow[down]) : startWidth);
+        }
     }
 
     double ErosionMap::SampleFace(std::uint32_t face, double u, double v) const {
@@ -815,6 +1157,7 @@ namespace Flux::Planetology {
         m_carve = std::move(carve);
         m_flow = std::move(flow);
         m_direction = std::move(direction);
+        BuildNearFlow(0);
         return true;
     }
 
