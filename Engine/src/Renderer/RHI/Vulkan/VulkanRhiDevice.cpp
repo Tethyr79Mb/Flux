@@ -431,7 +431,7 @@ namespace Flux::Vk {
         vkDesc.colorFormat = Vk::ToVulkan(desc.colorFormat);
         for (std::size_t i = 0; i < desc.extraColors.size(); ++i) {
             const RHI::ExtraColorTarget& extra = desc.extraColors[i];
-            vkDesc.extraColors[i] = {Vk::ToVulkan(extra.format), extra.write, extra.blend};
+            vkDesc.extraColors[i] = {Vk::ToVulkan(extra.format), extra.write, extra.blend, extra.channels};
         }
         vkDesc.writeColor = desc.writeColor;
         vkDesc.depthFormat = Vk::ToVulkan(desc.depthFormat);

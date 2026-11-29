@@ -19,6 +19,9 @@ namespace Flux::RHI {
         // Mélangée comme la cible principale (PipelineDesc::blend) ; sinon remplacée. Des données (mouvement,
         // normales) ne se mélangent pas : seulement une lumière mise à part (soleil des ombres en rayons).
         bool blend = false;
+        // Canaux écrits quand write est vrai (bits 0 à 3 : r, g, b, a) : un décalque change le métal et la rugosité
+        // du G-buffer sans toucher à l'occlusion rangée à côté.
+        std::uint8_t channels = 0xF;
     };
 
     struct VertexBufferLayout

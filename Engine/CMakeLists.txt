@@ -59,6 +59,9 @@ flux_add_shaders(FluxShaders
         shaders/CloudNoise.slang
         shaders/Clouds.slang
         shaders/Culling.slang
+        shaders/Decal.slang
+        shaders/DecalCopy.slang
+        shaders/DecalRays.slang
         shaders/Environment.slang
         shaders/Exposure.slang
         shaders/Flame.slang

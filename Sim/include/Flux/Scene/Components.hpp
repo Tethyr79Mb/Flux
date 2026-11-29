@@ -460,6 +460,25 @@ namespace Flux {
         float refresh = 0.0f;   // secondes entre deux captures ; 0 : seulement quand quelque chose change (voir plus haut)
     };
 
+    // Décalcomanie : image projetée sur ce qui traverse sa boîte (numéro, logo, bande peinte, plaque en relief sur la
+    // coque d'un vaisseau), posée dans le G-buffer après les modèles (DecalRenderer) ; enfant du vaisseau, elle le suit.
+    // La boîte va de -size / 2 à size / 2 (m, multipliée par l'échelle de l'entité) ; l'image en couvre x et y (son haut
+    // vers +y) et se pose le long de z sur les surfaces tournées vers +z, effacée sur celles vues trop de biais (flancs).
+    // Elle peint tout objet opaque dans sa boîte, pas seulement son vaisseau : une boîte fine collée à la coque.
+    struct DecalComponent
+    {
+        std::string image;       // couleur (sRGB), alpha : où elle se pose ; vide : toute la boîte (relief seul)
+        std::string normalImage; // normales (convention OpenGL, celle de Blender) ; vide : pas de relief
+        Math::Vector3f size{1.0f, 1.0f, 0.2f};
+        Math::LinearColor tint{1.0f, 1.0f, 1.0f};
+        float opacity = 1.0f;         // part de la couleur posée (0 : relief et matière seuls)
+        float normalStrength = 1.0f;  // relief de normalImage
+        float materialOpacity = 1.0f; // part de metallic et roughness qui remplace ceux de la surface (0 : gardés)
+        float metallic = 0.0f;
+        float roughness = 0.5f;
+        bool visible = true;
+    };
+
     // Réacteur : la flamme qui sort de la tuyère, vers le +z de l'entité (l'arrière d'un vaisseau qui regarde vers
     // son -z), plus la lueur qu'elle jette autour. Son origine est au centre de la sortie de la tuyère ; width et
     // height donnent la taille de la sortie (une tuyère rectangulaire fait une flamme plate). Sur un vaisseau

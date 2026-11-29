@@ -34,6 +34,7 @@ namespace Flux::Vk {
             VkFormat format = VK_FORMAT_UNDEFINED;
             bool write = false;
             bool blend = false;
+            std::uint8_t channels = 0xF; // r, g, b, a : VK_COLOR_COMPONENT_*_BIT
         };
         std::array<ExtraColor, RHI::MaxColorTargets - 1> extraColors{};
         // false : masque d'écriture vide sur la première cible aussi (profondeur seule dans une passe avec couleur).

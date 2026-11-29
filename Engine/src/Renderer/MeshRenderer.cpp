@@ -1049,6 +1049,7 @@ namespace Flux {
         m_interiors.clear();
         m_probeList.clear();
         m_thrusters.clear();
+        m_decals.clear();
         m_planetData.clear();
         m_hasClouds = false;
         m_waveCandidate = {};
@@ -1094,6 +1095,9 @@ namespace Flux {
             }
             if (const auto* thruster = scene.TryGet<ThrusterComponent>(transform.entity)) {
                 AddThruster(scene, camera, aspect, transform, *thruster);
+            }
+            if (const auto* decal = scene.TryGet<DecalComponent>(transform.entity)) {
+                m_decals.push_back({transform, decal});
             }
             if (const auto* interior = scene.TryGet<InteriorComponent>(transform.entity)) {
                 // Distance de la caméra (l'origine) à la boîte : 0 dedans.

@@ -83,6 +83,8 @@ namespace {
             const auto* lb = b.TryGet<LightComponent>(other);
             const auto* ra = a.TryGet<RimLightComponent>(entity);
             const auto* rb = b.TryGet<RimLightComponent>(other);
+            const auto* da = a.TryGet<DecalComponent>(entity);
+            const auto* db = b.TryGet<DecalComponent>(other);
             same = same
                 && a.Get<NameComponent>(entity).name == b.Get<NameComponent>(other).name
                 && ta.position == tb.position && ta.rotation == tb.rotation && ta.scale == tb.scale // égalité exacte
@@ -95,6 +97,11 @@ namespace {
                             && la->range == lb->range && la->angle == lb->angle && la->softness == lb->softness))
                 && (ra == nullptr) == (rb == nullptr)
                 && (!ra || (ra->color == rb->color && ra->intensity == rb->intensity && ra->sharpness == rb->sharpness))
+                && (da == nullptr) == (db == nullptr)
+                && (!da || (da->image == db->image && da->normalImage == db->normalImage && da->size == db->size
+                            && da->tint == db->tint && da->opacity == db->opacity && da->normalStrength == db->normalStrength
+                            && da->materialOpacity == db->materialOpacity && da->metallic == db->metallic
+                            && da->roughness == db->roughness && da->visible == db->visible))
                 && SameTest(a.TryGet<TestComponent>(entity), b.TryGet<TestComponent>(other));
         }
         return same;
@@ -127,6 +134,10 @@ bool RunSceneSerializerTests() {
     scene.Add<LightComponent>(scene.CreateEntity("Lampe", second), LightType::Spot, Math::LinearColor{1.0f, 0.8f, 0.6f},
                               12.5f, 4.0f, 30.0f, 0.5f);
     scene.Add<RimLightComponent>(second, Math::LinearColor{0.2f, 0.6f, 1.0f}, 1.5f, 6.0f);
+    // Décalcomanie (numéro peint en relief) posée sur le vaisseau.
+    scene.Add<DecalComponent>(scene.CreateEntity("Numéro", second), "Decalcomanies/numero.png", "Decalcomanies/numero-relief.png",
+                              Math::Vector3f{0.8f, 0.4f, 0.1f}, Math::LinearColor{0.9f, 0.1f, 0.1f}, 0.75f, 1.5f, 0.5f, 0.25f,
+                              0.4f, false);
     scene.Add<TestComponent>(first, true, -42, 0.1f, 1.0 / 7.0, Math::Vector3f{0.0f, -1.0f, 0.5f},
                              Math::Vector3d{1e12, -2.5, 3.0}, Math::Quaternionf::FromYawPitchRoll(1.0f, 0.5f, 0.0f),
                              Math::LinearColor{0.25f, 0.5f, 0.75f, 1.0f}, "texte « accentué »", Mood::Angry);
