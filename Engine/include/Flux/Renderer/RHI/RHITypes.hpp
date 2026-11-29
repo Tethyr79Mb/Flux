@@ -152,8 +152,11 @@ namespace Flux::RHI {
         Storage,     // écrite par les compute shaders (BindingType::StorageTexture)
     };
 
-    inline constexpr std::uint32_t MaxTimestamps = 48;
-    inline constexpr std::uint32_t MaxSteps = 48;
+    // Étapes du graphe de rendu mesurées (heures du GPU) et notées pour les rapports de plantage, par image. Le graphe
+    // refuse de démarrer au-delà : marge pour les passes à venir (49 étapes en novembre 2026, avec la litière et les
+    // décalcomanies). Une requête de plus coûte 16 octets, rien par image.
+    inline constexpr std::uint32_t MaxTimestamps = 64;
+    inline constexpr std::uint32_t MaxSteps = 64;
 
     enum class PresentMode : std::uint8_t { Fifo, FifoRelaxed, Mailbox, Immediate, Other };
 
