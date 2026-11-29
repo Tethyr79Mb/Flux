@@ -285,6 +285,9 @@ namespace Flux::Planetology {
         const TreeBlocks blocks = GetTreeBlocks(terrain, set);
         WetnessGrid wetness;
         BuildWetnessGrid(terrain, plain, wetness);
+        // Rivières de la plaine, comme le GPU les reçoit (TileGpuInputs::river, RiverAtSite dans PlanetTile.slang).
+        std::array<std::uint32_t, TileGpuInputs::RiverWords> rivers{};
+        const bool hasRivers = GetTileRivers(terrain, plain, rivers);
         // Le sol à la place (u, v) de la grille de la plaine (repère de la planète).
         const auto ground = [&](double u, double v) {
             const Math::Vector3d direction = DirectionInTile(plain, u, v);
@@ -297,6 +300,7 @@ namespace Flux::Planetology {
             double u = 0.0, v = 0.0;
             Math::Vector3d direction, flat, local;
             double noise = 0.0, wet = 0.0, moreForest = 0.0;
+            bool inBed = false; // dans le lit d'une rivière : pas d'arbre
             std::array<double, VegetationSet::MaxBiomes> weights{};
         };
         const auto prepare = [&](double u, double v) {
@@ -306,9 +310,27 @@ namespace Flux::Planetology {
             site.direction = DirectionInTile(plain, u, v);
             site.flat = site.direction * radius;
             site.noise = ForestNoise(site.flat);
-            // Humidité du relief : plus de forêts au fond des vallons, moins sur les crêtes.
-            site.wet = SampleWetness(wetness, u, v);
-            site.moreForest = ReliefForest * site.wet;
+            // Humidité du relief : plus de forêts au fond des vallons, moins sur les crêtes ; humide et boisé sur les
+            // berges des rivières. Le lit : bilinéaire entre les points de la grille, en float comme le GPU.
+            double bank = 0.0;
+            if (hasRivers) {
+                const float x = std::clamp(static_cast<float>(u) + 2.0f, 0.0f, static_cast<float>(TileGpuInputs::Columns - 1));
+                const float y = std::clamp(static_cast<float>(v) + 2.0f, 0.0f, static_cast<float>(TileGpuInputs::Columns - 1));
+                const auto ci = std::min(static_cast<std::uint32_t>(x), TileGpuInputs::Columns - 2);
+                const auto cj = std::min(static_cast<std::uint32_t>(y), TileGpuInputs::Columns - 2);
+                const float fu = x - static_cast<float>(ci);
+                const float fv = y - static_cast<float>(cj);
+                const TileRiver a = GetTileRiver(rivers, ci, cj);
+                const TileRiver b = GetTileRiver(rivers, ci + 1, cj);
+                const TileRiver c = GetTileRiver(rivers, ci, cj + 1);
+                const TileRiver d = GetTileRiver(rivers, ci + 1, cj + 1);
+                const float low = a.bank + (b.bank - a.bank) * fu;
+                const float high = c.bank + (d.bank - c.bank) * fu;
+                bank = low + (high - low) * fv;
+                site.inBed = a.carved || b.carved || c.carved || d.carved;
+            }
+            site.wet = Lerp(SampleWetness(wetness, u, v), 1.0, bank);
+            site.moreForest = ReliefForest * site.wet + RiverForest * bank;
             return site;
         };
         // Biome qui pousse sur la place (MaxBiomes : aucun, ou plage, neige).
@@ -380,6 +402,9 @@ namespace Flux::Planetology {
                 TreeInBlock(settings.seed, plain, x, y, side, state, u, v);
                 const double keep = TreeRandom(state);
                 Site site = prepare(u, v);
+                if (site.inBed) {
+                    continue;
+                }
                 double densest = 0.0;
                 for (std::uint32_t b = 0; b < biomeCount; ++b) {
                     densest = std::max(densest, set.biomes[b].humidity[2] * std::max(ForestMask(site.noise, set.biomes[b].zones[3] + site.moreForest), 0.03));
@@ -438,6 +463,9 @@ namespace Flux::Planetology {
             const double v = (gj + 0.5 + (TreeRandom(state) - 0.5) * UnderstoryJitter) * step;
             const double keep = TreeRandom(state);
             Site site = prepare(u, v);
+            if (site.inBed) {
+                continue;
+            }
             double densest = 0.0;
             for (std::uint32_t b = 0; b < biomeCount; ++b) {
                 densest = std::max(densest, set.biomes[b].soil[2] * std::max(ForestMask(site.noise, set.biomes[b].zones[3] + site.moreForest), UnderstoryOpen));

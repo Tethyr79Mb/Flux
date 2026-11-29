@@ -346,10 +346,19 @@ Le plan d'origine est dans `/mnt/project-files/Recherche/relief-planetes-plan.md
   d'un niveau (coutures exactes entre les faces), interpolés en Catmull-Rom (bilinéaire contre les bords des faces) ; le
   CPU envoie à chaque tuile le creusement de ses 37 x 37 points (`TileGpuInputs::carve`, 15 µs par tuile), le GPU
   l'ajoute (bilinéaire pour les arbres). Carte calculée sur un fil à part : l'ancien relief reste affiché en attendant.
-  À faire : lits des rivières, sol et végétation des berges, puis l'eau des rivières et des lacs. Coût (4 cœurs à
+  Lits des rivières (`ErosionMap::GetRiver`, réglages « Rivières à partir de (km²) » et « Largeur des fleuves ») : un
+  chenal sur les points dont le débit dépasse le seuil, tracé de point en point en Catmull-Rom (prolonge l'affluent le
+  plus gros) avec un méandre doux tiré par point ; largeur selon la racine du débit (3 m à la largeur des fleuves, vers
+  5 000 km²), creux de 0,5 à 4 m, talus, puis berges jusqu'à 3 largeurs + 20 m. Le lit creuse le relief (collision
+  comprise), il est en sable avec des bancs de gravier, sans herbe ni arbre ; les berges sont humides et plus boisées
+  (`RiverForest`). Le CPU envoie lit et berges des 37 x 37 points (`TileGpuInputs::river`), le GPU les range dans le
+  sommet (`PackGround`). Coût : une lecture loin des rivières ; 25 µs de plus en moyenne par tuile fine (110 µs sur une
+  rivière), 150 à 500 µs pour les tuiles grossières (un point par maille de la carte). À faire : l'eau des rivières et
+  des lacs, puis les cascades. Coût de la carte (4 cœurs à
   2 GHz) : 0,5 s pour 200 km de rayon (256 mailles par face) ; 1 000 km : 28 s et 1,4 Go le temps du calcul à
   2 048 mailles (770 m, réglage par défaut), dont 13 s pour les hauteurs de départ (sur tous les cœurs) et 11 s pour
   le remplissage des creux (sur un seul fil) ; creusement et débit partagés entre les fils par bassin versant, chemins
   de l'eau refaits toutes les 8 passes. Limites : débit sans climat (pluie partout égale) ; l'eau suit une des 8
-  directions, d'où des bouts de rivière droits ; vallées étroites (une à deux mailles).
+  directions (le tracé lissé des lits l'adoucit, les vallées gardent des bouts droits) ; vallées étroites (une à deux
+  mailles) ; le fond du lit suit le détail fin du relief (il monte et descend : l'eau devra l'aplanir).
 - ⬜ 10. Rochers et cailloux posés sur le sol en instancing, plutôt que des octaves toujours plus fines.

@@ -18,6 +18,9 @@ namespace Flux::Planetology {
     constexpr std::uint32_t MaxWetnessSide = 8; // mailles de la grille par côté de tuile, au plus
     constexpr double ReliefHumidity = 0.25;     // humidité ajoutée au fond d'un vallon (ReliefHumidity dans PlanetClimate.slang)
     constexpr double ReliefForest = 0.3;        // part couverte de forêts ajoutée (ReliefForest dans PlanetClimate.slang)
+    // Berges des rivières (Terrain::GetRiver, de 0 à 1) : l'humidité du relief y monte à 1, et la forêt gagne encore
+    // RiverForest (RiverForest dans PlanetClimate.slang).
+    constexpr double RiverForest = 0.3;
 
     // Grille d'une tuile de ce niveau : octaves du relief grossier, mailles par côté (puissance de 2, 0 : aucune) et
     // fondu (1 à 0) des tuiles trop grandes, où la grille ne verrait plus les vallons de WetnessReach.

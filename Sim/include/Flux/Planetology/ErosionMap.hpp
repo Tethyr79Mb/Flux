@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <span>
 #include <vector>
@@ -36,6 +37,27 @@ namespace Flux::Planetology {
         bool operator==(const ErosionSettings&) const = default;
     };
 
+    // Lits des rivières (ErosionMap::GetRiver) : un chenal de quelques mètres à quelques dizaines, creusé au fond des
+    // vallées de la carte le long d'un tracé lissé, avec ses berges. Ne change pas la carte (pas dans sa clé).
+    struct RiverSettings
+    {
+        double radius = 0.0;   // m, rayon de la planète
+        double minFlow = 0.0;  // débit (mailles drainées, pluie comprise) à partir duquel un cours d'eau a un lit
+        double fullFlow = 0.0; // débit où le lit atteint width (sa largeur suit la racine du débit)
+        double width = 0.0;    // m, largeur des plus grands fleuves ; 0 : pas de lit
+
+        bool operator==(const RiverSettings&) const = default;
+    };
+
+    // Un point du sol près d'une rivière : creusement du lit, part du lit (sable, gravier, sans végétation) et des
+    // berges (sol humide, forêts), de 0 à 1.
+    struct RiverPoint
+    {
+        double depth = 0.0; // m, positif
+        double bed = 0.0;
+        double bank = 0.0;
+    };
+
     class FLUX_SIM_API ErosionMap {
         public:
         // Niveau de tuile le plus fin de la carte : 32 x 64 = 2 048 mailles par côté de face.
@@ -44,6 +66,9 @@ namespace Flux::Planetology {
         static constexpr std::uint32_t NoNode = 0xFFFFFFFFu;
         // Sens d'écoulement d'un point qui garde son eau (mer, ou point le plus bas d'une planète sans mer).
         static constexpr std::uint8_t Outlet = 0xFF;
+        // Lits des rivières : largeur la plus petite (m), profondeur la plus grande (m).
+        static constexpr double MinRiverWidth = 3.0;
+        static constexpr double MaxRiverDepth = 4.0;
 
         // Niveau de tuile dont les sommets sont les points de la carte (TileQuads.2^niveau mailles par côté de face),
         // celui dont l'écart des sommets est le plus proche de settings.cellSize.
@@ -106,6 +131,17 @@ namespace Flux::Planetology {
         Sample Get(const Math::Vector3d& direction) const;
         double GetCarve(const Math::Vector3d& direction) const;
 
+        // Lit des rivières dans une direction (unitaire). Le tracé passe par les points de la carte dont le débit
+        // dépasse settings.minFlow (Catmull-Rom de point en point, un méandre doux tiré par point) ; à une maille au
+        // moins de tout cours d'eau, une seule lecture. Déterministe (+ - * / et racines).
+        RiverPoint GetRiver(const Math::Vector3d& direction, const RiverSettings& settings) const;
+        // Le même en plusieurs points proches (une tuile) : bien plus vite, les tracés lointains écartés une fois.
+        void GetRivers(std::span<const Math::Vector3d> directions, const RiverSettings& settings, std::span<RiverPoint> out) const;
+        // Le même sur une grille de la face (directions[j.u.size() + i] au point u[i], v[j] de la face, comme
+        // SampleGrid) : la place de chaque point dans la carte sans la chercher (hors de la face, par sa direction).
+        void GetRiverGrid(std::uint32_t face, std::span<const double> u, std::span<const double> v,
+                          std::span<const Math::Vector3d> directions, const RiverSettings& settings, std::span<RiverPoint> out) const;
+
         bool Save(const std::filesystem::path& file) const;
         // Faux si le fichier manque, est abîmé ou ne porte pas cette clé.
         bool Load(const std::filesystem::path& file, std::uint64_t key);
@@ -119,11 +155,19 @@ namespace Flux::Planetology {
         std::vector<float> m_carve;
         std::vector<float> m_flow;
         std::vector<std::uint8_t> m_direction;
+        // Plus grand débit à RiverReach pas au plus de chaque représentant (16 bits hauts du float : l'ordre est
+        // gardé) : GetRiver sort tout de suite loin des rivières. Refait après Build et Load, pas enregistré.
+        std::vector<std::uint16_t> m_nearFlow;
         // Points du bord des faces (4(n + 1) par face, voir BorderSlot) : leur représentant et ses voisins.
         std::vector<std::uint32_t> m_borderCanonical;
         std::vector<std::uint32_t> m_borderNeighbors;
 
         void SetLevel(std::uint32_t level);
+        void BuildNearFlow(unsigned threads);
+        // Tracés des cours d'eau qui peuvent toucher la maille (i0, j0) de la face : RiverPieces + 1 points (unités
+        // du rayon), largeurs au départ et à l'arrivée (m).
+        void BuildRiverCurves(std::uint32_t face, std::uint32_t i0, std::uint32_t j0, const RiverSettings& settings,
+                              const std::function<void(const Math::Vector3d*, double, double)>& add) const;
         // Face et place (u, v de 0 à n) d'une direction.
         void Locate(const Math::Vector3d& direction, std::uint32_t& face, double& u, double& v) const;
         std::uint32_t BorderSlot(std::uint32_t face, std::uint32_t i, std::uint32_t j) const;

@@ -186,7 +186,7 @@ bool RunErosionTests() {
     planet.seaLevel = -10.0f;
     ErosionComponent erosion;
     CHECK(!Planetology::GetReliefShape(planet).eroded && Planetology::GetReliefShape(planet, nullptr, &erosion).eroded);
-    CHECK(Planetology::GetCraterDepth(planet, nullptr, &erosion) == static_cast<double>(erosion.valleyDepth) * relief);
+    CHECK(Planetology::GetCraterDepth(planet, nullptr, &erosion) == static_cast<double>(erosion.valleyDepth) * relief + ErosionMap::MaxRiverDepth);
     const auto plain = Planetology::MakeTerrain(planet, nullptr, nullptr, false);
     CHECK(plain && !plain->GetErosion());
     const auto carved = Planetology::MakeTerrain(planet, nullptr, &erosion, true);
@@ -207,7 +207,7 @@ bool RunErosionTests() {
     auto inputs = std::make_unique<Planetology::TileGpuInputs>();
     for (const Planetology::TileKey& key : keys) {
         Planetology::PrepareTileGpu(*carved, key, *inputs);
-        CHECK(key.level != keys[0].level || inputs->wetness[3] == 1);
+        CHECK(key.level != keys[0].level || (inputs->wetness[3] & 1u) != 0);
         const std::uint32_t octaves = carved->GetOctaves(key.level);
         const double cells = 32.0 * static_cast<double>(1u << key.level);
         const auto at = [&](std::uint32_t tile, std::uint32_t k) { return -1.0 + 2.0 * (32.0 * tile + k - 2.0) / cells; };
@@ -215,10 +215,122 @@ bool RunErosionTests() {
             for (std::uint32_t i = 0; i < Planetology::TileGpuInputs::Columns; ++i) {
                 const Math::Vector3d d = Planetology::DirectionFromFace(key.face, at(key.x, i), at(key.y, j));
                 const double added = carved->GetHeight(d, octaves) - carved->GetReliefHeight(d, octaves);
-                const double sent = inputs->wetness[3] ? inputs->carve[j * Planetology::TileGpuInputs::Columns + i] : 0.0;
+                const double sent = (inputs->wetness[3] & 1u) != 0 ? inputs->carve[j * Planetology::TileGpuInputs::Columns + i] : 0.0;
                 CHECK(std::abs(added - sent) < 1e-3);
             }
         }
+    }
+
+    // Lits des rivières : creusés là où passe un cours d'eau assez gros, nuls loin de tout, continus (coutures des faces
+    // comprises), retirés par GetHeight, les mêmes sur une carte relue.
+    const Planetology::RiverSettings& riverSettings = carved->GetRiverSettings();
+    CHECK(riverSettings.width == static_cast<double>(erosion.riverWidth) && riverSettings.minFlow > 1.0 && riverSettings.fullFlow > riverSettings.minFlow);
+    std::uint32_t riverNodes = 0, dryNodes = 0;
+    for (std::uint32_t node = 0; node < map.GetNodeCount(); ++node) {
+        if (map.GetCanonical(node) != node) {
+            continue;
+        }
+        const Planetology::RiverPoint at = carved->GetRiver(map.GetNodeDirection(node));
+        CHECK(at.depth >= 0.0 && at.depth <= ErosionMap::MaxRiverDepth && at.bed >= 0.0 && at.bed <= 1.0 && at.bank >= 0.0 && at.bank <= 1.0);
+        CHECK(at.bed <= at.bank + 1e-9);
+        if (map.GetFlow(node) >= 2.0f * static_cast<float>(riverSettings.minFlow) && map.GetFlowDirection(node) != ErosionMap::Outlet) {
+            // Le tracé passe par le point : au fond du lit.
+            CHECK(at.depth >= 0.5 && at.bed > 0.99 && at.bank > 0.99);
+            ++riverNodes;
+        }
+        dryNodes += at.bank == 0.0 ? 1u : 0u;
+    }
+    CHECK(riverNodes > 20 && dryNodes > canonicals / 2);
+    // Profil en travers d'une rivière, au mètre : sans marche.
+    std::uint32_t across = 0;
+    for (std::uint32_t node = 0; node < map.GetNodeCount() && across < 40; node += 7) {
+        if (map.GetCanonical(node) != node || map.GetFlow(node) < 2.0f * static_cast<float>(riverSettings.minFlow)
+            || map.GetFlowDirection(node) == ErosionMap::Outlet) {
+            continue;
+        }
+        ++across;
+        const Math::Vector3d a = map.GetNodeDirection(node);
+        const Math::Vector3d down = map.GetNodeDirection(map.GetReceiver(node));
+        const Math::Vector3d side = Math::Normalize(Math::Cross(down - a, a));
+        double previous = carved->GetRiver(a - side * (300.0 / radius)).depth;
+        for (int k = -299; k <= 300; ++k) {
+            const double depth = carved->GetRiver(Math::Normalize(a + side * (k / radius))).depth;
+            CHECK(std::abs(depth - previous) < 0.4);
+            previous = depth;
+        }
+    }
+    CHECK(across > 10);
+    std::uint32_t seamBanks = 0;
+    for (std::uint32_t k = 0; k < 20000; ++k) {
+        const double t = -1.0 + 2.0 * (k + 0.5) / 20000.0;
+        for (std::uint32_t face = 0; face < 6; ++face) {
+            const Planetology::RiverPoint a = carved->GetRiver(Planetology::DirectionFromFace(face, 1.0 - 1e-10, t));
+            const Planetology::RiverPoint b = carved->GetRiver(Planetology::DirectionFromFace(face, 1.0 + 1e-10, t));
+            CHECK(std::abs(a.depth - b.depth) < 1e-3 && std::abs(a.bed - b.bed) < 1e-3 && std::abs(a.bank - b.bank) < 1e-3);
+            seamBanks += a.bank > 0.0 ? 1u : 0u;
+        }
+    }
+    CHECK(seamBanks > 0);
+    for (std::uint32_t node = 0; node < map.GetNodeCount(); node += 31) {
+        const Math::Vector3d d = map.GetNodeDirection(node);
+        const double removed = carved->GetReliefHeight(d, 8) + map.GetCarve(d) - carved->GetHeight(d, 8);
+        CHECK(std::abs(removed - carved->GetRiver(d).depth) < 1e-9);
+    }
+    {
+        const std::filesystem::path riverDirectory = std::filesystem::temp_directory_path() / "flux-erosion-river-tests";
+        std::filesystem::remove_all(riverDirectory, error);
+        std::filesystem::create_directories(riverDirectory, error);
+        CHECK(map.Save(riverDirectory / "map.bin"));
+        ErosionMap reread;
+        CHECK(reread.Load(riverDirectory / "map.bin", map.GetKey()));
+        for (std::uint32_t node = 0; node < map.GetNodeCount(); node += 3) {
+            const Math::Vector3d d = Math::Normalize(map.GetNodeDirection(node) + Math::Vector3d{1e-4, -2e-4, 3e-4});
+            const Planetology::RiverPoint a = map.GetRiver(d, riverSettings);
+            const Planetology::RiverPoint b = reread.GetRiver(d, riverSettings);
+            CHECK(a.depth == b.depth && a.bed == b.bed && a.bank == b.bank);
+        }
+        std::filesystem::remove_all(riverDirectory, error);
+    }
+    {
+        const auto begin = std::chrono::steady_clock::now();
+        double sum = 0.0;
+        std::uint32_t samples = 0;
+        for (std::uint32_t node = 0; node < map.GetNodeCount(); node += 5) {
+            sum += carved->GetRiver(Math::Normalize(map.GetNodeDirection(node) + Math::Vector3d{3e-4, 1e-4, -2e-4})).depth;
+            ++samples;
+        }
+        const double micro = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - begin).count() / samples;
+        // Près des rivières seulement (le cas cher : tout le voisinage est lu).
+        const auto nearBegin = std::chrono::steady_clock::now();
+        std::uint32_t nearSamples = 0;
+        for (std::uint32_t node = 0; node < map.GetNodeCount(); ++node) {
+            if (map.GetCanonical(node) == node && map.GetFlow(node) >= static_cast<float>(riverSettings.minFlow)) {
+                for (std::uint32_t k = 0; k < 8; ++k) {
+                    sum += carved->GetRiver(Math::Normalize(map.GetNodeDirection(node) + Math::Vector3d{1e-3 * k, 0.0, -1e-3 * k})).depth;
+                    ++nearSamples;
+                }
+            }
+        }
+        const double nearMicro = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - nearBegin).count()
+                               / std::max(nearSamples, 1u);
+        // Une tuile : ses points tombent presque tous dans la même maille (tracés gardés d'un point à l'autre).
+        std::array<std::uint32_t, Planetology::TileGpuInputs::RiverWords> words{};
+        std::array<double, 4> tileMicro{};
+        for (std::uint32_t extra = 0; extra < 4; ++extra) {
+            const auto tileBegin = std::chrono::steady_clock::now();
+            std::uint32_t tiles = 0;
+            for (std::uint32_t node = 0; node < map.GetNodeCount() && tiles < 200; node += 13) {
+                if (map.GetCanonical(node) == node && map.GetFlow(node) >= static_cast<float>(riverSettings.minFlow)) {
+                    Planetology::GetTileRivers(*carved, Planetology::FindTile(map.GetNodeDirection(node), map.GetLevel() + 1 + 2 * extra), words);
+                    ++tiles;
+                }
+            }
+            tileMicro[extra] = std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - tileBegin).count() / std::max(tiles, 1u);
+        }
+        std::printf("  rivières : une tuile sur une rivière, niveaux +1/+3/+5/+7 : %.0f / %.0f / %.0f / %.0f µs\n", tileMicro[0],
+                    tileMicro[1], tileMicro[2], tileMicro[3]);
+        std::printf("  rivières : %u points au fond d'un lit, %u loin de tout ; %.2f µs par point, %.2f près d'une rivière (somme %.0f)\n",
+                    riverNodes, dryNodes, micro, nearMicro, sum);
     }
 
     // Temps de calcul d'une planète de 200 km (256 mailles par face), pour suivre le coût.

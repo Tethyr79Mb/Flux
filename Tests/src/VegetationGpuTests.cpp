@@ -178,6 +178,36 @@ bool RunVegetationGpuTests() {
     CHECK(Sow(**device, terrain, planet, everywhere, keys, first));
     CHECK(SameAsCpu(terrain, planet, everywhere, keys, first, "partout"));
 
+    // Rivières (ErosionComponent) : pas d'arbre dans leur lit (Terrain::GetRiver) ; le CPU retrouve les mêmes arbres.
+    {
+        const ErosionComponent erosion;
+        const auto rivers = Planetology::MakeTerrain(planet, nullptr, &erosion, true);
+        CHECK(rivers && rivers->GetErosion() && rivers->GetRiverSettings().width > 0.0);
+        const Planetology::ErosionMap& map = *rivers->GetErosion();
+        std::vector<Planetology::TileKey> onRivers;
+        for (std::uint32_t node = 0; node < map.GetNodeCount() && onRivers.size() < VegetationRenderer::MaxSownPerFrame; node += 101) {
+            if (map.GetCanonical(node) == node && map.GetFlowDirection(node) != Planetology::ErosionMap::Outlet
+                && map.GetFlow(node) >= 3.0f * static_cast<float>(rivers->GetRiverSettings().minFlow)) {
+                onRivers.push_back(Planetology::FindTile(map.GetNodeDirection(node), level));
+            }
+        }
+        CHECK(onRivers.size() == VegetationRenderer::MaxSownPerFrame);
+        std::vector<std::vector<VegetationRenderer::Tree>> sown;
+        CHECK(Sow(**device, *rivers, planet, everywhere, onRivers, sown));
+        std::size_t trees = 0;
+        std::size_t inBed = 0;
+        for (std::size_t k = 0; k < onRivers.size(); ++k) {
+            const Math::Vector3d origin = Planetology::GetTileBounds(*rivers, onRivers[k]).origin;
+            for (const VegetationRenderer::Tree& tree : sown[k]) {
+                inBed += rivers->GetRiver(Math::Normalize(origin + Math::Vector3d(tree.position))).bed > 0.5 ? 1u : 0u;
+                ++trees;
+            }
+        }
+        std::printf("  rivières : %zu arbres, %zu dans un lit\n", trees, inBed);
+        CHECK(trees > 1000 && inBed == 0);
+        CHECK(SameAsCpu(*rivers, planet, everywhere, onRivers, sown, "rivières"));
+    }
+
     // Sous-bois : un second étage d'une autre espèce, plus petit, marqué ; le CPU le retrouve aussi (collision des jeunes
     // arbres). Les arbres, eux, ne changent pas.
     {

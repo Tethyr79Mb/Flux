@@ -347,7 +347,8 @@ namespace Flux::Planetology {
         const double crater = craters ? MakeCraterLayout(std::max(static_cast<double>(planet.radius), 1.0), GetReliefShape(planet, craters).craters).depth : 0.0;
         // La carte creuse au plus valleyDepth x relief (ErosionMap::GetDepth), connue avant qu'elle soit calculée.
         const double valleys = erosion ? std::max(static_cast<double>(erosion->valleyDepth), 0.0) * std::max(static_cast<double>(planet.relief), 0.0) : 0.0;
-        return crater + valleys;
+        const double rivers = erosion && erosion->riverWidth > 0.0f ? ErosionMap::MaxRiverDepth : 0.0;
+        return crater + valleys + rivers;
     }
 
     ReliefShape GetReliefShape(const PlanetComponent& planet, const CraterComponent* craters, const ErosionComponent* erosion) {
@@ -367,12 +368,23 @@ namespace Flux::Planetology {
                              .valleyDepth = erosion->valleyDepth, .valleySlope = erosion->valleySlope,
                              .channelArea = erosion->channelArea, .sea = planet.ocean,
                              .seaHeight = planet.seaLevel * 0.01 * planet.relief};
+            shape.riverArea = std::max(static_cast<double>(erosion->riverArea), 0.0);
+            shape.riverWidth = std::max(static_cast<double>(erosion->riverWidth), 0.0);
         }
         return shape;
     }
 
     void Terrain::SetErosion(std::shared_ptr<const ErosionMap> erosion) {
         m_erosion = erosion && !erosion->IsEmpty() ? std::move(erosion) : nullptr;
+        m_rivers = {};
+        if (m_erosion && m_riverWidth > 0.0) {
+            // Surfaces en débit : une maille draine (πR / 2n)² m² (projection équi-angle), la pluie comprise dans le
+            // débit. Le lit atteint sa largeur pleine vers 5 000 km² (sa largeur suit la racine de la surface).
+            const double cell = m_radius * (std::numbers::pi / 2.0) / static_cast<double>(m_erosion->GetResolution());
+            const double cellArea = cell * cell * 1.0e-6; // km²
+            m_rivers = {.radius = m_radius, .minFlow = std::max(m_riverArea, 1.0e-3) / cellArea,
+                        .fullFlow = std::max(5000.0, m_riverArea) / cellArea, .width = m_riverWidth};
+        }
     }
 
     std::shared_ptr<const Terrain> MakeTerrain(const PlanetComponent& planet, const CraterComponent* craters,
@@ -391,7 +403,8 @@ namespace Flux::Planetology {
         : Terrain(planet.radius, planet.relief, planet.seed, GetReliefShape(planet, craters)) {}
 
     Terrain::Terrain(double radius, double relief, std::int32_t seed, const ReliefShape& shape)
-        : m_radius(std::max(radius, 1.0)), m_relief(std::max(relief, 0.0)) {
+        : m_radius(std::max(radius, 1.0)), m_relief(std::max(relief, 0.0)), m_riverArea(shape.riverArea),
+          m_riverWidth(shape.eroded ? shape.riverWidth : 0.0) {
         // Longueur d'onde de la première octave d'une couche à l'échelle du rayon.
         const auto natural = [&](LayerIndex index) {
             return m_radius * 2.0 * std::numbers::pi / (BaseFrequency * std::ldexp(1.0, static_cast<int>(Layers[index].first)));
@@ -790,7 +803,10 @@ namespace Flux::Planetology {
 
     double Terrain::GetHeight(const Math::Vector3d& direction, std::uint32_t octaves, Zones* zones) const {
         const double height = GetReliefHeight(direction, octaves, zones);
-        return m_erosion ? height + m_erosion->GetCarve(direction) : height;
+        if (!m_erosion) {
+            return height;
+        }
+        return height + m_erosion->GetCarve(direction) - (m_rivers.width > 0.0 ? m_erosion->GetRiver(direction, m_rivers).depth : 0.0);
     }
 
     double Terrain::GetReliefHeight(const Math::Vector3d& direction, std::uint32_t octaves, Zones* zones) const {
@@ -1020,6 +1036,58 @@ namespace Flux::Planetology {
         }
     }
 
+    bool GetTileRivers(const Terrain& terrain, TileKey key, std::array<std::uint32_t, TileGpuInputs::RiverWords>& river, float* depth) {
+        constexpr std::uint32_t C = TileGpuInputs::Columns;
+        river.fill(0u);
+        const ErosionMap* erosion = terrain.GetErosion();
+        if (!erosion || terrain.GetRiverSettings().width <= 0.0) {
+            return false;
+        }
+        const auto x0 = static_cast<std::int64_t>(key.x) * TileQuads;
+        const auto y0 = static_cast<std::int64_t>(key.y) * TileQuads;
+        thread_local std::vector<Math::Vector3d> directions;
+        thread_local std::vector<RiverPoint> points;
+        directions.resize(C * C);
+        points.resize(C * C);
+        const double n = static_cast<double>(erosion->GetResolution());
+        std::array<double, C> u{};
+        std::array<double, C> v{};
+        for (std::uint32_t i = 0; i < C; ++i) {
+            u[i] = (GridToFace(x0 + static_cast<std::int64_t>(i) - 2, key.level) + 1.0) * 0.5 * n;
+            v[i] = (GridToFace(y0 + static_cast<std::int64_t>(i) - 2, key.level) + 1.0) * 0.5 * n;
+        }
+        // Comme DirectionFromFace, les tangentes une fois par colonne et par ligne.
+        const Face& f = Faces[key.face % 6];
+        std::array<double, C> a{};
+        std::array<double, C> b{};
+        for (std::uint32_t i = 0; i < C; ++i) {
+            a[i] = std::tan(GridToFace(x0 + static_cast<std::int64_t>(i) - 2, key.level) * QuarterPi);
+            b[i] = std::tan(GridToFace(y0 + static_cast<std::int64_t>(i) - 2, key.level) * QuarterPi);
+        }
+        for (std::uint32_t j = 0; j < C; ++j) {
+            for (std::uint32_t i = 0; i < C; ++i) {
+                directions[j * C + i] = Math::Normalize(f.normal + f.s * a[i] + f.t * b[j]);
+            }
+        }
+        erosion->GetRiverGrid(key.face, u, v, directions, terrain.GetRiverSettings(), points);
+        bool any = false;
+        for (std::uint32_t p = 0; p < C * C; ++p) {
+            const RiverPoint& point = points[p];
+            if (depth) {
+                depth[p] = static_cast<float>(point.depth);
+            }
+            if (point.bank <= 0.0 && point.depth <= 0.0) {
+                continue;
+            }
+            const auto bank = static_cast<std::uint32_t>(std::lround(std::clamp(point.bank, 0.0, 1.0) * 255.0));
+            const auto bed = static_cast<std::uint32_t>(std::lround(std::clamp(point.bed, 0.0, 1.0) * 127.0));
+            const std::uint32_t bits = bank | bed << 8 | (point.depth > 0.0 ? 1u << 15 : 0u);
+            river[p / 2] |= bits << ((p & 1u) * 16u);
+            any = true;
+        }
+        return any;
+    }
+
     void PrepareTileGpu(const Terrain& terrain, TileKey key, TileGpuInputs& inputs) {
         const Face& f = Faces[key.face % 6];
         const double R = terrain.GetRadius();
@@ -1075,7 +1143,15 @@ namespace Flux::Planetology {
                     carved |= carve != 0.0f;
                 }
             }
-            inputs.wetness[3] = carved ? 1u : 0u;
+            // Lits des rivières : leur creusement s'ajoute à celui des vallées, comme dans GetHeight.
+            std::array<float, C * C> depth{};
+            const bool rivers = GetTileRivers(terrain, key, inputs.river, depth.data());
+            if (rivers) {
+                for (std::uint32_t k = 0; k < C * C; ++k) {
+                    inputs.carve[k] -= depth[k];
+                }
+            }
+            inputs.wetness[3] = (carved || rivers ? 1u : 0u) | (rivers ? 2u : 0u);
         }
         const Terrain::ShapeConstants& shape = terrain.GetShapeConstants();
         const auto narrow = [](double v) { return static_cast<float>(v); };
