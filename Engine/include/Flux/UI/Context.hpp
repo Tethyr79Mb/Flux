@@ -114,9 +114,6 @@ namespace Flux::UI {
         // Vrai si la souris survole un panneau, une zone ancrée (hors zone centrale) ou manipule un widget :
         // le reste du programme doit l'ignorer.
         bool WantsMouse() const;
-        // Vrai si la souris survole un panneau ou une zone ancrée, même pendant qu'un widget est tenu : un glisser-
-        // déposer commencé dans un panneau peut finir dans la vue 3D.
-        bool IsMouseOverPanel() const;
         // Vrai pendant la saisie dans un champ : les raccourcis clavier du jeu et de la caméra doivent se taire.
         bool WantsKeyboard() const;
         // Vrai tant qu'un widget est tenu (valeur glissée, bouton enfoncé, panneau déplacé) ou qu'un champ est en

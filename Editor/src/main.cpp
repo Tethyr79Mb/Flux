@@ -23,7 +23,6 @@
 #include "Panels/CameraPanel.hpp"
 #include "Panels/ConsolePanel.hpp"
 #include "Panels/ContentBrowser.hpp"
-#include "Panels/MaterialDrop.hpp"
 #include "Panels/MaterialPanel.hpp"
 #include "Panels/VegetationPanel.hpp"
 #include "Panels/PlacePanel.hpp"
@@ -190,7 +189,6 @@ int main(int argc, char** argv) {
     FluxEditor::InterfaceEditor interfaceEditor;
     FluxEditor::VegetationPanel vegetationPanel;
     FluxEditor::MaterialPanel materialPanel;
-    FluxEditor::MaterialDrop materialDrop;
     FluxEditor::ConsolePanel console;
     FluxEditor::ViewCapture capture; // F12
     // Pas de panneau « Moteur » (images/s, GPU...) : l'éditeur a son panneau Caméra et Fichier > Paramètres.
@@ -298,7 +296,6 @@ int main(int argc, char** argv) {
             sceneEditor.Update(e, history, document, contentBrowser);
             if (!editingInterface) {
                 viewport.Update(e, sceneEditor, view, capture.IsCapturingFrame()); // après l'inspecteur : le gizmo suit ses modifications
-                materialDrop.Update(e, sceneEditor, contentBrowser, view); // avant le Contenu, qui oublie le glissement lâché
             }
             interfaceEditor.Update(e, view);
             vegetationPanel.Update(e);

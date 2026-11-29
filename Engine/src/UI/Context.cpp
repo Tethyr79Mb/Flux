@@ -335,10 +335,6 @@ namespace Flux::UI {
         return ui.hoveredPanel != 0 || ui.activeId != 0 || ui.openMenu != 0 || ui.clickSwallowed || ui.dockHovered;
     }
 
-    bool Context::IsMouseOverPanel() const {
-        return m_impl->hoveredPanel != 0 || m_impl->dockHovered;
-    }
-
     bool Context::WantsKeyboard() const {
         return m_impl->editingId != 0;
     }

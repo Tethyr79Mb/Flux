@@ -6,14 +6,12 @@
 #include "Flux/Math/Vector3.hpp"
 #include "Flux/Scene/Scene.hpp"
 
-#include <cstdint>
 #include <functional>
 #include <optional>
 #include <span>
 
 namespace Flux {
     struct Camera;
-    struct ModelData;
 
     // Demi-droite dans l'espace relatif à la caméra (celui de RelativeTransform) ; direction unitaire.
     struct Ray
@@ -51,15 +49,6 @@ namespace Flux {
     // Distance le long du rayon jusqu'à la boîte box (repère local ; par défaut le cube unité centré) placée par
     // transform ; nullopt s'il la manque. Un rayon qui part de l'intérieur touche à 0.
     FLUX_API std::optional<double> IntersectBox(const Ray& ray, const RelativeTransform& transform, const Math::Box3f& box = {});
-
-    // Triangle le plus proche du modèle model (repère local) placé par transform ; distance le long du rayon et
-    // matériau touché (ModelData::materials), nullopt s'il le manque. Tous les triangles parcourus : geste de l'éditeur.
-    struct ModelRayHit
-    {
-        double distance = 0.0;
-        std::uint32_t material = 0;
-    };
-    FLUX_API std::optional<ModelRayHit> IntersectModel(const Ray& ray, const RelativeTransform& transform, const ModelData& model);
 
     // Boîte locale du maillage d'une entité, nullopt si elle n'est pas dessinée en 3D (Engine::GetMeshBounds).
     using MeshBoundsFunction = std::function<std::optional<Math::Box3f>(Entity)>;
