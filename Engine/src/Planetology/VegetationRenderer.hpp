@@ -34,8 +34,9 @@ namespace Flux::Planetology {
     // rangée par espèce. Chaque espèce d'une liste se dessine en un appel indirect par primitive de son modèle
     // (MeshRenderer) : le CPU ne voit aucun arbre.
     // Les plaines ne sont visitées par PlanetRenderer qu'à moins de 6 bords de tuile environ : au-delà, pas d'arbre.
-    // Celles proches de la caméra ou de son trajet sont semées d'avance, hors du champ (Plain::ahead), quand les plaines
-    // en vue le sont toutes ; une plaine semée en vue fait apparaître ses arbres un à un (FadeTime).
+    // Toutes celles à portée, autour de la caméra et de son trajet, sont semées d'avance, hors du champ (Plain::ahead),
+    // quand les plaines en vue le sont toutes, et gardées : un regard qui tourne trouve ses arbres prêts. Une plaine
+    // semée en vue (au chargement, ou au-delà de MaxPlains) fait apparaître ses arbres un à un (FadeTime).
     // Un arbre en vue caché derrière ce que voyait l'image précédente (SetOcclusion) n'est pas dessiné ; ses ombres le
     // sont toujours.
     // Exporté pour les tests (Tests/src/PlanetGpuTests.cpp).
@@ -48,11 +49,12 @@ namespace Flux::Planetology {
         // Groupes de computeTrees par plaine semée : une place par thread, 256 threads (GroupSize de PlanetTile.slang) ;
         // la moitié sans sous-bois sur la planète.
         static constexpr std::uint32_t SowGroupsPerPlain = TreesPerPlain / 256;
-        // Plaines gardées semées (32 octets par place : 256 Ko par plaine) : toutes celles en vue (jusqu'à 5 ou 6 km
-        // avec les imposteurs), plus celles semées d'avance.
+        // Plaines triées par image au plus : celles en vue (jusqu'à 5 ou 6 km avec les imposteurs).
         static constexpr std::uint32_t MaxVisiblePlains = 512;
-        static constexpr std::uint32_t MaxAheadPlains = 64;
-        static constexpr std::uint32_t MaxPlains = MaxVisiblePlains + MaxAheadPlains;
+        // Plaines gardées semées (32 octets par place : 256 Ko par plaine, 416 Mo en tout) : tout le disque autour de la
+        // caméra, en vue ou non, jusqu'à la portée Ultra de 4,5 km avec des plaines de 230 m (planète de 600 km de
+        // rayon : environ 1 300), plus le trajet en vol. Au-delà, les plus lointaines ne sont semées qu'en vue.
+        static constexpr std::uint32_t MaxPlains = 1664;
         // Semées par image au plus : chacune coûte environ autant de relief que 8 tuiles de sol.
         static constexpr std::uint32_t MaxSownPerFrame = 4;
         // Temps (s) que met une plaine semée en vue à faire apparaître tous ses arbres.

@@ -26,7 +26,9 @@ using namespace Flux;
 namespace {
     // Sol sous une caméra qui tourne sur place (PlanetRenderer) : un enfant pas encore calculé qui entre dans le champ
     // ne remplace que son quart de la parente, pas toute la parente. Elle revenait pour une image jusque sous la caméra :
-    // le sol clignotait, plus grossier, penché et sans arbres, à chaque mouvement de caméra au début du jeu.
+    // le sol clignotait, plus grossier, penché et sans arbres, à chaque mouvement de caméra au début du jeu. Le sol
+    // proche hors du champ est calculé en avance (GroundAroundRange) : après un quart de tour, celui à 150 m dans la
+    // nouvelle direction est déjà aussi fin qu'une fois tout calculé.
     bool CheckTurningCamera(RHI::Device& device) {
         auto created = Planetology::PlanetRenderer::Create(device);
         if (!created) {
@@ -56,39 +58,47 @@ namespace {
             renderer.EndFrame(0);
             return device.Submit([&](RHI::CommandList& commands) { renderer.Compute(commands, 0); });
         };
-        // Tuile dessinée sous la caméra (entière ou quart), et la parente d'un quart dessiné qui la couvre.
-        const auto under = [&up](const std::vector<Planetology::PlanetRenderer::Tile>& tiles) {
+        // Niveau le plus fin dessiné au point de direction `point` (entière ou quart).
+        const auto drawnLevel = [](const std::vector<Planetology::PlanetRenderer::Tile>& tiles, const Math::Vector3d& point) {
             int level = -1;
-            bool quarterAbove = false;
             for (const Planetology::PlanetRenderer::Tile& tile : tiles) {
-                if (Planetology::FindTile(up, tile.key.level) == tile.key) {
+                if (Planetology::FindTile(point, tile.key.level) == tile.key) {
                     level = std::max(level, static_cast<int>(tile.key.level));
                 }
-                const Planetology::TileKey parent{tile.key.face, static_cast<std::uint8_t>(tile.key.level - 1u), tile.key.x / 2u, tile.key.y / 2u};
-                if (tile.indexCount == Planetology::TileQuarterIndices && Planetology::FindTile(up, parent.level) == parent) {
-                    quarterAbove = true;
+            }
+            return level;
+        };
+        std::vector<Planetology::PlanetRenderer::Tile> tiles;
+        const auto settle = [&](const Math::Vector3d& forward) {
+            for (int n = 0; n < 300; ++n) {
+                if (!frame(forward, tiles)) {
+                    return false;
+                }
+                if (n > 2 && renderer.GetPendingTileCount() == 0) {
+                    break;
                 }
             }
-            return std::pair{level, quarterAbove};
+            return renderer.GetPendingTileCount() == 0;
         };
 
-        std::vector<Planetology::PlanetRenderer::Tile> tiles;
         const Math::Vector3d east{1.0, 0.0, 0.0};
-        for (int n = 0; n < 300; ++n) {
-            CHECK(frame(east, tiles));
-            if (n > 2 && renderer.GetPendingTileCount() == 0) {
-                break;
-            }
-        }
-        CHECK(renderer.GetPendingTileCount() == 0);
-        const int settled = under(tiles).first;
+        const Math::Vector3d north{0.0, 0.0, 1.0};
+        const Math::Vector3d nearby = Math::Normalize(up * ground + north * 150.0);
+        CHECK(settle(east));
+        const int settled = drawnLevel(tiles, up);
         CHECK(settled >= 10);
-        // Un quart de tour : le sol au loin n'est pas encore calculé, celui sous la caméra l'est.
-        CHECK(frame({0.0, 0.0, 1.0}, tiles));
-        const auto [turned, quarterAbove] = under(tiles);
-        CHECK(quarterAbove); // une parente de la tuile sous la caméra attend un enfant : le cas qui clignotait
+        // Un quart de tour : le sol sous la caméra et celui proche dans la nouvelle direction étaient déjà calculés.
+        CHECK(frame(north, tiles));
+        const int turned = drawnLevel(tiles, up);
+        const int turnedNear = drawnLevel(tiles, nearby);
         if (turned != settled) {
             std::printf("ÉCHEC sol sous la caméra au niveau %d après un quart de tour (%d avant)\n", turned, settled);
+            return false;
+        }
+        CHECK(settle(north));
+        const int settledNear = drawnLevel(tiles, nearby);
+        if (turnedNear != settledNear) {
+            std::printf("ÉCHEC sol à 150 m au niveau %d juste après un quart de tour (%d une fois calculé)\n", turnedNear, settledNear);
             return false;
         }
         return true;

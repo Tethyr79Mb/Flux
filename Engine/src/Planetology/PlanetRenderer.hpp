@@ -100,10 +100,10 @@ namespace Flux::Planetology {
         // Ajoute à `tiles` les tuiles de la planète à dessiner (`craters` : ses cratères, s'il en a). `position` : son
         // centre relatif à la caméra. Avec
         // `plains`, y ajoute aussi les tuiles du niveau `plainLevel` en vue à moins de `plainRange` mètres : celles
-        // visitées, et sous une tuile plus grossière dessinée, celles qu'elle couvre ; puis, marquées ahead, celles
-        // proches de la caméra ou de là où elle va, en vue ou non. Avec `castsShadow`, les tuiles hors
-        // du champ dont l'ombre peut y tomber sont ajoutées aussi (Tile::shadowOnly), sans plaines ni calcul en avance :
-        // une montagne derrière la caméra, soleil dans le dos.
+        // visitées, et sous une tuile plus grossière dessinée, celles qu'elle couvre ; puis, marquées ahead, toutes
+        // celles à moins de `plainRange` de la caméra ou de là où elle va, en vue ou non. Avec `castsShadow`, les tuiles
+        // hors du champ dont l'ombre peut y tomber sont ajoutées aussi (Tile::shadowOnly), sans plaines : une montagne
+        // derrière la caméra, soleil dans le dos ; près de la caméra, leurs tuiles fines sont calculées en avance.
         void Collect(Entity entity, const PlanetComponent& planet, const CraterComponent* craters, const ErosionComponent* erosion,
                      const Math::Vector3d& position,
                      const Math::Quaternionf& rotation, const ViewTest& inView, std::vector<Tile>& tiles,
@@ -230,9 +230,11 @@ namespace Flux::Planetology {
         bool IsCulled(const Visit& visit, const TileBounds& bounds) const;
         bool IsCulled(const Visit& visit, const Node& node) const { return IsCulled(visit, node.bounds); }
         // Dans le champ de la caméra (pas seulement pour son ombre) ; à appeler sur une tuile que IsCulled garde.
+        bool IsBehindHorizon(const Visit& visit, const TileBounds& bounds) const;
         bool InView(const Visit& visit, const TileBounds& bounds) const;
         void VisitNode(Visit& visit, TileKey key, Node& node);
-        void Prefetch(Visit& visit, TileKey key, Node& node);
+        void Prefetch(Visit& visit, TileKey key, Node& node, bool around);
+        void PrefetchAround(Visit& visit, TileKey key, Node& node);
         void AddPlains(Visit& visit, TileKey key);
         void AddPlainsAround(Visit& visit, TileKey key, Node& node, double around);
         void AddTile(Visit& visit, TileKey key, const Node& node, const TileBounds& bounds, std::uint32_t quarter);

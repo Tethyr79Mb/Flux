@@ -19,9 +19,12 @@ namespace Flux::Planetology {
         // rien ne change ; en vaisseau, des kilomètres, les tuiles sont prêtes quand il arrive. Elles ne sont dessinées
         // qu'à leur distance : le détail à l'écran ne dépend pas de la vitesse (sinon il retombe à l'arrêt).
         constexpr double LookAhead = 2.0;
-        // Plaines d'arbres semées d'avance à moins de cette distance (m) de la caméra ou de son trajet, en vue ou non : un
-        // regard qui tourne ou un vol rapide ne voit plus les arbres pousser devant lui (VegetationRenderer).
-        constexpr double AroundRange = 800.0;
+        // Nœuds en plus de MaxNodes pour ce qui est gardé tout autour de la caméra, en vue ou non : plaines d'arbres
+        // jusqu'à leur portée (plus de 1 000 en Ultra) et leurs parentes, sol fin derrière la caméra (GroundAroundRange).
+        constexpr std::size_t MaxAroundNodes = 4096;
+        // Sol calculé à la finesse de l'écran à moins de cette distance (m) de la caméra, même hors du champ, sans être
+        // dessiné (PrefetchAround).
+        constexpr double GroundAroundRange = 500.0;
         // Au-delà (m/s), la caméra a sauté (téléportation, autre scène) : pas de vitesse.
         constexpr double MaxCameraSpeed = 100000.0;
 
@@ -198,12 +201,12 @@ namespace Flux::Planetology {
             const TileKey key{face, 0, 0, 0};
             VisitNode(visit, key, GetNode(state, key));
         }
-        // Plus haut que la portée des arbres au-dessus du plus haut sommet : aucune plaine n'en aurait.
+        // Plus haut que la portée des arbres au-dessus du plus haut sommet : aucune plaine n'en aurait. Toutes celles à
+        // portée, en vue ou non : un regard qui tourne ne voit plus les arbres pousser (VegetationRenderer).
         if (plains && Math::Length(camera) - maxRadius < plainRange) {
-            const double around = std::min(AroundRange, plainRange);
             for (std::uint8_t face = 0; face < 6; ++face) {
                 const TileKey key{face, 0, 0, 0};
-                AddPlainsAround(visit, key, GetNode(state, key), around);
+                AddPlainsAround(visit, key, GetNode(state, key), plainRange);
             }
         }
     }
@@ -211,8 +214,7 @@ namespace Flux::Planetology {
     bool PlanetRenderer::IsCulled(const Visit& visit, const TileBounds& bounds) const {
         // Derrière l'horizon du sol le plus bas, pour le plus haut point de cette tuile (et non de toute la planète) :
         // près du sol, une tuile basse au loin est cachée bien avant une montagne.
-        const double top = std::min(Math::Length(bounds.center) + bounds.radius, visit.maxRadius);
-        if (IsBehindHorizon(visit.camera, bounds.center, bounds.radius, visit.minRadius, top)) {
+        if (IsBehindHorizon(visit, bounds)) {
             return true;
         }
         if (InView(visit, bounds)) {
@@ -220,6 +222,11 @@ namespace Flux::Planetology {
         }
         const Math::Vector3d relative = visit.position + visit.rotation.Rotate(bounds.center);
         return !visit.castsShadow || !(*visit.castsShadow)(Math::Vector3f(relative), static_cast<float>(bounds.radius));
+    }
+
+    bool PlanetRenderer::IsBehindHorizon(const Visit& visit, const TileBounds& bounds) const {
+        const double top = std::min(Math::Length(bounds.center) + bounds.radius, visit.maxRadius);
+        return IsBehindHorizon(visit.camera, bounds.center, bounds.radius, visit.minRadius, top);
     }
 
     bool PlanetRenderer::InView(const Visit& visit, const TileBounds& bounds) const {
@@ -256,6 +263,7 @@ namespace Flux::Planetology {
                 children[c]->lastUsed = m_frame;
                 culled[c] = IsCulled(visit, *children[c]);
                 if (culled[c]) {
+                    PrefetchAround(visit, childKey, *children[c]);
                     continue;
                 }
                 ++visible;
@@ -283,7 +291,9 @@ namespace Flux::Planetology {
                 return;
             }
         } else if (inView) {
-            Prefetch(visit, key, node);
+            Prefetch(visit, key, node, false);
+        } else {
+            Prefetch(visit, key, node, true);
         }
         if (node.tile != NoTile) {
             AddTile(visit, key, node, node.bounds, 4);
@@ -291,18 +301,23 @@ namespace Flux::Planetology {
     }
 
     // Tuile dessinée entière : ses descendants que demande le trajet de la caméra (LookAhead) sont calculés en avance,
-    // sans être dessinés.
-    void PlanetRenderer::Prefetch(Visit& visit, TileKey key, Node& node) {
+    // sans être dessinés. Avec `around`, tuile hors du champ : ses descendants à moins de GroundAroundRange de la
+    // caméra, dans toutes les directions (PrefetchAround).
+    void PlanetRenderer::Prefetch(Visit& visit, TileKey key, Node& node, bool around) {
         const Terrain& terrain = *visit.state.terrain;
-        if (key.level >= terrain.GetMaxLevel()
-            || DistanceToPath(visit.camera, visit.ahead, node.bounds.center) - node.bounds.radius
-                   >= GetSplitDistance(terrain, key.level, m_splitFactor)) {
+        const double distance = DistanceToPath(visit.camera, visit.ahead, node.bounds.center) - node.bounds.radius;
+        if (key.level >= terrain.GetMaxLevel() || distance >= GetSplitDistance(terrain, key.level, m_splitFactor)
+            || (around && distance >= GroundAroundRange)) {
             return;
         }
         for (std::uint32_t c = 0; c < 4; ++c) {
             const TileKey childKey = key.Child(c);
             Node& child = GetNode(visit.state, childKey, &node);
             child.lastUsed = m_frame;
+            if (around) {
+                PrefetchAround(visit, childKey, child);
+                continue;
+            }
             if (IsCulled(visit, child) || (visit.castsShadow && !InView(visit, child.bounds))) {
                 continue;
             }
@@ -310,8 +325,25 @@ namespace Flux::Planetology {
                 const double childDistance = DistanceToPath(visit.camera, visit.ahead, child.bounds.center) - child.bounds.radius;
                 visit.state.requests.push_back({childKey, std::max(childDistance, 0.0), true});
             } else {
-                Prefetch(visit, childKey, child);
+                Prefetch(visit, childKey, child, false);
             }
+        }
+    }
+
+    // Tuile hors du champ (ou seulement pour son ombre) à moins de GroundAroundRange de la caméra : calculée, puis ses
+    // descendantes jusqu'à la finesse qu'elle aurait en vue, sans être dessinées. En tournant, le sol et l'herbe proches
+    // sont déjà fins (sinon, à la finesse de la carte d'ombre, ils s'affinaient sous les yeux). Ces tuiles passent après
+    // celles du champ à moins de GroundAroundRange.
+    void PlanetRenderer::PrefetchAround(Visit& visit, TileKey key, Node& node) {
+        node.lastUsed = m_frame;
+        const double distance = DistanceToPath(visit.camera, visit.ahead, node.bounds.center) - node.bounds.radius;
+        if (distance >= GroundAroundRange || IsBehindHorizon(visit, node.bounds)) {
+            return;
+        }
+        if (node.tile == NoTile) {
+            visit.state.requests.push_back({key, std::max(distance, 0.0) + GroundAroundRange, true});
+        } else {
+            Prefetch(visit, key, node, true);
         }
     }
 
@@ -524,7 +556,7 @@ namespace Flux::Planetology {
         }
         // Trop de nœuds : les moins récemment visités (jamais ceux de cette image, ni les racines) sont oubliés.
         const double normalFactor = GetSplitFactor(GroundDetail::Low);
-        const auto maxNodes = static_cast<std::size_t>(static_cast<double>(MaxNodes) * (m_splitFactor * m_splitFactor) / (normalFactor * normalFactor));
+        const auto maxNodes = static_cast<std::size_t>(static_cast<double>(MaxNodes) * (m_splitFactor * m_splitFactor) / (normalFactor * normalFactor)) + MaxAroundNodes;
         for (auto& [entity, state] : m_planets) {
             if (state.nodes.size() <= maxNodes) {
                 continue;
