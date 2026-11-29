@@ -99,9 +99,11 @@ float ForestMask(float noise, float cover, float2 blur = float2(0.0))
 // couverte de forêts d'un biome.
 static const float ReliefHumidity = 0.25;
 static const float ReliefForest = 0.3;
+// Forêt ajoutée sur les berges des rivières (RiverForest dans Planetology/ReliefWetness.hpp), en plus de leur humidité.
+static const float RiverForest = 0.3;
 
 // Les sommets des tuiles portent dans uv.x les zones du relief (Terrain::Zones : collines, montagnes, 0 à 1) sur
-// 10 bits chacune, en un entier exact dans un float, et dans uv.y l'humidité du relief.
+// 10 bits chacune, en un entier exact dans un float, et dans uv.y le sol (PackGround).
 float PackZones(float2 zones)
 {
     const float2 q = round(saturate(zones) * 1023.0);
@@ -112,6 +114,24 @@ float2 UnpackZones(float packed)
 {
     const float hills = floor(packed * (1.0 / 1024.0));
     return float2(hills, packed - hills * 1024.0) * (1.0 / 1023.0);
+}
+
+// uv.y : humidité du relief (-1 à 1), part du lit et des berges des rivières (0 à 1), sur 8 bits chacune, en un entier
+// exact dans un float (moins de 2^24).
+float PackGround(float wet, float bed, float bank)
+{
+    const float3 q = round(saturate(float3(wet * 0.5 + 0.5, bed, bank)) * 255.0);
+    return (q.x * 256.0 + q.y) * 256.0 + q.z;
+}
+
+// x : humidité du sol (celle du relief, montée à 1 sur les berges) ; y : lit ; z : berges.
+float3 UnpackGround(float packed)
+{
+    const float high = floor(packed * (1.0 / 65536.0));
+    const float rest = packed - high * 65536.0;
+    const float middle = floor(rest * (1.0 / 256.0));
+    const float bank = (rest - middle * 256.0) * (1.0 / 255.0);
+    return float3(lerp(high * (2.0 / 255.0) - 1.0, 1.0, bank), middle * (1.0 / 255.0), bank);
 }
 
 // --- Roche-mère (géologie, étape 2) ---

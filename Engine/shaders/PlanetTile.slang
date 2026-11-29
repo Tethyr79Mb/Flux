@@ -25,6 +25,7 @@ static const uint VertexCount = TileSide * TileSide + 4 * TileSide; // TileVerte
 static const uint MeshletQuads = 8;                                 // TileMeshletQuads
 static const uint MeshletSide = TileQuads / MeshletQuads;
 static const uint MeshletCount = MeshletSide * MeshletSide;
+static const uint RiverWords = (Columns * Columns + 1) / 2 + 3; // TileGpuInputs::RiverWords
 
 // Doit correspondre à Planetology::TileGpuInputs.
 struct TileInputs
@@ -35,7 +36,7 @@ struct TileInputs
     float4 axisT;  // xyz : axe t ; w : profondeur des jupes
     uint4 options; // x : octaves ; y : octaves de la parente ; z : niveau ; w : décalages des octaves (OctaveShift)
     uint4 wetness; // humidité du relief : x : octaves ; y : mailles de la grille par côté (0 : aucune) ; z : fondu (float) ;
-                   // w : 1 si carve porte le creusement de l'érosion
+                   // w : bit 0 si carve porte le creusement de l'érosion, bit 1 si river porte des rivières
     // Réglages de la forme (Terrain::ShapeConstants) : (chainStart, chainEnd, hillStart, hillEnd), (detailPlains,
     // detailHills, detailMountains, hillWeight), (gullyAmplitude, erosion, warpLarge, warpSmall), (peakChance,
     // craterChance, craterGain, tailles de cratères), (craterDepth, craterRim, craterWear, craterComplex).
@@ -47,6 +48,9 @@ struct TileInputs
     // Creusement de la carte d'érosion (m) aux points des colonnes (ci, cj) de la grille, calculé par le CPU comme
     // Terrain::GetHeight ; trois de plus pour l'alignement.
     float carve[Columns * Columns + 3];
+    // Lits des rivières aux mêmes points, deux par entier (le premier dans les 16 bits bas) : berges sur 8 bits, lit sur
+    // 7, bit 15 là où le lit creuse (carve le compte déjà). Planetology::GetTileRivers.
+    uint river[RiverWords];
 };
 
 struct Constants
@@ -645,14 +649,46 @@ float3 Delta(uint ci, uint cj)
 // Creusement de l'érosion au point des colonnes (ci, cj), comme Delta ; à ajouter à Height.
 float Carve(uint ci, uint cj)
 {
-    return tile.wetness.w != 0 ? tile.carve[cj * Columns + ci] : 0.0;
+    return (tile.wetness.w & 1u) != 0 ? tile.carve[cj * Columns + ci] : 0.0;
+}
+
+// Rivière au point des colonnes (ci, cj) : x : part du lit ; y : des berges ; z : 1 là où le lit creuse.
+float3 RiverAt(uint ci, uint cj)
+{
+    if ((tile.wetness.w & 2u) == 0) {
+        return float3(0.0);
+    }
+    const uint p = cj * Columns + ci;
+    const uint bits = (tile.river[p / 2] >> ((p & 1u) * 16u)) & 0xFFFFu;
+    return float3(float((bits >> 8) & 127u) * (1.0 / 127.0), float(bits & 255u) * (1.0 / 255.0), float(bits >> 15));
+}
+
+// La même entre les points (u, v comme CarveAt) : lit et berges en bilinéaire ; z : 1 si le lit creuse l'un des
+// quatre points autour (pas d'arbre : le creusement entre les points n'est pas interpolé pour eux).
+float3 RiverAtSite(float u, float v)
+{
+    if ((tile.wetness.w & 2u) == 0) {
+        return float3(0.0);
+    }
+    const float x = clamp(u + 2.0, 0.0, float(Columns - 1));
+    const float y = clamp(v + 2.0, 0.0, float(Columns - 1));
+    const uint ci = min(uint(x), Columns - 2);
+    const uint cj = min(uint(y), Columns - 2);
+    const float fu = x - float(ci);
+    const float fv = y - float(cj);
+    const float3 a = RiverAt(ci, cj);
+    const float3 b = RiverAt(ci + 1, cj);
+    const float3 c = RiverAt(ci, cj + 1);
+    const float3 d = RiverAt(ci + 1, cj + 1);
+    const float2 mixed = lerp(lerp(a.xy, b.xy, fu), lerp(c.xy, d.xy, fu), fv);
+    return float3(mixed, max(max(a.z, b.z), max(c.z, d.z)));
 }
 
 // Le même entre les points (u, v : position dans la grille, comme TreeDelta) : bilinéaire entre les sommets, à moins
 // d'un centimètre du creusement exact sur les tuiles fines où poussent les arbres (la carte a des mailles de ~1 km).
 float CarveAt(float u, float v)
 {
-    if (tile.wetness.w == 0) {
+    if ((tile.wetness.w & 1u) == 0) {
         return 0.0;
     }
     const float x = clamp(u + 2.0, 0.0, float(Columns - 1));
@@ -789,9 +825,9 @@ TileVertex BuildVertex(uint i, uint j)
     return vertex;
 }
 
-// zones : Terrain::Zones, et wet : l'humidité du relief, dans les coordonnées de texture (PackZones, lues par
-// vertexPlanet pour les biomes et le climat).
-void Write(uint index, float3 position, float3 normal, float3 morphOffset, float3 morphNormal, float2 zones, float wet)
+// zones : Terrain::Zones ; wet : l'humidité du relief ; river : la rivière (RiverAt : lit, berges). Rangés dans les
+// coordonnées de texture (PackZones, PackGround), lues par vertexPlanet pour les biomes, le climat et le sol.
+void Write(uint index, float3 position, float3 normal, float3 morphOffset, float3 morphNormal, float2 zones, float wet, float3 river)
 {
     index += constants.firstVertex;
     const uint v = index * 8;
@@ -802,7 +838,7 @@ void Write(uint index, float3 position, float3 normal, float3 morphOffset, float
     vertices[v + 4] = normal.y;
     vertices[v + 5] = normal.z;
     vertices[v + 6] = PackZones(zones);
-    vertices[v + 7] = wet;
+    vertices[v + 7] = PackGround(wet, river.x, river.y);
     const uint m = index * 6;
     morph[m + 0] = morphOffset.x;
     morph[m + 1] = morphOffset.y;
@@ -896,7 +932,7 @@ void computeMain(uint thread : SV_GroupIndex)
     for (uint v = thread; v < TileSide * TileSide; v += GroupSize) {
         const TileVertex vertex = BuildVertex(v % TileSide, v / TileSide);
         Write(v, vertex.position, vertex.normal, vertex.morphOffset, vertex.morphNormal, WideZones(v % TileSide, v / TileSide),
-              SampleWetness(float(v % TileSide), float(v / TileSide)));
+              SampleWetness(float(v % TileSide), float(v / TileSide)), RiverAt(v % TileSide + 2, v / TileSide + 2));
         const float3 target = vertex.position + vertex.morphOffset;
         AddToMeshlets(v % TileSide, v / TileSide, vertex.position);
         AddToMeshlets(v % TileSide, v / TileSide, target);
@@ -917,7 +953,7 @@ void computeMain(uint thread : SV_GroupIndex)
         const float3 direction = tile.center.xyz + Delta(at.x + 2, at.y + 2);
         const float3 position = vertex.position - direction * tile.axisT.w;
         Write(TileSide * TileSide + k, position, vertex.normal, vertex.morphOffset, vertex.morphNormal, WideZones(at.x, at.y),
-              SampleWetness(float(at.x), float(at.y)));
+              SampleWetness(float(at.x), float(at.y)), RiverAt(at.x + 2, at.y + 2));
         radius = max(radius, length(position + vertex.morphOffset));
         AddToMeshlets(at.x, at.y, position);
         AddToMeshlets(at.x, at.y, position + vertex.morphOffset);
@@ -1129,6 +1165,7 @@ struct SowSite
     float u, v;
     float3 delta, flat;
     float noise, wet, moreForest;
+    bool inBed; // dans le lit d'une rivière : pas d'arbre
     float3 position, local;
     float weights[MaxBiomes];
 };
@@ -1142,9 +1179,12 @@ SowSite PrepareSite(float u, float v, float radius)
     // Forêts : taches de 150 m à 1 km, au niveau zéro (le relief ne les déplace pas).
     site.flat = (tile.center.xyz + site.delta) * radius;
     site.noise = ForestNoise(site.flat);
-    // Humidité du relief : plus de forêts au fond des vallons, moins sur les crêtes.
-    site.wet = SampleWetness(u, v);
-    site.moreForest = ReliefForest * site.wet;
+    // Humidité du relief : plus de forêts au fond des vallons, moins sur les crêtes ; humide et boisé sur les berges
+    // des rivières (comme UnpackGround et PlanetVertex).
+    const float3 river = RiverAtSite(u, v);
+    site.wet = lerp(SampleWetness(u, v), 1.0, river.y);
+    site.moreForest = ReliefForest * site.wet + RiverForest * river.y;
+    site.inBed = river.z > 0.0;
     site.position = float3(0.0);
     site.local = float3(0.0);
     for (uint b = 0; b < MaxBiomes; ++b) {
@@ -1238,6 +1278,9 @@ bool SowPlace(TreeJob job, uint c, out float4 first, out float4 second)
         const float keep = TreeRandom(state);
         // Le tri se fait avant le relief, cher, sur la forêt la plus dense des biomes ; quelques arbres isolés ailleurs.
         SowSite site = PrepareSite(u, v, radius);
+        if (site.inBed) {
+            continue;
+        }
         float densest = 0.0;
         for (uint b = 0; b < biomeCount; ++b) {
             densest = max(densest, sowVegetation[0].biomes[b].humidity.z * max(ForestMask(site.noise, sowVegetation[0].biomes[b].zones.w + site.moreForest), 0.03));
@@ -1300,6 +1343,9 @@ bool SowUnderstory(TreeJob job, uint c, out float4 first, out float4 second)
     const float v = (float(gj) + 0.5 + (TreeRandom(state) - 0.5) * UnderstoryJitter) * step;
     const float keep = TreeRandom(state);
     SowSite site = PrepareSite(u, v, radius);
+    if (site.inBed) {
+        return false;
+    }
     float densest = 0.0;
     for (uint b = 0; b < biomeCount; ++b) {
         densest = max(densest, sowVegetation[0].biomes[b].soil.z * max(ForestMask(site.noise, sowVegetation[0].biomes[b].zones.w + site.moreForest), UnderstoryOpen));

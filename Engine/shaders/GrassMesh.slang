@@ -96,7 +96,8 @@ void taskGrass(uint thread : SV_GroupIndex, uint3 group : SV_GroupID)
                            : origin + uint2(corner & 1u, corner >> 1) * GrassPatchQuads;
             const uint index = at.y * GrassTileSide + at.x;
             share = max(share, GrassShareAt(drawIndex, ReadGrassPosition(drawIndex, firstVertex, index),
-                                            normalize(ReadGrassNormal(drawIndex, firstVertex, index)), climate));
+                                            normalize(ReadGrassNormal(drawIndex, firstVertex, index)), climate,
+                                            GrassRiverBed(firstVertex, index)));
         }
         kept = share > 0.02;
     }

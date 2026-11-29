@@ -608,6 +608,8 @@ struct PlanetVertexOutput
     // cimes. Par sommet : ses taches font des centaines de mètres.
     float forest : FOREST;
     float3 forestColor : FOREST_COLOR;
+    // Lit d'une rivière (0 à 1, Terrain::GetRiver) : sable et gravier, sans herbe ni forêt.
+    float riverBed : RIVER_BED;
     // L'air et l'ombre des nuages : dans la passe d'éclairage (Lighting.slang), une fois par pixel visible.
 };
 
@@ -770,8 +772,11 @@ PlanetVertexOutput PlanetVertex(uint draw, PlanetVertexInput input)
     output.groundPosition = draws[draw].ground.xyz + position;
     const uint planetIndex = asuint(draws[draw].rim.w);
     const PlanetData planet = frame[0].planets[planetIndex];
-    // Humidité du relief dans uv.y (PlanetTile.slang, Write) : les vallons plus humides, les crêtes plus sèches.
-    const float wet = input.uv.y;
+    // Sol dans uv.y (PlanetTile.slang, Write ; UnpackGround) : les vallons plus humides, les crêtes plus sèches, les
+    // berges des rivières humides et boisées, leur lit sans végétation.
+    const float3 ground = UnpackGround(input.uv.y);
+    const float wet = ground.x;
+    output.riverBed = ground.y;
     output.climate = PlanetClimate(planet, output.planetPosition) + float2(0.0, ReliefHumidity * wet);
     const float2 zones = UnpackZones(input.uv.x);
     const float3 lithology = Lithology(normalize(output.planetPosition) * planet.shape.x, zones.y);
@@ -797,7 +802,8 @@ PlanetVertexOutput PlanetVertex(uint draw, PlanetVertexInput input)
             const Biome biome = frame[0].planets[planetIndex].biomes[b];
             const float weight = BiomeFit(biome, zoneShares, altitude, output.climate, output.geology) * remaining;
             remaining -= weight;
-            const float amount = weight * ForestMask(noise, biome.zones.w + ReliefForest * wet, blur) * saturate(biome.humidity.z * 1.5);
+            const float amount = weight * ForestMask(noise, biome.zones.w + ReliefForest * wet + RiverForest * ground.z, blur)
+                               * saturate(biome.humidity.z * 1.5) * (1.0 - ground.y);
             forest += amount;
             color += biome.color.rgb * amount;
         }
@@ -1989,7 +1995,8 @@ void CoverGround(inout float weights[GroundLayers], uint layer, float amount)
 }
 
 // Ce qui couvre le sol en un point (local : repère de la planète ; flatness : cosinus de la pente ; climate : celui
-// des grandes échelles, PlanetClimate, et z : la profondeur de la terre, SoilDepth) : la part de chaque matière avant leur mélange (CoverGround). Partagé par le sol
+// des grandes échelles, PlanetClimate, et z : la profondeur de la terre, SoilDepth ; riverBed : lit d'une rivière,
+// UnpackGround) : la part de chaque matière avant leur mélange (CoverGround). Partagé par le sol
 // (PlanetColor) et l'herbe (shaders/Grass.slang), qui pousse là où le sol montre de l'herbe.
 struct GroundCover
 {
@@ -2005,7 +2012,7 @@ struct GroundCover
     float snow;
 };
 
-GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, float altitude, float3 climate, float distance)
+GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, float altitude, float3 climate, float riverBed, float distance)
 {
     GroundCover cover;
     // Taches de 20 à 400 m (déplacent les limites des zones), grain de 30 cm à 3 m.
@@ -2046,6 +2053,12 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
     const float bankStart = rockStart + lerp(0.05, 0.14, soil);
     cover.foot = smoothstep(bankStart, bankStart - 0.04, slope) * (1.0 - cover.beach) * 0.9;
     cover.horizon = saturate((bankStart - slope) / max(bankStart - rockStart, 0.01));
+    // Lit des rivières : du sable, des bancs de gravier par taches de 5 à 15 m (la terre caillouteuse des talus, dessus).
+    // La roche des pentes raides reste.
+    const float gravel = riverBed * smoothstep(0.45, 0.6, PlanetNoise(local * (1.0 / 9.0) + 17.0) + macro * 0.3) * saturate(2.0 - distance / 3000.0);
+    cover.beach = max(cover.beach, riverBed * (1.0 - cover.rock));
+    cover.foot = max(cover.foot, gravel * (1.0 - cover.rock));
+    cover.horizon = lerp(cover.horizon, 1.0, gravel);
     const float frozen = smoothstep(-2.0, -8.0, cover.temperature);
     cover.snow = max(smoothstep(planet.shape.z - 0.0375 * relief, planet.shape.z + 0.0375 * relief, altitude + macro * 0.19 * relief), frozen)
                * smoothstep(0.5, 0.65, flatness);
@@ -2162,7 +2175,7 @@ GBufferOutput fragmentPlanetGeometry(PlanetVertexOutput input)
 {
     const float unused = dot(input.base.worldPosition + input.planetPosition + input.groundPosition, float3(1.0))
                        + input.climate.x + input.climate.y + input.strata + input.forest + dot(input.forestColor, float3(1.0))
-                       + float(input.base.draw);
+                       + input.riverBed + float(input.base.draw);
     return GBufferUnlit(float3(0.25 + 0.25 * saturate(normalize(input.base.normal).y)) + unused * 1.0e-30);
 }
 
@@ -2190,7 +2203,7 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
     const float flatness = dot(localNormal, up);
 
     const float distance = length(v.worldPosition);
-    const GroundCover cover = GetGroundCover(planet, local, flatness, altitude, float3(input.climate, input.geology.w), distance);
+    const GroundCover cover = GetGroundCover(planet, local, flatness, altitude, float3(input.climate, input.geology.w), input.riverBed, distance);
     const float macro = cover.macro;
     const float rock = cover.rock;
     const float beach = cover.beach;
