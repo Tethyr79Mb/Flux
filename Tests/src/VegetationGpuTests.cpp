@@ -77,7 +77,10 @@ namespace {
     // Sème les plaines `keys` (caméra au centre de la planète) et relit leurs arbres.
     bool Sow(RHI::Device& device, const Planetology::Terrain& terrain, const PlanetComponent& planet, const VegetationSet& biomes,
              std::span<const Planetology::TileKey> keys, std::vector<std::vector<VegetationRenderer::Tree>>& trees) {
+        // Durées affichées : ce groupe prend de 3 à 45 min sur le GPU logiciel de la CI, selon la machine.
+        const auto start = std::chrono::steady_clock::now();
         auto renderer = VegetationRenderer::Create(device, RHI::MemoryType::Readback);
+        const auto created = std::chrono::steady_clock::now();
         if (!renderer) {
             std::printf("ÉCHEC %s\n", renderer.error().c_str());
             return false;
@@ -93,6 +96,9 @@ namespace {
             (*renderer)->Sow(commands, 0);
             (*renderer)->Cull(commands, 0);
         }));
+        const auto sown = std::chrono::steady_clock::now();
+        std::printf("       semis de %zu plaine(s) : création %.1f s, GPU %.1f s\n", keys.size(),
+                    std::chrono::duration<double>(created - start).count(), std::chrono::duration<double>(sown - created).count());
         trees.assign(keys.size(), {});
         for (std::size_t k = 0; k < keys.size(); ++k) {
             CHECK((*renderer)->ReadTrees(keys[k], trees[k]));
@@ -107,6 +113,7 @@ namespace {
     bool SameAsCpu(const Planetology::Terrain& terrain, const PlanetComponent& planet, const VegetationSet& biomes,
                    std::span<const Planetology::TileKey> keys, const std::vector<std::vector<VegetationRenderer::Tree>>& gpu,
                    const char* name) {
+        const auto start = std::chrono::steady_clock::now();
         const Planetology::SowSettings settings = Planetology::GetSowSettings(terrain, planet);
         std::vector<Planetology::SownTree> cpu;
         std::size_t total = 0;
@@ -140,7 +147,8 @@ namespace {
             total += std::max(cpu.size(), sorted.size());
             missing += cpu.size() + sorted.size() - 2 * matched;
         }
-        std::printf("  %s : %zu arbres, %zu d'un seul côté (CPU ou GPU) ou différents\n", name, total, missing);
+        std::printf("  %s : %zu arbres, %zu d'un seul côté (CPU ou GPU) ou différents (CPU %.1f s)\n", name, total, missing,
+                    std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
         if (static_cast<double>(missing) > 0.005 * static_cast<double>(total) + 2.0) {
             std::printf("ÉCHEC %s : trop d'arbres différents entre le CPU et le GPU\n", name);
             return false;
