@@ -200,9 +200,13 @@ float CloudDensity(CloudRayContext c, float3 fromCenter, float lod, float octave
     const float3 q = local * (radius * c.scale * CloudShapeRepeat);
     const float4 shape = cloudShapeNoise.SampleLevel(q, lod);
     const float worley = shape.g * 0.625 + shape.b * 0.25 + shape.a * 0.125;
-    // Au loin, les masses sont plus petites qu'un pixel : leur moyenne au lieu des derniers mips, dont les quelques
-    // texels interpolés dessineraient des bords en escalier (vu de l'espace).
-    const float masses = lerp(saturate(CloudRemap(shape.r, worley - 1.0, 1.0, 0.0, 1.0)), CloudShapeMean, saturate(lod - 2.5));
+    // Au loin, les masses deviennent plus petites qu'un pixel : leur moyenne au lieu des derniers mips, dont les
+    // quelques texels interpolés dessineraient des taches carrées. Gardées jusqu'à 2 ou 3 pixels par masse : vues
+    // d'orbite, ce sont elles (des tours de 2 à 3 km) qui donnent du relief aux formations, sommets éclairés et creux
+    // à l'ombre ; plus tôt, il ne restait que des taches plates (le point de la marche qui change à chaque image et
+    // l'historique en lissent les bords).
+    const float masses = lerp(saturate(CloudRemap(shape.r, worley - 1.0, 1.0, 0.0, 1.0)), CloudShapeMean,
+                              saturate((lod - 3.5) / 1.5));
     float density = masses * profile;
     // Peu de couverture : seuls les sommets du bruit dépassent, en petits nuages épars ; beaucoup : tout se rejoint.
     density = saturate(CloudRemap(density, 1.0 - weather, 1.0, 0.0, 1.0)) * weather;
@@ -289,8 +293,12 @@ CloudMarchOutput fragmentCloudMarch(CloudVertexOutput input)
     const int steps = CloudSteps();
     const float fine = 1.0 / float(steps);
     const int lightSteps = CloudLightSteps();
-    // Premier pas vers le soleil : les suivants grandissent de 1,8 fois et l'ensemble couvre CloudLightReach couches.
-    const float firstLightStep = c.thickness * CloudLightReach * 0.8 / (pow(1.8, float(lightSteps)) - 1.0);
+    // Premier pas vers le soleil : les suivants grandissent de 1,8 fois et l'ensemble couvre CloudLightReach couches,
+    // davantage soleil bas (jusqu'à 5 fois au terminateur) : le rayon vers lui y longe la couche, et une tour y jette
+    // son ombre loin sur les nuages voisins, au lieu de s'arrêter dans son propre nuage.
+    const float sunHeight = dot(normalize(direction * (0.5 * (start + end)) - c.planet.clouds.xyz), f.toSun.xyz);
+    const float lightReach = CloudLightReach / clamp(sunHeight, 0.2, 1.0);
+    const float firstLightStep = c.thickness * lightReach * 0.8 / (pow(1.8, float(lightSteps)) - 1.0);
     const float span = end - start;
     const float k = lerp(1.0, 2.0, saturate(1.0 - start / c.thickness));
     const float shift = float(f.lightCount.w % 1024u) * 0.61803398875;
@@ -334,7 +342,8 @@ CloudMarchOutput fragmentCloudMarch(CloudVertexOutput input)
         float along = 0.0;
         for (int l = 0; l < lightSteps; ++l) {
             along += lightStep * 0.5;
-            depthToSun += CloudDensity(c, fromCenter + toSun * along, lod + 1.0, 1.0, false) * lightStep;
+            // Un demi-mip plus flou que la vue (pas un entier) : assez net pour que chaque tour s'ombre elle-même.
+            depthToSun += CloudDensity(c, fromCenter + toSun * along, lod + 0.5, 1.0, false) * lightStep;
             along += lightStep * 0.5;
             lightStep *= 1.8;
         }

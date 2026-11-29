@@ -600,8 +600,9 @@ du sol, de l'océan, des nuages et des arbres (`MeshRenderer` et `shaders/Mesh.s
      météo (`CloudWeather`, la couverture de toujours) x profil en hauteur (base plate, sommet plus haut pour un
      cumulus que pour un stratus) x forme lue dans le bruit 3D (`Planetology/CloudNoise`, `shaders/CloudNoise.slang` :
      forme 128³ Perlin-Worley et trois Worley, détail 32³ trois Worley, calculés une fois par le GPU avec leurs mips),
-     bords rongés par le détail. Le mip suit la taille d'un pixel ; au loin, la forme devient sa moyenne et le détail
-     s'efface (sinon des bords en escalier vus de l'espace). Lumière : pas vers le soleil (ombre interne), trois
+     bords rongés par le détail. Le mip suit la taille d'un pixel ; au loin, la forme devient sa moyenne (quand une masse
+     ne fait plus que 1 ou 2 pixels) et le détail s'efface. Pas vers le soleil un demi-mip plus flous que la vue, sur
+     une portée qui s'allonge soleil bas (5 fois au terminateur). Lumière : pas vers le soleil (ombre interne), trois
      ordres de diffusion multiple (Wrenninge), phase à deux lobes, « powder », intégration de Hillaire par pas.
      Sorties : lumière prémultipliée + opacité, et les distances (premier nuage, nuage moyen, fin du rayon).
   2. « historique des nuages » : l'image d'avant reprojetée à la distance du nuage moyen, ramenée dans la boîte
