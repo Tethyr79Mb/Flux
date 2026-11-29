@@ -70,5 +70,19 @@ namespace Flux {
                    {.speed = 0.01, .min = 0.0, .max = 10.0, .decimals = 2})
             .Field("refresh", "Recapture toutes les (s, 0 : aux changements)", &ReflectionProbeComponent::refresh,
                    {.speed = 0.05, .min = 0.0, .max = 3600.0, .decimals = 1});
+        registry.Register<DecalComponent>("decal", "Décalcomanie")
+            .Asset("image", "Image (couleur, alpha)", &DecalComponent::image, AssetType::Image)
+            .Asset("normalImage", "Normales (relief)", &DecalComponent::normalImage, AssetType::Image)
+            .Field("size", "Taille de la boîte (m)", &DecalComponent::size, {.speed = 0.01, .min = 0.001, .max = 1.0e3})
+            .Field("tint", "Teinte", &DecalComponent::tint, {.alpha = false})
+            .Field("opacity", "Opacité de la couleur", &DecalComponent::opacity,
+                   {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})
+            .Field("normalStrength", "Force du relief", &DecalComponent::normalStrength,
+                   {.speed = 0.01, .min = 0.0, .max = 4.0, .decimals = 2})
+            .Field("materialOpacity", "Opacité de la matière", &DecalComponent::materialOpacity,
+                   {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})
+            .Field("metallic", "Métal", &DecalComponent::metallic, {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})
+            .Field("roughness", "Rugosité", &DecalComponent::roughness, {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})
+            .Field("visible", "Visible", &DecalComponent::visible);
     }
 }

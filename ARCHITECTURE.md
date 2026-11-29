@@ -202,7 +202,7 @@ parallèles, prises sous verrou), `VulkanTimestamps` (heures du GPU),
 entre types du RHI et de Vulkan sont toutes dans `VulkanTypes`.
 
 Le graphe de rendu (`Renderer/RenderGraph`) est décrit une fois dans `Renderer::Impl::BuildGraph` : calculs du GPU
-(tuiles, arbres, objets cachés), tables de l'air, nébuleuse du ciel, ombres, G-buffer (modèles opaques, arbres, herbe, sol), occlusion ambiante GTAO, puis leur éclairage en compute, scène HDR (fond du ciel, océan), nuages en demi-résolution
+(tuiles, arbres, objets cachés), tables de l'air, nébuleuse du ciel, ombres, G-buffer (modèles opaques, arbres, herbe, sol), litière et décalcomanies posées dessus, occlusion ambiante GTAO, puis leur éclairage en compute, scène HDR (fond du ciel, océan), nuages en demi-résolution
 (marche, historique, composition), transparents, masque réactif (en FSR), pyramide de profondeur, anticrénelage ou FSR
 (mouvement complet puis agrandissement), bloom, image finale (scène, grille, interface). Chaque passe
 déclare ce qu'elle lit et écrit : `Compile` refuse une lecture qui précède toute écriture de l'image (sauf ce qui est
@@ -270,6 +270,11 @@ perd les noms). Le fil de lecture (`ModelLoader`) assemble les images de chaque 
 normale, rugosité, métal) ; `ModelCache` range les couches dans leur table (groupe 2, `MaterialLayerData`) et relit le
 modèle quand la liste, un `.fluxmat` ou une image change. Le shader les pose sur le matériau avant le G-buffer
 (`ApplyMaterialLayers`, `Mesh.slang`) : le G-buffer et l'éclairage ne savent rien des couches.
+
+Décalcomanies (`DecalComponent`, `DecalRenderer`, `Decal.slang`) : boîtes projetées après le G-buffer, toutes en un
+appel. Une passe copie d'abord les normales et la sorte de matière (on ne lit pas une cible qu'on écrit, et des normales
+en octaèdre ne se mélangent pas) ; la passe des boîtes mélange couleur, métal et rugosité (masque d'écriture sur ces
+deux canaux) et réécrit les normales avec le relief. Leurs images vont dans la table des images des modèles.
 
 Chaque primitive d'un modèle fixe est ensuite découpée en paquets de triangles voisins (`ModelMeshlet`, 64 sommets
 et 124 triangles au plus, meshoptimizer), première étape du rendu des modèles piloté par le GPU. Un paquet porte sa

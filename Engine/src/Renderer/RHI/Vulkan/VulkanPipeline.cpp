@@ -232,7 +232,7 @@ namespace Flux::Vk {
             }
             VkPipelineColorBlendAttachmentState& state = blendAttachments[colorCount];
             state = extra.blend ? blendAttachment : VkPipelineColorBlendAttachmentState{};
-            state.colorWriteMask = extra.write ? all : 0;
+            state.colorWriteMask = extra.write ? (all & extra.channels) : 0; // VK_COLOR_COMPONENT_R_BIT = 1 … A_BIT = 8
             colorFormats[colorCount++] = extra.format;
         }
         VkPipelineColorBlendStateCreateInfo colorBlend{};

@@ -16,6 +16,7 @@
 #include "Flux/Renderer/RHI/RHI.hpp"
 #include "Renderer/SkyRenderer.hpp"
 #include "Renderer/TemporalView.hpp"
+#include "Renderer/DecalRenderer.hpp"
 #include "Renderer/ThrusterRenderer.hpp"
 #include "Renderer/TreeImpostors.hpp"
 
@@ -75,6 +76,8 @@ namespace Flux {
         const Planetology::VegetationRenderer& GetVegetation() const { return *m_vegetation; }
         // Réacteurs de l'image préparée (ThrusterRenderer), leur lumière déjà comptée parmi celles de la scène.
         std::span<const ThrusterDraw> GetThrusters() const { return m_thrusters; }
+        // Décalcomanies de l'image préparée (DecalRenderer), celles de l'entité cachée (Prepare) comprises.
+        std::span<const DecalDraw> GetDecals() const { return m_decals; }
         // Voir Renderer::SetThrusterPreview.
         void SetThrusterPreview(bool preview) { m_thrusterPreview = preview; }
         // Voir Renderer::SetAnimations.
@@ -739,6 +742,7 @@ namespace Flux {
         std::vector<LightData> m_lightData; // les retenues, envoyées au GPU
         std::vector<PreparedInterior> m_interiors;
         std::vector<ThrusterDraw> m_thrusters;
+        std::vector<DecalDraw> m_decals;
         bool m_thrusterPreview = false;
         const AnimationLibrary* m_animations = nullptr; // celle de la simulation (Renderer::SetAnimations)
         float m_rimScale = 1.0f; // 1 / pré-exposition de l'image en cours (lumière de contour)
