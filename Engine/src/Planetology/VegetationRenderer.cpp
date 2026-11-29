@@ -364,14 +364,16 @@ namespace Flux::Planetology {
         }
         // Puis, avec ce qui reste du semis de l'image, celles d'avance, les plus proches d'abord, sans celles en vue
         // (déjà servies). Toutes marquées avant : une plaine semée d'avance ne prend pas la case d'une autre de la
-        // liste (qui serait resemée à l'image suivante).
+        // liste (qui serait resemée à l'image suivante). Pas plus que les cases que laissent celles en vue : les plus
+        // lointaines en trop rendent la leur aux plus proches.
         std::erase_if(m_ahead, [this](const PlanetRenderer::Plain& plain) {
             const auto stored = m_stored.find(plain.key.Pack());
             return stored != m_stored.end() && stored->second.lastUsed == m_frame;
         });
         std::ranges::sort(m_ahead, {}, &PlanetRenderer::Plain::distance);
-        if (m_ahead.size() > MaxAheadPlains) {
-            m_ahead.resize(MaxAheadPlains);
+        const std::size_t room = MaxPlains - std::min<std::size_t>(MaxPlains, m_cells.size());
+        if (m_ahead.size() > room) {
+            m_ahead.resize(room);
         }
         for (const PlanetRenderer::Plain& plain : m_ahead) {
             if (const auto stored = m_stored.find(plain.key.Pack()); stored != m_stored.end()) {
