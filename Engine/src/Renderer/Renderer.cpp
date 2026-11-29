@@ -9,6 +9,8 @@
 #include "Renderer/ExposureRenderer.hpp"
 #include "Renderer/AmbientOcclusionRenderer.hpp"
 #include "Renderer/LightingRenderer.hpp"
+#include "Renderer/DecalRenderer.hpp"
+#include "Renderer/LitterRenderer.hpp"
 #include "Renderer/MeshRenderer.hpp"
 #include "Renderer/OverlayRenderer.hpp"
 #include "Planetology/CloudRenderer.hpp"
@@ -118,6 +120,8 @@ namespace Flux {
         std::unique_ptr<PostRenderer> post;
         std::unique_ptr<Planetology::CloudRenderer> clouds;
         std::unique_ptr<LightingRenderer> lighting;    // modèles opaques, après la passe « G-buffer »
+        std::unique_ptr<LitterRenderer> litter;        // litière au pied des arbres, sur le G-buffer
+        std::unique_ptr<DecalRenderer> decals;         // décalcomanies, sur le G-buffer
         std::unique_ptr<RayShadowRenderer> rayShadows; // nul sans ray tracing
         std::unique_ptr<AmbientOcclusionRenderer> ambientOcclusion; // GTAO, entre le G-buffer et l'éclairage
         // FSR : créé pour la taille de la vue quand un mode FSR est choisi, libéré en Natif (sa mémoire vidéo).
@@ -201,6 +205,8 @@ namespace Flux {
             RenderGraph::ResourceId gbufferBase = 0;
             RenderGraph::ResourceId gbufferNormals = 0;
             RenderGraph::ResourceId gbufferSurface = 0;
+            RenderGraph::ResourceId decalNormals = 0; // copies lues par les décalcomanies (DecalRenderer)
+            RenderGraph::ResourceId decalKind = 0;
             // Occlusion ambiante, brute puis lissée (AmbientOcclusionRenderer::WorkFormat).
             RenderGraph::ResourceId occlusionRaw = 0;
             RenderGraph::ResourceId occlusion = 0;
@@ -246,6 +252,11 @@ namespace Flux {
                             .color = graph.GetTexture(targets.sceneColor),
                             .sun = rayShadows ? graph.GetTexture(targets.sceneSun) : nullptr,
                             .ambientOcclusion = graph.GetTexture(targets.occlusion)});
+            litter->Bind({.depth = graph.GetTexture(targets.sceneDepth), .normals = graph.GetTexture(targets.gbufferNormals),
+                          .surface = graph.GetTexture(targets.gbufferSurface)});
+            decals->Bind({.depth = graph.GetTexture(targets.sceneDepth), .base = graph.GetTexture(targets.gbufferBase),
+                          .normals = graph.GetTexture(targets.gbufferNormals),
+                          .normalsCopy = graph.GetTexture(targets.decalNormals), .kindCopy = graph.GetTexture(targets.decalKind)});
             ambientOcclusion->Bind({.depth = graph.GetTexture(targets.sceneDepth), .base = graph.GetTexture(targets.gbufferBase),
                                     .normals = graph.GetTexture(targets.gbufferNormals),
                                     .raw = graph.GetTexture(targets.occlusionRaw), .filtered = graph.GetTexture(targets.occlusion)});
@@ -498,6 +509,7 @@ namespace Flux {
             }
             clouds->SetCameraHeight(meshes->GetCloudHeight());
             thrusters->Prepare(meshes->GetThrusters(), camera, aspect, temporal.jitter, frame.preExposure);
+            decals->Prepare(meshes->GetDecals(), camera, assetsDirectory, frameIndex);
             if (workers) {
                 workers->Wait(tracersDone);
             } else {
@@ -653,6 +665,10 @@ namespace Flux {
                                                          {LightingRenderer::NormalFormat, TextureSize::Render});
             targets.gbufferSurface = graph.CreateTexture("G-buffer : matière", Lifetime::Frame,
                                                          {LightingRenderer::SurfaceFormat, TextureSize::Render});
+            targets.decalNormals = graph.CreateTexture("décalcomanies : normales copiées", Lifetime::Frame,
+                                                       {LightingRenderer::NormalFormat, TextureSize::Render});
+            targets.decalKind = graph.CreateTexture("décalcomanies : matière copiée", Lifetime::Frame,
+                                                    {DecalRenderer::KindFormat, TextureSize::Render});
             // Occlusion ambiante à la taille de rendu ; en Moyenne, seul le quart en haut à gauche sert (pas de
             // textures à refaire quand la qualité change).
             constexpr RenderGraph::TextureDesc occlusionDesc{AmbientOcclusionRenderer::WorkFormat, TextureSize::Render, true, true};
@@ -818,6 +834,62 @@ namespace Flux {
                 .Step("arbres", [this](RHI::CommandList& commands) { meshes->DrawVegetation(commands, frame.index); })
                 .Step("herbe", [this](RHI::CommandList& commands) { meshes->DrawGrass(commands, frame.index); })
                 .Step("sol", [this](RHI::CommandList& commands) { meshes->DrawGround(commands, frame.index); });
+            // Litière au pied des arbres de près (LitterRenderer) : la couleur de base du sol peinte, avant que l'occlusion
+            // et l'éclairage la lisent.
+            graph.AddPass("litière")
+                .When([this] { return sceneVisible && !meshes->GetVegetation().GetLitter().empty(); })
+                .Reads(cpu)
+                .Reads(culled)
+                .Reads(sceneDepth)
+                .Reads(gbufferNormals)
+                .Reads(gbufferSurface)
+                .Writes(gbufferBase)
+                .Begin([this](RHI::CommandList& commands) {
+                    commands.BeginRenderPass({.colorTarget = graph.GetTexture(targets.gbufferBase), .loadColor = true});
+                    commands.SetViewport({0.0f, 0.0f, static_cast<float>(frame.render.width), static_cast<float>(frame.render.height)});
+                    commands.SetScissor({0, 0, frame.render.width, frame.render.height});
+                })
+                .Step("litière", [this](RHI::CommandList& commands) {
+                    litter->Draw(commands, frame.index, meshes->GetRayShadowView().forward[3]);
+                });
+            // Décalcomanies (DecalRenderer) : normales et sorte de matière copiées, puis posées sur le G-buffer, avant que
+            // l'occlusion et l'éclairage le lisent.
+            const auto decalsActive = [this] { return sceneVisible && !decals->IsEmpty(); };
+            const auto decalNormals = targets.decalNormals;
+            const auto decalKind = targets.decalKind;
+            graph.AddPass("décalcomanies : copie")
+                .When(decalsActive)
+                .Reads(gbufferNormals)
+                .Reads(gbufferBase)
+                .Writes(decalNormals)
+                .Writes(decalKind)
+                .Begin([this](RHI::CommandList& commands) {
+                    commands.BeginRenderPass({.colorTarget = graph.GetTexture(targets.decalNormals),
+                                              .extraColorTargets = {graph.GetTexture(targets.decalKind)}});
+                    commands.SetViewport({0.0f, 0.0f, static_cast<float>(frame.render.width), static_cast<float>(frame.render.height)});
+                    commands.SetScissor({0, 0, frame.render.width, frame.render.height});
+                })
+                .Step("copie", [this](RHI::CommandList& commands) { decals->DrawCopy(commands); });
+            graph.AddPass("décalcomanies")
+                .When(decalsActive)
+                .Reads(cpu)
+                .Reads(sceneDepth)
+                .Reads(decalNormals)
+                .Reads(decalKind)
+                .Writes(gbufferBase)
+                .Writes(gbufferNormals)
+                .Writes(gbufferSurface)
+                .Begin([this](RHI::CommandList& commands) {
+                    commands.BeginRenderPass({.colorTarget = graph.GetTexture(targets.gbufferBase),
+                                              .extraColorTargets = {graph.GetTexture(targets.gbufferNormals),
+                                                                    graph.GetTexture(targets.gbufferSurface)},
+                                              .loadColor = true});
+                    commands.SetViewport({0.0f, 0.0f, static_cast<float>(frame.render.width), static_cast<float>(frame.render.height)});
+                    commands.SetScissor({0, 0, frame.render.width, frame.render.height});
+                })
+                .Step("décalcomanies", [this](RHI::CommandList& commands) {
+                    decals->Draw(commands, frame.index, meshes->GetRayShadowView().forward[3]);
+                });
             // Occlusion ambiante des pixels du G-buffer (AmbientOcclusionRenderer), lue par la passe « éclairage ».
             const auto occlusionActive = [this] { return sceneVisible && ambientOcclusion->IsActive(); };
             graph.AddPass("occlusion ambiante")
@@ -1188,6 +1260,16 @@ namespace Flux {
             return std::unexpected(lighting.error());
         }
         impl->lighting = std::move(*lighting);
+        auto litter = LitterRenderer::Create(*impl->device, *impl->meshes);
+        if (!litter) {
+            return std::unexpected(litter.error());
+        }
+        impl->litter = std::move(*litter);
+        auto decals = DecalRenderer::Create(*impl->device, *impl->meshes);
+        if (!decals) {
+            return std::unexpected(decals.error());
+        }
+        impl->decals = std::move(*decals);
         auto ambientOcclusion = AmbientOcclusionRenderer::Create(*impl->device);
         if (!ambientOcclusion) {
             return std::unexpected(ambientOcclusion.error());
@@ -1495,6 +1577,9 @@ namespace Flux {
     void Renderer::SetAssetsDirectory(const std::filesystem::path& directory) {
         if (directory != m_impl->assetsDirectory) {
             m_impl->assetsDirectory = directory;
+            if (m_impl->meshes) {
+                m_impl->meshes->GetModels().SetAssetsDirectory(directory);
+            }
         }
     }
 
@@ -1503,6 +1588,17 @@ namespace Flux {
             return model->bounds;
         }
         return std::nullopt;
+    }
+
+    std::vector<std::string> Renderer::GetMaterialNames(const std::filesystem::path& path) {
+        if (const GpuModel* model = m_impl->meshes->GetModels().Find(path)) {
+            return model->materialNames;
+        }
+        return {};
+    }
+
+    void Renderer::PreviewMaterial(const std::filesystem::path& file, std::string text) {
+        m_impl->meshes->GetModels().PreviewMaterial(file, std::move(text));
     }
 
     std::vector<std::string> Renderer::GetAnimationNames(const std::filesystem::path& path) {

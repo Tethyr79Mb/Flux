@@ -34,6 +34,7 @@ namespace Flux::Vk {
             VkFormat format = VK_FORMAT_UNDEFINED;
             bool write = false;
             bool blend = false;
+            std::uint8_t channels = 0xF; // r, g, b, a : VK_COLOR_COMPONENT_*_BIT
         };
         std::array<ExtraColor, RHI::MaxColorTargets - 1> extraColors{};
         // false : masque d'écriture vide sur la première cible aussi (profondeur seule dans une passe avec couleur).
@@ -51,6 +52,7 @@ namespace Flux::Vk {
         // Couleur ajoutée à celle de derrière (flammes) ; l'alpha de la cible ne change pas.
         bool additiveBlend = false;
         bool premultipliedBlend = false; // couleur déjà multipliée par son alpha (transparents de la scène)
+        bool decalBlend = false;         // comme alphaBlend, l'alpha de la cible gardé (décalques du G-buffer)
         // Décalage de profondeur (cartes d'ombres) ; 0 et 0 : aucun.
         float depthBiasConstant = 0.0f;
         float depthBiasSlope = 0.0f;

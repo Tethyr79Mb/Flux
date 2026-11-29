@@ -1049,6 +1049,7 @@ namespace Flux {
         m_interiors.clear();
         m_probeList.clear();
         m_thrusters.clear();
+        m_decals.clear();
         m_planetData.clear();
         m_hasClouds = false;
         m_cloudHeight = std::numeric_limits<float>::max();
@@ -1095,6 +1096,9 @@ namespace Flux {
             }
             if (const auto* thruster = scene.TryGet<ThrusterComponent>(transform.entity)) {
                 AddThruster(scene, camera, aspect, transform, *thruster);
+            }
+            if (const auto* decal = scene.TryGet<DecalComponent>(transform.entity)) {
+                m_decals.push_back({transform, decal});
             }
             if (const auto* interior = scene.TryGet<InteriorComponent>(transform.entity)) {
                 // Distance de la caméra (l'origine) à la boîte : 0 dedans.
@@ -1685,8 +1689,10 @@ namespace Flux {
                         models = {};
                     }
                 }
-                // Imposteur, tiré du modèle détaillé : capturé à sa première demande.
-                models.impostor = models.near ? m_impostors->Find(*models.near) : 0u;
+                // Imposteur, tiré du modèle détaillé : capturé à sa première demande. Une plante n'en a pas (computeCull
+                // ne la garde pas au loin).
+                models.impostor = models.near && !species.plant ? m_impostors->Find(*models.near) : 0u;
+                models.litter = species.litter.empty() ? nullptr : m_models->Find(assetsDirectory, species.litter);
                 m_treeModels.push_back(models);
             }
         }

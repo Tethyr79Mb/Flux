@@ -200,6 +200,14 @@ namespace Flux::Vk {
             blendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
             blendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
             blendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
+        } else if (desc.decalBlend) {
+            blendAttachment.blendEnable = VK_TRUE;
+            blendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+            blendAttachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+            blendAttachment.colorBlendOp = VK_BLEND_OP_ADD;
+            blendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ZERO;
+            blendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+            blendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
         } else if (desc.additiveBlend) {
             blendAttachment.blendEnable = VK_TRUE;
             blendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
@@ -224,7 +232,7 @@ namespace Flux::Vk {
             }
             VkPipelineColorBlendAttachmentState& state = blendAttachments[colorCount];
             state = extra.blend ? blendAttachment : VkPipelineColorBlendAttachmentState{};
-            state.colorWriteMask = extra.write ? all : 0;
+            state.colorWriteMask = extra.write ? (all & extra.channels) : 0; // VK_COLOR_COMPONENT_R_BIT = 1 … A_BIT = 8
             colorFormats[colorCount++] = extra.format;
         }
         VkPipelineColorBlendStateCreateInfo colorBlend{};

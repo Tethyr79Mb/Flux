@@ -128,7 +128,8 @@ Le semis des arbres a lui aussi deux exemplaires : `SowPlace` et `SowUnderstory`
 `BiomeFit` de `PlanetClimate.slang`) pour l'image, et `Planetology::SowPlain` (`TreeSowing.cpp`) pour la collision des
 troncs. Biome et espèce y sont tirés par bosquets (`GroveValue` : une valeur par cellule, aux bords ondulés), pas
 arbre par arbre. Le sous-bois a sa propre grille (une place par case de 3 à 6 m), plus clairsemée hors des forêts,
-et laisse libre le pied de chaque arbre possible. Leur hasard est fait sur des entiers (`TreeHash`, `ClimateHash`), exact partout : un hasard en float
+et laisse libre le pied de chaque arbre possible. Les deux gardent la normale du sol de chaque arbre (celle du test de pente) : le
+bas du modèle (racines) y est plaqué, et la litière (`Litter.slang`) peinte autour du pied suit le sol. Leur hasard est fait sur des entiers (`TreeHash`, `ClimateHash`), exact partout : un hasard en float
 (`PlanetHash`, gardé pour l'aspect du sol et des nuages) change d'un pilote à l'autre. `VegetationGpuTests` vérifie
 qu'ils donnent les mêmes arbres (0,5 % d'écart au plus, au ras d'un seuil, le relief du GPU étant en float).
 
@@ -346,7 +347,9 @@ Le plan d'origine est dans `/mnt/project-files/Recherche/relief-planetes-plan.md
   CPU envoie à chaque tuile le creusement de ses 37 x 37 points (`TileGpuInputs::carve`, 15 µs par tuile), le GPU
   l'ajoute (bilinéaire pour les arbres). Carte calculée sur un fil à part : l'ancien relief reste affiché en attendant.
   À faire : lits des rivières, sol et végétation des berges, puis l'eau des rivières et des lacs. Coût (4 cœurs à
-  2 GHz) : 0,7 s pour 200 km de rayon (256 mailles par face) ; 1 000 km : 14 s et 0,4 Go à 1 024 mailles (1,5 km),
-  64 s à 2 048 (770 m, réglage par défaut ; le remplissage des creux, sur un seul fil, en prend les deux tiers). Limites : débit sans climat (pluie partout égale) ; l'eau suit une des 8 directions, d'où des bouts de
-  rivière droits ; vallées étroites (une à deux mailles).
+  2 GHz) : 0,5 s pour 200 km de rayon (256 mailles par face) ; 1 000 km : 28 s et 1,4 Go le temps du calcul à
+  2 048 mailles (770 m, réglage par défaut), dont 13 s pour les hauteurs de départ (sur tous les cœurs) et 11 s pour
+  le remplissage des creux (sur un seul fil) ; creusement et débit partagés entre les fils par bassin versant, chemins
+  de l'eau refaits toutes les 8 passes. Limites : débit sans climat (pluie partout égale) ; l'eau suit une des 8
+  directions, d'où des bouts de rivière droits ; vallées étroites (une à deux mailles).
 - ⬜ 10. Rochers et cailloux posés sur le sol en instancing, plutôt que des octaves toujours plus fines.

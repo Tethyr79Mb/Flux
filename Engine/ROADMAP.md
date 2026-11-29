@@ -126,8 +126,8 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
   - ⬜ B2. Matières lues au point touché par un rayon.
   - ⬜ B3. Lumière indirecte par sondes DDGI en ray tracing, une grille par vaisseau ; repli GTX 1060 : sondes cuites dans l'éditeur (choix de Bruno du 2026-11-13).
 - ⬜ Lumière renvoyée par la planète proche (remarque de Bruno du 2026-10-26) : dans l'espace, la face d'un objet à l'ombre du soleil ne reçoit que l'ambiante d'un ciel noir et paraît grise ; une lueur bleutée venue de la planète (selon sa taille apparente et sa face éclairée) éclairerait les dessous comme dans les rendus de la station.
-- ⬜ Matériaux multicouches (remarque de Bruno du 2026-10-26) : une matière de base (peinture, métal nu) et des couches mélangées par masque (usure, saleté, bandes), comme les « layer blends » de Star Citizen. Aujourd'hui : un seul jeu de textures par matériau.
-- ⬜ Décalcomanies (idée de Bruno du 2026-10-26) : images projetées sur les modèles (numéros, logos, bandes), posées dans l'éditeur. En attendant, plaques texturées dans le modèle.
+- 🔨 Matériaux multicouches (remarque de Bruno du 2026-10-26), une PR par étape. Fait (1) : fichier `.fluxmat` (jusqu'à 4 couches répétées : couleur, normales, rugosité, métal, hauteur, teinte, répétition) branché sur un matériau du glTF par la liste voisine du modèle (`Raie.materiaux.json`) ; masque RGBA cuit dans Blender (un canal par couche) dans les UV du modèle ; bord des couches suivant leur relief ; relief des couches ajouté à celui du modèle ; mélange avant le G-buffer (disposition inchangée) ; couche absente du pixel sautée sans lecture ; images d'une couche assemblées en deux au chargement ; rechargement à chaud de la liste, des matériaux et des images ; filtrage anisotrope x16 des images des modèles. Limites : couches répétées sur les UV du modèle (échelle inégale si leur densité l'est ; pas de triplanaire), images non compressées et lues une fois par modèle (pas de bibliothèque partagée entre modèles), pas encore de repli GTX 1060. Fait (2) : panneau « Matériau » de l'éditeur et « Matériaux du modèle » dans l'inspecteur (Editor/ROADMAP.md), aperçu des réglages non enregistrés sur les modèles (`Engine::PreviewMaterial`, modèle relu). Fait (3) : décalcomanies (ligne suivante). Reste : 4) repli GTX 1060 et masques du Manta.
+- 🔧 Décalcomanies (idée de Bruno du 2026-10-26) : composant « Décalcomanie » (enfant du vaisseau, boîte au gizmo, contour dans la vue) qui projette une image sur les modèles opaques de sa boîte, après le G-buffer : couleur (alpha : où), teinte, métal et rugosité, relief (normales) ; effacée sur les surfaces de biais ; toutes en un appel, les plus petites que 2 pixels écartées (repli GTX 1060 compris). Limites : peint tout objet opaque dans sa boîte (pas d'identifiant d'objet dans le G-buffer) ; deux décalcomanies superposées : le relief de la dernière remplace celui de l'autre ; images lues sur le fil du rendu à la première vue (à-coup) ; mips au bord des silhouettes (léger liseré possible).
 - ⬜ Ciel plus fin (nébuleuse en 2048 ou 4096, compressée BC6H) réglable dans les détails des options graphiques (idée de Bruno).
 - ✅ Élimination hors champ, opaques triés, mesure CPU et GPU (panneau Moteur en sections repliables : temps par passe du graphe de rendu, étapes, scène, mémoire) et de la mémoire (RAM du processus, mémoire vidéo).
 - ✅ Relevé des mesures dans un fichier (demande de Bruno du 2026-10-22) : bouton « Enregistrer les mesures (10 s) » du panneau Moteur, ou `FLUX_MESURES=secondes` dès la fin du chargement ; `Mesures/mesures-<date>.txt` à côté de l'exécutable avec réglages, caméra, durées d'image (médiane, 1 % les plus longues), CPU, passes et étapes du GPU (calculs détaillés : tuiles de planète, semis et tri des arbres, objets cachés) et compteurs de la scène (moyenne, min, max ; tuiles calculées et plaines semées à chaque image).
@@ -225,6 +225,12 @@ Référence : Subsumption de Star Citizen (éditeur visuel, logique en C++).
 - ⬜ Éditeur visuel du graphe dans FluxEditor (voir `Editor/ROADMAP.md`).
 - ⬜ Plus tard : scripts Luau en complément, pour les cas spéciaux.
 
+### Graphe de génération procédurale (Bruno, 2026-11-25 ; plus tard, après le graphe de missions)
+Référence : PCG d'Unreal. But : régler sans code le placement du décor des planètes, aujourd'hui écrit dans `SowPlace` et `SowPlain`.
+- ⬜ Nœuds : points échantillonnés sur le terrain, filtres (pente, altitude, biome, distance à une rivière ou une route), placement (arbres, rochers, herbe, bâtiments).
+- ⬜ Graphe traduit en réglages lus par le compute shader des tuiles et par la collision CPU, pour garder un seul résultat (`VegetationGpuTests`).
+- ⬜ Régénération de la zone touchée quand le terrain change.
+
 ### Performances au sol (constaté : 150 images/s en Release face à l'océan)
 - ✅ Démarrage : textures du sol décodées en parallèle sans bloquer le jeu, police et images optimisées en Debug.
 - ✅ Air, climat et reflet du ciel sur l'océan calculés par sommet pour l'eau ; pour le sol, les arbres et l'herbe, une fois par pixel visible dans la passe d'éclairage (A3).
@@ -246,14 +252,14 @@ Référence : Subsumption de Star Citizen (éditeur visuel, logique en C++).
 
 ### Rendu
 - 🔧 HDR + bloom (lueurs, soleil, réacteurs) ; soleil dans son propre shader (disque assombri au bord, halo, rayons en étoile ou long trait horizontal façon EVE Online, au choix du composant Soleil). Force réglable dans Paramètres > Graphiques de l'éditeur ; le jeu garde la force par défaut (réglage du jeu à venir).
-- ⬜ Particules sur le GPU : armes, explosions, étincelles, fumée (et poussière sous les réacteurs au sol).
+- ⬜ Particules sur le GPU : armes, explosions, étincelles, fumée, flammes des réacteurs, brume des cascades, poussière à l'atterrissage ; effets décrits dans des fichiers édités dans l'éditeur (voir `Editor/ROADMAP.md`).
 - 🔧 Anticrénelage temporel (TAA) : sous-pixels de Halton, reprojection par la profondeur, mouvement propre des objets (vaisseau, cockpit), voisinage en YCoCg ; grain des nuages qui change à chaque image et s'efface. Limites : le mouvement des os d'un personnage animé n'est pas compté (le voisinage rattrape), les nuages ont leur propre historique (demi-résolution) avant le TAA.
 - 🔨 Mise à l'échelle FSR 3.1 d'AMD (Bruno, 2026-10-25) : réglage « Mise à l'échelle » (Natif avec notre TAA, FSR Natif AA, Qualité par défaut, Équilibré, Performance, Ultra Performance) et netteté, dans les Paramètres de l'éditeur, `Reglages.json` et les listes des interfaces. La scène est dessinée à la taille de rendu puis agrandie par la DLL signée d'AMD (téléchargée par CMake, chargée au démarrage ; absente ou refusée : Natif). Fait (étape 1) : taille de rendu séparée de la vue dans le graphe (nuages en demi-taille de rendu), mouvement complet (caméra + objets) pour FSR, sous-pixels selon le rapport. Étape 2 : masque réactif écrit par les nuages, les flammes et les traçantes (les nuages tremblaient en FSR). Reste : transparents hors du masque (vitres : traînées possibles), biais de mip des textures (un peu floues en Performance), mesures. Pas de génération d'images (écran 60 Hz).
 - ⬜ Ombres des lumières intérieures.
 - ⬜ Champs d'astéroïdes (l'instancing des modèles est fait : reste à les générer et à les placer, comme les arbres).
 - ⬜ Rendu vers texture : écrans du cockpit, interfaces dans le monde 3D.
 - 🔧 Fonctions selon le GPU (décisions de Bruno du 2026-10-19 et du 2026-10-29) : chaque fonctionnalité est conçue pour la configuration recommandée (classe RTX 3060 / RX 6700 XT), puis reçoit un repli pour la configuration minimum (GTX 1060 / RX 5700). Le moteur détecte au démarrage ce que la carte sait faire et choisit le chemin, sans réglage à toucher (le panneau Moteur dit le chemin pris). Fait : sol des planètes en mesh shaders (VK_EXT_mesh_shader : RTX 20, RX 6000, Arc et plus récentes) : chaque tuile en 16 paquets de 8x8 carrés (groupes de 128 threads, ou moitiés de 8x4 à 64 threads quand le pilote préfère des groupes plus petits), le GPU écarte les paquets hors champ ou cachés derrière le relief (pyramide de profondeur de l'image précédente). Le chemin de base reste CDLOD + dessin indirect, qui tourne sur une GTX 1060 ou une RX 5700. À améliorer : gain à mesurer en Release chez Bruno ; sommets des bords de paquets calculés deux fois (environ 27 % de sommets en plus) ; un paquet qui réapparaît derrière une crête peut arriver une image en retard ; pas d'élimination des faces de dos par paquet (le sol fait face à la caméra, gain faible) ; modèles et arbres restent en vertex shaders.
-- 🔨 Sous-bois des forêts (Bruno, 2026-11-22) : fait, jeunes arbres en second étage du semis (voir les arbres) ; à faire, des buissons (modèles), puis rochers, branches et feuilles mortes au sol (décor généré par le GPU près de la caméra).
+- 🔨 Sous-bois des forêts (Bruno, 2026-11-22) : fait, jeunes arbres en second étage du semis, fougères (espèces « plante » : leur taille, pas d'imposteur), racines au pied des arbres qui suivent la pente (normale du sol gardée au semis), litière (aiguilles, feuilles mortes) peinte sur le sol au pied des arbres de près en décalque projeté (`LitterRenderer`). Limites : litière sur la couleur seule (pas de relief ni de rugosité propres), effacée avant 200 m ; jamais sous l'herbe. À faire : buissons, rochers et branches au sol.
 - ⬜ Forêts jusqu'à l'horizon (Bruno, 2026-11-22) : arbres visibles à 6-8 km (imposteurs plus légers au loin), puis la couleur des forêts sur le sol.
 - ⬜ Arbres en mesh shaders (Bruno, 2026-10-22, à voir après la mesure du sol) : modèles découpés en paquets à l'import (meshoptimizer), paquets cachés écartés par le GPU et détail choisi paquet par paquet (façon Nanite) au lieu des 3 niveaux fixes : plus de détail de près pour le même temps GPU, transitions moins visibles.
 - 🔨 Ray tracing (Bruno, 2026-10-22 ; avancé au 2026-11-10 pour les ombres du soleil, voir plus haut) : facultatif et détecté au démarrage comme les mesh shaders (la configuration minimum n'en a pas). Éclairage et reflets en rayons plus tard.
@@ -262,7 +268,8 @@ Référence : Subsumption de Star Citizen (éditeur visuel, logique en C++).
   calculée au chargement depuis la graine, sur le CPU et déterministe, gardée dans `bin/Cache` (`ErosionMap`, voir
   l'étape 9 de `PLANETOLOGY.md`). Fait : la carte (lacs, débit, vallées creusées) et ses tests, dans le relief affiché et
   la collision (composant « Érosion »). À faire : lits des rivières, berges et végétation, eau des rivières et des lacs ;
-  calcul plus rapide sur les grandes planètes (64 s la première fois pour 1 000 km de rayon).
+  calcul encore long sur les grandes planètes (28 s la première fois pour 1 000 km de rayon sur 4 cœurs à 2 GHz,
+  le remplissage des creux reste sur un seul fil).
 - 🔧 Arbres semés et triés par le GPU (`VegetationComponent`) : 3 niveaux de détail (détaillé, simplifié qui fait
   aussi les ombres, imposteur octaédrique au loin), vent, jusqu'à 5 km par défaut, puis la couleur des forêts sur le
   sol (visible de haut et de l'espace). Imposteurs (`TreeImpostors`) : le modèle détaillé de chaque espèce pris par le
@@ -413,11 +420,11 @@ Référence : Subsumption de Star Citizen (éditeur visuel, logique en C++).
 - ⬜ Armes : sortir les armes dans fighter.py lui-même (aujourd'hui armes.py les retire du modèle déjà texturé, en
   couleurs unies), et un vrai modèle de lance-missiles.
 - 🔧 Second chasseur « Manta » (Placer > Chasseur Manta, fichiers `Raie*.glb` : nom de code) : aile volante de 14 x 18,8 m, 53 000 triangles, 11 matériaux,
-  textures 4096 calculées dans l'espace UV (scripts dans `Modeles/Chasseur2` des fichiers du projet) ; verrière orange
+  textures 4096 calculées dans l'espace UV (scripts dans `Modeles/Chasseur2` des fichiers du projet), peinture diélectrique à rugosité variée (panneaux, traînées dans le sens du vent, saleté, suie des tuyères), éclats de métal nu aux joints, rivets ; verrière orange
   jusqu'au nez, cockpit praticable (passage de 65 cm à côté du siège), deux canons fixes, gouvernes séparées de l'aile
   par un vrai interstice, tuyères à lèvres en dents de scie, siège éjectable, levier du train (pièce à part, `Raie-levier-train.glb`), marquages en décalque (nom MANTA, série, sauvetage, ne pas marcher). À faire : actionner le levier avec le train, braquer les gouvernes (pièces à part dans `Raie.glb`, fusionnées pour l'instant),
   rentrer le train (animation « Rentrer » de `Raie-train.glb`, boîtes de collision des roues) et ouvrir la verrière (pivot de `Raie-verriere-mobile.glb`
-  autour de sa charnière) depuis le jeu ; collision concave du cockpit pour y marcher (enveloppe convexe aujourd'hui).
+  autour de sa charnière) depuis le jeu ; collision concave du cockpit pour y marcher (enveloppe convexe aujourd'hui) ; détail de près (une texture unique sur 18 m : matériaux multicouches à faire), occlusion non cuite.
 - ✅ Vaisseau sans pilote soumis à la gravité près d'une planète ou dans son atmosphère, pas dans l'espace (« Tombe
   sans pilote », décochable pour une station).
 - ✅ Station, étape 1 : maquette en cubes (Placer > Station) : hangar de 140 x 30 x 100 m ouvert sur l'espace avec
@@ -458,6 +465,13 @@ Référence : Subsumption de Star Citizen (éditeur visuel, logique en C++).
 - ⬜ Interdire de se lever en vol hors gravité (chute sans fin).
 - ⬜ GameMode (règles de partie : personnage du joueur, point d'apparition, interface, victoire), quand il y aura des règles à y mettre.
 
+## Optimisations (pas urgentes ; Bruno, 2026-11-24)
+- ⬜ Sommets des modèles compressés : 32 octets aujourd'hui (`ModelVertex` en `float`), viser 16 à 20 (normale en
+  octaèdre 2×16 bits, UV en demi-flottants) et poids des os sur 4 octets au lieu de 16. Mesurer le gain d'abord (Release).
+- ⬜ Identifiant réseau compact : un numéro court par connexion au lieu de l'`Uuid` de 8 octets écrit pour chaque entité
+  changée dans chaque instantané. Avant d'avoir beaucoup de joueurs.
+- ⬜ Conversion degrés-radians en une constante de `Math` (réécrite dans 18 fichiers).
+
 ## Plus tard
 - ⬜ Mises à jour, gérées par le moteur : manifeste de version (liste des fichiers et de leurs empreintes) publié en HTTPS, seuls les fichiers
   changés téléchargés puis vérifiés, retour à la version précédente en cas d'échec. Le Launcher s'en sert ; Ars Solaris.exe
@@ -477,6 +491,8 @@ Référence : Subsumption de Star Citizen (éditeur visuel, logique en C++).
 - ⬜ Bus de mixage dans `AudioSystem` (graphe de miniaudio), base de la table de mixage de l'éditeur.
 - ⬜ Crédits et `LICENCES-TIERCES.txt` générés à côté du jeu (avant toute distribution).
 - ⬜ Backend DX12.
+- ⬜ Navmesh des PNJ à pied (Bruno, 2026-11-25) : sur les planètes (autour des lieux, refait quand le décor change) et à bord (un par vaisseau ou station, dans son repère, comme son monde physique). Référence : Recast/Detour.
+- ⬜ Cinématiques (Bruno, 2026-11-25) : lecture d'une séquence (caméras, objets, animations, sons sur une ligne de temps), en jeu et dans l'éditeur.
 
 ## Dettes et limites connues
 - Un processeur sans AVX2 s'arrête net au lancement, sans message (à ajouter avec la configuration de distribution).

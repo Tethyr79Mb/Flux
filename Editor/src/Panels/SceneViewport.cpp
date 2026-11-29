@@ -1029,6 +1029,11 @@ namespace FluxEditor {
                                     {0.5f * thruster->width, 0.5f * thruster->height, thruster->length}};
             DrawBoxEdges(list, projection, *selectedTransform, flame, Math::LinearColor::FromSrgb8(120, 200, 255));
         }
+        if (const auto* decal = scene.TryGet<DecalComponent>(selected)) {
+            // Boîte de la décalcomanie : l'image se pose le long de son z, sur ce qui la traverse.
+            DrawBoxEdges(list, projection, *selectedTransform, {decal->size * -0.5f, decal->size * 0.5f},
+                         Math::LinearColor::FromSrgb8(120, 200, 255));
+        }
         if (const std::optional<Math::Box3f> box = engine.GetMeshBounds(selected)) {
             DrawBoxEdges(list, projection, *selectedTransform, *box, selectionColor);
         } else if (scene.TryGet<ShipComponent>(selected)) {
