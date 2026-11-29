@@ -105,21 +105,10 @@ jobs:
           if (-not (Test-Path $drivers)) { New-Item -Path $drivers -Force | Out-Null }
           New-ItemProperty -Path $drivers -Name $icd.FullName -PropertyType DWord -Value 0 -Force | Out-Null
           "FLUX_TESTS_GPU=1" | Out-File -FilePath $env:GITHUB_ENV -Append
-          # Shaders compilés par lavapipe (LLVM) gardés sur disque : voir l'étape « Cache des shaders de lavapipe ».
-          "MESA_SHADER_CACHE_DIR=$env:RUNNER_TEMP\mesa-cache" | Out-File -FilePath $env:GITHUB_ENV -Append
-          "MESA_SHADER_CACHE_MAX_SIZE=2G" | Out-File -FilePath $env:GITHUB_ENV -Append
           # Les machines de GitHub n'ont pas toutes la même vitesse (tests GPU jusqu'à 6 fois plus lents) : le
           # processeur est affiché pour comparer les runs.
           Get-CimInstance Win32_Processor | ForEach-Object { Write-Host "processeur : $($_.Name), $($_.NumberOfLogicalProcessors) fils" }
           Write-Host "lavapipe : $($archive.Name) ; chargeur : $($loader.FullName)"
-
-      # Shaders compilés par lavapipe : la compilation LLVM des gros shaders (tuiles, arbres) coûte cher sur le GPU
-      # logiciel. Clé neuve à chaque run (le cache se remplit des shaders modifiés), reprise du plus récent.
-      - uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/mesa-cache
-          key: mesa-shaders-${{ matrix.preset }}-${{ github.run_id }}
-          restore-keys: mesa-shaders-${{ matrix.preset }}-
 
       # -V : la durée de chaque groupe de tests s'affiche.
       # En Debug, les deux groupes GPU longs (tuiles et arbres, de 5 à 45 min selon la machine) sont sautés : la
@@ -128,12 +117,6 @@ jobs:
         env:
           FLUX_TESTS_SKIP_HEAVY: ${{ matrix.preset == 'msvc-debug' && '1' || '0' }}
         run: ctest --test-dir out/build/${{ matrix.preset }} --output-on-failure -V
-
-      - name: Cache des shaders de lavapipe
-        shell: pwsh
-        run: |
-          $files = Get-ChildItem "$env:MESA_SHADER_CACHE_DIR" -Recurse -File -ErrorAction SilentlyContinue
-          Write-Host "cache des shaders de lavapipe : $(@($files).Count) fichiers, $([math]::Round((($files | Measure-Object Length -Sum).Sum) / 1MB, 1)) Mo"
 
       # Ninja doit connaître les en-têtes de chaque .cpp (sinon un .hpp modifié ne recompile rien) : voir CMakeLists.txt.
       - name: Suivi des en-têtes

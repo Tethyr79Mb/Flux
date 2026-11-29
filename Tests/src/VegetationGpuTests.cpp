@@ -92,13 +92,16 @@ namespace {
         (*renderer)->BeginFrame(0);
         (*renderer)->SetPlanet(static_cast<Entity>(1), terrain, planet, VegetationComponent{}, biomes, Math::Quaternionf{}, plains);
         (*renderer)->EndFrame(0, {{0.0f, 0.0f, -1.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, 1.0f, 1.0f}, {}, {}, {});
-        CHECK(device.Submit([&](RHI::CommandList& commands) {
-            (*renderer)->Sow(commands, 0);
-            (*renderer)->Cull(commands, 0);
-        }));
+        // MESURE PROVISOIRE (à retirer avant fusion) : semis, semis refait, tri, chacun dans son envoi.
+        CHECK(device.Submit([&](RHI::CommandList& commands) { (*renderer)->Sow(commands, 0); }));
         const auto sown = std::chrono::steady_clock::now();
-        std::printf("       semis de %zu plaine(s) : création %.1f s, GPU %.1f s\n", keys.size(),
-                    std::chrono::duration<double>(created - start).count(), std::chrono::duration<double>(sown - created).count());
+        CHECK(device.Submit([&](RHI::CommandList& commands) { (*renderer)->Sow(commands, 0); }));
+        const auto resown = std::chrono::steady_clock::now();
+        CHECK(device.Submit([&](RHI::CommandList& commands) { (*renderer)->Cull(commands, 0); }));
+        const auto culled = std::chrono::steady_clock::now();
+        const auto seconds = [](auto a, auto b) { return std::chrono::duration<double>(b - a).count(); };
+        std::printf("       semis de %zu plaine(s) : création %.1f s, semis %.1f s, semis refait %.1f s, tri %.1f s\n", keys.size(),
+                    seconds(start, created), seconds(created, sown), seconds(sown, resown), seconds(resown, culled));
         trees.assign(keys.size(), {});
         for (std::size_t k = 0; k < keys.size(); ++k) {
             CHECK((*renderer)->ReadTrees(keys[k], trees[k]));
