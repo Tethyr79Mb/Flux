@@ -187,7 +187,7 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
 
 ### Outillage
 - ✅ Module du jeu en DLL rechargeable à chaud, API versionnée (`GameModuleApiVersion`).
-- ✅ Tests (FluxTests), CI MSVC Debug + Release, tests GPU sur GPU logiciel (lavapipe).
+- 🔧 Tests (FluxTests), CI MSVC Debug + Release, tests GPU sur GPU logiciel (lavapipe). Limite : les deux gros tests GPU (tuiles, arbres) prennent de 5 à 45 min selon la machine de GitHub ; lancés en Release seulement, test des arbres à alléger.
 - ✅ Debug utilisable : Jolt optimisé en Debug, préréglage « Release + débogage », petits mondes physiques sans fils.
 - ⬜ Validation Vulkan à la demande dans les versions optimisées (Bruno, 2026-11-01, quand le jeu et le moteur seront
   plus avancés) : aujourd'hui elle n'est active qu'en Debug, ce qui rend le jeu lent (46 images/s au lieu de 250).

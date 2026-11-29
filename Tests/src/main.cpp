@@ -8,6 +8,9 @@ int main() {
     struct Group {
         const char* name;
         bool (*run)();
+        // Long sur le GPU logiciel de la CI (plusieurs minutes) : sauté quand FLUX_TESTS_SKIP_HEAVY vaut 1. La CI Debug
+        // le saute, la CI Release le lance : sur lavapipe, le résultat ne dépend pas du type de build.
+        bool heavy = false;
     };
     constexpr Group groups[] = {
         {"interface (FluxUI) et rotations", RunUiTests},
@@ -31,10 +34,10 @@ int main() {
         {"calculs sur le GPU (compute)", RunComputeTests},
         {"structures du ray tracing", RunRayTracingTests},
         {"envois vers le GPU (file de transfert)", RunTransferTests},
-        {"tuiles de planète sur le GPU", RunPlanetGpuTests},
+        {"tuiles de planète sur le GPU", RunPlanetGpuTests, true},
         {"bruit 3D des nuages sur le GPU", RunCloudNoiseTests},
         {"vagues de l'océan sur le GPU (FFT)", RunOceanWavesGpuTests},
-        {"arbres des planètes sur le GPU", RunVegetationGpuTests},
+        {"arbres des planètes sur le GPU", RunVegetationGpuTests, true},
         {"armes des vaisseaux", RunWeaponsTests},
         {"collisions des vaisseaux et amarrage", RunDockingAutopilotTests},
         {"missions", RunMissionTests},
@@ -45,8 +48,15 @@ int main() {
         {"géométrie partagée des modèles", RunGeometryTests},
     };
 
+    const std::optional<std::string> skipHeavy = Flux::Platform::ReadEnvironment("FLUX_TESTS_SKIP_HEAVY");
+    const bool skipHeavyGroups = skipHeavy && skipHeavy->starts_with('1');
+
     int failures = 0;
     for (const Group& group : groups) {
+        if (group.heavy && skipHeavyGroups) {
+            std::printf("       %s ignoré (FLUX_TESTS_SKIP_HEAVY : lancé par la CI Release)\n", group.name);
+            continue;
+        }
         // Durée de chaque groupe : la CI les affiche (ctest -V), pour voir lesquels la ralentissent.
         const auto start = std::chrono::steady_clock::now();
         const bool passed = group.run();

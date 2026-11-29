@@ -748,5 +748,6 @@ du sol, de l'océan, des nuages et des arbres (`MeshRenderer` et `shaders/Mesh.s
   choisis par `flux_add_sources`.
 - CI : `.github/workflows/linux.yml` (GCC 14, Debug + Release, FluxSim et FluxSimTests) ;
   `.github/workflows/msvc.yml`, Debug + Release, FluxSimTests et FluxTests ; les tests GPU tournent sur lavapipe (GPU logiciel de
-  Mesa, `FLUX_TESTS_GPU=1` : un GPU absent les fait échouer au lieu de les ignorer).
+  Mesa, `FLUX_TESTS_GPU=1` : un GPU absent les fait échouer au lieu de les ignorer). Les deux longs (tuiles, arbres) ne
+  tournent qu'en Release (`FLUX_TESTS_SKIP_HEAVY=1` en Debug). Un nouvel envoi sur une PR annule son run en cours.
 - FreeType, msdfgen et stb_image (`cmake/stb`) sont compilés optimisés même en Debug : ils tournent au démarrage.

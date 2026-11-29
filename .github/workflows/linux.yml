@@ -9,6 +9,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Un nouvel envoi sur la branche d'une PR annule le run en cours, devenu inutile (ceux de master vont jusqu'au bout).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: ubuntu-24.04
