@@ -65,6 +65,11 @@ namespace FluxEditor {
 
         // Panneau où « Modifier » ouvre un matériau du modèle inspecté.
         void SetMaterialPanel(MaterialPanel* panel) { m_materials = panel; }
+        // Branche le matériau multicouche material (relatif aux assets) sur le matériau materialName du modèle model
+        // (champ de ModelComponent) : écrit sa liste voisine, comme « Matériaux du modèle ». false (avec un message)
+        // en mode Jouer ou si la liste n'a pas pu être écrite.
+        bool AssignModelMaterial(Flux::Engine& engine, const std::string& model, const std::string& materialName,
+                                 const std::string& material);
 
         // Le personnage sélectionné devient le seul « dirigé par le joueur » (les autres sont décochés, annulable).
         void RequestClaimPlayer() {

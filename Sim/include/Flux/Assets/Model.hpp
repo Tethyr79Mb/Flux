@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -241,6 +242,17 @@ namespace Flux {
     // (meshlets), ses indices rangés paquet par paquet ; ni l'un ni l'autre si meshlets = false (collisions).
     inline constexpr float ModelClusterSize = 16.0f;
     FLUX_SIM_API void PrepareModel(ModelData& model, bool meshlets = true);
+
+    // Triangle le plus proche touché par un rayon, dans le repère du modèle (pose de repos), faces avant et arrière.
+    // distance : en multiples de direction (non renormalisée). Parcourt tous les triangles : pour un geste de
+    // l'éditeur (matériau déposé sur un modèle), pas pour le code chaud.
+    struct ModelHit
+    {
+        float distance = 0.0f;
+        std::uint32_t material = 0; // dans ModelData::materials
+    };
+    FLUX_SIM_API std::optional<ModelHit> RaycastModel(const ModelData& model, const Math::Vector3f& origin,
+                                                      const Math::Vector3f& direction);
 
     // Fichiers dont dépend un modèle (.bin, images), relatifs à son dossier, avec des « / » : ce qu'il faut copier
     // avec un .gltf pour qu'il reste lisible ailleurs. Vide pour un .glb autonome.

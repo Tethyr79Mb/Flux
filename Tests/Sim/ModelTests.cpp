@@ -13,6 +13,7 @@
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <meshoptimizer.h>
@@ -545,12 +546,41 @@ namespace {
     }
 }
 
+namespace {
+    // Rayon vers deux carrés l'un derrière l'autre, de matériaux différents : le plus proche, vu de face ou de dos.
+    bool RunRaycastTests() {
+        ModelData model;
+        model.materials.resize(2);
+        const auto square = [&](float z, std::uint32_t material) {
+            const auto first = static_cast<std::uint32_t>(model.vertices.size());
+            for (const auto& [x, y] : {std::pair{-1.0f, -1.0f}, {1.0f, -1.0f}, {1.0f, 1.0f}, {-1.0f, 1.0f}}) {
+                model.vertices.push_back({{x, y, z}, {0.0f, 0.0f, 1.0f}, {}});
+            }
+            ModelPrimitive primitive;
+            primitive.firstIndex = static_cast<std::uint32_t>(model.indices.size());
+            primitive.indexCount = 6;
+            primitive.material = material;
+            model.indices.insert(model.indices.end(), {first, first + 1, first + 2, first, first + 2, first + 3});
+            model.primitives.push_back(primitive);
+        };
+        square(-5.0f, 0);
+        square(-2.0f, 1);
+        const auto front = RaycastModel(model, {0.5f, 0.25f, 0.0f}, {0.0f, 0.0f, -1.0f});
+        CHECK(front && front->material == 1 && std::abs(front->distance - 2.0f) < 1.0e-5f);
+        const auto back = RaycastModel(model, {0.5f, 0.25f, -10.0f}, {0.0f, 0.0f, 1.0f});
+        CHECK(back && back->material == 0 && std::abs(back->distance - 5.0f) < 1.0e-5f);
+        CHECK(!RaycastModel(model, {3.0f, 0.0f, 0.0f}, {0.0f, 0.0f, -1.0f}));  // à côté
+        CHECK(!RaycastModel(model, {0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f}));   // derrière le rayon
+        return true;
+    }
+}
+
 bool RunModelTests() {
     const std::filesystem::path directory = std::filesystem::temp_directory_path() / "FluxModelTests";
     std::error_code error;
     std::filesystem::remove_all(directory, error);
     std::filesystem::create_directories(directory);
-    const bool passed = RunPrepareTests() && RunMeshletTests() && RunLodTests() && RunTextGltfTests(directory) && RunBinaryGltfTests(directory)
+    const bool passed = RunPrepareTests() && RunRaycastTests() && RunMeshletTests() && RunLodTests() && RunTextGltfTests(directory) && RunBinaryGltfTests(directory)
                      && RunMeshoptTests(directory) && RunErrorTests(directory);
     std::filesystem::remove_all(directory, error);
     return passed;

@@ -47,6 +47,9 @@ namespace FluxEditor {
         // afficher dans l'explorateur, supprimer.
         void ShowSceneMenu(Flux::UI::Context& ui, Flux::Engine& engine, SceneDocument& document,
                            const std::filesystem::path& path);
+        // Fichier en cours de glisser-déposer (la souris s'est éloignée de sa vignette), vide sinon. Toujours là à la
+        // frame du relâchement pour qui le lit avant Update (matériau déposé dans la vue 3D).
+        std::filesystem::path GetDraggedFile() const { return m_drag.dragging ? m_drag.path : std::filesystem::path(); }
         static bool IsStartupScene(const Flux::Engine& engine, const std::filesystem::path& path);
         // Les scènes du projet en vignettes, rangées dans leurs dossiers (ceux qui en contiennent, et les vides) :
         // double-clic sur une scène pour l'ouvrir, glisser sur un dossier pour l'y ranger. height : hauteur de la

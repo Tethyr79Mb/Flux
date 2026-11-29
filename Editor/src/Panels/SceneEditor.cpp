@@ -890,6 +890,39 @@ namespace FluxEditor {
         }
     }
 
+    bool SceneEditor::AssignModelMaterial(Engine& engine, const std::string& model, const std::string& materialName,
+                                          const std::string& material) {
+        const Project* project = engine.GetProject();
+        if (m_readOnly || !project || model.empty()) {
+            return false;
+        }
+        const std::filesystem::path listPath = GetMaterialListPath(project->assetsDirectory / Platform::PathFromUtf8(model));
+        MaterialList list;
+        std::vector<std::uint8_t> bytes;
+        if (std::filesystem::exists(listPath) && Platform::ReadFileBytes(listPath, bytes)) {
+            auto parsed = ParseMaterialList(std::string(bytes.begin(), bytes.end()));
+            if (!parsed) {
+                // Liste abîmée : ne pas l'écraser, ses réglages sont à reprendre à la main.
+                Platform::ShowError(engine.GetWindow(), "Matériaux du modèle", Platform::ToUtf8(listPath.filename()) + " : " + parsed.error());
+                return false;
+            }
+            list = std::move(*parsed);
+        }
+        const auto entry = std::ranges::find(list, materialName, &std::pair<std::string, std::string>::first);
+        if (entry != list.end()) {
+            entry->second = material;
+        } else {
+            list.emplace_back(materialName, material);
+        }
+        if (auto written = SceneSerializer::WriteFile(listPath, SerializeMaterialList(list)); !written) {
+            Platform::ShowError(engine.GetWindow(), "Matériaux du modèle", written.error());
+            return false;
+        }
+        m_materialList.path.clear(); // « Matériaux du modèle » relit la liste
+        Log::Info("Matériau {} posé sur « {} » ({})", material, materialName, model);
+        return true;
+    }
+
     void SceneEditor::ApplyAction(Engine& engine, Scene& scene, Entity selected, UndoHistory& history) {
         const Action action = std::exchange(m_pendingAction, Action::None);
         if (action == Action::None || m_readOnly

@@ -1,5 +1,6 @@
 #include "Flux/Scene/Picking.hpp"
 
+#include "Flux/Assets/Model.hpp"
 #include "Flux/Graphics/Camera.hpp"
 
 #include <algorithm>
@@ -100,6 +101,25 @@ namespace Flux {
             }
         }
         return tEntry;
+    }
+
+    std::optional<ModelRayHit> IntersectModel(const Ray& ray, const RelativeTransform& transform, const ModelData& model) {
+        const Vector3d scale(transform.scale);
+        if (scale.x == 0.0 || scale.y == 0.0 || scale.z == 0.0) {
+            return std::nullopt;
+        }
+        // Comme IntersectBox : rayon dans le repère du modèle, direction non renormalisée (t reste une distance le
+        // long du rayon d'origine). Passé en float seulement là, près du modèle.
+        const Math::Quaternionf inverse = transform.rotation.Conjugate();
+        const Vector3d origin = inverse.Rotate(ray.origin - transform.position);
+        const Vector3d direction = inverse.Rotate(ray.direction);
+        const Vector3d localOrigin{origin.x / scale.x, origin.y / scale.y, origin.z / scale.z};
+        const Vector3d localDirection{direction.x / scale.x, direction.y / scale.y, direction.z / scale.z};
+        const std::optional<ModelHit> hit = RaycastModel(model, Math::Vector3f(localOrigin), Math::Vector3f(localDirection));
+        if (!hit) {
+            return std::nullopt;
+        }
+        return ModelRayHit{hit->distance, hit->material};
     }
 
     Entity PickEntity(std::span<const RelativeTransform> transforms, const Ray& ray, const MeshBoundsFunction& boundsOf) {
