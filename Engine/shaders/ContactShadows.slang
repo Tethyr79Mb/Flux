@@ -105,7 +105,10 @@ void computeContactShadows(uint3 id : SV_DispatchThreadID)
     const float3 start = PixelPosition(pixel, viewDepth) + faceNormal * pixelSize;
     const uint steps = params.options.y;
     const float jitter = Noise(float2(pixel));
-    const float thickness = params.settings.x;
+    // Épaisseur plus l'avance en profondeur d'un pas : sans elle, un pas sautait par-dessus la tranche cachée d'un
+    // objet fin (lignes de l'abri en pointillés à 4 cm, plus rien à 2 cm, vu sur la RX 7700 XT le 2026-11-30) ; plus
+    // grande seule, elle comptait les rayons passés derrière les barreaux et le bord des caisses.
+    const float thickness = params.settings.x + abs(dot(toSun, params.forward.xyz)) * reach / float(steps);
     float shadow = 0.0;
     for (uint i = 0u; i < steps; ++i) {
         const float along = (float(i) + jitter) / float(steps);

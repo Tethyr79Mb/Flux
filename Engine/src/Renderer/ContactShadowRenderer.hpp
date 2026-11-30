@@ -25,9 +25,10 @@ namespace Flux {
         struct Settings
         {
             float length = 0.3f;    // m : distance cherchée vers le soleil
-            // m : épaisseur supposée des objets vus (derrière, la lumière passe). 0,1 m élargissait l'ombre des barreaux
-            // fins et tachait le sol à côté d'une caisse (rayons passés derrière eux, vus sur la RX 7700 XT le 2026-11-30).
-            float thickness = 0.04f;
+            // m : épaisseur supposée des objets vus (derrière, la lumière passe), plus l'avance en profondeur d'un pas
+            // (ContactShadows.slang). 0,1 m élargissait l'ombre des barreaux fins et tachait le sol à côté d'une caisse
+            // (rayons passés derrière eux, vus sur la RX 7700 XT le 2026-11-30).
+            float thickness = 0.03f;
         };
         struct Targets
         {
