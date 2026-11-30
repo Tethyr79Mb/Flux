@@ -46,6 +46,7 @@ namespace Flux::RHI {
         BGRA8Unorm,
         BGRA8Srgb,
         D32Float, // profondeur 32 bits flottante : le reverse-Z tient l'échelle galaxie
+        R32Float,
         RG32Float,
         RGB32Float,
         RGBA32Float,

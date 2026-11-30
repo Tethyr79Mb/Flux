@@ -272,13 +272,13 @@ bool RunPlanetGpuTests() {
                                                                          .smallShare = 1.2, .depth = 0.18, .rimHeight = 0.05,
                                                                          .wear = 0.6, .complexRadius = 1500.0}});
     CHECK(moon.GetCraterOctaves() == 10 && moon.GetCraterShift() == 5);
-    // La petite planète creusée par sa carte d'érosion (TileInputs::carve), avec la mer, et ses rivières
-    // (TileInputs::river).
+    // La petite planète creusée par sa carte d'érosion (TileInputs::carve), avec la mer, ses rivières
+    // (TileInputs::river) et ses lacs (TileInputs::lake).
     Planetology::ErosionSettings valleys;
     valleys.sea = true;
     valleys.seaHeight = -0.1 * small.GetRelief();
     const Planetology::Terrain eroded = [&] {
-        Planetology::Terrain terrain(60000.0, 800.0, 5, Planetology::ReliefShape{.eroded = true, .valleys = valleys, .riverWidth = 60.0});
+        Planetology::Terrain terrain(60000.0, 800.0, 5, Planetology::ReliefShape{.eroded = true, .valleys = valleys, .riverWidth = 60.0, .lakes = true});
         terrain.SetErosion(std::make_shared<const Planetology::ErosionMap>(Planetology::ErosionMap::Build(small, valleys)));
         return terrain;
     }();
@@ -347,6 +347,20 @@ bool RunPlanetGpuTests() {
             cases.push_back({terrain, Planetology::FindTile(map->GetNodeDirection(biggest), max - 2)});
             const std::uint32_t edge = map->GetLevel() + 1;
             cases.push_back({terrain, {1, static_cast<std::uint8_t>(edge), (1u << edge) - 1u, (1u << edge) / 3u}});
+            // Sur le lac le plus profond, au niveau des points de la carte et au plus fin (sa rive).
+            std::uint32_t lake = 0;
+            double lakeDepth = 0.0;
+            for (std::uint32_t node = 0; node < map->GetNodeCount(); ++node) {
+                const double level = map->GetLakeLevel(node);
+                const double depth = level - terrain->GetHeight(map->GetNodeDirection(node), 8);
+                if (level != Planetology::ErosionMap::NoLake && depth > lakeDepth) {
+                    lake = node;
+                    lakeDepth = depth;
+                }
+            }
+            CHECK(lakeDepth > 2.0);
+            cases.push_back({terrain, Planetology::FindTile(map->GetNodeDirection(lake), map->GetLevel())});
+            cases.push_back({terrain, Planetology::FindTile(map->GetNodeDirection(lake), max - 3)});
         }
     }
 
@@ -365,6 +379,7 @@ bool RunPlanetGpuTests() {
     std::vector<ModelVertex> vertices(Planetology::TileVertexCount);
     std::vector<Planetology::MorphVertex> morph(Planetology::TileVertexCount);
     std::uint32_t riverVertices = 0; // sommets au fond d'un lit
+    std::uint32_t lakeVertices = 0;  // sommets sous un lac
     for (std::size_t n = 0; n < cases.size(); ++n) {
         const Case& c = cases[n];
         Planetology::TileMesh mesh;
@@ -390,6 +405,14 @@ bool RunPlanetGpuTests() {
             }
             CHECK(Math::Dot(vertices[v].normal, mesh.vertices[v].normal) > 0.999f);
             CHECK(Math::Dot(morph[v].normal, mesh.morph[v].normal) > 0.999f);
+            // Surface d'un lac au-dessus du sommet : le niveau en float moins le sol.
+            CHECK((morph[v].lake == Planetology::NoLakeDepth) == (mesh.morph[v].lake == Planetology::NoLakeDepth));
+            if (std::abs(morph[v].lake - mesh.morph[v].lake) > tolerance + 1.0e-6 * mesh.lowest) {
+                std::printf("ÉCHEC tuile %zu (niveau %u), sommet %u : lac %.4f m, CPU %.4f m\n", n, static_cast<unsigned>(c.key.level), v,
+                            morph[v].lake, mesh.morph[v].lake);
+                return false;
+            }
+            lakeVertices += v < Planetology::TileSide * Planetology::TileSide && mesh.morph[v].lake > 0.0f ? 1u : 0u;
             // Zones du relief (biomes) dans uv.x : demi-floats, puis 10 bits chacune sur le GPU (PackZones).
             const float hills = std::floor(vertices[v].uv.x / 1024.0f);
             CHECK(std::abs(hills / 1023.0f - mesh.vertices[v].uv.x) < 3.0e-3f);
@@ -415,8 +438,13 @@ bool RunPlanetGpuTests() {
         }
         CHECK(std::abs(stats[n].lowest - mesh.lowest) < 2.0 * tolerance + 1.0e-6 * mesh.lowest);
         CHECK(std::abs(stats[n].radius - mesh.radius) < 2.0 * tolerance);
+        float lakeTop = 0.0f;
+        for (std::uint32_t v = 0; v < Planetology::TileSide * Planetology::TileSide; ++v) {
+            lakeTop = std::max(lakeTop, mesh.morph[v].lake);
+        }
+        CHECK(std::abs(stats[n].lake - lakeTop) < tolerance + 1.0e-6 * mesh.lowest);
         CHECK(CheckMeshlets(**compute, tiles[n], vertices, morph));
     }
-    CHECK(riverVertices > 0);
+    CHECK(riverVertices > 0 && lakeVertices > 0);
     return CheckTurningCamera(**device) && CheckMovingCamera(**device);
 }

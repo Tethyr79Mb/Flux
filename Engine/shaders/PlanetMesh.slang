@@ -49,7 +49,7 @@ struct Meshlet
 // Commandes des tuiles de l'image (RHI::DrawIndexedCommand, 5 uint : indexCount, instanceCount, firstIndex,
 // vertexOffset, firstInstance), les mêmes que pour vertexPlanet ; params.draw : première du lot.
 [[vk::binding(11, 1)]] StructuredBuffer<uint> tileCommands;
-// Page de tuiles (PlanetTileCompute) : ModelVertex (8 floats), MorphVertex (6 floats), boîtes des paquets.
+// Page de tuiles (PlanetTileCompute) : ModelVertex (8 floats), MorphVertex (7 floats), boîtes des paquets.
 [[vk::binding(0, 3)]] StructuredBuffer<float> pageVertices;
 [[vk::binding(1, 3)]] StructuredBuffer<float> pageMorph;
 [[vk::binding(2, 3)]] StructuredBuffer<Meshlet> pageMeshlets;
@@ -109,7 +109,7 @@ void taskPlanet(uint thread : SV_GroupIndex, uint3 group : SV_GroupID)
 PlanetVertexInput ReadTileVertex(uint firstVertex, uint index)
 {
     const uint v = (firstVertex + index) * 8;
-    const uint m = (firstVertex + index) * 6;
+    const uint m = (firstVertex + index) * 7;
     PlanetVertexInput input;
     input.position = float3(pageVertices[v], pageVertices[v + 1], pageVertices[v + 2]);
     input.normal = float3(pageVertices[v + 3], pageVertices[v + 4], pageVertices[v + 5]);

@@ -367,6 +367,8 @@ namespace Flux {
         float channelArea = 4.0f;   // mailles drainées à partir desquelles l'eau creuse (en dessous : crêtes intactes)
         float riverArea = 50.0f;    // km² drainés à partir desquels un cours d'eau a son lit (sable, berges, forêts)
         float riverWidth = 60.0f;   // m, largeur du lit des plus grands fleuves (0 : pas de lit)
+        bool lakes = true;          // eau dans les creux de la carte que l'eau remplit (couleur de l'eau de Planète)
+        float lakeArea = 2.0f;      // km², surface d'un lac au moins
     };
 
     // Végétation d'une planète (sur l'entité de son PlanetComponent) : des arbres semés par le GPU autour de la caméra,

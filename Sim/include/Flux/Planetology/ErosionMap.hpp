@@ -29,6 +29,7 @@ namespace Flux::Planetology {
         double valleyDepth = 0.3;   // creusement le plus profond, en fraction du relief
         double valleySlope = 20.0;  // °, pente des versants des vallées (5 à 50)
         double channelArea = 4.0;   // mailles drainées à partir desquelles l'eau creuse (en dessous : crêtes intactes)
+        double lakeArea = 2.0;      // km², surface d'un lac au moins (les plus petits creux restent secs)
         std::uint32_t iterations = 24;
         // Mer : les points sous seaHeight (m au-dessus du rayon) reçoivent l'eau et ne changent pas.
         bool sea = false;
@@ -69,6 +70,9 @@ namespace Flux::Planetology {
         // Lits des rivières : largeur la plus petite (m), profondeur la plus grande (m).
         static constexpr double MinRiverWidth = 3.0;
         static constexpr double MaxRiverDepth = 4.0;
+        // Lacs : pas de lac en ce point ; profondeur (m) de l'eau sur la carte à partir de laquelle un point est dans un lac.
+        static constexpr float NoLake = -3.0e38f;
+        static constexpr double MinLakeDepth = 1.0;
 
         // Niveau de tuile dont les sommets sont les points de la carte (TileQuads.2^niveau mailles par côté de face),
         // celui dont l'écart des sommets est le plus proche de settings.cellSize.
@@ -113,6 +117,13 @@ namespace Flux::Planetology {
         float GetFlow(std::uint32_t node) const { return m_flow[node]; }
         std::uint8_t GetFlowDirection(std::uint32_t node) const { return m_direction[node]; }
         std::uint32_t GetReceiver(std::uint32_t node) const;
+        // Surface d'un lac (m au-dessus du rayon, comme Terrain::GetHeight) : celle des creux de la carte que l'eau
+        // remplit jusqu'à leur seuil (MinLakeDepth au moins), plate, donnée aussi à leurs voisins ; NoLake ailleurs.
+        // Rangée sur 16 bits (pas de GetLakeStep m, bien moins d'un mètre).
+        double GetLakeLevel(std::uint32_t node) const {
+            return m_lake[node] == 0 ? NoLake : m_lakeBase + m_lakeStep * static_cast<double>(m_lake[node]);
+        }
+        double GetLakeStep() const { return m_lakeStep; }
 
         // Creusement en un point de la face, u et v de 0 à n (unités de mailles) : Catmull-Rom (lisse, passe par les
         // points), mêlé au bilinéaire sur les deux mailles du bord de la face, où il ne dépend que des points de
@@ -130,6 +141,11 @@ namespace Flux::Planetology {
         };
         Sample Get(const Math::Vector3d& direction) const;
         double GetCarve(const Math::Vector3d& direction) const;
+        // Surface d'un lac en un point de la face (u et v de 0 à n) : la plus haute des points de sa maille qui le
+        // touchent (poids bilinéaire non nul), NoLake si aucun n'en a. Constante par morceaux : le sol plus haut fait
+        // la rive. Par sa direction (unitaire) : GetLakeLevel.
+        double SampleLake(std::uint32_t face, double u, double v) const;
+        double GetLakeLevel(const Math::Vector3d& direction) const;
 
         // Lit des rivières dans une direction (unitaire). Le tracé passe par les points de la carte dont le débit
         // dépasse settings.minFlow (Catmull-Rom de point en point, un méandre doux tiré par point) ; à une maille au
@@ -155,6 +171,9 @@ namespace Flux::Planetology {
         std::vector<float> m_carve;
         std::vector<float> m_flow;
         std::vector<std::uint8_t> m_direction;
+        std::vector<std::uint16_t> m_lake; // 0 : pas de lac
+        double m_lakeBase = 0.0;
+        double m_lakeStep = 1.0;
         // Plus grand débit à RiverReach pas au plus de chaque représentant (16 bits hauts du float : l'ordre est
         // gardé) : GetRiver sort tout de suite loin des rivières. Refait après Build et Load, pas enregistré.
         std::vector<std::uint16_t> m_nearFlow;

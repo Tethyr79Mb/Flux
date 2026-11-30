@@ -48,7 +48,7 @@ namespace Flux {
     namespace {
         static_assert(sizeof(ModelVertex) == 32, "ModelVertex doit correspondre à VertexInput dans shaders/Mesh.slang");
         static_assert(sizeof(ModelSkinVertex) == 24, "ModelSkinVertex doit correspondre à SkinnedVertexInput dans shaders/Mesh.slang");
-        static_assert(sizeof(Planetology::MorphVertex) == 24, "MorphVertex doit correspondre à PlanetVertexInput dans shaders/Mesh.slang");
+        static_assert(sizeof(Planetology::MorphVertex) == 28, "MorphVertex doit correspondre à PlanetVertexInput dans shaders/Mesh.slang");
 
         // Volumes intérieurs envoyés au GPU au plus (les plus proches de la caméra) : chaque pixel les parcourt.
         constexpr std::size_t MaxInteriors = 8;
@@ -507,6 +507,7 @@ namespace Flux {
         const RHI::VertexAttribute weights{4, 1, RHI::Format::RGBA32Float, offsetof(ModelSkinVertex, weights)};
         const RHI::VertexAttribute morphOffset{5, 1, RHI::Format::RGB32Float, offsetof(Planetology::MorphVertex, offset)};
         const RHI::VertexAttribute morphNormal{6, 1, RHI::Format::RGB32Float, offsetof(Planetology::MorphVertex, normal)};
+        const RHI::VertexAttribute lake{7, 1, RHI::Format::R32Float, offsetof(Planetology::MorphVertex, lake)};
         // Ombres : les normales ne sont pas lues (profondeur seule) ; les déclarer quand même fait avertir la
         // validation Vulkan (attribut non consommé, lu pour rien par le GPU).
         const std::array staticAttributes{position, normal, uv};
@@ -515,7 +516,8 @@ namespace Flux {
         const std::array skinnedShadow{position, uv, joints, weights};
         const std::array planetAttributes{position, normal, uv, morphOffset, morphNormal}; // uv : zones du relief (biomes)
         const std::array planetShadow{position, uv, morphOffset};
-        const std::array oceanAttributes{position, morphOffset}; // l'eau fait sa normale et sa profondeur elle-même
+        // L'eau fait sa normale et sa profondeur elle-même ; lake : la surface d'un lac au-dessus du sommet.
+        const std::array oceanAttributes{position, morphOffset, lake};
         const std::array<const RHI::BindGroupLayout*, 3> layouts{&m_models->GetGroundLayout(), m_frameLayout.get(),
                                                                  &m_models->GetSceneLayout()};
 
@@ -1643,8 +1645,11 @@ namespace Flux {
             // que l'eau dépasse du fond.
             // Champ, cascades et ordre de près à loin : par la sphère englobante, pas par le point de référence.
             const Math::Vector3f sphere(tile.sphere);
-            const bool water = ocean && tile.lowest < seaRadius
-                            && view.Contains(sphere, tile.radius + static_cast<float>(seaRadius - tile.lowest) + waveMargin);
+            // Lacs : tile.lake, la plus haute surface d'un lac au-dessus d'un sommet (vertexOcean les pose aussi).
+            const bool sea = ocean && tile.lowest < seaRadius;
+            const bool lake = added && tile.lake > 0.0f;
+            const float above = std::max(sea ? static_cast<float>(seaRadius - tile.lowest) + waveMargin : 0.0f, lake ? tile.lake : 0.0f);
+            const bool water = (sea || lake) && view.Contains(sphere, tile.radius + above);
             // Herbe : sur les tuiles à sa portée jusqu'à GrassMaxTileEdge, glissement vers leur parente compris (le pied
             // des brins le suit, ReadGrassPosition) ; un quart de tuile avec les mesh shaders (taskGrass ne garde que ses
             // carrés), la tuile entière seulement par les sommets. Une tuile plus grossière encore à portée (ses filles

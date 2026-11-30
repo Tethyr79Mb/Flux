@@ -26,7 +26,7 @@
 namespace Flux::Planetology {
     namespace {
         // Change dès que le calcul change : les cartes en cache d'avant sont alors refaites.
-        constexpr std::uint32_t MethodVersion = 3;
+        constexpr std::uint32_t MethodVersion = 4;
         constexpr std::uint32_t FileMagic = 0x52455846u; // « FXER »
         constexpr double QuarterPi = std::numbers::pi / 4.0;
         // Arrondi des hauteurs de départ (m) : efface l'écart d'exp, pow ou sin d'une bibliothèque à l'autre.
@@ -181,7 +181,7 @@ namespace Flux::Planetology {
         }
         hash.Add(shape.peakChance);
         for (const double v : {settings.cellSize, settings.strength, settings.rain, settings.valleyDepth,
-                               settings.channelArea, settings.valleySlope, settings.seaHeight}) {
+                               settings.channelArea, settings.valleySlope, settings.seaHeight, settings.lakeArea}) {
             hash.Add(v);
         }
         hash.Add(settings.iterations);
@@ -402,79 +402,88 @@ namespace Flux::Planetology {
         std::uint32_t size = 0; // points rangés dans stack (les représentants)
         std::vector<std::pair<std::uint32_t, std::uint32_t>> basins; // dans stack
 
+        // Remplissage des creux (Barnes, Lehman et Mulla 2014) depuis la mer, dans filled : la surface de l'eau, qui
+        // descend toujours vers une sortie, de step au moins par maille (0 : lacs plats). Avec route, la maille qui en
+        // découvre une autre en est le premier receveur possible. File par paniers de HeightStep (de la plus basse à
+        // la plus haute, dans l'ordre d'arrivée dans un panier) : sans tri, la surface d'un lac est juste à HeightStep
+        // près.
+        const auto flood = [&](double step, bool route) {
+            double low = height[0];
+            double high = height[0];
+            for (const double h : height) {
+                low = std::min(low, h);
+                high = std::max(high, h);
+            }
+            // Un panier est un tableau lu dans l'ordre (pas une liste chaînée : chaque maille sortie y attendait
+            // la mémoire de la précédente).
+            const std::size_t bucketCount = static_cast<std::size_t>((high - low) / HeightStep) + 2;
+            if (buckets.size() < bucketCount) {
+                buckets.resize(bucketCount);
+            }
+            const auto bucketOf = [&](double h) { return static_cast<std::size_t>((h - low) / HeightStep); };
+            for (std::uint32_t node = 0; node < count; ++node) {
+                visited[node] = active[node] ? 0 : 1;
+            }
+            pit.clear();
+            for (std::uint32_t node = 0; node < count; ++node) {
+                if (fixed[node]) {
+                    visited[node] = 1;
+                    filled[node] = height[node];
+                    if (route) {
+                        receiver[node] = node;
+                    }
+                    buckets[bucketOf(height[node])].push_back(node);
+                }
+            }
+            std::size_t bucket = 0;
+            std::size_t bucketRead = 0;
+            std::size_t pitHead = 0;
+            while (true) {
+                std::uint32_t node;
+                if (pitHead < pit.size()) {
+                    node = pit[pitHead++];
+                } else {
+                    pit.clear();
+                    pitHead = 0;
+                    while (bucket < bucketCount && bucketRead == buckets[bucket].size()) {
+                        buckets[bucket].clear();
+                        ++bucket;
+                        bucketRead = 0;
+                    }
+                    if (bucket == bucketCount) {
+                        break;
+                    }
+                    node = buckets[bucket][bucketRead++];
+                }
+                std::uint32_t neighbors[8];
+                neighborsOf(node, neighbors);
+                for (const std::uint32_t other : neighbors) {
+                    if (other == NoNode || visited[other]) {
+                        continue;
+                    }
+                    visited[other] = 1;
+                    if (route) {
+                        receiver[other] = node;
+                    }
+                    const double spill = filled[node] + step;
+                    if (height[other] <= spill) {
+                        filled[other] = spill;
+                        pit.push_back(other);
+                    } else {
+                        filled[other] = height[other];
+                        buckets[std::max(bucketOf(height[other]), bucket)].push_back(other);
+                    }
+                }
+            }
+        };
+
         const std::uint32_t passes = std::max(settings.iterations, 1u);
         for (std::uint32_t pass = 0; pass < passes; ++pass) {
             // Les chemins de l'eau (étapes 1 à 4, l'essentiel du coût) ne sont refaits que toutes les RouteEvery
             // passes : entre deux, le creusement suit l'arbre précédent, toujours valable (sans boucle).
             if (pass % RouteEvery == 0) {
-                // 1. Remplissage des creux (Barnes, Lehman et Mulla 2014) depuis la mer : la surface de l'eau, qui
-                // descend toujours vers une sortie ; un lac en garde une pente infime. La maille qui en découvre une
-                // autre en est le premier receveur possible. File par paniers de HeightStep (de la plus basse à la plus
-                // haute, dans l'ordre d'arrivée dans un panier) : sans tri, la surface d'un lac est juste à HeightStep
-                // près.
-                double low = height[0];
-                double high = height[0];
-                for (const double h : height) {
-                    low = std::min(low, h);
-                    high = std::max(high, h);
-                }
-                // Un panier est un tableau lu dans l'ordre (pas une liste chaînée : chaque maille sortie y attendait
-                // la mémoire de la précédente).
-                const std::size_t bucketCount = static_cast<std::size_t>((high - low) / HeightStep) + 2;
-                if (buckets.size() < bucketCount) {
-                    buckets.resize(bucketCount);
-                }
-                const auto bucketOf = [&](double h) { return static_cast<std::size_t>((h - low) / HeightStep); };
-                for (std::uint32_t node = 0; node < count; ++node) {
-                    visited[node] = active[node] ? 0 : 1;
-                }
-                pit.clear();
-                for (std::uint32_t node = 0; node < count; ++node) {
-                    if (fixed[node]) {
-                        visited[node] = 1;
-                        filled[node] = height[node];
-                        receiver[node] = node;
-                        buckets[bucketOf(height[node])].push_back(node);
-                    }
-                }
-                std::size_t bucket = 0;
-                std::size_t bucketRead = 0;
-                std::size_t pitHead = 0;
-                while (true) {
-                    std::uint32_t node;
-                    if (pitHead < pit.size()) {
-                        node = pit[pitHead++];
-                    } else {
-                        pit.clear();
-                        pitHead = 0;
-                        while (bucket < bucketCount && bucketRead == buckets[bucket].size()) {
-                            buckets[bucket].clear();
-                            ++bucket;
-                            bucketRead = 0;
-                        }
-                        if (bucket == bucketCount) {
-                            break;
-                        }
-                        node = buckets[bucket][bucketRead++];
-                    }
-                    std::uint32_t neighbors[8];
-                    neighborsOf(node, neighbors);
-                    for (const std::uint32_t other : neighbors) {
-                        if (other == NoNode || visited[other]) {
-                            continue;
-                        }
-                        visited[other] = 1;
-                        receiver[other] = node;
-                        const double spill = filled[node] + FlatStep;
-                        if (height[other] <= spill) {
-                            filled[other] = spill;
-                            pit.push_back(other);
-                        } else {
-                            filled[other] = height[other];
-                            buckets[std::max(bucketOf(height[other]), bucket)].push_back(other);
-                        }
-                    }
-                }
+                // 1. Surface de l'eau ; un lac en garde une pente infime (FlatStep).
+                flood(FlatStep, true);
 
                 // 2. Receveur : le voisin à la plus forte pente vers le bas de la surface de l'eau (8 directions, écart
                 // nominal des mailles), puis la vraie distance jusqu'à lui.
@@ -611,6 +620,77 @@ namespace Flux::Planetology {
             height.swap(filled);
         }
 
+        // 7. Lacs : les creux que l'eau remplit jusqu'à leur seuil sur le relief final, à surface plate (les chemins
+        // ci-dessus datent de la dernière passe qui les a refaits), d'au moins lakeArea km². Leurs voisins prennent leur
+        // niveau : la rive reste plate jusqu'au premier point hors de l'eau (SampleLake).
+        flood(0.0, false);
+        std::vector<double> lake(count, -std::numeric_limits<double>::infinity());
+        {
+            // Un lac : les points sous l'eau voisins de même niveau, cherchés de proche en proche (peu de points).
+            const double minCells = std::max(settings.lakeArea, 0.0) * 1.0e6 / (cellSize * cellSize);
+            std::fill(visited.begin(), visited.end(), std::uint8_t{0});
+            std::vector<std::uint32_t> members;
+            for (std::uint32_t seed = 0; seed < count; ++seed) {
+                const auto under = [&](std::uint32_t node) {
+                    return active[node] && !fixed[node] && filled[node] - height[node] >= MinLakeDepth;
+                };
+                if (visited[seed] || !under(seed)) {
+                    continue;
+                }
+                members.assign(1, seed);
+                visited[seed] = 1;
+                for (std::size_t k = 0; k < members.size(); ++k) {
+                    std::uint32_t neighbors[8];
+                    neighborsOf(members[k], neighbors);
+                    for (const std::uint32_t other : neighbors) {
+                        if (other != NoNode && !visited[other] && filled[other] == filled[seed] && under(other)) {
+                            visited[other] = 1;
+                            members.push_back(other);
+                        }
+                    }
+                }
+                if (static_cast<double>(members.size()) >= minCells) {
+                    for (const std::uint32_t node : members) {
+                        lake[node] = filled[node];
+                    }
+                }
+            }
+        }
+        std::vector<double> shore(lake);
+        ParallelRange(count, threads, [&](std::uint32_t begin, std::uint32_t end) {
+            for (std::uint32_t node = begin; node < end; ++node) {
+                if (!active[node] || lake[node] != -std::numeric_limits<double>::infinity()) {
+                    continue;
+                }
+                std::uint32_t neighbors[8];
+                neighborsOf(node, neighbors);
+                for (const std::uint32_t other : neighbors) {
+                    if (other != NoNode) {
+                        shore[node] = std::max(shore[node], lake[other]);
+                    }
+                }
+            }
+        });
+        // Sur 16 bits, de la plus basse à la plus haute surface (0 : pas de lac).
+        double lowLake = std::numeric_limits<double>::infinity();
+        double highLake = -std::numeric_limits<double>::infinity();
+        for (std::uint32_t node = 0; node < count; ++node) {
+            if (active[node] && shore[node] != -std::numeric_limits<double>::infinity()) {
+                lowLake = std::min(lowLake, shore[node]);
+                highLake = std::max(highLake, shore[node]);
+            }
+        }
+        map.m_lake.assign(count, 0);
+        if (lowLake <= highLake) {
+            map.m_lakeStep = std::max((highLake - lowLake) / 65534.0, 1.0e-3);
+            map.m_lakeBase = lowLake - map.m_lakeStep;
+            for (std::uint32_t node = 0; node < count; ++node) {
+                if (active[node] && shore[node] != -std::numeric_limits<double>::infinity()) {
+                    map.m_lake[node] = static_cast<std::uint16_t>(std::clamp(std::nearbyint((shore[node] - map.m_lakeBase) / map.m_lakeStep), 1.0, 65535.0));
+                }
+            }
+        }
+
         map.m_carve.resize(count);
         map.m_flow = std::move(flow);
         map.m_direction.resize(count);
@@ -632,6 +712,7 @@ namespace Flux::Planetology {
             map.m_carve[node] = map.m_carve[canonical];
             map.m_flow[node] = map.m_flow[canonical];
             map.m_direction[node] = map.m_direction[canonical];
+            map.m_lake[node] = map.m_lake[canonical];
         }
         map.BuildNearFlow(threads);
         return map;
@@ -1077,6 +1158,31 @@ namespace Flux::Planetology {
         return SampleFace(face, u, v);
     }
 
+    double ErosionMap::SampleLake(std::uint32_t face, double u, double v) const {
+        // Les points dont le poids bilinéaire n'est pas nul : un seul sur un point, deux sur une arête de maille.
+        const double size = static_cast<double>(m_resolution);
+        u = std::clamp(u, 0.0, size);
+        v = std::clamp(v, 0.0, size);
+        const auto i0 = static_cast<std::uint32_t>(std::floor(u));
+        const auto j0 = static_cast<std::uint32_t>(std::floor(v));
+        const std::uint32_t i1 = static_cast<double>(i0) < u ? i0 + 1 : i0;
+        const std::uint32_t j1 = static_cast<double>(j0) < v ? j0 + 1 : j0;
+        const std::uint16_t code = std::max(std::max(m_lake[GetNode(face, i0, j0)], m_lake[GetNode(face, i1, j0)]),
+                                            std::max(m_lake[GetNode(face, i0, j1)], m_lake[GetNode(face, i1, j1)]));
+        return code == 0 ? NoLake : m_lakeBase + m_lakeStep * static_cast<double>(code);
+    }
+
+    double ErosionMap::GetLakeLevel(const Math::Vector3d& direction) const {
+        if (IsEmpty()) {
+            return NoLake;
+        }
+        std::uint32_t face = 0;
+        double u = 0.0;
+        double v = 0.0;
+        Locate(direction, face, u, v);
+        return SampleLake(face, u, v);
+    }
+
     ErosionMap::Sample ErosionMap::Get(const Math::Vector3d& direction) const {
         if (IsEmpty()) {
             return {};
@@ -1112,9 +1218,12 @@ namespace Flux::Planetology {
             out.write(reinterpret_cast<const char*>(&m_key), sizeof(m_key));
             out.write(reinterpret_cast<const char*>(&m_level), sizeof(m_level));
             out.write(reinterpret_cast<const char*>(&m_depth), sizeof(m_depth));
+            out.write(reinterpret_cast<const char*>(&m_lakeBase), sizeof(m_lakeBase));
+            out.write(reinterpret_cast<const char*>(&m_lakeStep), sizeof(m_lakeStep));
             out.write(reinterpret_cast<const char*>(m_carve.data()), static_cast<std::streamsize>(m_carve.size() * sizeof(float)));
             out.write(reinterpret_cast<const char*>(m_flow.data()), static_cast<std::streamsize>(m_flow.size() * sizeof(float)));
             out.write(reinterpret_cast<const char*>(m_direction.data()), static_cast<std::streamsize>(m_direction.size()));
+            out.write(reinterpret_cast<const char*>(m_lake.data()), static_cast<std::streamsize>(m_lake.size() * sizeof(std::uint16_t)));
             if (!out) {
                 return false;
             }
@@ -1137,7 +1246,12 @@ namespace Flux::Planetology {
         in.read(reinterpret_cast<char*>(&storedKey), sizeof(storedKey));
         in.read(reinterpret_cast<char*>(&level), sizeof(level));
         in.read(reinterpret_cast<char*>(&depth), sizeof(depth));
-        if (!in || header[0] != FileMagic || header[1] != MethodVersion || storedKey != key || level > MaxLevel || !(depth >= 0.0)) {
+        double lakeBase = 0.0;
+        double lakeStep = 0.0;
+        in.read(reinterpret_cast<char*>(&lakeBase), sizeof(lakeBase));
+        in.read(reinterpret_cast<char*>(&lakeStep), sizeof(lakeStep));
+        if (!in || header[0] != FileMagic || header[1] != MethodVersion || storedKey != key || level > MaxLevel || !(depth >= 0.0)
+            || !std::isfinite(lakeBase) || !(lakeStep > 0.0)) {
             return false;
         }
         const std::size_t side = (TileQuads << level) + 1;
@@ -1145,9 +1259,11 @@ namespace Flux::Planetology {
         std::vector<float> carve(count);
         std::vector<float> flow(count);
         std::vector<std::uint8_t> direction(count);
+        std::vector<std::uint16_t> lake(count);
         in.read(reinterpret_cast<char*>(carve.data()), static_cast<std::streamsize>(count * sizeof(float)));
         in.read(reinterpret_cast<char*>(flow.data()), static_cast<std::streamsize>(count * sizeof(float)));
         in.read(reinterpret_cast<char*>(direction.data()), static_cast<std::streamsize>(count));
+        in.read(reinterpret_cast<char*>(lake.data()), static_cast<std::streamsize>(count * sizeof(std::uint16_t)));
         if (!in || in.peek() != std::ifstream::traits_type::eof()) {
             return false;
         }
@@ -1157,6 +1273,9 @@ namespace Flux::Planetology {
         m_carve = std::move(carve);
         m_flow = std::move(flow);
         m_direction = std::move(direction);
+        m_lake = std::move(lake);
+        m_lakeBase = lakeBase;
+        m_lakeStep = lakeStep;
         BuildNearFlow(0);
         return true;
     }

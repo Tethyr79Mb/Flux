@@ -26,7 +26,7 @@ namespace {
         for (std::uint32_t node = 0; node < a.GetNodeCount(); ++node) {
             const float ca = a.GetCarve(node), cb = b.GetCarve(node), fa = a.GetFlow(node), fb = b.GetFlow(node);
             if (std::memcmp(&ca, &cb, sizeof(float)) != 0 || std::memcmp(&fa, &fb, sizeof(float)) != 0
-                || a.GetFlowDirection(node) != b.GetFlowDirection(node)) {
+                || a.GetFlowDirection(node) != b.GetFlowDirection(node) || a.GetLakeLevel(node) != b.GetLakeLevel(node)) {
                 return false;
             }
         }
@@ -147,6 +147,33 @@ bool RunErosionTests() {
         CHECK(std::abs(a.carve - b.carve) < 1e-2);
     }
 
+    // Lacs : plats, l'eau ne déborde pas (tous les voisins d'un point sous l'eau ont un niveau au moins aussi haut),
+    // jamais en mer, les mêmes sur les copies (donc sur les sommets des tuiles des deux côtés d'une couture).
+    std::uint32_t lakeNodes = 0, shoreNodes = 0;
+    const std::uint32_t mapOctaves = terrain.GetOctaves(one.GetLevel());
+    for (std::uint32_t node = 0; node < count; ++node) {
+        CHECK(one.GetLakeLevel(node) == one.GetLakeLevel(one.GetCanonical(node)));
+        if (one.GetCanonical(node) != node || one.GetLakeLevel(node) == ErosionMap::NoLake) {
+            continue;
+        }
+        const double level = one.GetLakeLevel(node);
+        const double ground = terrain.GetReliefHeight(one.GetNodeDirection(node), mapOctaves) + one.GetCarve(node);
+        CHECK(level > settings.seaHeight);
+        CHECK(std::abs(one.SampleLake(node / (129 * 129), node % 129, (node / 129) % 129) - level) < 1e-9);
+        if (ground > level - ErosionMap::MinLakeDepth - 0.1) { // la hauteur de la carte est arrondie
+            ++shoreNodes;
+            continue;
+        }
+        ++lakeNodes;
+        std::uint32_t neighbors[8];
+        one.GetNeighbors(node, neighbors);
+        for (const std::uint32_t other : neighbors) {
+            CHECK(other == ErosionMap::NoNode || one.GetLakeLevel(other) >= level);
+        }
+    }
+    std::printf("  lacs 60 km : %u points sous l'eau, %u sur les rives\n", lakeNodes, shoreNodes);
+    CHECK(lakeNodes > 0 && shoreNodes > lakeNodes / 4);
+
     // Planète sans mer : toute l'eau finit au point le plus bas.
     Planetology::ErosionSettings dry;
     dry.iterations = 4;
@@ -219,6 +246,49 @@ bool RunErosionTests() {
                 CHECK(std::abs(added - sent) < 1e-3);
             }
         }
+    }
+
+    // Lacs du terrain : ceux de la carte, coupés avec ErosionComponent::lakes ; une tuile sur un lac reçoit leur surface
+    // à ses sommets (PrepareTileGpu) et BuildTile la pose au-dessus de son sol.
+    {
+        std::uint32_t lakeNode = 0;
+        double lakeDepth = 0.0;
+        for (std::uint32_t node = 0; node < map.GetNodeCount(); ++node) {
+            const double level = map.GetLakeLevel(node);
+            const double depth = level - carved->GetHeight(map.GetNodeDirection(node), 8);
+            if (level != ErosionMap::NoLake && depth > lakeDepth) {
+                lakeNode = node;
+                lakeDepth = depth;
+            }
+        }
+        CHECK(lakeDepth > 2.0 && carved->HasLakes());
+        const Math::Vector3d lakeDirection = map.GetNodeDirection(lakeNode);
+        CHECK(carved->GetLakeLevel(lakeDirection) == map.GetLakeLevel(lakeNode));
+        ErosionComponent dryErosion = erosion;
+        dryErosion.lakes = false;
+        const auto dryLakes = Planetology::MakeTerrain(planet, nullptr, &dryErosion, true);
+        CHECK(!dryLakes->HasLakes() && dryLakes->GetLakeLevel(lakeDirection) == ErosionMap::NoLake);
+        const Planetology::TileKey key = Planetology::FindTile(lakeDirection, map.GetLevel() + 2);
+        Planetology::PrepareTileGpu(*carved, key, *inputs);
+        CHECK((inputs->wetness[3] & 4u) != 0);
+        Planetology::TileMesh mesh;
+        Planetology::BuildTile(*carved, key, mesh);
+        std::uint32_t under = 0;
+        for (std::uint32_t j = 0; j < Planetology::TileSide; ++j) {
+            for (std::uint32_t i = 0; i < Planetology::TileSide; ++i) {
+                const Math::Vector3d d = Planetology::DirectionInTile(key, i, j);
+                const double level = carved->GetLakeLevel(d);
+                CHECK(static_cast<double>(inputs->lake[j * Planetology::TileSide + i]) == static_cast<double>(static_cast<float>(level)));
+                const float lake = mesh.morph[j * Planetology::TileSide + i].lake;
+                if (level == ErosionMap::NoLake) {
+                    CHECK(lake == Planetology::NoLakeDepth);
+                } else {
+                    CHECK(std::abs(lake - (level - carved->GetHeight(d, carved->GetOctaves(key.level)))) < 1e-2);
+                    under += lake > 0.0f ? 1u : 0u;
+                }
+            }
+        }
+        CHECK(under > 0);
     }
 
     // Lits des rivières : creusés là où passe un cours d'eau assez gros, nuls loin de tout, continus (coutures des faces

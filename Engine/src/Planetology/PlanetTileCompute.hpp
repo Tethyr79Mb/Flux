@@ -24,9 +24,9 @@ namespace Flux::Planetology {
         public:
         // Tuiles calculées par image au plus : quelques dizaines de microsecondes de GPU en tout.
         static constexpr std::uint32_t MaxTilesPerFrame = 64;
-        // Cases par page : environ 17 Mo de sommets (ModelVertex et MorphVertex) par page.
+        // Cases par page : environ 19 Mo de sommets (ModelVertex et MorphVertex) par page.
         static constexpr std::uint32_t TilesPerPage = 256;
-        // Pages au plus (8 192 tuiles, environ 550 Mo) : bien au-delà de ce que gardent quelques planètes.
+        // Pages au plus (8 192 tuiles, environ 600 Mo) : bien au-delà de ce que gardent quelques planètes.
         static constexpr std::uint32_t MaxPages = 32;
 
         // memory : Readback pour relire les sommets sur le CPU (tests).
@@ -67,7 +67,7 @@ namespace Flux::Planetology {
             float lowest; // plus petite distance d'un sommet au centre de la planète (forme de la parente comprise)
             float radius; // sphère englobante autour de TileMesh::center, jupes et glissement compris
             float highest; // plus grande distance d'un sommet au centre de la planète (sans les jupes)
-            float unused;
+            float lake;    // plus haute surface d'un lac au-dessus d'un sommet (m, 0 : aucun lac)
         };
         // Tuiles calculées la dernière fois que l'image `frameIndex` a servi, dans l'ordre des Add ; à lire une fois
         // le GPU passé (après Device::BeginFrame revenu sur cette image, ou Device::Submit).
@@ -107,6 +107,6 @@ namespace Flux::Planetology {
         std::array<Frame, RHI::FramesInFlight> m_frames;
         std::vector<Page> m_pages;
         std::uint32_t m_tileCount = 0; // cases créées
-        TileGpuInputs m_inputs; // 11 Ko : pas sur la pile
+        TileGpuInputs m_inputs; // 15 Ko : pas sur la pile
     };
 }

@@ -72,6 +72,7 @@ namespace Flux::Planetology {
             float morphStart;
             float morphScale;
             double lowest; // plus petite distance de ses sommets au centre de la planète (océan au-dessus ?)
+            float lake;    // plus haute surface d'un lac au-dessus d'un de ses sommets (m, 0 : aucun lac)
             // Ses indices à dessiner (BuildTileIndices) : tous, ou un quart seulement (là où un enfant n'est pas prêt).
             std::uint32_t firstIndex;
             std::uint32_t indexCount;
@@ -177,6 +178,7 @@ namespace Flux::Planetology {
             std::uint32_t tile = NoTile; // sa case dans les pages ; NoTile : pas encore calculée
             double lowest = 0.0;   // au plus bas possible tant que le GPU n'a pas rendu le sien
             double highest = 0.0;  // plus grande distance d'un sommet au centre de la planète, une fois mesurée
+            float lake = 0.0f;     // PlanetTileCompute::Stats::lake, une fois mesurée
             std::uint64_t lastUsed = 0;
             bool measured = false; // lowest, highest et bounds viennent des hauteurs mesurées par le GPU
             // bounds tirée de ses hauteurs mesurées ou de celles de sa parente ; sinon de tout le relief de la planète
