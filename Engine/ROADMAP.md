@@ -269,10 +269,12 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   calculée au chargement depuis la graine, sur le CPU et déterministe, gardée dans `bin/Cache` (`ErosionMap`, voir
   l'étape 9 de `PLANETOLOGY.md`). Fait : la carte (lacs, débit, vallées creusées) et ses tests, dans le relief affiché et
   la collision (composant « Érosion ») ; lits des rivières (3 à 60 m, tracé lissé, sable et gravier, berges humides et
-  boisées, sans arbre ni herbe dans le lit). À faire : eau des rivières et des lacs, puis cascades (chutes là où le lit
-  descend fort, brume) ; calcul encore long sur les grandes planètes (28 s la première fois pour 1 000 km de rayon sur
-  4 cœurs à 2 GHz, le remplissage des creux reste sur un seul fil) ; lits coûteux sur les tuiles grossières (jusqu'à
-  0,5 ms par tuile).
+  boisées, sans arbre ni herbe dans le lit) ; lacs (creux remplis jusqu'à leur seuil, surface plate, 2 km² au moins,
+  réglables ; dessinés par la passe de l'océan, vaguelettes sans houle). À faire : eau des rivières, puis cascades
+  (chutes là où le lit descend fort, brume) ; lacs sans collision ni nage, fond non aplani (le détail fin fait des
+  îlots), couleur de l'eau de la mer ; calcul encore long sur les grandes planètes (32 s la première fois pour 1 000 km de rayon, dont 3 s pour les lacs, sur
+  4 cœurs à 2 GHz, le remplissage des creux reste sur un seul fil) ; lits seulement sur les tuiles aux sommets à
+  64 m au plus (rien vu de loin ; 0,1 ms par tuile au plus, au lieu de 0,7 ms sur les grossières).
 - 🔧 Arbres semés et triés par le GPU (`VegetationComponent`) : 3 niveaux de détail (détaillé, simplifié qui fait
   aussi les ombres, imposteur octaédrique au loin), vent, jusqu'à 5 km par défaut, puis la couleur des forêts sur le
   sol (visible de haut et de l'espace). Imposteurs (`TreeImpostors`) : le modèle détaillé de chaque espèce pris par le

@@ -36,7 +36,8 @@ struct TileInputs
     float4 axisT;  // xyz : axe t ; w : profondeur des jupes
     uint4 options; // x : octaves ; y : octaves de la parente ; z : niveau ; w : décalages des octaves (OctaveShift)
     uint4 wetness; // humidité du relief : x : octaves ; y : mailles de la grille par côté (0 : aucune) ; z : fondu (float) ;
-                   // w : bit 0 si carve porte le creusement de l'érosion, bit 1 si river porte des rivières
+                   // w : bit 0 si carve porte le creusement de l'érosion, bit 1 si river porte des rivières, bit 2 si
+                   // lake porte des lacs
     // Réglages de la forme (Terrain::ShapeConstants) : (chainStart, chainEnd, hillStart, hillEnd), (detailPlains,
     // detailHills, detailMountains, hillWeight), (gullyAmplitude, erosion, warpLarge, warpSmall), (peakChance,
     // craterChance, craterGain, tailles de cratères), (craterDepth, craterRim, craterWear, craterComplex).
@@ -51,6 +52,9 @@ struct TileInputs
     // Lits des rivières aux mêmes points, deux par entier (le premier dans les 16 bits bas) : berges sur 8 bits, lit sur
     // 7, bit 15 là où le lit creuse (carve le compte déjà). Planetology::GetTileRivers.
     uint river[RiverWords];
+    // Surface des lacs (m au-dessus du rayon) aux sommets de la tuile, si wetness.w a son bit 2 ; NoLake là où il n'y
+    // en a pas. Planetology::GetTileLakes.
+    float lake[TileSide * TileSide + 3];
 };
 
 struct Constants
@@ -61,11 +65,12 @@ struct Constants
 
 [[vk::binding(0, 0)]] StructuredBuffer<TileInputs> inputs;
 // Par tuile, distances au centre de la planète de ses sommets (forme de la parente comprise, sans les jupes) : x la
-// plus petite (océan), z la plus grande ; y rayon de la sphère englobante (autour du centre de la tuile).
+// plus petite (océan), z la plus grande ; y rayon de la sphère englobante (autour du centre de la tuile) ; w hauteur
+// de la plus haute surface d'un lac au-dessus d'un sommet (0 : aucun lac).
 [[vk::binding(1, 0)]] RWStructuredBuffer<float4> stats;
 // Page de tuiles : la tuile écrit à partir de constants.firstVertex.
 [[vk::binding(0, 1)]] RWStructuredBuffer<float> vertices; // ModelVertex : position, normale, uv (8 floats)
-[[vk::binding(1, 1)]] RWStructuredBuffer<float> morph;    // MorphVertex : décalage, normale (6 floats)
+[[vk::binding(1, 1)]] RWStructuredBuffer<float> morph;    // MorphVertex : décalage, normale, lac (7 floats)
 // Boîte de chaque paquet des mesh shaders (PlanetTileCompute::Meshlet : bas, haut) : MeshletCount par tuile.
 [[vk::binding(2, 1)]] RWStructuredBuffer<float4> meshlets;
 [[vk::push_constant]] ConstantBuffer<Constants> constants;
@@ -85,6 +90,7 @@ groupshared float wetGrid[MaxWetnessPoints];
 groupshared float lowestShared[GroupSize];
 groupshared float radiusShared[GroupSize];
 groupshared float highestShared[GroupSize];
+groupshared float lakeShared[GroupSize];
 // Boîtes des paquets en construction : bas xyz puis haut xyz de chacun, en OrderedFloat (min et max atomiques).
 groupshared uint meshletBounds[MeshletCount * 6];
 
@@ -827,7 +833,9 @@ TileVertex BuildVertex(uint i, uint j)
 
 // zones : Terrain::Zones ; wet : l'humidité du relief ; river : la rivière (RiverAt : lit, berges). Rangés dans les
 // coordonnées de texture (PackZones, PackGround), lues par vertexPlanet pour les biomes, le climat et le sol.
-void Write(uint index, float3 position, float3 normal, float3 morphOffset, float3 morphNormal, float2 zones, float wet, float3 river)
+// lake : MorphVertex::lake (LakeAt), lu par vertexOcean.
+void Write(uint index, float3 position, float3 normal, float3 morphOffset, float3 morphNormal, float2 zones, float wet, float3 river,
+           float lake)
 {
     index += constants.firstVertex;
     const uint v = index * 8;
@@ -839,13 +847,30 @@ void Write(uint index, float3 position, float3 normal, float3 morphOffset, float
     vertices[v + 5] = normal.z;
     vertices[v + 6] = PackZones(zones);
     vertices[v + 7] = PackGround(wet, river.x, river.y);
-    const uint m = index * 6;
+    const uint m = index * 7;
     morph[m + 0] = morphOffset.x;
     morph[m + 1] = morphOffset.y;
     morph[m + 2] = morphOffset.z;
     morph[m + 3] = morphNormal.x;
     morph[m + 4] = morphNormal.y;
     morph[m + 5] = morphNormal.z;
+    morph[m + 6] = lake;
+}
+
+static const float NoLake = -3.0e38;      // ErosionMap::NoLake
+static const float NoLakeDepth = -1.0e4;  // Planetology::NoLakeDepth
+
+// Surface d'un lac au-dessus du sommet (i, j) de la tuile (m), comme BuildTile : NoLakeDepth loin des lacs.
+float LakeAt(uint i, uint j)
+{
+    const float level = tile.lake[j * TileSide + i];
+    return (tile.wetness.w & 4u) != 0 && level != NoLake ? level - wideHeights[(j + 1) * Wide + (i + 1)] : NoLakeDepth;
+}
+
+// Jupe sous un sommet d'un lac : la même surface que le bord.
+float SkirtLake(float lake)
+{
+    return lake > NoLakeDepth * 0.5 ? lake + tile.axisT.w : lake;
 }
 
 // Un float en entier qui garde l'ordre (les négatifs inversés) : InterlockedMin et InterlockedMax s'y appliquent.
@@ -929,10 +954,13 @@ void computeMain(uint thread : SV_GroupIndex)
     float lowest = 1.0e30;
     float highest = 0.0;
     float radius = 0.0;
+    float lake = 0.0;
     for (uint v = thread; v < TileSide * TileSide; v += GroupSize) {
         const TileVertex vertex = BuildVertex(v % TileSide, v / TileSide);
+        const float lakeDepth = LakeAt(v % TileSide, v / TileSide);
         Write(v, vertex.position, vertex.normal, vertex.morphOffset, vertex.morphNormal, WideZones(v % TileSide, v / TileSide),
-              SampleWetness(float(v % TileSide), float(v / TileSide)), RiverAt(v % TileSide + 2, v / TileSide + 2));
+              SampleWetness(float(v % TileSide), float(v / TileSide)), RiverAt(v % TileSide + 2, v / TileSide + 2), lakeDepth);
+        lake = max(lake, lakeDepth);
         const float3 target = vertex.position + vertex.morphOffset;
         AddToMeshlets(v % TileSide, v / TileSide, vertex.position);
         AddToMeshlets(v % TileSide, v / TileSide, target);
@@ -952,8 +980,9 @@ void computeMain(uint thread : SV_GroupIndex)
         const TileVertex vertex = BuildVertex(at.x, at.y);
         const float3 direction = tile.center.xyz + Delta(at.x + 2, at.y + 2);
         const float3 position = vertex.position - direction * tile.axisT.w;
+        // L'eau d'un lac y reste à la surface de celle du bord.
         Write(TileSide * TileSide + k, position, vertex.normal, vertex.morphOffset, vertex.morphNormal, WideZones(at.x, at.y),
-              SampleWetness(float(at.x), float(at.y)), RiverAt(at.x + 2, at.y + 2));
+              SampleWetness(float(at.x), float(at.y)), RiverAt(at.x + 2, at.y + 2), SkirtLake(LakeAt(at.x, at.y)));
         radius = max(radius, length(position + vertex.morphOffset));
         AddToMeshlets(at.x, at.y, position);
         AddToMeshlets(at.x, at.y, position + vertex.morphOffset);
@@ -962,17 +991,19 @@ void computeMain(uint thread : SV_GroupIndex)
     lowestShared[thread] = lowest;
     radiusShared[thread] = radius;
     highestShared[thread] = highest;
+    lakeShared[thread] = lake;
     GroupMemoryBarrierWithGroupSync();
     for (uint stride = GroupSize / 2; stride > 0; stride /= 2) {
         if (thread < stride) {
             lowestShared[thread] = min(lowestShared[thread], lowestShared[thread + stride]);
             radiusShared[thread] = max(radiusShared[thread], radiusShared[thread + stride]);
             highestShared[thread] = max(highestShared[thread], highestShared[thread + stride]);
+            lakeShared[thread] = max(lakeShared[thread], lakeShared[thread + stride]);
         }
         GroupMemoryBarrierWithGroupSync();
     }
     if (thread == 0) {
-        stats[constants.job] = float4(lowestShared[0], radiusShared[0], highestShared[0], 0.0);
+        stats[constants.job] = float4(lowestShared[0], radiusShared[0], highestShared[0], lakeShared[0]);
     }
     // Les boîtes sont complètes : la réduction ci-dessus a passé des barrières depuis le dernier AddToMeshlets.
     if (thread < MeshletCount) {

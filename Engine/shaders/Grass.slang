@@ -35,8 +35,8 @@ static const float GrassFullDistance = 20.0; // m : tous les brins jusque-là (M
 static const uint GrassClusterBlades = 32;
 static const uint GrassVertexSegments = 2;
 
-// Page de tuiles (PlanetTileCompute) : ModelVertex (8 floats : position, normale, uv), et MorphVertex (6 floats :
-// glissement vers la forme parente, sa normale).
+// Page de tuiles (PlanetTileCompute) : ModelVertex (8 floats : position, normale, uv), et MorphVertex (7 floats :
+// glissement vers la forme parente, sa normale, la surface d'un lac).
 [[vk::binding(0, 3)]] StructuredBuffer<float> pageVertices;
 [[vk::binding(1, 3)]] StructuredBuffer<float> pageMorph;
 
@@ -65,7 +65,7 @@ float3 ReadGrassRestPosition(uint firstVertex, uint index)
 
 float3 ReadGrassPosition(uint draw, uint firstVertex, uint index)
 {
-    const uint m = (firstVertex + index) * 6;
+    const uint m = (firstVertex + index) * 7;
     const float3 position = ReadGrassRestPosition(firstVertex, index);
     return position + float3(pageMorph[m], pageMorph[m + 1], pageMorph[m + 2]) * PlanetMorph(draw, position);
 }
@@ -85,7 +85,7 @@ float3 GrassClimate(uint draw, uint firstVertex, uint index, float3 local)
 float3 ReadGrassNormal(uint draw, uint firstVertex, uint index)
 {
     const uint v = (firstVertex + index) * 8;
-    const uint m = (firstVertex + index) * 6;
+    const uint m = (firstVertex + index) * 7;
     const float3 position = float3(pageVertices[v], pageVertices[v + 1], pageVertices[v + 2]);
     return lerp(float3(pageVertices[v + 3], pageVertices[v + 4], pageVertices[v + 5]),
                 float3(pageMorph[m + 3], pageMorph[m + 4], pageMorph[m + 5]), PlanetMorph(draw, position));
