@@ -62,8 +62,22 @@ namespace Flux::Planetology {
         double bank = 0.0;
         double flat = 0.0;  // 0 à 1, au 255e (le GPU le reçoit sur 8 bits)
         double floor = 0.0; // m au-dessus du rayon
+        // Plaine du cours d'eau (0 à 1, au 255e) : 1 jusqu'au haut du talus, 0 à RiverCap mailles. Le détail fin du
+        // relief s'y efface (Terrain::GetHeight) : le niveau de l'eau vient de la carte, que ce détail dépassait de
+        // dizaines de mètres sur les grandes planètes (eau perchée qui débordait, ou lit en tranchée).
+        double smooth = 0.0;
         double water = -3.0e38f; // surface de l'eau (m au-dessus du rayon), ErosionMap::NoLake loin d'un cours d'eau
+        double level = -3.0e38f; // niveau du cours d'eau le plus proche (m au-dessus du rayon), dans toute sa plaine
     };
+
+    // Haut des berges au-dessus du niveau d'un cours d'eau (m) : LiftPlain y remonte la plaine.
+    constexpr double RiverBankRise = 0.5;
+
+    // La plaine remontée au niveau du cours d'eau (plus RiverBankRise) là où elle passe dessous, selon smooth : entre
+    // deux points de la carte, son relief creuse jusqu'à 25 m sous ce niveau (sur Sol), l'eau débordait du talus.
+    inline double LiftPlain(double h, const RiverPoint& river) {
+        return h + std::max(river.level + RiverBankRise - h, 0.0) * river.smooth;
+    }
     // Le sol h (m au-dessus du rayon) au point d'une rivière : le lit ne fait que creuser (dans un lac, son fond reste).
     inline double ApplyRiver(double h, const RiverPoint& river) {
         return h + std::min(river.floor - h, 0.0) * river.flat;

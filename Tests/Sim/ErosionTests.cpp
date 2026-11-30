@@ -295,7 +295,8 @@ bool RunErosionTests() {
                 CHECK(static_cast<double>(inputs->lake[j * Planetology::TileSide + i]) == static_cast<double>(static_cast<float>(level)));
                 const float lake = mesh.morph[j * Planetology::TileSide + i].lake;
                 if (level == ErosionMap::NoLake) {
-                    CHECK(lake == Planetology::NoLakeDepth);
+                    // Sec : sans eau, ou au bord de l'eau (ShoreDepth, pour que la surface ne descende pas en paroi).
+                    CHECK(lake == Planetology::NoLakeDepth || lake == Planetology::ShoreDepth);
                 } else {
                     CHECK(std::abs(lake - (level - carved->GetHeight(d, carved->GetOctaves(key.level)))) < 1e-2);
                     under += lake > 0.0f ? 1u : 0u;
@@ -381,8 +382,15 @@ bool RunErosionTests() {
     for (std::uint32_t node = 0; node < map.GetNodeCount(); node += 31) {
         const Math::Vector3d d = map.GetNodeDirection(node);
         const std::uint32_t fine = carved->GetOctaves(carved->GetMaxLevel());
-        const double ground = Planetology::ApplyLake(carved->GetReliefHeight(d, fine) + map.GetCarve(d), carved->GetLakePoint(d));
         const Planetology::RiverPoint river = carved->GetRiver(d);
+        // Plaine de la rivière : le détail fin s'efface vers le relief aux octaves de la carte.
+        const double relief = carved->GetReliefHeight(d, fine);
+        double plain = relief + map.GetCarve(d);
+        if (river.smooth > 0.0) {
+            plain += (carved->GetReliefHeight(d, std::min(fine, carved->GetMapOctaves())) - relief) * river.smooth;
+            plain = Planetology::LiftPlain(plain, river);
+        }
+        const double ground = Planetology::ApplyLake(plain, carved->GetLakePoint(d));
         const double height = carved->GetHeight(d, fine);
         CHECK(height == Planetology::ApplyRiver(ground, river) && height <= ground);
         CHECK(river.flat == 0.0 || height >= std::min(ground, river.floor) - 1e-9);
