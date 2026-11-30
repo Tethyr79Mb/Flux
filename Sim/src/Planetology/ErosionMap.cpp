@@ -810,10 +810,12 @@ namespace Flux::Planetology {
                 point.bank = std::max(point.bank, 1.0 - SmoothStep(half, half + banks, s));
                 if (s < nearest) {
                     nearest = s;
-                    // Fond lisse dans le lit, mêlé au sol sur le talus ; l'eau 0,3 de la profondeur sous le niveau.
+                    // Fond lisse dans le lit, mêlé au sol sur le talus ; l'eau 0,3 de la profondeur sous le niveau, dans le
+                    // lit et sur le talus seulement : à côté d'un cours d'eau qui descend vite, le sol des berges passe
+                    // sous ce niveau (de l'eau y apparaissait hors du lit).
                     point.flat = std::nearbyint((1.0 - SmoothStep(half, half + slope, s)) * 255.0) / 255.0;
                     point.floor = level - carve;
-                    point.water = level - WaterDrop * depth;
+                    point.water = point.flat > 0.0 ? level - WaterDrop * depth : ErosionMap::NoLake;
                 }
             }
         };

@@ -62,7 +62,7 @@ namespace Flux::Planetology {
         double bank = 0.0;
         double flat = 0.0;  // 0 à 1, au 255e (le GPU le reçoit sur 8 bits)
         double floor = 0.0; // m au-dessus du rayon
-        double water = -3.0e38; // surface de l'eau (m au-dessus du rayon), ErosionMap::NoLake loin d'un cours d'eau
+        double water = -3.0e38f; // surface de l'eau (m au-dessus du rayon), ErosionMap::NoLake loin d'un cours d'eau
     };
     // Le sol h (m au-dessus du rayon) au point d'une rivière : le lit ne fait que creuser (dans un lac, son fond reste).
     inline double ApplyRiver(double h, const RiverPoint& river) {

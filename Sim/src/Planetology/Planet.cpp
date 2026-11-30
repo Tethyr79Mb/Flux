@@ -1093,10 +1093,13 @@ namespace Flux::Planetology {
         }
         for (std::uint32_t j = 0; j < TileSide; ++j) {
             for (std::uint32_t i = 0; i < TileSide; ++i) {
+                // Un lac l'emporte sur la rivière qui le traverse (son niveau, interpolé le long du cours, le dépasse
+                // de l'arrondi des deux cartes).
                 const auto level = static_cast<float>(erosion->SampleLake(key.face, u[i], v[j]));
-                float& water = lake[j * TileSide + i];
-                water = std::max(water, level);
-                any |= level != ErosionMap::NoLake;
+                if (level != ErosionMap::NoLake) {
+                    lake[j * TileSide + i] = level;
+                    any = true;
+                }
             }
         }
         return any;
