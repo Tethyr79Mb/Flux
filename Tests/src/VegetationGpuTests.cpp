@@ -74,28 +74,35 @@ namespace {
         return static_cast<std::uint32_t>(tree.speciesAngle / 8.0f) >= 16u;
     }
 
-    // Sème les plaines `keys` (caméra au centre de la planète) et relit leurs arbres.
-    bool Sow(RHI::Device& device, const Planetology::Terrain& terrain, const PlanetComponent& planet, const VegetationSet& biomes,
-             std::span<const Planetology::TileKey> keys, std::vector<std::vector<VegetationRenderer::Tree>>& trees) {
-        auto renderer = VegetationRenderer::Create(device, RHI::MemoryType::Readback);
-        if (!renderer) {
-            std::printf("ÉCHEC %s\n", renderer.error().c_str());
-            return false;
-        }
+    // Planète neuve à chaque semis : le renderer partagé oublie les plaines semées avant (autre relief, autres biomes).
+    Entity NextPlanet() {
+        static std::uint32_t next = 1;
+        return static_cast<Entity>(next++);
+    }
+
+    // Sème les plaines `keys` (caméra au centre de la planète) et relit leurs arbres. Un seul renderer pour tout le
+    // groupe : lavapipe compile le gros shader du semis au premier envoi de chaque pipeline (2 à 3 min sur les machines
+    // lentes de la CI, puis 0,1 s par semis), un renderer par scénario le recompilait 14 fois.
+    bool Sow(RHI::Device& device, VegetationRenderer& renderer, const Planetology::Terrain& terrain, const PlanetComponent& planet,
+             const VegetationSet& biomes, std::span<const Planetology::TileKey> keys,
+             std::vector<std::vector<VegetationRenderer::Tree>>& trees) {
+        const auto start = std::chrono::steady_clock::now();
         std::vector<Planetology::PlanetRenderer::Plain> plains;
         for (const Planetology::TileKey key : keys) {
             plains.push_back({key, Planetology::GetTileBounds(terrain, key).origin, 0.0});
         }
-        (*renderer)->BeginFrame(0);
-        (*renderer)->SetPlanet(static_cast<Entity>(1), terrain, planet, VegetationComponent{}, biomes, Math::Quaternionf{}, plains);
-        (*renderer)->EndFrame(0, {{0.0f, 0.0f, -1.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, 1.0f, 1.0f}, {}, {}, {});
+        renderer.BeginFrame(0);
+        renderer.SetPlanet(NextPlanet(), terrain, planet, VegetationComponent{}, biomes, Math::Quaternionf{}, plains);
+        renderer.EndFrame(0, {{0.0f, 0.0f, -1.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, 1.0f, 1.0f}, {}, {}, {});
         CHECK(device.Submit([&](RHI::CommandList& commands) {
-            (*renderer)->Sow(commands, 0);
-            (*renderer)->Cull(commands, 0);
+            renderer.Sow(commands, 0);
+            renderer.Cull(commands, 0);
         }));
+        std::printf("       semis de %zu plaine(s) : %.1f s\n", keys.size(),
+                    std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
         trees.assign(keys.size(), {});
         for (std::size_t k = 0; k < keys.size(); ++k) {
-            CHECK((*renderer)->ReadTrees(keys[k], trees[k]));
+            CHECK(renderer.ReadTrees(keys[k], trees[k]));
         }
         return true;
     }
@@ -107,6 +114,7 @@ namespace {
     bool SameAsCpu(const Planetology::Terrain& terrain, const PlanetComponent& planet, const VegetationSet& biomes,
                    std::span<const Planetology::TileKey> keys, const std::vector<std::vector<VegetationRenderer::Tree>>& gpu,
                    const char* name) {
+        const auto start = std::chrono::steady_clock::now();
         const Planetology::SowSettings settings = Planetology::GetSowSettings(terrain, planet);
         std::vector<Planetology::SownTree> cpu;
         std::size_t total = 0;
@@ -140,7 +148,8 @@ namespace {
             total += std::max(cpu.size(), sorted.size());
             missing += cpu.size() + sorted.size() - 2 * matched;
         }
-        std::printf("  %s : %zu arbres, %zu d'un seul côté (CPU ou GPU) ou différents\n", name, total, missing);
+        std::printf("  %s : %zu arbres, %zu d'un seul côté (CPU ou GPU) ou différents (CPU %.1f s)\n", name, total, missing,
+                    std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count());
         if (static_cast<double>(missing) > 0.005 * static_cast<double>(total) + 2.0) {
             std::printf("ÉCHEC %s : trop d'arbres différents entre le CPU et le GPU\n", name);
             return false;
@@ -154,6 +163,8 @@ bool RunVegetationGpuTests() {
     if (!device) {
         return GpuMissing("GPU", device.error().c_str());
     }
+    auto sower = VegetationRenderer::Create(**device, RHI::MemoryType::Readback);
+    CHECK(sower.has_value());
 
     // Partout chaud et humide, ni mer ni neige à portée : seuls les biomes, les forêts et la pente décident.
     PlanetComponent planet;
@@ -175,7 +186,7 @@ bool RunVegetationGpuTests() {
                                                  Planetology::FindTile(Math::Normalize(Math::Vector3d{-0.9, -0.2, 0.4}), level)};
 
     std::vector<std::vector<VegetationRenderer::Tree>> first;
-    CHECK(Sow(**device, terrain, planet, everywhere, keys, first));
+    CHECK(Sow(**device, **sower, terrain, planet, everywhere, keys, first));
     CHECK(SameAsCpu(terrain, planet, everywhere, keys, first, "partout"));
 
     // Rivières (ErosionComponent) : pas d'arbre dans leur lit (Terrain::GetRiver) ; le CPU retrouve les mêmes arbres.
@@ -193,7 +204,7 @@ bool RunVegetationGpuTests() {
         }
         CHECK(onRivers.size() == VegetationRenderer::MaxSownPerFrame);
         std::vector<std::vector<VegetationRenderer::Tree>> sown;
-        CHECK(Sow(**device, *rivers, planet, everywhere, onRivers, sown));
+        CHECK(Sow(**device, **sower, *rivers, planet, everywhere, onRivers, sown));
         std::size_t trees = 0;
         std::size_t inBed = 0;
         for (std::size_t k = 0; k < onRivers.size(); ++k) {
@@ -219,7 +230,7 @@ bool RunVegetationGpuTests() {
         underwood.understorySpecies = {{1u | (1u << 8), 1u | (1u << 8), 1u | (1u << 8), 1u | (1u << 8)}};
         underwood.understoryShares = {{1.0f, 1.0f, 1.0f, 1.0f}};
         std::vector<std::vector<VegetationRenderer::Tree>> sown;
-        CHECK(Sow(**device, terrain, planet, underwood, keys, sown));
+        CHECK(Sow(**device, **sower, terrain, planet, underwood, keys, sown));
         std::size_t young = 0;
         std::size_t grown = 0;
         for (const std::vector<VegetationRenderer::Tree>& plain : sown) {
@@ -290,25 +301,25 @@ bool RunVegetationGpuTests() {
 
         // Sans puis avec la pyramide : arbres des listes de la caméra, et cachés.
         const auto cull = [&](bool occlusion, VegetationRenderer::Stats& stats) {
-            auto renderer = VegetationRenderer::Create(**device);
-            CHECK(renderer.has_value());
+            VegetationRenderer& renderer = **sower;
+            const Entity planetEntity = NextPlanet();
             // Première image : la plaine est semée, ses arbres pas encore apparus (FadeTime) ; la seconde, une seconde
             // plus tard, les trie tous.
             const auto start = std::chrono::steady_clock::now();
             for (int image = 0; image < 2; ++image) {
-                (*renderer)->BeginFrame(0, start + std::chrono::seconds(image));
-                (*renderer)->SetPlanet(static_cast<Entity>(1), terrain, planet, VegetationComponent{}, everywhere, Math::Quaternionf{}, plains);
+                renderer.BeginFrame(0, start + std::chrono::seconds(image));
+                renderer.SetPlanet(planetEntity, terrain, planet, VegetationComponent{}, everywhere, Math::Quaternionf{}, plains);
                 if (occlusion) {
-                    (*renderer)->SetOcclusion(pyramid, projection, {});
+                    renderer.SetOcclusion(pyramid, projection, {});
                 }
-                (*renderer)->EndFrame(0, {{0.0f, 0.0f, -1.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, 1.0f, 1.0f}, {}, {}, models);
+                renderer.EndFrame(0, {{0.0f, 0.0f, -1.0f}, {1.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f}, 1.0f, 1.0f}, {}, {}, models);
                 CHECK((*device)->Submit([&](RHI::CommandList& commands) {
-                    (*renderer)->Sow(commands, 0);
-                    (*renderer)->Cull(commands, 0);
+                    renderer.Sow(commands, 0);
+                    renderer.Cull(commands, 0);
                 }));
             }
-            (*renderer)->BeginFrame(0, start + std::chrono::seconds(2)); // relit les compteurs de la seconde
-            stats = (*renderer)->GetStats();
+            renderer.BeginFrame(0, start + std::chrono::seconds(2)); // relit les compteurs de la seconde
+            stats = renderer.GetStats();
             return true;
         };
         const auto seen = [](const VegetationRenderer::Stats& stats) {
@@ -350,7 +361,7 @@ bool RunVegetationGpuTests() {
 
     // Mêmes places et mêmes arbres une seconde fois (l'ordre, lui, dépend du GPU).
     std::vector<std::vector<VegetationRenderer::Tree>> second;
-    CHECK(Sow(**device, terrain, planet, everywhere, keys, second));
+    CHECK(Sow(**device, **sower, terrain, planet, everywhere, keys, second));
     const auto byPlace = [](const VegetationRenderer::Tree& a, const VegetationRenderer::Tree& b) {
         return a.position.x != b.position.x ? a.position.x < b.position.x : a.position.z < b.position.z;
     };
@@ -367,12 +378,12 @@ bool RunVegetationGpuTests() {
     // Aucune pente permise : plus aucun arbre ; forêts à moitié : moins d'arbres.
     VegetationSet flat = everywhere;
     flat.species[0].maxSlope = 0.0f;
-    CHECK(Sow(**device, terrain, planet, flat, keys, second));
+    CHECK(Sow(**device, **sower, terrain, planet, flat, keys, second));
     CHECK(second[0].empty() && second[1].empty());
     VegetationSet half;
     half.species = everywhere.species;
     AddBiome(half, {1.0f, 1.0f, 1.0f}, 0.5f, 1.0f, {{0, 1.0f}});
-    CHECK(Sow(**device, terrain, planet, half, keys, second));
+    CHECK(Sow(**device, **sower, terrain, planet, half, keys, second));
     CHECK(second[0].size() + second[1].size() < first[0].size() + first[1].size());
 
     // Parts des espèces d'un biome : un quart de l'une, trois quarts de l'autre (de tailles différentes), par bosquets.
@@ -381,7 +392,7 @@ bool RunVegetationGpuTests() {
     VegetationSet mixed;
     mixed.species = {Species(0.7f, 1.3f, 90.0f), Species(2.0f, 3.0f, 90.0f)};
     AddBiome(mixed, {1.0f, 1.0f, 1.0f}, 1.0f, 1.0f, {{0, 1.0f}, {1, 3.0f}});
-    CHECK(Sow(**device, terrain, planet, mixed, keys, second));
+    CHECK(Sow(**device, **sower, terrain, planet, mixed, keys, second));
     CHECK(SameAsCpu(terrain, planet, mixed, keys, second, "deux espèces"));
     std::size_t total = 0;
     std::size_t large = 0;
@@ -419,7 +430,7 @@ bool RunVegetationGpuTests() {
     const double cell = 0.5 * std::numbers::pi * terrain.GetRadius() / std::ldexp(1.0, static_cast<int>(level)) / Planetology::TreeGrid;
     const std::array<std::uint32_t, 2> sides{blocks.sides[0] & 15u, blocks.sides[0] >> 4 & 15u};
     CHECK(sides[0] >= 2 && sides[1] > sides[0]);
-    CHECK(Sow(**device, terrain, planet, spaced, keys, second));
+    CHECK(Sow(**device, **sower, terrain, planet, spaced, keys, second));
     CHECK(SameAsCpu(terrain, planet, spaced, keys, second, "espacement"));
     for (std::size_t k = 0; k < keys.size(); ++k) {
         CHECK(!second[k].empty() && second[k].size() < first[k].size() / 3);
@@ -462,7 +473,7 @@ bool RunVegetationGpuTests() {
         }
     }
     CHECK(edges.size() == buckets.size());
-    CHECK(Sow(**device, terrain, planet, zoned, edges, second));
+    CHECK(Sow(**device, **sower, terrain, planet, zoned, edges, second));
     CHECK(SameAsCpu(terrain, planet, zoned, edges, second, "zones"));
     for (std::size_t k = 0; k < edges.size(); ++k) {
         const Math::Vector3d origin = Planetology::GetTileBounds(terrain, edges[k]).origin;
@@ -513,7 +524,7 @@ bool RunVegetationGpuTests() {
     for (std::size_t start = 0; start < world.size(); start += VegetationRenderer::MaxSownPerFrame) {
         std::vector<std::vector<VegetationRenderer::Tree>> batch;
         const std::size_t count = std::min<std::size_t>(VegetationRenderer::MaxSownPerFrame, world.size() - start);
-        CHECK(Sow(**device, terrain, earth, climates, std::span(world).subspan(start, count), batch));
+        CHECK(Sow(**device, **sower, terrain, earth, climates, std::span(world).subspan(start, count), batch));
         std::ranges::move(batch, std::back_inserter(second));
     }
     std::size_t sown = 0;

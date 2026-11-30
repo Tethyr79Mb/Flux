@@ -9,6 +9,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Un nouvel envoi sur la branche d'une PR annule le run en cours, devenu inutile (ceux de master vont jusqu'au bout).
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: windows-latest
@@ -100,10 +105,17 @@ jobs:
           if (-not (Test-Path $drivers)) { New-Item -Path $drivers -Force | Out-Null }
           New-ItemProperty -Path $drivers -Name $icd.FullName -PropertyType DWord -Value 0 -Force | Out-Null
           "FLUX_TESTS_GPU=1" | Out-File -FilePath $env:GITHUB_ENV -Append
+          # Les machines de GitHub n'ont pas toutes la même vitesse (tests GPU jusqu'à 6 fois plus lents) : le
+          # processeur est affiché pour comparer les runs.
+          Get-CimInstance Win32_Processor | ForEach-Object { Write-Host "processeur : $($_.Name), $($_.NumberOfLogicalProcessors) fils" }
           Write-Host "lavapipe : $($archive.Name) ; chargeur : $($loader.FullName)"
 
-      # -V : la durée de chaque groupe de tests s'affiche (FluxTests prend 7 min en Debug).
+      # -V : la durée de chaque groupe de tests s'affiche.
+      # En Debug, les deux groupes GPU longs (tuiles et arbres, de 5 à 45 min selon la machine) sont sautés : la
+      # Release les lance, et sur lavapipe leur résultat ne dépend pas du type de build.
       - name: Tests
+        env:
+          FLUX_TESTS_SKIP_HEAVY: ${{ matrix.preset == 'msvc-debug' && '1' || '0' }}
         run: ctest --test-dir out/build/${{ matrix.preset }} --output-on-failure -V
 
       # Ninja doit connaître les en-têtes de chaque .cpp (sinon un .hpp modifié ne recompile rien) : voir CMakeLists.txt.
