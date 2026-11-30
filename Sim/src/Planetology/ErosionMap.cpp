@@ -26,7 +26,7 @@
 namespace Flux::Planetology {
     namespace {
         // Change dès que le calcul change : les cartes en cache d'avant sont alors refaites.
-        constexpr std::uint32_t MethodVersion = 4;
+        constexpr std::uint32_t MethodVersion = 7;
         constexpr std::uint32_t FileMagic = 0x52455846u; // « FXER »
         constexpr double QuarterPi = std::numbers::pi / 4.0;
         // Arrondi des hauteurs de départ (m) : efface l'écart d'exp, pow ou sin d'une bibliothèque à l'autre.
@@ -116,6 +116,7 @@ namespace Flux::Planetology {
         constexpr double RiverMaxWidth = 0.2;  // largeur la plus grande du lit, en mailles
         constexpr double MeanderShare = 0.12;  // écart le plus grand du méandre au milieu d'un pas, en longueur de corde
         constexpr std::uint32_t RiverPieces = 8; // morceaux droits du tracé d'un pas, pour la distance
+        constexpr double WaterDrop = 0.3;        // surface de l'eau sous le niveau d'un cours d'eau, en profondeur du lit
 
         std::uint16_t FlowCode(float flow) { return static_cast<std::uint16_t>(std::bit_cast<std::uint32_t>(flow) >> 16); }
 
@@ -181,7 +182,7 @@ namespace Flux::Planetology {
         }
         hash.Add(shape.peakChance);
         for (const double v : {settings.cellSize, settings.strength, settings.rain, settings.valleyDepth,
-                               settings.channelArea, settings.valleySlope, settings.seaHeight, settings.lakeArea}) {
+                               settings.channelArea, settings.valleySlope, settings.seaHeight, settings.lakeArea, settings.lakeDepth}) {
             hash.Add(v);
         }
         hash.Add(settings.iterations);
@@ -639,7 +640,9 @@ namespace Flux::Planetology {
                 }
                 members.assign(1, seed);
                 visited[seed] = 1;
+                double deepest = 0.0;
                 for (std::size_t k = 0; k < members.size(); ++k) {
+                    deepest = std::max(deepest, filled[members[k]] - height[members[k]]);
                     std::uint32_t neighbors[8];
                     neighborsOf(members[k], neighbors);
                     for (const std::uint32_t other : neighbors) {
@@ -649,7 +652,7 @@ namespace Flux::Planetology {
                         }
                     }
                 }
-                if (static_cast<double>(members.size()) >= minCells) {
+                if (static_cast<double>(members.size()) >= minCells && deepest >= settings.lakeDepth) {
                     for (const std::uint32_t node : members) {
                         lake[node] = filled[node];
                     }
@@ -691,6 +694,68 @@ namespace Flux::Planetology {
             }
         }
 
+        // Forme du sol autour des lacs (SampleLakePoint) : la part du lac, et le sol de la carte sur 16 bits.
+        map.m_lakeWeight.assign(count, 0);
+        for (std::uint32_t node = 0; node < count; ++node) {
+            if (active[node]) {
+                map.m_lakeWeight[node] = lake[node] != -std::numeric_limits<double>::infinity()
+                                             ? 2
+                                             : (shore[node] != -std::numeric_limits<double>::infinity() ? 1 : 0);
+            }
+        }
+        {
+            double lowGround = std::numeric_limits<double>::infinity();
+            double highGround = -std::numeric_limits<double>::infinity();
+            for (std::uint32_t node = 0; node < count; ++node) {
+                if (active[node]) {
+                    lowGround = std::min(lowGround, height[node]);
+                    highGround = std::max(highGround, height[node]);
+                }
+            }
+            map.m_groundStep = std::max((highGround - lowGround) / 65535.0, 1.0e-3);
+            map.m_groundBase = lowGround;
+            map.m_ground.assign(count, 0);
+            for (std::uint32_t node = 0; node < count; ++node) {
+                if (active[node]) {
+                    map.m_ground[node] = static_cast<std::uint16_t>(
+                        std::clamp(std::nearbyint((height[node] - lowGround) / map.m_groundStep), 0.0, 65535.0));
+                }
+            }
+        }
+
+        // 8. Niveau de l'eau des cours d'eau : la surface des lacs, sinon le sol, jamais plus haut que l'amont (de
+        // l'amont vers l'aval, à rebours des chemins) : le cours d'eau entaille le seuil d'un petit creux plutôt que de le
+        // remplir (un creux de plus de lakeArea est un lac). Sur 16 bits.
+        {
+            std::vector<double> water(count);
+            for (std::uint32_t node = 0; node < count; ++node) {
+                water[node] = lake[node] != -std::numeric_limits<double>::infinity() ? lake[node] : height[node];
+            }
+            for (std::uint32_t k = size; k-- > 0;) {
+                const std::uint32_t node = stack[k];
+                const std::uint32_t down = receiver[node];
+                if (down != node && lake[down] == -std::numeric_limits<double>::infinity()) {
+                    water[down] = std::min(water[down], water[node]);
+                }
+            }
+            double lowWater = std::numeric_limits<double>::infinity();
+            double highWater = -std::numeric_limits<double>::infinity();
+            for (std::uint32_t node = 0; node < count; ++node) {
+                if (active[node]) {
+                    lowWater = std::min(lowWater, water[node]);
+                    highWater = std::max(highWater, water[node]);
+                }
+            }
+            map.m_waterStep = std::max((highWater - lowWater) / 65535.0, 1.0e-3);
+            map.m_waterBase = lowWater;
+            map.m_water.assign(count, 0);
+            for (std::uint32_t node = 0; node < count; ++node) {
+                if (active[node]) {
+                    map.m_water[node] = static_cast<std::uint16_t>(std::clamp(std::nearbyint((water[node] - lowWater) / map.m_waterStep), 0.0, 65535.0));
+                }
+            }
+        }
+
         map.m_carve.resize(count);
         map.m_flow = std::move(flow);
         map.m_direction.resize(count);
@@ -713,6 +778,9 @@ namespace Flux::Planetology {
             map.m_flow[node] = map.m_flow[canonical];
             map.m_direction[node] = map.m_direction[canonical];
             map.m_lake[node] = map.m_lake[canonical];
+            map.m_water[node] = map.m_water[canonical];
+            map.m_ground[node] = map.m_ground[canonical];
+            map.m_lakeWeight[node] = map.m_lakeWeight[canonical];
         }
         map.BuildNearFlow(threads);
         return map;
@@ -753,16 +821,21 @@ namespace Flux::Planetology {
         // s'arrête (au plus cap, croît avec la largeur).
         struct RiverProfile
         {
-            double half = 0.0, depth = 0.0, slope = 0.0, banks = 0.0;
+            double half = 0.0, depth = 0.0, slope = 0.0, banks = 0.0, reach = 0.0, plain = 0.0;
 
             RiverProfile(double width, double cap)
                 : half(0.5 * width), depth(std::clamp(0.06 * width, 0.5, ErosionMap::MaxRiverDepth)),
                   slope(std::min(std::max({4.0 * depth, 0.5 * width, 5.0}), cap - half)),
-                  banks(std::min(3.0 * width + 20.0, cap - half)) {}
-            double Extent() const { return half + std::max(slope, banks); }
+                  banks(std::min(3.0 * width + 20.0, cap - half)), reach(std::max(cap, half + slope + 1.0)),
+                  plain(std::min(reach, half + slope + 6.0 * half + 60.0)) {}
+            // Jusqu'où le cours d'eau touche le sol : RiverCap mailles. La plaine (RiverPoint::smooth) et les flancs de
+            // la vallée (RiverPoint::ceiling) s'arrêtent avant (plain) : sur toute cette largeur, le relief lissé faisait
+            // une bande plate de sable de plage le long des rivières près de la mer.
+            double Extent() const { return reach; }
             // Fond arrondi jusqu'au bord du lit (0,65 de la profondeur), puis le talus jusqu'au sol ; le sable et le
-            // gravier jusqu'au haut du talus, les berges humides plus loin.
-            void Apply(double s, RiverPoint& point) const {
+            // gravier jusqu'au haut du talus, les berges humides plus loin. level : niveau du cours d'eau en ce point ;
+            // nearest : la distance du plus proche déjà vu (lui seul donne flat, floor et water).
+            void Apply(double s, double level, RiverPoint& point, double& nearest) const {
                 double carve = 0.0;
                 if (s < half) {
                     carve = depth * (1.0 - 0.35 * (s / half) * (s / half));
@@ -772,6 +845,20 @@ namespace Flux::Planetology {
                 point.depth = std::max(point.depth, carve);
                 point.bed = std::max(point.bed, 1.0 - SmoothStep(0.8 * half, half + 0.5 * slope, s));
                 point.bank = std::max(point.bank, 1.0 - SmoothStep(half, half + banks, s));
+                point.smooth = std::max(point.smooth, std::nearbyint((1.0 - SmoothStep(half + slope, plain, s)) * 255.0) / 255.0);
+                const double wall = std::max(s - half - slope, 0.0);
+                const double end = std::max(s - 0.6 * plain, 0.0) / (0.4 * plain);
+                point.ceiling = std::min(point.ceiling, level + RiverBankRise + RiverValleyGrade * wall + 5000.0 * end * end);
+                if (s < nearest) {
+                    nearest = s;
+                    // Fond lisse dans le lit, mêlé au sol sur le talus ; l'eau 0,3 de la profondeur sous le niveau, dans le
+                    // lit et sur le talus seulement : à côté d'un cours d'eau qui descend vite, le sol des berges passe
+                    // sous ce niveau (de l'eau y apparaissait hors du lit).
+                    point.flat = std::nearbyint((1.0 - SmoothStep(half, half + slope, s)) * 255.0) / 255.0;
+                    point.floor = level - carve;
+                    point.level = level;
+                    point.water = point.flat > 0.0 ? level - WaterDrop * depth : ErosionMap::NoLake;
+                }
             }
         };
 
@@ -787,6 +874,8 @@ namespace Flux::Planetology {
             double reach = 0.0; // écart du tracé à la corde, plus ce que touche le lit
             double startWidth = 0.0;
             double endWidth = 0.0;
+            double startLevel = 0.0; // m
+            double endLevel = 0.0;
             double extent = 0.0; // m
 
             // Distance (unités du rayon) de q à la corde.
@@ -875,7 +964,8 @@ namespace Flux::Planetology {
                 cell.i = i0;
                 cell.j = j0;
                 cell.curves.clear();
-                BuildRiverCurves(face, i0, j0, settings, [&](const Math::Vector3d* points, double startWidth, double endWidth) {
+                BuildRiverCurves(face, i0, j0, settings, [&](const Math::Vector3d* points, double startWidth, double endWidth,
+                                                             double startLevel, double endLevel) {
                     RiverCurve curve;
                     std::copy(points, points + RiverPieces + 1, curve.points.begin());
                     for (std::uint32_t p = 0; p < RiverPieces; ++p) {
@@ -888,6 +978,8 @@ namespace Flux::Planetology {
                     curve.chordInverse = chord2 > 0.0 ? 1.0 / chord2 : 0.0;
                     curve.startWidth = std::min(startWidth, maxWidth);
                     curve.endWidth = std::min(endWidth, maxWidth);
+                    curve.startLevel = startLevel;
+                    curve.endLevel = endLevel;
                     curve.extent = RiverProfile(std::max(curve.startWidth, curve.endWidth), cap).Extent();
                     // La distance à la corde est convexe : un morceau s'en écarte au plus à l'un de ses bouts.
                     for (const Math::Vector3d& p : curve.points) {
@@ -909,6 +1001,7 @@ namespace Flux::Planetology {
                 nearReady[slot] = true;
             }
             RiverPoint& point = out[k];
+            double nearest = std::numeric_limits<double>::max();
             for (const RiverCurve* curve : cell.near) {
                 if (curve->ChordDistance(q) >= curve->reach) {
                     continue;
@@ -927,14 +1020,15 @@ namespace Flux::Planetology {
                 }
                 const double s = std::sqrt(nearest2) * radius;
                 if (s < curve->extent) {
-                    RiverProfile(curve->startWidth + (curve->endWidth - curve->startWidth) * nearestT, cap).Apply(s, point);
+                    RiverProfile(curve->startWidth + (curve->endWidth - curve->startWidth) * nearestT, cap)
+                        .Apply(s, curve->startLevel + (curve->endLevel - curve->startLevel) * nearestT, point, nearest);
                 }
             }
         }
     }
 
     void ErosionMap::BuildRiverCurves(std::uint32_t face, std::uint32_t i0, std::uint32_t j0, const RiverSettings& settings,
-                                      const std::function<void(const Math::Vector3d*, double, double)>& add) const {
+                                      const std::function<void(const Math::Vector3d*, double, double, double, double)>& add) const {
         // Points d'où part un cours d'eau à RiverSearch pas au plus d'un coin de la maille : la grille de la face loin
         // de son bord, sinon de voisin en voisin (coutures comprises).
         const std::uint32_t n = m_resolution;
@@ -1026,7 +1120,8 @@ namespace Flux::Planetology {
             // Largeur : celle du point, qui rejoint celle de l'aval sur le cours principal (un affluent garde la
             // sienne jusqu'au confluent).
             const double startWidth = widthOf(m_flow[node]);
-            add(points.data(), startWidth, mainDonor(down) == node ? widthOf(m_flow[down]) : startWidth);
+            add(points.data(), startWidth, mainDonor(down) == node ? widthOf(m_flow[down]) : startWidth, GetWaterLevel(node),
+                GetWaterLevel(down));
         }
     }
 
@@ -1172,6 +1267,44 @@ namespace Flux::Planetology {
         return code == 0 ? NoLake : m_lakeBase + m_lakeStep * static_cast<double>(code);
     }
 
+    LakePoint ErosionMap::SampleLakePoint(std::uint32_t face, double u, double v) const {
+        LakePoint point;
+        point.level = SampleLake(face, u, v);
+        if (point.level == NoLake) {
+            return point;
+        }
+        const double size = static_cast<double>(m_resolution);
+        u = std::clamp(u, 0.0, size);
+        v = std::clamp(v, 0.0, size);
+        const auto i0 = static_cast<std::uint32_t>(std::min(std::floor(u), size - 1.0));
+        const auto j0 = static_cast<std::uint32_t>(std::min(std::floor(v), size - 1.0));
+        const double fu = u - static_cast<double>(i0);
+        const double fv = v - static_cast<double>(j0);
+        const std::uint32_t corners[4] = {GetNode(face, i0, j0), GetNode(face, i0 + 1, j0), GetNode(face, i0, j0 + 1),
+                                          GetNode(face, i0 + 1, j0 + 1)};
+        const double weights[4] = {(1.0 - fu) * (1.0 - fv), fu * (1.0 - fv), (1.0 - fu) * fv, fu * fv};
+        double ground = 0.0;
+        double weight = 0.0;
+        for (std::uint32_t k = 0; k < 4; ++k) {
+            ground += weights[k] * static_cast<double>(m_ground[corners[k]]);
+            weight += weights[k] * static_cast<double>(m_lakeWeight[corners[k]]);
+        }
+        point.ground = m_groundBase + m_groundStep * ground;
+        point.weight = 0.5 * weight;
+        return point;
+    }
+
+    LakePoint ErosionMap::GetLakePoint(const Math::Vector3d& direction) const {
+        if (IsEmpty()) {
+            return {};
+        }
+        std::uint32_t face = 0;
+        double u = 0.0;
+        double v = 0.0;
+        Locate(direction, face, u, v);
+        return SampleLakePoint(face, u, v);
+    }
+
     double ErosionMap::GetLakeLevel(const Math::Vector3d& direction) const {
         if (IsEmpty()) {
             return NoLake;
@@ -1220,10 +1353,17 @@ namespace Flux::Planetology {
             out.write(reinterpret_cast<const char*>(&m_depth), sizeof(m_depth));
             out.write(reinterpret_cast<const char*>(&m_lakeBase), sizeof(m_lakeBase));
             out.write(reinterpret_cast<const char*>(&m_lakeStep), sizeof(m_lakeStep));
+            out.write(reinterpret_cast<const char*>(&m_waterBase), sizeof(m_waterBase));
+            out.write(reinterpret_cast<const char*>(&m_waterStep), sizeof(m_waterStep));
+            out.write(reinterpret_cast<const char*>(&m_groundBase), sizeof(m_groundBase));
+            out.write(reinterpret_cast<const char*>(&m_groundStep), sizeof(m_groundStep));
             out.write(reinterpret_cast<const char*>(m_carve.data()), static_cast<std::streamsize>(m_carve.size() * sizeof(float)));
             out.write(reinterpret_cast<const char*>(m_flow.data()), static_cast<std::streamsize>(m_flow.size() * sizeof(float)));
             out.write(reinterpret_cast<const char*>(m_direction.data()), static_cast<std::streamsize>(m_direction.size()));
             out.write(reinterpret_cast<const char*>(m_lake.data()), static_cast<std::streamsize>(m_lake.size() * sizeof(std::uint16_t)));
+            out.write(reinterpret_cast<const char*>(m_water.data()), static_cast<std::streamsize>(m_water.size() * sizeof(std::uint16_t)));
+            out.write(reinterpret_cast<const char*>(m_ground.data()), static_cast<std::streamsize>(m_ground.size() * sizeof(std::uint16_t)));
+            out.write(reinterpret_cast<const char*>(m_lakeWeight.data()), static_cast<std::streamsize>(m_lakeWeight.size()));
             if (!out) {
                 return false;
             }
@@ -1250,8 +1390,17 @@ namespace Flux::Planetology {
         double lakeStep = 0.0;
         in.read(reinterpret_cast<char*>(&lakeBase), sizeof(lakeBase));
         in.read(reinterpret_cast<char*>(&lakeStep), sizeof(lakeStep));
+        double waterBase = 0.0;
+        double waterStep = 0.0;
+        in.read(reinterpret_cast<char*>(&waterBase), sizeof(waterBase));
+        in.read(reinterpret_cast<char*>(&waterStep), sizeof(waterStep));
+        double groundBase = 0.0;
+        double groundStep = 0.0;
+        in.read(reinterpret_cast<char*>(&groundBase), sizeof(groundBase));
+        in.read(reinterpret_cast<char*>(&groundStep), sizeof(groundStep));
         if (!in || header[0] != FileMagic || header[1] != MethodVersion || storedKey != key || level > MaxLevel || !(depth >= 0.0)
-            || !std::isfinite(lakeBase) || !(lakeStep > 0.0)) {
+            || !std::isfinite(lakeBase) || !(lakeStep > 0.0) || !std::isfinite(waterBase) || !(waterStep > 0.0)
+            || !std::isfinite(groundBase) || !(groundStep > 0.0)) {
             return false;
         }
         const std::size_t side = (TileQuads << level) + 1;
@@ -1260,10 +1409,16 @@ namespace Flux::Planetology {
         std::vector<float> flow(count);
         std::vector<std::uint8_t> direction(count);
         std::vector<std::uint16_t> lake(count);
+        std::vector<std::uint16_t> water(count);
+        std::vector<std::uint16_t> ground(count);
+        std::vector<std::uint8_t> lakeWeight(count);
         in.read(reinterpret_cast<char*>(carve.data()), static_cast<std::streamsize>(count * sizeof(float)));
         in.read(reinterpret_cast<char*>(flow.data()), static_cast<std::streamsize>(count * sizeof(float)));
         in.read(reinterpret_cast<char*>(direction.data()), static_cast<std::streamsize>(count));
         in.read(reinterpret_cast<char*>(lake.data()), static_cast<std::streamsize>(count * sizeof(std::uint16_t)));
+        in.read(reinterpret_cast<char*>(water.data()), static_cast<std::streamsize>(count * sizeof(std::uint16_t)));
+        in.read(reinterpret_cast<char*>(ground.data()), static_cast<std::streamsize>(count * sizeof(std::uint16_t)));
+        in.read(reinterpret_cast<char*>(lakeWeight.data()), static_cast<std::streamsize>(count));
         if (!in || in.peek() != std::ifstream::traits_type::eof()) {
             return false;
         }
@@ -1276,6 +1431,13 @@ namespace Flux::Planetology {
         m_lake = std::move(lake);
         m_lakeBase = lakeBase;
         m_lakeStep = lakeStep;
+        m_water = std::move(water);
+        m_waterBase = waterBase;
+        m_waterStep = waterStep;
+        m_ground = std::move(ground);
+        m_groundBase = groundBase;
+        m_groundStep = groundStep;
+        m_lakeWeight = std::move(lakeWeight);
         BuildNearFlow(0);
         return true;
     }

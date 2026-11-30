@@ -2474,6 +2474,7 @@ float4 WaveSlopesAt(float2 plane, float2 planeDx, float2 planeDy, out float foam
 // Ce que l'eau lit des tuiles de planète : la position, le glissement et la surface d'un lac au-dessus du sommet
 // (MorphVertex::lake, NoLakeDepth loin des lacs).
 static const float NoLakeDepth = -1.0e4; // Planetology::NoLakeDepth
+static const float ShoreDepth = -1.0;    // Planetology::ShoreDepth
 struct WaterVertexInput
 {
     [[vk::location(0)]] float3 position;
@@ -2499,8 +2500,13 @@ OceanVertexOutput vertexOcean(WaterVertexInput input, uint drawIndex : SV_Vulkan
     // le sol avant lui (la rive est sur des sommets du lac, à son niveau).
     const float seaDepth = planet.water.w - length(local);
     const bool nearLake = input.lake > NoLakeDepth * 0.5;
-    const float lakeDepth = nearLake ? input.lake - dot(input.morphOffset * morph, up) : -2.0;
-    const bool lake = nearLake && lakeDepth > seaDepth;
+    // Un sommet sec au bord de l'eau (ShoreDepth) garde l'eau juste sous son sol pendant qu'il glisse vers sa parente :
+    // avec le niveau fixe des sommets mouillés, elle restait à la hauteur du sol fin au-dessus du sol plus bas de la
+    // parente (nappes sur les tuiles lointaines, qui reculaient à l'approche).
+    const float lakeDepth = !nearLake ? -2.0 : input.lake == ShoreDepth ? ShoreDepth : input.lake - dot(input.morphOffset * morph, up);
+    // Une rivière garde son eau jusqu'à la mer : à l'embouchure, sa surface passe un peu sous celle de la mer, dont
+    // l'eau, épaisse de moins de 2 m sur le lit, est presque transparente (le lit paraissait sec).
+    const bool lake = nearLake && (lakeDepth > seaDepth || (lakeDepth > 0.0 && seaDepth < lakeDepth + 2.0));
     const float depth = lake || planet.water.w <= 0.0 ? lakeDepth : seaDepth;
     float3 position = ground + up * depth;
     if (HasWaves(draw) && !lake) {
@@ -2637,8 +2643,9 @@ OceanOutput fragmentOcean(OceanVertexOutput input)
                      + surface.diffuse * ambient + SceneLights(v.worldPosition, surface);
 
     // Opaque à partir de quelques mètres de fond, et sous l'écume ; le reflet compte d'autant plus qu'on regarde de
-    // biais (Fresnel).
-    const float alpha = saturate(max(max(1.0 - exp(-depth / 4.0), fresnel), foam));
+    // biais (Fresnel). L'eau douce (lacs, rivières) est plus trouble : un lit d'un mètre d'eau se voit (avec 4 m, le
+    // sable du fond restait presque nu).
+    const float alpha = saturate(max(max(1.0 - exp(-depth / (lake ? 1.0 : 4.0)), fresnel), foam));
     const float3 rim = PlanetRim(planet, worldUp, surface.toEye);
     OceanOutput output;
     output.color = float4(Radiance((lit * input.airTransmittance + input.airScattered + rim) * alpha), alpha); // prémultiplié

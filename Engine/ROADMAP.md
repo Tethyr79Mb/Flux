@@ -270,10 +270,16 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   calculée au chargement depuis la graine, sur le CPU et déterministe, gardée dans `bin/Cache` (`ErosionMap`, voir
   l'étape 9 de `PLANETOLOGY.md`). Fait : la carte (lacs, débit, vallées creusées) et ses tests, dans le relief affiché et
   la collision (composant « Érosion ») ; lits des rivières (3 à 60 m, tracé lissé, sable et gravier, berges humides et
-  boisées, sans arbre ni herbe dans le lit) ; lacs (creux remplis jusqu'à leur seuil, surface plate, 2 km² au moins,
-  réglables ; dessinés par la passe de l'océan, vaguelettes sans houle). À faire : eau des rivières, puis cascades
-  (chutes là où le lit descend fort, brume) ; lacs sans collision ni nage, fond non aplani (le détail fin fait des
-  îlots), couleur de l'eau de la mer ; calcul encore long sur les grandes planètes (32 s la première fois pour 1 000 km de rayon, dont 3 s pour les lacs, sur
+  boisées, sans arbre ni herbe dans le lit) ; lacs (creux remplis jusqu'à leur seuil, surface plate, 2 km² et 20 m de fond au moins,
+  réglables ; dessinés par la passe de l'océan, vaguelettes sans houle) ; eau des rivières (niveau par maille qui ne
+  remonte jamais vers l'aval, petits creux entaillés ; fond lisse du lit sous ce niveau, collision comprise ; surface
+  plate en travers qui descend avec le cours, par le chemin des lacs ; plaine lissée autour du lit, remontée au niveau
+  de l'eau là où le relief fin passait dessous : l'eau ne déborde plus du talus ; flancs de vallée à 35° au plus
+  autour du lit, plus de tranchées aux parois verticales ; ce que la rivière change au sol borné à -60 / +30 m, car
+  seules les tuiles fines le voient : 2,5 % des lits restent secs dans les gorges plus profondes). À faire : cascades (chutes là où le lit descend
+  fort, brume) ; eau sans courant animé, ni collision ni nage ; pas d'eau des rivières vue de loin (lits sur les tuiles
+  fines seulement) ; rive des lacs tracée par la carte (fond lisse sous l'eau, creux de la rive remontés juste
+  au-dessus : plus de nappes sur les forêts, mais des rives plates par endroits) ; couleur de l'eau de la mer ; calcul encore long sur les grandes planètes (32 s la première fois pour 1 000 km de rayon, dont 3 s pour les lacs, sur
   4 cœurs à 2 GHz, le remplissage des creux reste sur un seul fil) ; lits seulement sur les tuiles aux sommets à
   64 m au plus (rien vu de loin ; 0,1 ms par tuile au plus, au lieu de 0,7 ms sur les grossières).
 - 🔧 Arbres semés et triés par le GPU (`VegetationComponent`) : 3 niveaux de détail (détaillé, simplifié qui fait

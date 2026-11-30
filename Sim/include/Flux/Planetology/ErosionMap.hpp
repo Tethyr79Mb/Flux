@@ -3,6 +3,7 @@
 #include "Flux/SimExport.hpp"
 #include "Flux/Math/Vector3.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -30,6 +31,9 @@ namespace Flux::Planetology {
         double valleySlope = 20.0;  // °, pente des versants des vallées (5 à 50)
         double channelArea = 4.0;   // mailles drainées à partir desquelles l'eau creuse (en dessous : crêtes intactes)
         double lakeArea = 2.0;      // km², surface d'un lac au moins (les plus petits creux restent secs)
+        // m, profondeur d'un lac au moins : sur une carte d'un km par maille, les creux de quelques mètres sont des
+        // défauts du relief grossier, pas des cuvettes (nappes de 2 à 6 m sur le fond des vallées) ; la rivière les entaille.
+        double lakeDepth = 20.0;
         std::uint32_t iterations = 24;
         // Mer : les points sous seaHeight (m au-dessus du rayon) reçoivent l'eau et ne changent pas.
         bool sea = false;
@@ -50,14 +54,85 @@ namespace Flux::Planetology {
         bool operator==(const RiverSettings&) const = default;
     };
 
-    // Un point du sol près d'une rivière : creusement du lit, part du lit (sable, gravier, sans végétation) et des
-    // berges (sol humide, forêts), de 0 à 1.
+    // Un point du sol près d'une rivière : creusement du lit sous son niveau, part du lit (sable, gravier, sans
+    // végétation) et des berges (sol humide, forêts), de 0 à 1. Le sol y devient lerp(sol, floor, flat) (ApplyRiver) :
+    // un fond lisse sous le niveau de l'eau dans le lit, sans le détail fin du relief, qui rejoint le sol sur le talus.
+    // Du cours d'eau le plus proche : flat, floor et water.
     struct RiverPoint
     {
-        double depth = 0.0; // m, positif
+        double depth = 0.0; // m, positif : profondeur du fond sous le niveau du cours d'eau
         double bed = 0.0;
         double bank = 0.0;
+        double flat = 0.0;  // 0 à 1, au 255e (le GPU le reçoit sur 8 bits)
+        double floor = 0.0; // m au-dessus du rayon
+        // Plaine du cours d'eau (0 à 1, au 255e) : 1 jusqu'au haut du talus, 0 trois largeurs plus loin (plus 60 m). Le
+        // détail fin du relief s'y efface (Terrain::GetHeight) : le niveau de l'eau vient de la carte, que ce détail dépassait de
+        // dizaines de mètres sur les grandes planètes (eau perchée qui débordait, ou lit en tranchée).
+        double smooth = 0.0;
+        double water = -3.0e38f; // surface de l'eau (m au-dessus du rayon), ErosionMap::NoLake loin d'un cours d'eau
+        double level = -3.0e38f; // niveau du cours d'eau le plus proche (m au-dessus du rayon), dans toute sa plaine
+        // Plafond du sol (m au-dessus du rayon, RiverValleyGrade) : le plus bas de tous les cours d'eau proches.
+        double ceiling = 1.0e7;
     };
+
+    // Haut des berges au-dessus du niveau d'un cours d'eau (m) : LiftPlain y remonte la plaine.
+    constexpr double RiverBankRise = 0.5;
+    // Pente des flancs de la vallée d'un cours d'eau (m par m, 35°) au-delà du haut du talus : le sol y reste sous ce
+    // plafond. Sans lui, là où le niveau traverse une bosse de la carte, le lit était une tranchée de 30 m aux parois
+    // verticales. Le plafond remonte très vite au bout de la plaine : pas de marche.
+    constexpr double RiverValleyGrade = 0.7;
+    // Ce que le cours d'eau (plaine, flancs, lit) change au sol, au plus (m, vers le bas et vers le haut) : il ne le
+    // change que sur les tuiles fines (Terrain::HasRiverDetail), une voisine plus grossière n'en sait rien et les jupes
+    // des tuiles doivent couvrir l'écart (jusqu'à 190 m sans borne sur Sol : des trous dans le sol).
+    constexpr double RiverMaxCut = 60.0;
+    constexpr double RiverMaxLift = 30.0;
+    inline double BoundRiver(double shaped, double base) {
+        return std::clamp(shaped, base - RiverMaxCut, base + RiverMaxLift);
+    }
+
+    // La plaine remontée au niveau du cours d'eau (plus RiverBankRise) là où elle passe dessous, selon smooth : entre
+    // deux points de la carte, son relief creuse jusqu'à 25 m sous ce niveau (sur Sol), l'eau débordait du talus.
+    inline double LiftPlain(double h, const RiverPoint& river) {
+        return h + std::max(river.level + RiverBankRise - h, 0.0) * river.smooth;
+    }
+    // Le sol h (m au-dessus du rayon) au point d'une rivière : le lit ne fait que creuser (dans un lac, son fond reste).
+    inline double ApplyRiver(double h, const RiverPoint& river) {
+        const double cut = std::min(h, river.ceiling);
+        return cut + std::min(river.floor - cut, 0.0) * river.flat;
+    }
+
+    // Forme du sol autour d'un lac (ErosionMap::SampleLakePoint) : sa surface (level, m au-dessus du rayon), le sol
+    // lisse de la carte (ground) et la part du lac (weight : 1 dans le lac, 0,5 sur sa rive, 0 plus loin, bilinéaire).
+    // Sans lui, le détail fin du sol dessinait la rive : de l'eau sur des kilomètres là où il passait sous le niveau.
+    struct LakePoint
+    {
+        double level = -3.0e38f; // ErosionMap::NoLake
+        double ground = 0.0;
+        double weight = 0.0;
+    };
+    // Le sol h (m au-dessus du rayon) près d'un lac : sous l'eau, le fond lisse de la carte (le détail fin n'y fait plus
+    // d'îlots) ; sur la rive, les creux du détail fin (jusqu'à des dizaines de mètres sous la carte) remontés à
+    // LakeShoreRise au-dessus de l'eau au plus : une rive plate plutôt qu'un lac qui déborde. Les deux se rejoignent au
+    // bord de l'eau de la carte ; s'efface avec la part du lac.
+    constexpr double LakeShoreRise = 0.5;
+    inline double LakeStep(double x) {
+        x = std::clamp(x, 0.0, 1.0);
+        return x * x * (3.0 - 2.0 * x);
+    }
+    inline double ApplyLake(double h, const LakePoint& lake) {
+        if (lake.weight <= 0.0) {
+            return h;
+        }
+        const double depth = lake.level - lake.ground; // de l'eau au-dessus du sol de la carte
+        const double weight = LakeStep(lake.weight * 2.0);
+        if (depth <= 0.0) {
+            return h + std::max(std::min(lake.ground, lake.level + LakeShoreRise) - h, 0.0) * weight;
+        }
+        const double change = lake.ground - h;
+        return h + (std::min(change, 0.0) * LakeStep(depth) + std::max(change, 0.0) * (1.0 - LakeStep(depth * 0.5))) * weight;
+    }
+    // Un lac a de l'eau en ce point (dans le lac ou sur sa rive, où le sol remonté la cache).
+    inline bool HasLakeWater(const LakePoint& lake) { return lake.level > -1.0e38 && lake.weight >= 0.5; }
 
     class FLUX_SIM_API ErosionMap {
         public:
@@ -124,6 +199,10 @@ namespace Flux::Planetology {
             return m_lake[node] == 0 ? NoLake : m_lakeBase + m_lakeStep * static_cast<double>(m_lake[node]);
         }
         double GetLakeStep() const { return m_lakeStep; }
+        // Niveau de l'eau d'un cours d'eau en ce point (m au-dessus du rayon) : la surface d'un lac, sinon le sol de la
+        // carte, jamais plus bas que celui de son receveur (un creux prend le niveau de son seuil). Pas de GetWaterStep.
+        double GetWaterLevel(std::uint32_t node) const { return m_waterBase + m_waterStep * static_cast<double>(m_water[node]); }
+        double GetWaterStep() const { return m_waterStep; }
 
         // Creusement en un point de la face, u et v de 0 à n (unités de mailles) : Catmull-Rom (lisse, passe par les
         // points), mêlé au bilinéaire sur les deux mailles du bord de la face, où il ne dépend que des points de
@@ -146,6 +225,10 @@ namespace Flux::Planetology {
         // la rive. Par sa direction (unitaire) : GetLakeLevel.
         double SampleLake(std::uint32_t face, double u, double v) const;
         double GetLakeLevel(const Math::Vector3d& direction) const;
+        // Forme du sol autour d'un lac (LakePoint, ApplyLake) en un point de la face, ou par sa direction : level de
+        // SampleLake, ground et weight bilinéaires.
+        LakePoint SampleLakePoint(std::uint32_t face, double u, double v) const;
+        LakePoint GetLakePoint(const Math::Vector3d& direction) const;
 
         // Lit des rivières dans une direction (unitaire). Le tracé passe par les points de la carte dont le débit
         // dépasse settings.minFlow (Catmull-Rom de point en point, un méandre doux tiré par point) ; à une maille au
@@ -174,6 +257,15 @@ namespace Flux::Planetology {
         std::vector<std::uint16_t> m_lake; // 0 : pas de lac
         double m_lakeBase = 0.0;
         double m_lakeStep = 1.0;
+        std::vector<std::uint16_t> m_water;
+        double m_waterBase = 0.0;
+        double m_waterStep = 1.0;
+        // Sol de la carte (m au-dessus du rayon, 16 bits) et part du lac (2 dans un lac, 1 sur sa rive, 0 ailleurs) :
+        // SampleLakePoint.
+        std::vector<std::uint16_t> m_ground;
+        double m_groundBase = 0.0;
+        double m_groundStep = 1.0;
+        std::vector<std::uint8_t> m_lakeWeight;
         // Plus grand débit à RiverReach pas au plus de chaque représentant (16 bits hauts du float : l'ordre est
         // gardé) : GetRiver sort tout de suite loin des rivières. Refait après Build et Load, pas enregistré.
         std::vector<std::uint16_t> m_nearFlow;
@@ -185,8 +277,9 @@ namespace Flux::Planetology {
         void BuildNearFlow(unsigned threads);
         // Tracés des cours d'eau qui peuvent toucher la maille (i0, j0) de la face : RiverPieces + 1 points (unités
         // du rayon), largeurs au départ et à l'arrivée (m).
+        // Niveaux de l'eau (GetWaterLevel) au départ et à l'arrivée.
         void BuildRiverCurves(std::uint32_t face, std::uint32_t i0, std::uint32_t j0, const RiverSettings& settings,
-                              const std::function<void(const Math::Vector3d*, double, double)>& add) const;
+                              const std::function<void(const Math::Vector3d*, double, double, double, double)>& add) const;
         // Face et place (u, v de 0 à n) d'une direction.
         void Locate(const Math::Vector3d& direction, std::uint32_t& face, double& u, double& v) const;
         std::uint32_t BorderSlot(std::uint32_t face, std::uint32_t i, std::uint32_t j) const;
