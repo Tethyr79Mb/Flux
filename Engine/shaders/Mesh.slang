@@ -2637,8 +2637,9 @@ OceanOutput fragmentOcean(OceanVertexOutput input)
                      + surface.diffuse * ambient + SceneLights(v.worldPosition, surface);
 
     // Opaque à partir de quelques mètres de fond, et sous l'écume ; le reflet compte d'autant plus qu'on regarde de
-    // biais (Fresnel).
-    const float alpha = saturate(max(max(1.0 - exp(-depth / 4.0), fresnel), foam));
+    // biais (Fresnel). L'eau douce (lacs, rivières) est plus trouble : un lit d'un mètre d'eau se voit (avec 4 m, le
+    // sable du fond restait presque nu).
+    const float alpha = saturate(max(max(1.0 - exp(-depth / (lake ? 1.0 : 4.0)), fresnel), foam));
     const float3 rim = PlanetRim(planet, worldUp, surface.toEye);
     OceanOutput output;
     output.color = float4(Radiance((lit * input.airTransmittance + input.airScattered + rim) * alpha), alpha); // prémultiplié
