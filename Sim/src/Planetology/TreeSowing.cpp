@@ -327,7 +327,7 @@ namespace Flux::Planetology {
                 const float low = a.bank + (b.bank - a.bank) * fu;
                 const float high = c.bank + (d.bank - c.bank) * fu;
                 bank = low + (high - low) * fv;
-                site.inBed = a.carved || b.carved || c.carved || d.carved;
+                site.inBed = a.flat > 0.0f || b.flat > 0.0f || c.flat > 0.0f || d.flat > 0.0f;
             }
             site.wet = Lerp(SampleWetness(wetness, u, v), 1.0, bank);
             site.moreForest = ReliefForest * site.wet + RiverForest * bank;

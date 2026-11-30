@@ -25,7 +25,7 @@ static const uint VertexCount = TileSide * TileSide + 4 * TileSide; // TileVerte
 static const uint MeshletQuads = 8;                                 // TileMeshletQuads
 static const uint MeshletSide = TileQuads / MeshletQuads;
 static const uint MeshletCount = MeshletSide * MeshletSide;
-static const uint RiverWords = (Columns * Columns + 1) / 2 + 3; // TileGpuInputs::RiverWords
+static const uint RiverWords = Columns * Columns + 3; // TileGpuInputs::RiverWords
 
 // Doit correspondre à Planetology::TileGpuInputs.
 struct TileInputs
@@ -49,9 +49,10 @@ struct TileInputs
     // Creusement de la carte d'érosion (m) aux points des colonnes (ci, cj) de la grille, calculé par le CPU comme
     // Terrain::GetHeight ; trois de plus pour l'alignement.
     float carve[Columns * Columns + 3];
-    // Lits des rivières aux mêmes points, deux par entier (le premier dans les 16 bits bas) : berges sur 8 bits, lit sur
-    // 7, bit 15 là où le lit creuse (carve le compte déjà). Planetology::GetTileRivers.
+    // Lits des rivières aux mêmes points : berges sur les bits 0 à 7, lit sur 8 à 15, part du fond sur 16 à 23 ; et ce
+    // fond (m au-dessus du rayon). Planetology::GetTileRivers.
     uint river[RiverWords];
+    float riverFloor[RiverWords];
     // Surface des lacs (m au-dessus du rayon) aux sommets de la tuile, si wetness.w a son bit 2 ; NoLake là où il n'y
     // en a pas. Planetology::GetTileLakes.
     float lake[TileSide * TileSide + 3];
@@ -658,19 +659,29 @@ float Carve(uint ci, uint cj)
     return (tile.wetness.w & 1u) != 0 ? tile.carve[cj * Columns + ci] : 0.0;
 }
 
-// Rivière au point des colonnes (ci, cj) : x : part du lit ; y : des berges ; z : 1 là où le lit creuse.
+// Rivière au point des colonnes (ci, cj) : x : part du lit ; y : des berges ; z : du fond (ApplyRiver).
 float3 RiverAt(uint ci, uint cj)
 {
     if ((tile.wetness.w & 2u) == 0) {
         return float3(0.0);
     }
-    const uint p = cj * Columns + ci;
-    const uint bits = (tile.river[p / 2] >> ((p & 1u) * 16u)) & 0xFFFFu;
-    return float3(float((bits >> 8) & 127u) * (1.0 / 127.0), float(bits & 255u) * (1.0 / 255.0), float(bits >> 15));
+    const uint bits = tile.river[cj * Columns + ci];
+    return float3(float((bits >> 8) & 255u), float(bits & 255u), float((bits >> 16) & 255u)) * (1.0 / 255.0);
 }
 
-// La même entre les points (u, v comme CarveAt) : lit et berges en bilinéaire ; z : 1 si le lit creuse l'un des
-// quatre points autour (pas d'arbre : le creusement entre les points n'est pas interpolé pour eux).
+// Le sol h au point des colonnes (ci, cj), avec le lit d'une rivière : il ne fait que creuser vers son fond, comme
+// ApplyRiver (ErosionMap.hpp).
+float WithRiver(float h, uint ci, uint cj)
+{
+    if ((tile.wetness.w & 2u) == 0) {
+        return h;
+    }
+    const float flat = float((tile.river[cj * Columns + ci] >> 16) & 255u) * (1.0 / 255.0);
+    return h + min(tile.riverFloor[cj * Columns + ci] - h, 0.0) * flat;
+}
+
+// La même entre les points (u, v comme CarveAt) : lit et berges en bilinéaire ; z : 1 si le fond du lit touche l'un
+// des quatre points autour (pas d'arbre : le lit entre les points n'est pas interpolé pour eux).
 float3 RiverAtSite(float u, float v)
 {
     if ((tile.wetness.w & 2u) == 0) {
@@ -687,7 +698,7 @@ float3 RiverAtSite(float u, float v)
     const float3 c = RiverAt(ci, cj + 1);
     const float3 d = RiverAt(ci + 1, cj + 1);
     const float2 mixed = lerp(lerp(a.xy, b.xy, fu), lerp(c.xy, d.xy, fu), fv);
-    return float3(mixed, max(max(a.z, b.z), max(c.z, d.z)));
+    return float3(mixed, max(max(a.z, b.z), max(c.z, d.z)) > 0.0 ? 1.0 : 0.0);
 }
 
 // Le même entre les points (u, v : position dans la grille, comme TreeDelta) : bilinéaire entre les sommets, à moins
@@ -938,13 +949,13 @@ void computeMain(uint thread : SV_GroupIndex)
             const uint i = p % Wide;
             const uint j = p / Wide;
             float2 zones;
-            wideHeights[p] = Height(Delta(i + 1, j + 1), tile.options.x, zones) + Carve(i + 1, j + 1);
+            wideHeights[p] = WithRiver(Height(Delta(i + 1, j + 1), tile.options.x, zones) + Carve(i + 1, j + 1), i + 1, j + 1);
             wideZones[p] = packHalf2x16(zones);
         } else {
             const uint c = p - Wide * Wide;
             const uint ci = c % Coarse;
             const uint cj = c / Coarse;
-            coarseHeights[c] = Height(Delta(2 * ci, 2 * cj), tile.options.y) + Carve(2 * ci, 2 * cj);
+            coarseHeights[c] = WithRiver(Height(Delta(2 * ci, 2 * cj), tile.options.y) + Carve(2 * ci, 2 * cj), 2 * ci, 2 * cj);
         }
     }
     GroupMemoryBarrierWithGroupSync();

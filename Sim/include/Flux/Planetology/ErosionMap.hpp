@@ -3,6 +3,7 @@
 #include "Flux/SimExport.hpp"
 #include "Flux/Math/Vector3.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
@@ -50,14 +51,23 @@ namespace Flux::Planetology {
         bool operator==(const RiverSettings&) const = default;
     };
 
-    // Un point du sol près d'une rivière : creusement du lit, part du lit (sable, gravier, sans végétation) et des
-    // berges (sol humide, forêts), de 0 à 1.
+    // Un point du sol près d'une rivière : creusement du lit sous son niveau, part du lit (sable, gravier, sans
+    // végétation) et des berges (sol humide, forêts), de 0 à 1. Le sol y devient lerp(sol, floor, flat) (ApplyRiver) :
+    // un fond lisse sous le niveau de l'eau dans le lit, sans le détail fin du relief, qui rejoint le sol sur le talus.
+    // Du cours d'eau le plus proche : flat, floor et water.
     struct RiverPoint
     {
-        double depth = 0.0; // m, positif
+        double depth = 0.0; // m, positif : profondeur du fond sous le niveau du cours d'eau
         double bed = 0.0;
         double bank = 0.0;
+        double flat = 0.0;  // 0 à 1, au 255e (le GPU le reçoit sur 8 bits)
+        double floor = 0.0; // m au-dessus du rayon
+        double water = -3.0e38; // surface de l'eau (m au-dessus du rayon), ErosionMap::NoLake loin d'un cours d'eau
     };
+    // Le sol h (m au-dessus du rayon) au point d'une rivière : le lit ne fait que creuser (dans un lac, son fond reste).
+    inline double ApplyRiver(double h, const RiverPoint& river) {
+        return h + std::min(river.floor - h, 0.0) * river.flat;
+    }
 
     class FLUX_SIM_API ErosionMap {
         public:
@@ -124,6 +134,10 @@ namespace Flux::Planetology {
             return m_lake[node] == 0 ? NoLake : m_lakeBase + m_lakeStep * static_cast<double>(m_lake[node]);
         }
         double GetLakeStep() const { return m_lakeStep; }
+        // Niveau de l'eau d'un cours d'eau en ce point (m au-dessus du rayon) : la surface d'un lac, sinon le sol de la
+        // carte, jamais plus bas que celui de son receveur (un creux prend le niveau de son seuil). Pas de GetWaterStep.
+        double GetWaterLevel(std::uint32_t node) const { return m_waterBase + m_waterStep * static_cast<double>(m_water[node]); }
+        double GetWaterStep() const { return m_waterStep; }
 
         // Creusement en un point de la face, u et v de 0 à n (unités de mailles) : Catmull-Rom (lisse, passe par les
         // points), mêlé au bilinéaire sur les deux mailles du bord de la face, où il ne dépend que des points de
@@ -174,6 +188,9 @@ namespace Flux::Planetology {
         std::vector<std::uint16_t> m_lake; // 0 : pas de lac
         double m_lakeBase = 0.0;
         double m_lakeStep = 1.0;
+        std::vector<std::uint16_t> m_water;
+        double m_waterBase = 0.0;
+        double m_waterStep = 1.0;
         // Plus grand débit à RiverReach pas au plus de chaque représentant (16 bits hauts du float : l'ordre est
         // gardé) : GetRiver sort tout de suite loin des rivières. Refait après Build et Load, pas enregistré.
         std::vector<std::uint16_t> m_nearFlow;
@@ -185,8 +202,9 @@ namespace Flux::Planetology {
         void BuildNearFlow(unsigned threads);
         // Tracés des cours d'eau qui peuvent toucher la maille (i0, j0) de la face : RiverPieces + 1 points (unités
         // du rayon), largeurs au départ et à l'arrivée (m).
+        // Niveaux de l'eau (GetWaterLevel) au départ et à l'arrivée.
         void BuildRiverCurves(std::uint32_t face, std::uint32_t i0, std::uint32_t j0, const RiverSettings& settings,
-                              const std::function<void(const Math::Vector3d*, double, double)>& add) const;
+                              const std::function<void(const Math::Vector3d*, double, double, double, double)>& add) const;
         // Face et place (u, v de 0 à n) d'une direction.
         void Locate(const Math::Vector3d& direction, std::uint32_t& face, double& u, double& v) const;
         std::uint32_t BorderSlot(std::uint32_t face, std::uint32_t i, std::uint32_t j) const;

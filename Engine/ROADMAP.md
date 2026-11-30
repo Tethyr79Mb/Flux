@@ -270,9 +270,11 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   l'étape 9 de `PLANETOLOGY.md`). Fait : la carte (lacs, débit, vallées creusées) et ses tests, dans le relief affiché et
   la collision (composant « Érosion ») ; lits des rivières (3 à 60 m, tracé lissé, sable et gravier, berges humides et
   boisées, sans arbre ni herbe dans le lit) ; lacs (creux remplis jusqu'à leur seuil, surface plate, 2 km² au moins,
-  réglables ; dessinés par la passe de l'océan, vaguelettes sans houle). À faire : eau des rivières, puis cascades
-  (chutes là où le lit descend fort, brume) ; lacs sans collision ni nage, fond non aplani (le détail fin fait des
-  îlots), couleur de l'eau de la mer ; calcul encore long sur les grandes planètes (32 s la première fois pour 1 000 km de rayon, dont 3 s pour les lacs, sur
+  réglables ; dessinés par la passe de l'océan, vaguelettes sans houle) ; eau des rivières (niveau par maille qui ne
+  remonte jamais vers l'aval, petits creux entaillés ; fond lisse du lit sous ce niveau, collision comprise ; surface
+  plate en travers qui descend avec le cours, par le chemin des lacs). À faire : cascades (chutes là où le lit descend
+  fort, brume) ; eau sans courant animé, ni collision ni nage ; pas d'eau des rivières vue de loin (lits sur les tuiles
+  fines seulement) ; fond des lacs non aplani (le détail fin fait des îlots), couleur de l'eau de la mer ; calcul encore long sur les grandes planètes (32 s la première fois pour 1 000 km de rayon, dont 3 s pour les lacs, sur
   4 cœurs à 2 GHz, le remplissage des creux reste sur un seul fil) ; lits seulement sur les tuiles aux sommets à
   64 m au plus (rien vu de loin ; 0,1 ms par tuile au plus, au lieu de 0,7 ms sur les grossières).
 - 🔧 Arbres semés et triés par le GPU (`VegetationComponent`) : 3 niveaux de détail (détaillé, simplifié qui fait
