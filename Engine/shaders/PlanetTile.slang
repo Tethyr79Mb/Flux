@@ -1277,7 +1277,7 @@ bool Plant(SowSite site, uint firstVariant, uint variants, float scaleFactor, in
     const float factor = layer == 1 && traits.w > 0.5 ? 1.0 : scaleFactor;
     const float scale = lerp(traits.x, traits.y, TreeRandom(state)) * factor;
     first = float4(site.position, scale);
-    // Normale du sol, tournée vers le haut : le bas du modèle (racines) y est plaqué (TreePosition, Mesh.slang).
+    // Normale du sol, tournée vers le haut : le bas du modèle (pied du tronc) y est plaqué (TreePosition, Mesh.slang).
     second = float4(cosine < 0.0 ? -normal : normal, float(species + 16 * layer) * 8.0 + TreeRandom(state) * 6.2831853);
     return true;
 }
