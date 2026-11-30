@@ -374,6 +374,8 @@ namespace Flux::Planetology {
                              .seaHeight = planet.seaLevel * 0.01 * planet.relief};
             shape.riverArea = std::max(static_cast<double>(erosion->riverArea), 0.0);
             shape.riverWidth = std::max(static_cast<double>(erosion->riverWidth), 0.0);
+            // Le niveau des cours d'eau qui ont un lit est relevé le long de leur tracé, dans la carte.
+            shape.valleys.riverArea = shape.riverWidth > 0.0 ? shape.riverArea : 0.0;
             shape.lakes = erosion->lakes;
         }
         return shape;

@@ -26,7 +26,8 @@ namespace {
         for (std::uint32_t node = 0; node < a.GetNodeCount(); ++node) {
             const float ca = a.GetCarve(node), cb = b.GetCarve(node), fa = a.GetFlow(node), fb = b.GetFlow(node);
             if (std::memcmp(&ca, &cb, sizeof(float)) != 0 || std::memcmp(&fa, &fb, sizeof(float)) != 0
-                || a.GetFlowDirection(node) != b.GetFlowDirection(node) || a.GetLakeLevel(node) != b.GetLakeLevel(node)) {
+                || a.GetFlowDirection(node) != b.GetFlowDirection(node) || a.GetLakeLevel(node) != b.GetLakeLevel(node)
+                || a.GetWaterLevel(node) != b.GetWaterLevel(node)) {
                 return false;
             }
         }
@@ -48,6 +49,14 @@ bool RunErosionTests() {
     CHECK(one.GetLevel() == ErosionMap::GetLevel(terrain, settings));
     CHECK(one.GetResolution() == 128);
     CHECK(SameMap(one, four));
+    {
+        // Le niveau relevé le long des cours d'eau aussi (BuildRiverProfile).
+        Planetology::ErosionSettings withRivers = settings;
+        withRivers.riverArea = 50.0;
+        const ErosionMap a = ErosionMap::Build(terrain, withRivers, 1);
+        const ErosionMap b = ErosionMap::Build(terrain, withRivers, 4);
+        CHECK(a.GetKey() != one.GetKey() && SameMap(a, b));
+    }
     const std::uint32_t count = one.GetNodeCount();
     CHECK(count == 6 * 129 * 129);
 
@@ -342,6 +351,19 @@ bool RunErosionTests() {
         }
     }
     CHECK(downhill > canonicals / 4);
+    // La carte creusée jusqu'au niveau le long des cours d'eau qui ont un lit : pas de seuil que seules les tuiles fines
+    // entaillent.
+    std::uint32_t carvedRivers = 0;
+    for (std::uint32_t node = 0; node < map.GetNodeCount(); ++node) {
+        if (map.GetCanonical(node) != node || map.GetFlow(node) < static_cast<float>(riverSettings.minFlow)
+            || map.GetFlowDirection(node) == ErosionMap::Outlet || map.GetLakeLevel(node) != ErosionMap::NoLake) {
+            continue;
+        }
+        const double ground = carved->GetReliefHeight(map.GetNodeDirection(node), carved->GetMapOctaves()) + map.GetCarve(node);
+        CHECK(ground <= map.GetWaterLevel(node) + Planetology::RiverBankRise + 2.0 * map.GetWaterStep() || map.GetCarve(node) <= -map.GetDepth());
+        ++carvedRivers;
+    }
+    CHECK(carvedRivers > 20);
     // Profil en travers d'une rivière, au mètre : sans marche.
     std::uint32_t across = 0;
     for (std::uint32_t node = 0; node < map.GetNodeCount() && across < 40; node += 7) {
