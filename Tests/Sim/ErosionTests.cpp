@@ -241,9 +241,22 @@ bool RunErosionTests() {
         for (std::uint32_t j = 0; j < Planetology::TileGpuInputs::Columns; ++j) {
             for (std::uint32_t i = 0; i < Planetology::TileGpuInputs::Columns; ++i) {
                 const Math::Vector3d d = Planetology::DirectionFromFace(key.face, at(key.x, i), at(key.y, j));
-                const double added = carved->GetHeight(d, octaves) - carved->GetReliefHeight(d, octaves);
-                const double sent = (inputs->wetness[3] & 1u) != 0 ? inputs->carve[j * Planetology::TileGpuInputs::Columns + i] : 0.0;
-                CHECK(std::abs(added - sent) < 1e-3);
+                // Le creusement, puis la forme du sol autour des lacs (ApplyLake), comme le GPU les reçoit.
+                const std::uint32_t p = j * Planetology::TileGpuInputs::Columns + i;
+                const double relief = carved->GetReliefHeight(d, octaves);
+                const double sent = (inputs->wetness[3] & 1u) != 0 ? inputs->carve[p] : 0.0;
+                CHECK(std::abs(map.GetCarve(d) - sent) < 1e-3);
+                const Planetology::LakePoint lake = carved->GetLakePoint(d);
+                const auto river = [&](double h) {
+                    return carved->HasRiverDetail(octaves) ? Planetology::ApplyRiver(h, carved->GetRiver(d)) : h;
+                };
+                CHECK(carved->GetHeight(d, octaves) == river(Planetology::ApplyLake(relief + map.GetCarve(d), lake)));
+                if ((inputs->wetness[3] & 8u) != 0) {
+                    const Planetology::LakePoint gpu{inputs->lakeLevel[p], inputs->lakeGround[p], inputs->lakeWeight[p]};
+                    CHECK(std::abs(river(Planetology::ApplyLake(relief + sent, gpu)) - carved->GetHeight(d, octaves)) < 1e-2);
+                } else {
+                    CHECK(lake.weight == 0.0);
+                }
             }
         }
     }
@@ -274,6 +287,7 @@ bool RunErosionTests() {
         Planetology::TileMesh mesh;
         Planetology::BuildTile(*carved, key, mesh);
         std::uint32_t under = 0;
+        std::uint32_t shore = 0;
         for (std::uint32_t j = 0; j < Planetology::TileSide; ++j) {
             for (std::uint32_t i = 0; i < Planetology::TileSide; ++i) {
                 const Math::Vector3d d = Planetology::DirectionInTile(key, i, j);
@@ -285,10 +299,14 @@ bool RunErosionTests() {
                 } else {
                     CHECK(std::abs(lake - (level - carved->GetHeight(d, carved->GetOctaves(key.level)))) < 1e-2);
                     under += lake > 0.0f ? 1u : 0u;
+                    // Sur la rive (sol de la carte au-dessus de l'eau), le sol remonté cache l'eau : elle ne déborde pas.
+                    const Planetology::LakePoint point = carved->GetLakePoint(d);
+                    CHECK(point.level < point.ground + 1e-9 ? lake <= 1e-3f : point.weight > 0.0);
+                    shore += point.level < point.ground ? 1u : 0u;
                 }
             }
         }
-        CHECK(under > 0);
+        CHECK(under > 0 && shore > 0);
     }
 
     // Lits des rivières : creusés là où passe un cours d'eau assez gros, nuls loin de tout, continus (coutures des faces
@@ -363,7 +381,7 @@ bool RunErosionTests() {
     for (std::uint32_t node = 0; node < map.GetNodeCount(); node += 31) {
         const Math::Vector3d d = map.GetNodeDirection(node);
         const std::uint32_t fine = carved->GetOctaves(carved->GetMaxLevel());
-        const double ground = carved->GetReliefHeight(d, fine) + map.GetCarve(d);
+        const double ground = Planetology::ApplyLake(carved->GetReliefHeight(d, fine) + map.GetCarve(d), carved->GetLakePoint(d));
         const Planetology::RiverPoint river = carved->GetRiver(d);
         const double height = carved->GetHeight(d, fine);
         CHECK(height == Planetology::ApplyRiver(ground, river) && height <= ground);

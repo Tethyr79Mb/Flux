@@ -274,7 +274,8 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   remonte jamais vers l'aval, petits creux entaillés ; fond lisse du lit sous ce niveau, collision comprise ; surface
   plate en travers qui descend avec le cours, par le chemin des lacs). À faire : cascades (chutes là où le lit descend
   fort, brume) ; eau sans courant animé, ni collision ni nage ; pas d'eau des rivières vue de loin (lits sur les tuiles
-  fines seulement) ; fond des lacs non aplani (le détail fin fait des îlots), couleur de l'eau de la mer ; calcul encore long sur les grandes planètes (32 s la première fois pour 1 000 km de rayon, dont 3 s pour les lacs, sur
+  fines seulement) ; rive des lacs tracée par la carte (fond lisse sous l'eau, creux de la rive remontés juste
+  au-dessus : plus de nappes sur les forêts, mais des rives plates par endroits) ; couleur de l'eau de la mer ; calcul encore long sur les grandes planètes (32 s la première fois pour 1 000 km de rayon, dont 3 s pour les lacs, sur
   4 cœurs à 2 GHz, le remplissage des creux reste sur un seul fil) ; lits seulement sur les tuiles aux sommets à
   64 m au plus (rien vu de loin ; 0,1 ms par tuile au plus, au lieu de 0,7 ms sur les grossières).
 - 🔧 Arbres semés et triés par le GPU (`VegetationComponent`) : 3 niveaux de détail (détaillé, simplifié qui fait

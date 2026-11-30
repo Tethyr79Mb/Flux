@@ -69,6 +69,39 @@ namespace Flux::Planetology {
         return h + std::min(river.floor - h, 0.0) * river.flat;
     }
 
+    // Forme du sol autour d'un lac (ErosionMap::SampleLakePoint) : sa surface (level, m au-dessus du rayon), le sol
+    // lisse de la carte (ground) et la part du lac (weight : 1 dans le lac, 0,5 sur sa rive, 0 plus loin, bilinéaire).
+    // Sans lui, le détail fin du sol dessinait la rive : de l'eau sur des kilomètres là où il passait sous le niveau.
+    struct LakePoint
+    {
+        double level = -3.0e38f; // ErosionMap::NoLake
+        double ground = 0.0;
+        double weight = 0.0;
+    };
+    // Le sol h (m au-dessus du rayon) près d'un lac : sous l'eau, le fond lisse de la carte (le détail fin n'y fait plus
+    // d'îlots) ; sur la rive, les creux du détail fin (jusqu'à des dizaines de mètres sous la carte) remontés à
+    // LakeShoreRise au-dessus de l'eau au plus : une rive plate plutôt qu'un lac qui déborde. Les deux se rejoignent au
+    // bord de l'eau de la carte ; s'efface avec la part du lac.
+    constexpr double LakeShoreRise = 0.5;
+    inline double LakeStep(double x) {
+        x = std::clamp(x, 0.0, 1.0);
+        return x * x * (3.0 - 2.0 * x);
+    }
+    inline double ApplyLake(double h, const LakePoint& lake) {
+        if (lake.weight <= 0.0) {
+            return h;
+        }
+        const double depth = lake.level - lake.ground; // de l'eau au-dessus du sol de la carte
+        const double weight = LakeStep(lake.weight * 2.0);
+        if (depth <= 0.0) {
+            return h + std::max(std::min(lake.ground, lake.level + LakeShoreRise) - h, 0.0) * weight;
+        }
+        const double change = lake.ground - h;
+        return h + (std::min(change, 0.0) * LakeStep(depth) + std::max(change, 0.0) * (1.0 - LakeStep(depth * 0.5))) * weight;
+    }
+    // Un lac a de l'eau en ce point (dans le lac ou sur sa rive, où le sol remonté la cache).
+    inline bool HasLakeWater(const LakePoint& lake) { return lake.level > -1.0e38 && lake.weight >= 0.5; }
+
     class FLUX_SIM_API ErosionMap {
         public:
         // Niveau de tuile le plus fin de la carte : 32 x 64 = 2 048 mailles par côté de face.
@@ -160,6 +193,10 @@ namespace Flux::Planetology {
         // la rive. Par sa direction (unitaire) : GetLakeLevel.
         double SampleLake(std::uint32_t face, double u, double v) const;
         double GetLakeLevel(const Math::Vector3d& direction) const;
+        // Forme du sol autour d'un lac (LakePoint, ApplyLake) en un point de la face, ou par sa direction : level de
+        // SampleLake, ground et weight bilinéaires.
+        LakePoint SampleLakePoint(std::uint32_t face, double u, double v) const;
+        LakePoint GetLakePoint(const Math::Vector3d& direction) const;
 
         // Lit des rivières dans une direction (unitaire). Le tracé passe par les points de la carte dont le débit
         // dépasse settings.minFlow (Catmull-Rom de point en point, un méandre doux tiré par point) ; à une maille au
@@ -191,6 +228,12 @@ namespace Flux::Planetology {
         std::vector<std::uint16_t> m_water;
         double m_waterBase = 0.0;
         double m_waterStep = 1.0;
+        // Sol de la carte (m au-dessus du rayon, 16 bits) et part du lac (2 dans un lac, 1 sur sa rive, 0 ailleurs) :
+        // SampleLakePoint.
+        std::vector<std::uint16_t> m_ground;
+        double m_groundBase = 0.0;
+        double m_groundStep = 1.0;
+        std::vector<std::uint8_t> m_lakeWeight;
         // Plus grand débit à RiverReach pas au plus de chaque représentant (16 bits hauts du float : l'ordre est
         // gardé) : GetRiver sort tout de suite loin des rivières. Refait après Build et Load, pas enregistré.
         std::vector<std::uint16_t> m_nearFlow;

@@ -160,12 +160,17 @@ namespace Flux::Planetology {
         // sommets espacés de kilomètres ferait de larges bandes, et coûterait jusqu'à 0,7 ms par tuile.
         static constexpr double MaxRiverSpacing = 64.0;
         bool HasRiverDetail(std::uint32_t octaves) const { return m_rivers.width > 0.0 && octaves >= m_riverOctaves; }
-        // Surface d'un lac dans une direction (unitaire), en m au-dessus du rayon comme GetHeight
-        // (ErosionMap::GetLakeLevel) ; ErosionMap::NoLake sans lac, sans carte ou lacs coupés.
+        // Surface d'un lac dans une direction (unitaire), en m au-dessus du rayon comme GetHeight, là où il pose son eau
+        // (HasLakeWater : dans le lac et sur sa rive) ; ErosionMap::NoLake ailleurs, sans carte ou lacs coupés.
         double GetLakeLevel(const Math::Vector3d& direction) const {
-            return m_erosion && m_lakes ? m_erosion->GetLakeLevel(direction) : ErosionMap::NoLake;
+            const LakePoint lake = GetLakePoint(direction);
+            return HasLakeWater(lake) ? lake.level : ErosionMap::NoLake;
         }
         bool HasLakes() const { return m_erosion && m_lakes; }
+        // Forme du sol autour d'un lac (ErosionMap::GetLakePoint, ApplyLake) ; rien sans lac. GetHeight l'applique déjà.
+        LakePoint GetLakePoint(const Math::Vector3d& direction) const {
+            return m_erosion && m_lakes ? m_erosion->GetLakePoint(direction) : LakePoint{};
+        }
         // Niveau le plus fin utile : environ un mètre et demi entre deux sommets.
         std::uint32_t GetMaxLevel() const { return m_maxLevel; }
         // Octaves du bruit pour une tuile de ce niveau : celles dont le détail est plus grand que l'écart de ses
@@ -366,13 +371,19 @@ namespace Flux::Planetology {
         static constexpr std::uint32_t RiverWords = Columns * Columns + 3;
         std::array<std::uint32_t, RiverWords> river{};
         std::array<float, RiverWords> riverFloor{};
-        // Surface des lacs (GetTileLakes) aux TileSide x TileSide sommets de la tuile, si wetness.w a son bit 2. Trois de
+        // Surface de l'eau (GetTileLakes) aux TileSide x TileSide sommets de la tuile, si wetness.w a son bit 2. Trois de
         // plus : multiple de 16 octets.
         std::array<float, TileSide * TileSide + 3> lake{};
+        // Forme du sol autour des lacs (Terrain::GetLakePoint) aux points de carve, si wetness.w a son bit 3 : le GPU
+        // applique ApplyLake à sa hauteur, avant ApplyRiver.
+        std::array<float, Columns * Columns + 3> lakeLevel{};
+        std::array<float, Columns * Columns + 3> lakeGround{};
+        std::array<float, Columns * Columns + 3> lakeWeight{};
     };
     static_assert(sizeof(TileGpuInputs) == 96 + 80 + 16 * (TileGpuInputs::Columns + 2 * TileGpuInputs::Octaves) + 512
                                                + 4 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3) + 8 * TileGpuInputs::RiverWords
-                                               + 4 * (TileSide * TileSide + 3));
+                                               + 4 * (TileSide * TileSide + 3)
+                                               + 12 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3));
     FLUX_SIM_API void PrepareTileGpu(const Terrain& terrain, TileKey key, TileGpuInputs& inputs);
     // Les lits des rivières d'une tuile, comme PrepareTileGpu les envoie (TileGpuInputs::river) ; floor et water
     // (Columns x Columns floats, facultatifs) reçoivent leur fond et la surface de leur eau (m au-dessus du rayon,

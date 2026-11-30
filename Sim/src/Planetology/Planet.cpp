@@ -809,7 +809,10 @@ namespace Flux::Planetology {
         if (!m_erosion) {
             return height;
         }
-        const double carved = height + m_erosion->GetCarve(direction);
+        double carved = height + m_erosion->GetCarve(direction);
+        if (m_lakes) {
+            carved = ApplyLake(carved, m_erosion->GetLakePoint(direction));
+        }
         return HasRiverDetail(octaves) ? ApplyRiver(carved, m_erosion->GetRiver(direction, m_rivers)) : carved;
     }
 
@@ -1093,11 +1096,14 @@ namespace Flux::Planetology {
         }
         for (std::uint32_t j = 0; j < TileSide; ++j) {
             for (std::uint32_t i = 0; i < TileSide; ++i) {
-                // Un lac l'emporte sur la rivière qui le traverse (son niveau, interpolé le long du cours, le dépasse
-                // de l'arrondi des deux cartes).
-                const auto level = static_cast<float>(erosion->SampleLake(key.face, u[i], v[j]));
-                if (level != ErosionMap::NoLake) {
-                    lake[j * TileSide + i] = level;
+                // Dans le lac (sous l'eau sur la carte), il l'emporte sur la rivière qui le traverse (son niveau,
+                // interpolé le long du cours, le dépasse de l'arrondi des deux cartes) ; sur la rive, le plus haut des
+                // deux (le sol remonté y cache celle du lac).
+                const LakePoint point = erosion->SampleLakePoint(key.face, u[i], v[j]);
+                if (HasLakeWater(point)) {
+                    float& water = lake[j * TileSide + i];
+                    const auto level = static_cast<float>(point.level);
+                    water = point.level > point.ground ? level : std::max(water, level);
                     any = true;
                 }
             }
@@ -1222,7 +1228,26 @@ namespace Flux::Planetology {
             std::array<float, C * C> water{};
             const bool rivers = GetTileRivers(terrain, key, inputs.river, inputs.riverFloor.data(), water.data());
             const bool lakes = GetTileLakes(terrain, key, inputs.lake, rivers ? water.data() : nullptr);
-            inputs.wetness[3] = (carved ? 1u : 0u) | (rivers ? 2u : 0u) | (lakes ? 4u : 0u);
+            // Forme du sol autour des lacs, aux mêmes points (hors de la face : par la direction, comme GetHeight).
+            bool shaped = false;
+            if (terrain.HasLakes()) {
+                for (std::uint32_t j = 0; j < C; ++j) {
+                    for (std::uint32_t i = 0; i < C; ++i) {
+                        LakePoint point;
+                        if (u[i] < 0.0 || u[i] > n || v[j] < 0.0 || v[j] > n) {
+                            point = erosion->GetLakePoint(DirectionFromFace(key.face, GridToFace(x0 + static_cast<std::int64_t>(i) - 2, key.level),
+                                                                            GridToFace(y0 + static_cast<std::int64_t>(j) - 2, key.level)));
+                        } else {
+                            point = erosion->SampleLakePoint(key.face, u[i], v[j]);
+                        }
+                        inputs.lakeLevel[j * C + i] = static_cast<float>(point.level);
+                        inputs.lakeGround[j * C + i] = static_cast<float>(point.ground);
+                        inputs.lakeWeight[j * C + i] = static_cast<float>(point.weight);
+                        shaped |= point.weight > 0.0;
+                    }
+                }
+            }
+            inputs.wetness[3] = (carved ? 1u : 0u) | (rivers ? 2u : 0u) | (lakes ? 4u : 0u) | (shaped ? 8u : 0u);
         }
         const Terrain::ShapeConstants& shape = terrain.GetShapeConstants();
         const auto narrow = [](double v) { return static_cast<float>(v); };
