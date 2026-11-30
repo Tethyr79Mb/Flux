@@ -7,6 +7,7 @@
 #include "Flux/Planetology/GroundDetail.hpp"
 #include "Flux/Planetology/VegetationDistance.hpp"
 #include "Flux/Renderer/AmbientOcclusion.hpp"
+#include "Flux/Renderer/ContactShadows.hpp"
 #include "Flux/Renderer/ModelDetail.hpp"
 #include "Flux/Renderer/Upscaling.hpp"
 
@@ -35,6 +36,7 @@ namespace Flux {
         VegetationDistance vegetationDistance = DefaultVegetationDistance;
         ModelDetail modelDetail = DefaultModelDetail;
         AmbientOcclusionQuality ambientOcclusion = DefaultAmbientOcclusionQuality;
+        ContactShadowQuality contactShadows = DefaultContactShadowQuality;
         bool bloom = true;
         float volume = 1.0f;       // volume général, 0 à 1
         bool showEngineStats = true; // panneau « Moteur » (images/s, temps CPU et GPU)

@@ -112,6 +112,7 @@ namespace Flux {
         m_renderer->SetVegetationDistance(config.vegetationDistance);
         m_renderer->SetModelDetail(config.modelDetail);
         m_renderer->SetAmbientOcclusion(config.ambientOcclusion);
+        m_renderer->SetContactShadows(config.contactShadows);
         m_renderer->SetBloom(config.bloom ? Renderer::DefaultBloom : 0.0f);
         m_audio->SetMasterVolume(std::clamp(config.volume, 0.0f, 1.0f));
         m_ui = std::make_unique<UI::Context>(m_renderer->GetOverlay().GetFont());
@@ -195,6 +196,15 @@ namespace Flux {
                                              },
                                              .getText = {},
                                              .options = {AmbientOcclusionQualityLabels.begin(), AmbientOcclusionQualityLabels.end()}});
+        // Numéro dans ContactShadowQualityLabels (0 Désactivées à 2 Haute).
+        m_interfaceBindings->SetEngineValue("Ombres de contact", "Graphismes",
+                                            {.get = [this] { return static_cast<double>(m_renderer->GetContactShadows()); },
+                                             .set = [this](double value) {
+                                                 m_renderer->SetContactShadows(static_cast<ContactShadowQuality>(std::clamp(
+                                                     std::lround(value), 0l, static_cast<long>(ContactShadowQualityCount) - 1)));
+                                             },
+                                             .getText = {},
+                                             .options = {ContactShadowQualityLabels.begin(), ContactShadowQualityLabels.end()}});
         // Numéro dans CloudQualityLabels (0 Bas à 2 Élevé).
         m_interfaceBindings->SetEngineValue("Qualité des nuages", "Graphismes",
                                             {.get = [this] { return static_cast<double>(m_renderer->GetCloudQuality()); },
@@ -439,6 +449,7 @@ namespace Flux {
                     .vegetationDistance = m_renderer->GetVegetationDistance(),
                     .modelDetail = m_renderer->GetModelDetail(),
                     .ambientOcclusion = m_renderer->GetAmbientOcclusion(),
+                    .contactShadows = m_renderer->GetContactShadows(),
                     .occlusionCulling = m_renderer->IsOcclusionCullingEnabled(),
                     .groundGeometryOnly = m_renderer->IsGroundGeometryOnly(),
                     .groundMeshThreads = render.groundMeshThreads,

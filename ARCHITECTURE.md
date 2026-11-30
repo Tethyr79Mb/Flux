@@ -202,7 +202,7 @@ parallèles, prises sous verrou), `VulkanTimestamps` (heures du GPU),
 entre types du RHI et de Vulkan sont toutes dans `VulkanTypes`.
 
 Le graphe de rendu (`Renderer/RenderGraph`) est décrit une fois dans `Renderer::Impl::BuildGraph` : calculs du GPU
-(tuiles, arbres, objets cachés), tables de l'air, nébuleuse du ciel, ombres, G-buffer (modèles opaques, arbres, herbe, sol), litière et décalcomanies posées dessus, occlusion ambiante GTAO, puis leur éclairage en compute, scène HDR (fond du ciel, océan), nuages en demi-résolution (pleine vus d'orbite)
+(tuiles, arbres, objets cachés), tables de l'air, nébuleuse du ciel, ombres, G-buffer (modèles opaques, arbres, herbe, sol), litière et décalcomanies posées dessus, occlusion ambiante GTAO, ombres de contact, puis leur éclairage en compute, scène HDR (fond du ciel, océan), nuages en demi-résolution (pleine vus d'orbite)
 (marche, historique, composition), transparents, masque réactif (en FSR), pyramide de profondeur, anticrénelage ou FSR
 (mouvement complet puis agrandissement), bloom, image finale (scène, grille, interface). Chaque passe
 déclare ce qu'elle lit et écrit : `Compile` refuse une lecture qui précède toute écriture de l'image (sauf ce qui est
@@ -351,6 +351,9 @@ Ordre des passes dans une image (2 images en vol, `RHI::FramesInFlight`) :
    Moyenne), bruit par image moyenné par l'anticrénelage, lissage 5 x 5 aux bords ; l'éclairage l'agrandit en suivant
    la profondeur et n'en assombrit que l'ambiante (ciel, sondes, intérieurs, air, rebond du sol), avec le multi-rebond
    de Jimenez et l'occlusion des reflets de Lagarde. Portée, force et fondu dans le Ciel ; qualité dans les options.
+   Puis les ombres de contact du soleil (`ContactShadowRenderer`, `ContactShadows.slang`, 2026-11-30), sans ombres en
+   rayons : 16 pas (8 en Moyenne) vers le soleil sur 0,3 m dans la profondeur de l'écran ; un pas caché, de moins que
+   l'épaisseur supposée des objets, éteint le soleil du pixel (masque R8 multiplié comme l'ombre des nuages).
    Puis la scène, dans une image HDR (RGBA16Float, lumière linéaire) à la taille de la vue 3D avec sa propre profondeur
    (textures du graphe, lues par `PostRenderer`), reprise après l'éclairage (couleur et profondeur gardées) : fond du ciel puis soleil (`Sun.slang` : disque assombri au bord, halo, rayons en étoile
    ou trait horizontal selon `SunComponent::rays`, bien plus lumineux que le blanc), océans ; puis les nuages (voir plus bas), transparents,
