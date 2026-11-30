@@ -374,12 +374,14 @@ namespace Flux::Planetology {
         // Lits des rivières (Terrain::GetRiver) aux mêmes points, si wetness.w a son bit 1 : un entier par point, berges
         // sur les bits 0 à 7, lit sur 8 à 15, part du fond (RiverPoint::flat) sur 16 à 23, plaine (RiverPoint::smooth,
         // relief aux octaves de la carte, bits 8 à 15 de wetness.w) sur 24 à 31 ; et ce fond (m au-dessus du rayon)
-        // dans riverFloor, son niveau (RiverPoint::level, LiftPlain) dans riverLevel : le GPU fait comme
-        // Terrain::GetShapedHeight. Trois de plus : multiple de 16 octets.
+        // dans riverFloor, son niveau (RiverPoint::level, LiftPlain) dans riverLevel, le plafond des flancs de sa vallée
+        // (RiverPoint::ceiling) dans riverCeiling : le GPU fait comme Terrain::GetShapedHeight. Trois de plus : multiple
+        // de 16 octets.
         static constexpr std::uint32_t RiverWords = Columns * Columns + 3;
         std::array<std::uint32_t, RiverWords> river{};
         std::array<float, RiverWords> riverFloor{};
         std::array<float, RiverWords> riverLevel{};
+        std::array<float, RiverWords> riverCeiling{};
         // Surface de l'eau (GetTileLakes) aux TileSide x TileSide sommets de la tuile, si wetness.w a son bit 2. Trois de
         // plus : multiple de 16 octets.
         std::array<float, TileSide * TileSide + 3> lake{};
@@ -390,15 +392,17 @@ namespace Flux::Planetology {
         std::array<float, Columns * Columns + 3> lakeWeight{};
     };
     static_assert(sizeof(TileGpuInputs) == 96 + 80 + 16 * (TileGpuInputs::Columns + 2 * TileGpuInputs::Octaves) + 512
-                                               + 4 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3) + 12 * TileGpuInputs::RiverWords
+                                               + 4 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3) + 16 * TileGpuInputs::RiverWords
                                                + 4 * (TileSide * TileSide + 3)
                                                + 12 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3));
     FLUX_SIM_API void PrepareTileGpu(const Terrain& terrain, TileKey key, TileGpuInputs& inputs);
-    // Les lits des rivières d'une tuile, comme PrepareTileGpu les envoie (TileGpuInputs::river) ; floor, water et level
-    // (Columns x Columns floats, facultatifs) reçoivent leur fond, la surface de leur eau et leur niveau (m au-dessus
-    // du rayon, ErosionMap::NoLake loin d'une rivière). Faux si aucun point n'est près d'une rivière.
+    // Les lits des rivières d'une tuile, comme PrepareTileGpu les envoie (TileGpuInputs::river) ; floor, water, level et
+    // ceiling (Columns x Columns floats, facultatifs) reçoivent leur fond, la surface de leur eau, leur niveau et le
+    // plafond du sol (m au-dessus du rayon, ErosionMap::NoLake loin d'une rivière, 1e7 pour le plafond). Faux si aucun
+    // point n'est près d'une rivière.
     FLUX_SIM_API bool GetTileRivers(const Terrain& terrain, TileKey key, std::array<std::uint32_t, TileGpuInputs::RiverWords>& river,
-                                    float* floor = nullptr, float* water = nullptr, float* level = nullptr);
+                                    float* floor = nullptr, float* water = nullptr, float* level = nullptr,
+                                    float* ceiling = nullptr);
     // Surface de l'eau (lacs, Terrain::GetLakeLevel, et rivières, riverWater de GetTileRivers si donné ; m au-dessus du
     // rayon) aux TileSide x TileSide sommets d'une tuile (lake[j.TileSide + i]), ErosionMap::NoLake là où il n'y en a
     // pas. Faux si la tuile n'a pas d'eau.

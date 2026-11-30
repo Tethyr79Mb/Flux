@@ -54,6 +54,7 @@ struct TileInputs
     uint river[RiverWords];
     float riverFloor[RiverWords];
     float riverLevel[RiverWords];
+    float riverCeiling[RiverWords];
     // Surface des lacs (m au-dessus du rayon) aux sommets de la tuile, si wetness.w a son bit 2 ; NoLake là où il n'y
     // en a pas. Planetology::GetTileLakes.
     float lake[TileSide * TileSide + 3];
@@ -763,6 +764,7 @@ float TreeGround(float3 delta, uint octaves, float u, float v, out float2 zones)
 {
     const float fine = Height(delta, octaves, zones);
     float h = fine + CarveAt(u, v);
+    float top = 1.0e7; // plafond des flancs de la vallée, après le lac comme ApplyRiver
     if ((tile.wetness.w & 2u) != 0) {
         const float x = clamp(u + 2.0, 0.0, float(Columns - 1));
         const float y = clamp(v + 2.0, 0.0, float(Columns - 1));
@@ -784,8 +786,11 @@ float TreeGround(float3 delta, uint octaves, float u, float v, out float2 zones)
             h += (Height(delta, MapOctaves(octaves)) - fine) * (sum * (1.0 / 255.0));
             h = LiftPlain(h, level, sum * (1.0 / 255.0));
         }
+        // Flancs de la vallée (RiverValleyGrade) : plafond en bilinéaire, comme le sol des sommets autour.
+        top = lerp(lerp(tile.riverCeiling[p], tile.riverCeiling[p + 1], fu),
+                   lerp(tile.riverCeiling[p + Columns], tile.riverCeiling[p + Columns + 1], fu), fv);
     }
-    return WithLakeAt(h, u, v);
+    return min(WithLakeAt(h, u, v), top);
 }
 
 float TreeGround(float3 delta, uint octaves, float u, float v)
@@ -802,7 +807,8 @@ float WithRiver(float h, uint ci, uint cj)
         return h;
     }
     const float flat = float((tile.river[cj * Columns + ci] >> 16) & 255u) * (1.0 / 255.0);
-    return h + min(tile.riverFloor[cj * Columns + ci] - h, 0.0) * flat;
+    const uint p = cj * Columns + ci;
+    return min(h + min(tile.riverFloor[p] - h, 0.0) * flat, tile.riverCeiling[p]);
 }
 
 // La même entre les points (u, v comme CarveAt) : lit et berges en bilinéaire ; z : 1 si le fond du lit touche l'un

@@ -26,7 +26,7 @@
 namespace Flux::Planetology {
     namespace {
         // Change dès que le calcul change : les cartes en cache d'avant sont alors refaites.
-        constexpr std::uint32_t MethodVersion = 6;
+        constexpr std::uint32_t MethodVersion = 7;
         constexpr std::uint32_t FileMagic = 0x52455846u; // « FXER »
         constexpr double QuarterPi = std::numbers::pi / 4.0;
         // Arrondi des hauteurs de départ (m) : efface l'écart d'exp, pow ou sin d'une bibliothèque à l'autre.
@@ -182,7 +182,7 @@ namespace Flux::Planetology {
         }
         hash.Add(shape.peakChance);
         for (const double v : {settings.cellSize, settings.strength, settings.rain, settings.valleyDepth,
-                               settings.channelArea, settings.valleySlope, settings.seaHeight, settings.lakeArea}) {
+                               settings.channelArea, settings.valleySlope, settings.seaHeight, settings.lakeArea, settings.lakeDepth}) {
             hash.Add(v);
         }
         hash.Add(settings.iterations);
@@ -640,7 +640,9 @@ namespace Flux::Planetology {
                 }
                 members.assign(1, seed);
                 visited[seed] = 1;
+                double deepest = 0.0;
                 for (std::size_t k = 0; k < members.size(); ++k) {
+                    deepest = std::max(deepest, filled[members[k]] - height[members[k]]);
                     std::uint32_t neighbors[8];
                     neighborsOf(members[k], neighbors);
                     for (const std::uint32_t other : neighbors) {
@@ -650,7 +652,7 @@ namespace Flux::Planetology {
                         }
                     }
                 }
-                if (static_cast<double>(members.size()) >= minCells) {
+                if (static_cast<double>(members.size()) >= minCells && deepest >= settings.lakeDepth) {
                     for (const std::uint32_t node : members) {
                         lake[node] = filled[node];
                     }
@@ -841,6 +843,9 @@ namespace Flux::Planetology {
                 point.bed = std::max(point.bed, 1.0 - SmoothStep(0.8 * half, half + 0.5 * slope, s));
                 point.bank = std::max(point.bank, 1.0 - SmoothStep(half, half + banks, s));
                 point.smooth = std::max(point.smooth, std::nearbyint((1.0 - SmoothStep(half + slope, reach, s)) * 255.0) / 255.0);
+                const double wall = std::max(s - half - slope, 0.0);
+                const double end = std::max(s - 0.6 * reach, 0.0) / (0.4 * reach);
+                point.ceiling = std::min(point.ceiling, level + RiverBankRise + RiverValleyGrade * wall + 5000.0 * end * end);
                 if (s < nearest) {
                     nearest = s;
                     // Fond lisse dans le lit, mêlé au sol sur le talus ; l'eau 0,3 de la profondeur sous le niveau, dans le

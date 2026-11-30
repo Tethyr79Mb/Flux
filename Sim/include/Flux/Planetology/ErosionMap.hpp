@@ -31,6 +31,9 @@ namespace Flux::Planetology {
         double valleySlope = 20.0;  // °, pente des versants des vallées (5 à 50)
         double channelArea = 4.0;   // mailles drainées à partir desquelles l'eau creuse (en dessous : crêtes intactes)
         double lakeArea = 2.0;      // km², surface d'un lac au moins (les plus petits creux restent secs)
+        // m, profondeur d'un lac au moins : sur une carte d'un km par maille, les creux de quelques mètres sont des
+        // défauts du relief grossier, pas des cuvettes (nappes de 2 à 6 m sur le fond des vallées) ; la rivière les entaille.
+        double lakeDepth = 20.0;
         std::uint32_t iterations = 24;
         // Mer : les points sous seaHeight (m au-dessus du rayon) reçoivent l'eau et ne changent pas.
         bool sea = false;
@@ -68,10 +71,16 @@ namespace Flux::Planetology {
         double smooth = 0.0;
         double water = -3.0e38f; // surface de l'eau (m au-dessus du rayon), ErosionMap::NoLake loin d'un cours d'eau
         double level = -3.0e38f; // niveau du cours d'eau le plus proche (m au-dessus du rayon), dans toute sa plaine
+        // Plafond du sol (m au-dessus du rayon, RiverValleyGrade) : le plus bas de tous les cours d'eau proches.
+        double ceiling = 1.0e7;
     };
 
     // Haut des berges au-dessus du niveau d'un cours d'eau (m) : LiftPlain y remonte la plaine.
     constexpr double RiverBankRise = 0.5;
+    // Pente des flancs de la vallée d'un cours d'eau (m par m, environ 22°) au-delà du haut du talus : le sol y reste
+    // sous ce plafond. Sans lui, là où le niveau traverse une bosse de la carte, le lit était une tranchée de 30 m
+    // aux parois verticales. Le plafond remonte très vite au bout de la plaine (RiverPoint::smooth à 0) : pas de marche.
+    constexpr double RiverValleyGrade = 0.4;
 
     // La plaine remontée au niveau du cours d'eau (plus RiverBankRise) là où elle passe dessous, selon smooth : entre
     // deux points de la carte, son relief creuse jusqu'à 25 m sous ce niveau (sur Sol), l'eau débordait du talus.
@@ -80,7 +89,7 @@ namespace Flux::Planetology {
     }
     // Le sol h (m au-dessus du rayon) au point d'une rivière : le lit ne fait que creuser (dans un lac, son fond reste).
     inline double ApplyRiver(double h, const RiverPoint& river) {
-        return h + std::min(river.floor - h, 0.0) * river.flat;
+        return std::min(h + std::min(river.floor - h, 0.0) * river.flat, river.ceiling);
     }
 
     // Forme du sol autour d'un lac (ErosionMap::SampleLakePoint) : sa surface (level, m au-dessus du rayon), le sol

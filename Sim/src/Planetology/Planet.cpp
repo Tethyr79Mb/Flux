@@ -366,7 +366,8 @@ namespace Flux::Planetology {
             shape.eroded = true;
             shape.valleys = {.cellSize = erosion->cellSize, .strength = erosion->strength, .rain = erosion->rain,
                              .valleyDepth = erosion->valleyDepth, .valleySlope = erosion->valleySlope,
-                             .channelArea = erosion->channelArea, .lakeArea = erosion->lakeArea, .sea = planet.ocean,
+                             .channelArea = erosion->channelArea, .lakeArea = erosion->lakeArea,
+                             .lakeDepth = erosion->lakeDepth, .sea = planet.ocean,
                              .seaHeight = planet.seaLevel * 0.01 * planet.relief};
             shape.riverArea = std::max(static_cast<double>(erosion->riverArea), 0.0);
             shape.riverWidth = std::max(static_cast<double>(erosion->riverWidth), 0.0);
@@ -1132,7 +1133,7 @@ namespace Flux::Planetology {
     }
 
     bool GetTileRivers(const Terrain& terrain, TileKey key, std::array<std::uint32_t, TileGpuInputs::RiverWords>& river, float* floor,
-                       float* water, float* level) {
+                       float* water, float* level, float* ceiling) {
         constexpr std::uint32_t C = TileGpuInputs::Columns;
         river.fill(0u);
         if (water) {
@@ -1180,6 +1181,9 @@ namespace Flux::Planetology {
             }
             if (level) {
                 level[p] = static_cast<float>(point.level);
+            }
+            if (ceiling) {
+                ceiling[p] = static_cast<float>(point.ceiling);
             }
             if (point.bank <= 0.0 && point.flat <= 0.0 && point.smooth <= 0.0) {
                 continue;
@@ -1249,7 +1253,8 @@ namespace Flux::Planetology {
             // Lits des rivières : le GPU y mêle sa hauteur au fond (ApplyRiver), comme GetHeight ; leur eau rejoint celle
             // des lacs.
             std::array<float, C * C> water{};
-            const bool rivers = GetTileRivers(terrain, key, inputs.river, inputs.riverFloor.data(), water.data(), inputs.riverLevel.data());
+            const bool rivers = GetTileRivers(terrain, key, inputs.river, inputs.riverFloor.data(), water.data(), inputs.riverLevel.data(),
+                                             inputs.riverCeiling.data());
             const bool lakes = GetTileLakes(terrain, key, inputs.lake, rivers ? water.data() : nullptr);
             // Forme du sol autour des lacs, aux mêmes points (hors de la face : par la direction, comme GetHeight).
             bool shaped = false;
