@@ -150,11 +150,16 @@ namespace Flux::Planetology {
         double GetErosionDepth() const {
             return m_erosion ? m_erosion->GetDepth() + (m_rivers.width > 0.0 ? ErosionMap::MaxRiverDepth : 0.0) : 0.0;
         }
-        // Lit des rivières dans une direction (unitaire) : rien sans carte ; GetHeight en retire déjà la profondeur.
+        // Lit des rivières dans une direction (unitaire) : rien sans carte ; GetHeight en retire déjà la profondeur (HasRiverDetail).
         RiverPoint GetRiver(const Math::Vector3d& direction) const {
             return m_erosion && m_rivers.width > 0.0 ? m_erosion->GetRiver(direction, m_rivers) : RiverPoint{};
         }
         const RiverSettings& GetRiverSettings() const { return m_rivers; }
+        // Les lits ne comptent qu'avec ces octaves au moins (GetHeight, GetTileRivers) : celles des tuiles dont les
+        // sommets sont à MaxRiverSpacing m au plus. Plus loin, un lit de quelques dizaines de mètres étalé sur des
+        // sommets espacés de kilomètres ferait de larges bandes, et coûterait jusqu'à 0,7 ms par tuile.
+        static constexpr double MaxRiverSpacing = 64.0;
+        bool HasRiverDetail(std::uint32_t octaves) const { return m_rivers.width > 0.0 && octaves >= m_riverOctaves; }
         // Surface d'un lac dans une direction (unitaire), en m au-dessus du rayon comme GetHeight
         // (ErosionMap::GetLakeLevel) ; ErosionMap::NoLake sans lac, sans carte ou lacs coupés.
         double GetLakeLevel(const Math::Vector3d& direction) const {
@@ -264,6 +269,7 @@ namespace Flux::Planetology {
         double m_riverWidth = 0.0; // m
         RiverSettings m_rivers;    // pour la carte en cours (vide sans elle)
         bool m_lakes = false;
+        std::uint32_t m_riverOctaves = 0;
     };
 
     // Terrain d'une planète, avec ses cratères et son érosion. La carte d'érosion se relit ou se calcule sur un fil à

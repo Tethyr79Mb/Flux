@@ -467,6 +467,8 @@ namespace Flux::Planetology {
         for (std::uint32_t i = 0; i < 512; ++i) {
             m_permutation[i] = values[i & 255u];
         }
+        const double riverLevel = std::ceil(std::log2(faceEdge / (MaxRiverSpacing * static_cast<double>(TileQuads))));
+        m_riverOctaves = GetOctaves(static_cast<std::uint32_t>(std::clamp(riverLevel, 0.0, static_cast<double>(m_maxLevel))));
     }
 
     std::uint32_t Terrain::GetOctaves(std::uint32_t level) const {
@@ -807,7 +809,7 @@ namespace Flux::Planetology {
         if (!m_erosion) {
             return height;
         }
-        return height + m_erosion->GetCarve(direction) - (m_rivers.width > 0.0 ? m_erosion->GetRiver(direction, m_rivers).depth : 0.0);
+        return height + m_erosion->GetCarve(direction) - (HasRiverDetail(octaves) ? m_erosion->GetRiver(direction, m_rivers).depth : 0.0);
     }
 
     double Terrain::GetReliefHeight(const Math::Vector3d& direction, std::uint32_t octaves, Zones* zones) const {
@@ -981,11 +983,13 @@ namespace Flux::Planetology {
             thread_local std::vector<Math::Vector3d> coarse;
             coarse.resize(Coarse * Coarse);
             const std::uint32_t parentOctaves = terrain.GetOctaves(key.level - 1u);
+            // Le GPU prend le creusement de la tuile pour sa parente : ses lits aussi, même si la parente n'en a pas.
+            const bool riverOnlyHere = terrain.HasRiverDetail(octaves) && !terrain.HasRiverDetail(parentOctaves);
             for (std::uint32_t cj = 0; cj < Coarse; ++cj) {
                 const double t = GridToFace(y0 + 1 + 2 * static_cast<std::int64_t>(cj) - 2, key.level);
                 for (std::uint32_t ci = 0; ci < Coarse; ++ci) {
                     const Math::Vector3d d = DirectionFromFace(key.face, GridToFace(x0 + 1 + 2 * static_cast<std::int64_t>(ci) - 2, key.level), t);
-                    coarse[cj * Coarse + ci] = d * (R + terrain.GetHeight(d, parentOctaves));
+                    coarse[cj * Coarse + ci] = d * (R + terrain.GetHeight(d, parentOctaves) - (riverOnlyHere ? terrain.GetRiver(d).depth : 0.0));
                 }
             }
             // Sommet de la parente au point (i, j) de la tuile (i et j pairs, de 0 à TileQuads) et sa normale.
@@ -1086,7 +1090,7 @@ namespace Flux::Planetology {
         constexpr std::uint32_t C = TileGpuInputs::Columns;
         river.fill(0u);
         const ErosionMap* erosion = terrain.GetErosion();
-        if (!erosion || terrain.GetRiverSettings().width <= 0.0) {
+        if (!erosion || !terrain.HasRiverDetail(terrain.GetOctaves(key.level))) {
             return false;
         }
         const auto x0 = static_cast<std::int64_t>(key.x) * TileQuads;

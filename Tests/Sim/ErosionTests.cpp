@@ -341,9 +341,16 @@ bool RunErosionTests() {
         }
     }
     CHECK(seamBanks > 0);
+    // Pas de lit sur les tuiles grossières (sommets à plus de MaxRiverSpacing m) : ni coût ni bandes vues de loin.
+    CHECK(carved->HasRiverDetail(carved->GetOctaves(carved->GetMaxLevel())) && !carved->HasRiverDetail(carved->GetOctaves(0)));
+    {
+        std::array<std::uint32_t, Planetology::TileGpuInputs::RiverWords> coarseWords{};
+        CHECK(!Planetology::GetTileRivers(*carved, Planetology::FindTile(map.GetNodeDirection(0), 0), coarseWords));
+    }
     for (std::uint32_t node = 0; node < map.GetNodeCount(); node += 31) {
         const Math::Vector3d d = map.GetNodeDirection(node);
-        const double removed = carved->GetReliefHeight(d, 8) + map.GetCarve(d) - carved->GetHeight(d, 8);
+        const std::uint32_t fine = carved->GetOctaves(carved->GetMaxLevel());
+        const double removed = carved->GetReliefHeight(d, fine) + map.GetCarve(d) - carved->GetHeight(d, fine);
         CHECK(std::abs(removed - carved->GetRiver(d).depth) < 1e-9);
     }
     {
