@@ -1200,6 +1200,19 @@ void TreeInBlock(TreeJob job, uint x, uint y, uint side, inout uint state, out f
     v = clamp((j + float(side) * (0.5 + (TreeRandom(state) - 0.5) * 0.6)) * step, 0.0, float(TileQuads));
 }
 
+// La plus haute surface de l'eau (lac ou rivière, tile.lake) aux quatre sommets autour de la place (u, v), NoLake sans
+// eau : pas d'arbre sous l'eau (le bord d'un lac n'est pas interpolé pour eux).
+float WaterAtSite(float u, float v)
+{
+    if ((tile.wetness.w & 4u) == 0) {
+        return NoLake;
+    }
+    const uint i = min(uint(clamp(u, 0.0, float(TileQuads))), TileQuads - 1);
+    const uint j = min(uint(clamp(v, 0.0, float(TileQuads))), TileQuads - 1);
+    return max(max(tile.lake[j * TileSide + i], tile.lake[j * TileSide + i + 1]),
+               max(tile.lake[(j + 1) * TileSide + i], tile.lake[(j + 1) * TileSide + i + 1]));
+}
+
 // Une place : sa forêt d'abord (avant le relief, cher), puis le sol et le biome qui y pousse (SiteBiome). Comme Site
 // dans SowPlain (Planetology/TreeSowing.cpp).
 struct SowSite
@@ -1243,8 +1256,8 @@ uint SiteBiome(TreeJob job, inout SowSite site)
     const uint biomeCount = min(sowVegetation[0].counts.x, MaxBiomes);
     float2 zones;
     const float height = Height(site.delta, tile.options.x, zones) + CarveAt(site.u, site.v);
-    // Ni plage (ni fond de la mer), ni neige (en dessous, la limite des arbres).
-    if (height < job.shape.w + 2.0 || height > job.shape.z - 0.1 * relief) {
+    // Ni plage (ni fond de la mer), ni neige (en dessous, la limite des arbres), ni sous l'eau d'un lac.
+    if (height < job.shape.w + 2.0 || height > job.shape.z - 0.1 * relief || height < WaterAtSite(site.u, site.v)) {
         return MaxBiomes;
     }
     site.position = Local(site.delta, height);
