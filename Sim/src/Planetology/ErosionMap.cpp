@@ -821,13 +821,16 @@ namespace Flux::Planetology {
         // s'arrête (au plus cap, croît avec la largeur).
         struct RiverProfile
         {
-            double half = 0.0, depth = 0.0, slope = 0.0, banks = 0.0, reach = 0.0;
+            double half = 0.0, depth = 0.0, slope = 0.0, banks = 0.0, reach = 0.0, plain = 0.0;
 
             RiverProfile(double width, double cap)
                 : half(0.5 * width), depth(std::clamp(0.06 * width, 0.5, ErosionMap::MaxRiverDepth)),
                   slope(std::min(std::max({4.0 * depth, 0.5 * width, 5.0}), cap - half)),
-                  banks(std::min(3.0 * width + 20.0, cap - half)), reach(std::max(cap, half + slope + 1.0)) {}
-            // Jusqu'où va la plaine du cours d'eau (RiverPoint::smooth) : RiverCap mailles, plus large que le lit.
+                  banks(std::min(3.0 * width + 20.0, cap - half)), reach(std::max(cap, half + slope + 1.0)),
+                  plain(std::min(reach, half + slope + 6.0 * half + 60.0)) {}
+            // Jusqu'où vont les flancs de la vallée (RiverPoint::ceiling) : RiverCap mailles. La plaine (RiverPoint::smooth)
+            // s'arrête avant (plain) : sur toute cette largeur, le relief lissé faisait une bande plate de sable de plage
+            // le long des rivières près de la mer.
             double Extent() const { return reach; }
             // Fond arrondi jusqu'au bord du lit (0,65 de la profondeur), puis le talus jusqu'au sol ; le sable et le
             // gravier jusqu'au haut du talus, les berges humides plus loin. level : niveau du cours d'eau en ce point ;
@@ -842,7 +845,7 @@ namespace Flux::Planetology {
                 point.depth = std::max(point.depth, carve);
                 point.bed = std::max(point.bed, 1.0 - SmoothStep(0.8 * half, half + 0.5 * slope, s));
                 point.bank = std::max(point.bank, 1.0 - SmoothStep(half, half + banks, s));
-                point.smooth = std::max(point.smooth, std::nearbyint((1.0 - SmoothStep(half + slope, reach, s)) * 255.0) / 255.0);
+                point.smooth = std::max(point.smooth, std::nearbyint((1.0 - SmoothStep(half + slope, plain, s)) * 255.0) / 255.0);
                 const double wall = std::max(s - half - slope, 0.0);
                 const double end = std::max(s - 0.6 * reach, 0.0) / (0.4 * reach);
                 point.ceiling = std::min(point.ceiling, level + RiverBankRise + RiverValleyGrade * wall + 5000.0 * end * end);

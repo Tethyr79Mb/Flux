@@ -65,8 +65,8 @@ namespace Flux::Planetology {
         double bank = 0.0;
         double flat = 0.0;  // 0 à 1, au 255e (le GPU le reçoit sur 8 bits)
         double floor = 0.0; // m au-dessus du rayon
-        // Plaine du cours d'eau (0 à 1, au 255e) : 1 jusqu'au haut du talus, 0 à RiverCap mailles. Le détail fin du
-        // relief s'y efface (Terrain::GetHeight) : le niveau de l'eau vient de la carte, que ce détail dépassait de
+        // Plaine du cours d'eau (0 à 1, au 255e) : 1 jusqu'au haut du talus, 0 trois largeurs plus loin (plus 60 m). Le
+        // détail fin du relief s'y efface (Terrain::GetHeight) : le niveau de l'eau vient de la carte, que ce détail dépassait de
         // dizaines de mètres sur les grandes planètes (eau perchée qui débordait, ou lit en tranchée).
         double smooth = 0.0;
         double water = -3.0e38f; // surface de l'eau (m au-dessus du rayon), ErosionMap::NoLake loin d'un cours d'eau

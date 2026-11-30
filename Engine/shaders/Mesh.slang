@@ -2500,7 +2500,9 @@ OceanVertexOutput vertexOcean(WaterVertexInput input, uint drawIndex : SV_Vulkan
     const float seaDepth = planet.water.w - length(local);
     const bool nearLake = input.lake > NoLakeDepth * 0.5;
     const float lakeDepth = nearLake ? input.lake - dot(input.morphOffset * morph, up) : -2.0;
-    const bool lake = nearLake && lakeDepth > seaDepth;
+    // Une rivière garde son eau jusqu'à la mer : à l'embouchure, sa surface passe un peu sous celle de la mer, dont
+    // l'eau, épaisse de moins de 2 m sur le lit, est presque transparente (le lit paraissait sec).
+    const bool lake = nearLake && (lakeDepth > seaDepth || (lakeDepth > 0.0 && seaDepth < lakeDepth + 2.0));
     const float depth = lake || planet.water.w <= 0.0 ? lakeDepth : seaDepth;
     float3 position = ground + up * depth;
     if (HasWaves(draw) && !lake) {
