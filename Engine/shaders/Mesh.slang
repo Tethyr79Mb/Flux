@@ -203,7 +203,7 @@ struct MaterialData
     uint firstLayer;
     uint layerCount;
     uint maskImage;
-    uint padding0;
+    float parallaxDepth; // en unités d'UV, hauteur dans l'alpha de la carte de normales ; 0 : pas de relief creusé
     uint padding1;
     uint padding2;
 };
@@ -296,6 +296,13 @@ struct MaterialLayerData
 float4 SampleMaterial(uint image, float2 uv)
 {
     return materialImages[NonUniformResourceIndex(image)].Sample(uv);
+}
+
+// Avec les dérivées données : celles des UV du sommet quand les UV lues sont décalées par pixel (ParallaxUv), sans
+// quoi les sauts du décalage choisiraient de petits niveaux de mip au bord des fissures.
+float4 SampleMaterialGrad(uint image, float2 uv, float2 dx, float2 dy)
+{
+    return materialImages[NonUniformResourceIndex(image)].SampleGrad(uv, dx, dy);
 }
 
 struct VertexInput
@@ -1469,9 +1476,10 @@ bool CotangentFrame(float3 normal, float3 worldPosition, float2 uv, out float3 t
     return true;
 }
 
-float3 PerturbNormal(MaterialData material, float3 normal, float3 worldPosition, float2 uv)
+// uv : celles du sommet, qui donnent le repère et les dérivées ; sampleUv : où lire la carte (relief creusé).
+float3 PerturbNormal(MaterialData material, float3 normal, float3 worldPosition, float2 uv, float2 sampleUv)
 {
-    float3 mapped = SampleMaterial(material.normalImage, uv).xyz * 2.0 - 1.0;
+    float3 mapped = SampleMaterialGrad(material.normalImage, sampleUv, ddx(uv), ddy(uv)).xyz * 2.0 - 1.0;
     mapped.xy *= material.normalScale;
     float3 tangent;
     float3 bitangent;
@@ -1479,6 +1487,55 @@ float3 PerturbNormal(MaterialData material, float3 normal, float3 worldPosition,
         return normal;
     }
     return normalize(tangent * mapped.x + bitangent * mapped.y + normal * mapped.z);
+}
+
+// Relief creusé (parallax occlusion mapping) : le rayon de l'œil descend par pas dans la hauteur (alpha de la carte
+// de normales, clair : en relief) jusqu'à toucher le fond ; les images sont ensuite lues à ce point. Les fissures de
+// l'écorce se creusent et se cachent l'une l'autre de biais, sans un triangle de plus ; le contour reste lisse.
+// Effacé entre ParallaxFadeStart et ParallaxFadeEnd (m) : au-delà, un pixel couvre déjà plusieurs fissures.
+static const float ParallaxFadeStart = 15.0;
+static const float ParallaxFadeEnd = 25.0;
+
+float2 ParallaxUv(MaterialData material, float3 normal, float3 worldPosition, float2 uv)
+{
+    // Repère et dérivées pris avant toute branche par pixel : les lectures de la boucle passent par SampleGrad.
+    float3 tangent;
+    float3 bitangent;
+    const bool framed = CotangentFrame(normal, worldPosition, uv, tangent, bitangent);
+    const float2 dx = ddx(uv);
+    const float2 dy = ddy(uv);
+    const float range = length(worldPosition);
+    const float depth = material.parallaxDepth * saturate((ParallaxFadeEnd - range) / (ParallaxFadeEnd - ParallaxFadeStart));
+    if (!framed || depth <= 0.0) {
+        return uv;
+    }
+    // Vers l'œil dans le repère de la carte (bitangente vers le haut de l'image : v des UV décroît).
+    const float3 toEye = -worldPosition / max(range, 1.0e-4);
+    const float3 local = float3(dot(toEye, tangent), dot(toEye, bitangent), dot(toEye, normal));
+    const float facing = max(local.z, 0.25); // de biais, le décalage reste borné
+    const float2 shift = local.xy / facing * depth;
+    const float2 stride = float2(-shift.x, shift.y);
+    // Plus de pas de biais, où le rayon traverse plus de relief.
+    const int steps = int(lerp(16.0, 6.0, saturate(local.z)));
+    const float layer = 1.0 / float(steps);
+    float rayDepth = 0.0;
+    float2 at = uv;
+    float surfaceDepth = 1.0 - SampleMaterialGrad(material.normalImage, at, dx, dy).a;
+    if (surfaceDepth <= 0.0) {
+        return uv; // au sommet du relief : rien ne cache ce point
+    }
+    float gapBefore = surfaceDepth; // > 0 tant que le rayon est au-dessus de la surface
+    for (int i = 0; i < steps && rayDepth < surfaceDepth; ++i) {
+        gapBefore = surfaceDepth - rayDepth;
+        at += stride * layer;
+        rayDepth += layer;
+        surfaceDepth = 1.0 - SampleMaterialGrad(material.normalImage, at, dx, dy).a;
+    }
+    // Entre les deux derniers pas, là où le rayon croise la surface (interpolation linéaire) ; sans croisement (pas
+    // épuisés), le dernier point.
+    const float gapAfter = surfaceDepth - rayDepth;
+    const float back = gapAfter < 0.0 ? gapAfter / (gapAfter - gapBefore) : 0.0;
+    return at - stride * layer * back;
 }
 
 // Matière d'une surface pendant le mélange des couches.
@@ -2765,21 +2822,28 @@ MeshMaterial ReadMeshMaterial(VertexOutput input, bool frontFacing, bool alphaTe
     const DrawData draw = draws[input.draw];
     const MaterialData material = materials[input.material];
     MeshMaterial m;
-    const float4 materialColor = SampleMaterial(material.baseColorImage, input.uv) * material.color;
+    const float3 faceNormal = normalize(input.normal) * (frontFacing ? 1.0 : -1.0);
+    float2 uv = input.uv;
+    if (material.parallaxDepth > 0.0) { // le même pour toute la primitive
+        uv = ParallaxUv(material, faceNormal, input.worldPosition, input.uv);
+    }
+    const float2 uvDx = ddx(input.uv);
+    const float2 uvDy = ddy(input.uv);
+    const float4 materialColor = SampleMaterialGrad(material.baseColorImage, uv, uvDx, uvDy) * material.color;
     const float4 entityTint = draw.tint * float4(tint, 1.0);
     m.base = materialColor * entityTint;
     if (alphaTest && (m.base.a < material.alphaCutoff || (lodFade && LodFadeHidden(draw.surface.z, input.position.xy)))) {
         discard;
     }
     // Face arrière d'un matériau double face : éclairée comme vue de son côté.
-    m.geometryNormal = normalize(input.normal) * (frontFacing ? 1.0 : -1.0);
+    m.geometryNormal = faceNormal;
     m.normal = m.geometryNormal;
-    const float4 metallicRoughness = SampleMaterial(material.metallicRoughnessImage, input.uv);
+    const float4 metallicRoughness = SampleMaterialGrad(material.metallicRoughnessImage, uv, uvDx, uvDy);
     float metallic = material.metallic * metallicRoughness.b;
     float roughness = material.roughness * metallicRoughness.g;
     if (material.layerCount == 0u) { // le même pour toute la primitive
         if (material.normalScale != 0.0) {
-            m.normal = PerturbNormal(material, m.geometryNormal, input.worldPosition, input.uv);
+            m.normal = PerturbNormal(material, m.geometryNormal, input.worldPosition, input.uv, uv);
         }
     } else {
         LayeredSurface s;
@@ -2787,13 +2851,13 @@ MeshMaterial ReadMeshMaterial(VertexOutput input, bool frontFacing, bool alphaTe
         s.metallic = metallic;
         s.roughness = roughness;
         s.detail = float3(0.0, 0.0, 1.0);
-        s = ApplyMaterialLayers(material, input.uv, s);
+        s = ApplyMaterialLayers(material, uv, s);
         m.base.rgb = s.color * entityTint.rgb;
         metallic = s.metallic;
         roughness = s.roughness;
         float3 mapped = float3(0.0, 0.0, 1.0);
         if (material.normalScale != 0.0) {
-            mapped = SampleMaterial(material.normalImage, input.uv).xyz * 2.0 - 1.0;
+            mapped = SampleMaterialGrad(material.normalImage, uv, uvDx, uvDy).xyz * 2.0 - 1.0;
             mapped.xy *= material.normalScale;
         }
         // Relief des couches sur celui du modèle (mélange « whiteout » : pentes ajoutées).
@@ -2808,7 +2872,7 @@ MeshMaterial ReadMeshMaterial(VertexOutput input, bool frontFacing, bool alphaTe
     const bool fixed = draw.emissive.w != 0.0;
     m.metallic = saturate(fixed ? draw.surface.x : metallic * draw.surface.x);
     m.roughness = saturate(fixed ? draw.surface.y : roughness * draw.surface.y);
-    m.occlusion = 1.0 + material.occlusionStrength * (SampleMaterial(material.occlusionImage, input.uv).r - 1.0);
+    m.occlusion = 1.0 + material.occlusionStrength * (SampleMaterialGrad(material.occlusionImage, uv, uvDx, uvDy).r - 1.0);
     return m;
 }
 

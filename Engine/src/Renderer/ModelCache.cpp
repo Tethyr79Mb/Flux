@@ -87,7 +87,8 @@ namespace Flux {
             std::uint32_t firstLayer;
             std::uint32_t layerCount;
             std::uint32_t maskImage;
-            std::array<std::uint32_t, 3> padding;
+            float parallaxDepth; // 0 : pas de relief creusé (hauteur dans l'alpha de la carte de normales)
+            std::array<std::uint32_t, 2> padding;
         };
         static_assert(sizeof(MaterialData) == 96);
 
@@ -632,7 +633,8 @@ namespace Flux {
                 material.index = resources.firstMaterial + m;
                 table.push_back({material.baseColor, material.emissive, material.metallic, material.roughness, material.normalScale,
                                  material.occlusionStrength, material.alphaCutoff, images, resources.firstLayer + layerStart,
-                                 layerCount, slotFor(dataSlots, source.layerMaskImage), {}});
+                                 layerCount, slotFor(dataSlots, source.layerMaskImage),
+                                 images[NormalImage] != 0 ? source.parallaxDepth : 0.0f, {}});
             }
             model.materials.push_back(material);
         }
