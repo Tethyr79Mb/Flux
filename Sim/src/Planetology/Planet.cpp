@@ -370,7 +370,7 @@ namespace Flux::Planetology {
             shape.valleys = {.cellSize = erosion->cellSize, .strength = erosion->strength, .rain = erosion->rain,
                              .valleyDepth = erosion->valleyDepth, .valleySlope = erosion->valleySlope,
                              .channelArea = erosion->channelArea, .lakeArea = erosion->lakeArea,
-                             .lakeDepth = erosion->lakeDepth, .sea = planet.ocean,
+                             .lakeDepth = erosion->lakeDepth, .lakeShare = erosion->lakeShare, .sea = planet.ocean,
                              .seaHeight = planet.seaLevel * 0.01 * planet.relief};
             shape.riverArea = std::max(static_cast<double>(erosion->riverArea), 0.0);
             shape.riverWidth = std::max(static_cast<double>(erosion->riverWidth), 0.0);

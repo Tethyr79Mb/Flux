@@ -57,6 +57,32 @@ bool RunErosionTests() {
         const ErosionMap b = ErosionMap::Build(terrain, withRivers, 4);
         CHECK(a.GetKey() != one.GetKey() && SameMap(a, b));
     }
+    {
+        // Part des lacs : les plus grands creux gardés jusqu'à lakeShare % des terres, les autres percés.
+        const auto lakeShare = [&](const ErosionMap& map) {
+            std::uint32_t land = 0, wet = 0;
+            for (std::uint32_t node = 0; node < map.GetNodeCount(); ++node) {
+                if (map.GetCanonical(node) == node && map.GetFlowDirection(node) != ErosionMap::Outlet) {
+                    ++land;
+                    wet += map.GetLakeLevel(node) != ErosionMap::NoLake
+                                   && terrain.GetReliefHeight(map.GetNodeDirection(node), terrain.GetOctaves(map.GetLevel())) + map.GetCarve(node)
+                                          < map.GetLakeLevel(node) - ErosionMap::MinLakeDepth
+                               ? 1u
+                               : 0u;
+                }
+            }
+            return 100.0 * wet / std::max(land, 1u);
+        };
+        Planetology::ErosionSettings fewer = settings;
+        fewer.lakeArea = 0.0;
+        fewer.lakeDepth = 1.0;
+        const ErosionMap all = ErosionMap::Build(terrain, fewer, 4);
+        fewer.lakeShare = 1.0;
+        const ErosionMap some = ErosionMap::Build(terrain, fewer, 4);
+        std::printf("  lacs : %.2f %% des terres sans limite, %.2f %% avec 1 %%\n", lakeShare(all), lakeShare(some));
+        CHECK(lakeShare(all) > 2.0 && lakeShare(some) <= 1.0 && lakeShare(some) > 0.0);
+        CHECK(SameMap(some, ErosionMap::Build(terrain, fewer, 1)));
+    }
     const std::uint32_t count = one.GetNodeCount();
     CHECK(count == 6 * 129 * 129);
 

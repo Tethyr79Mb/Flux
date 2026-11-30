@@ -217,7 +217,9 @@ namespace Flux {
             .Field("lakeArea", "Lacs à partir de (km²)", &ErosionComponent::lakeArea,
                    {.speed = 0.1, .min = 0.0, .max = 1000.0, .decimals = 1})
             .Field("lakeDepth", "Lacs à partir de (m de fond)", &ErosionComponent::lakeDepth,
-                   {.speed = 0.5, .min = 1.0, .max = 1000.0, .decimals = 0});
+                   {.speed = 0.5, .min = 1.0, .max = 1000.0, .decimals = 0})
+            .Field("lakeShare", "Part des lacs (% des terres)", &ErosionComponent::lakeShare,
+                   {.speed = 0.1, .min = 0.0, .max = 100.0, .decimals = 1});
         registry.Register<CloudsComponent>("clouds", "Nuages")
             .Field("altitude", "Altitude (m)", &CloudsComponent::altitude,
                    {.speed = 10.0, .min = 0.0, .max = 1.0e6, .decimals = 0})

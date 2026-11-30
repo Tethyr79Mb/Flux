@@ -183,7 +183,7 @@ namespace Flux::Planetology {
         hash.Add(shape.peakChance);
         for (const double v : {settings.cellSize, settings.strength, settings.rain, settings.valleyDepth,
                                settings.channelArea, settings.valleySlope, settings.seaHeight, settings.lakeArea, settings.lakeDepth,
-                               settings.riverArea}) {
+                               settings.riverArea, settings.lakeShare}) {
             hash.Add(v);
         }
         hash.Add(settings.iterations);
@@ -620,6 +620,82 @@ namespace Flux::Planetology {
                 }
             });
             height.swap(filled);
+        }
+
+        // 6 bis. Percement des creux (Lindsay 2016, « hybride ») : le bruit du relief fait des cuvettes partout, que des
+        // millions d'années d'érosion auraient vidées ; remplies, elles noyaient 12 % des terres de Sol, montagnes
+        // comprises. Les plus grandes restent des lacs, jusqu'à lakeShare % des terres ; les autres sont comblées
+        // jusqu'à BreachDepth sous leur seuil (là où l'érosion les a creusées : jamais au-dessus du départ), puis leur
+        // seuil est entaillé le long du chemin de l'eau : de l'amont vers l'aval, aucun point plus haut que celui d'où
+        // vient l'eau (un lac gardé compte pour sa surface).
+        std::vector<std::uint8_t> keep(count, 0);
+        if (settings.lakeShare < 100.0) {
+            constexpr double BreachDepth = 15.0;
+            flood(0.0, false);
+            const double minCells = std::max(settings.lakeArea, 0.0) * 1.0e6 / (cellSize * cellSize);
+            std::uint32_t land = 0;
+            for (std::uint32_t node = 0; node < count; ++node) {
+                land += active[node] && !fixed[node] ? 1u : 0u;
+            }
+            // Les creux (points sous l'eau voisins de même niveau), du plus grand au plus petit.
+            struct Hollow
+            {
+                std::uint32_t begin = 0, end = 0;
+                double deepest = 0.0;
+            };
+            std::vector<Hollow> hollows;
+            std::vector<std::uint32_t> members;
+            std::fill(visited.begin(), visited.end(), std::uint8_t{0});
+            const auto under = [&](std::uint32_t node) {
+                return active[node] && !fixed[node] && filled[node] - height[node] >= MinLakeDepth;
+            };
+            for (std::uint32_t seed = 0; seed < count; ++seed) {
+                if (visited[seed] || !under(seed)) {
+                    continue;
+                }
+                Hollow hollow{.begin = static_cast<std::uint32_t>(members.size())};
+                members.push_back(seed);
+                visited[seed] = 1;
+                for (std::size_t k = hollow.begin; k < members.size(); ++k) {
+                    hollow.deepest = std::max(hollow.deepest, filled[members[k]] - height[members[k]]);
+                    std::uint32_t neighbors[8];
+                    neighborsOf(members[k], neighbors);
+                    for (const std::uint32_t other : neighbors) {
+                        if (other != NoNode && !visited[other] && filled[other] == filled[seed] && under(other)) {
+                            visited[other] = 1;
+                            members.push_back(other);
+                        }
+                    }
+                }
+                hollow.end = static_cast<std::uint32_t>(members.size());
+                hollows.push_back(hollow);
+            }
+            std::ranges::stable_sort(hollows, std::greater{}, [](const Hollow& hollow) { return hollow.end - hollow.begin; });
+            double budget = std::max(settings.lakeShare, 0.0) * 0.01 * static_cast<double>(land);
+            for (const Hollow& hollow : hollows) {
+                const auto cells = static_cast<double>(hollow.end - hollow.begin);
+                const bool lake = cells >= minCells && hollow.deepest >= settings.lakeDepth && cells <= budget;
+                budget -= lake ? cells : 0.0;
+                for (std::uint32_t k = hollow.begin; k < hollow.end; ++k) {
+                    const std::uint32_t node = members[k];
+                    if (lake) {
+                        keep[node] = 1;
+                    } else {
+                        height[node] = std::max(height[node], std::min(static_cast<double>(start[node]), filled[node] - BreachDepth));
+                    }
+                }
+            }
+            // Entaille, de l'amont vers l'aval (stack et receiver : les chemins de la dernière passe, qui traversent
+            // les creux par leur seuil).
+            for (std::uint32_t k = size; k-- > 0;) {
+                const std::uint32_t node = stack[k];
+                const std::uint32_t down = receiver[node];
+                if (down == node || keep[down] || fixed[down]) {
+                    continue;
+                }
+                const double from = keep[node] ? filled[node] : height[node];
+                height[down] = std::max(std::min(height[down], from), static_cast<double>(start[down]) - deepest);
+            }
         }
 
         // 7. Lacs : les creux que l'eau remplit jusqu'à leur seuil sur le relief final, à surface plate (les chemins

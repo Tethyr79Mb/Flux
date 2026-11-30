@@ -34,6 +34,9 @@ namespace Flux::Planetology {
         // m, profondeur d'un lac au moins : sur une carte d'un km par maille, les creux de quelques mètres sont des
         // défauts du relief grossier, pas des cuvettes (nappes de 2 à 6 m sur le fond des vallées) ; la rivière les entaille.
         double lakeDepth = 20.0;
+        // %, part des terres sous les lacs au plus : les plus grands creux sont gardés, les autres percés (Lindsay 2016) :
+        // le bruit du relief fait des cuvettes partout, que des millions d'années d'érosion auraient vidées.
+        double lakeShare = 100.0;
         // km² drainés à partir desquels un cours d'eau a un lit (RiverSettings::minFlow) : le niveau de leur eau est relevé
         // finement le long de leur tracé (GetWaterLevel). 0 : pas de lit.
         double riverArea = 0.0;

@@ -271,7 +271,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   l'étape 9 de `PLANETOLOGY.md`). Fait : la carte (lacs, débit, vallées creusées) et ses tests, dans le relief affiché et
   la collision (composant « Érosion ») ; lits des rivières (3 à 60 m, tracé lissé, sable et gravier, berges humides et
   boisées, sans arbre ni herbe dans le lit) ; lacs (creux remplis jusqu'à leur seuil, surface plate, 2 km² et 20 m de fond au moins,
-  réglables ; dessinés par la passe de l'océan, vaguelettes sans houle) ; eau des rivières (niveau par maille qui ne
+  réglables ; les plus grands gardés jusqu'à 3 % des terres, « Part des lacs », les autres creux percés (Lindsay 2016) ; dessinés par la passe de l'océan, vaguelettes sans houle) ; eau des rivières (niveau par maille qui ne
   remonte jamais vers l'aval, relevé tous les 115 m le long du tracé sur le sol lissé, entre bosses entaillées et
   creux remplis (10 m au plus), la carte creusée jusqu'à lui ; fond lisse du lit sous ce niveau, collision comprise ; surface
   plate en travers qui descend avec le cours, par le chemin des lacs ; plaine lissée autour du lit, remontée au niveau
