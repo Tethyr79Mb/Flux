@@ -391,8 +391,11 @@ bool RunErosionTests() {
             plain = Planetology::LiftPlain(plain, river);
         }
         const double ground = Planetology::ApplyLake(plain, carved->GetLakePoint(d));
+        const double base = Planetology::ApplyLake(relief + map.GetCarve(d), carved->GetLakePoint(d));
         const double height = carved->GetHeight(d, fine);
-        CHECK(height == Planetology::ApplyRiver(ground, river) && height <= ground);
+        // Ce que la rivière change est borné : les tuiles grossières, sans rivière, restent à portée des jupes.
+        CHECK(height == Planetology::BoundRiver(Planetology::ApplyRiver(ground, river), base));
+        CHECK(height >= base - Planetology::RiverMaxCut && height <= base + Planetology::RiverMaxLift);
         CHECK(river.flat == 0.0 || height >= std::min(ground, river.floor) - 1e-9);
     }
     {

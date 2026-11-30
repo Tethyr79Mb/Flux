@@ -77,10 +77,18 @@ namespace Flux::Planetology {
 
     // Haut des berges au-dessus du niveau d'un cours d'eau (m) : LiftPlain y remonte la plaine.
     constexpr double RiverBankRise = 0.5;
-    // Pente des flancs de la vallée d'un cours d'eau (m par m, environ 22°) au-delà du haut du talus : le sol y reste
-    // sous ce plafond. Sans lui, là où le niveau traverse une bosse de la carte, le lit était une tranchée de 30 m
-    // aux parois verticales. Le plafond remonte très vite au bout de la plaine (RiverPoint::smooth à 0) : pas de marche.
-    constexpr double RiverValleyGrade = 0.4;
+    // Pente des flancs de la vallée d'un cours d'eau (m par m, 35°) au-delà du haut du talus : le sol y reste sous ce
+    // plafond. Sans lui, là où le niveau traverse une bosse de la carte, le lit était une tranchée de 30 m aux parois
+    // verticales. Le plafond remonte très vite au bout de la plaine : pas de marche.
+    constexpr double RiverValleyGrade = 0.7;
+    // Ce que le cours d'eau (plaine, flancs, lit) change au sol, au plus (m, vers le bas et vers le haut) : il ne le
+    // change que sur les tuiles fines (Terrain::HasRiverDetail), une voisine plus grossière n'en sait rien et les jupes
+    // des tuiles doivent couvrir l'écart (jusqu'à 190 m sans borne sur Sol : des trous dans le sol).
+    constexpr double RiverMaxCut = 60.0;
+    constexpr double RiverMaxLift = 30.0;
+    inline double BoundRiver(double shaped, double base) {
+        return std::clamp(shaped, base - RiverMaxCut, base + RiverMaxLift);
+    }
 
     // La plaine remontée au niveau du cours d'eau (plus RiverBankRise) là où elle passe dessous, selon smooth : entre
     // deux points de la carte, son relief creuse jusqu'à 25 m sous ce niveau (sur Sol), l'eau débordait du talus.
@@ -89,7 +97,8 @@ namespace Flux::Planetology {
     }
     // Le sol h (m au-dessus du rayon) au point d'une rivière : le lit ne fait que creuser (dans un lac, son fond reste).
     inline double ApplyRiver(double h, const RiverPoint& river) {
-        return std::min(h + std::min(river.floor - h, 0.0) * river.flat, river.ceiling);
+        const double cut = std::min(h, river.ceiling);
+        return cut + std::min(river.floor - cut, 0.0) * river.flat;
     }
 
     // Forme du sol autour d'un lac (ErosionMap::SampleLakePoint) : sa surface (level, m au-dessus du rayon), le sol

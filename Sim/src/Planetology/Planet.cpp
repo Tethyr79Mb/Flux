@@ -261,7 +261,10 @@ namespace Flux::Planetology {
         // Profondeur des jupes d'une tuile (bord de longueur `edge`) : assez pour couvrir l'écart avec une voisine
         // plus grossière (le relief qu'elle n'a pas).
         double SkirtDepth(const Terrain& terrain, std::uint32_t octaves, double edge) {
-            return 0.05 * edge + 2.0 * terrain.GetOmittedRelief(octaves) + 1.0;
+            // Les rivières ne changent le sol que sur les tuiles fines (HasRiverDetail) : une voisine plus grossière
+            // peut être plus haute ou plus basse de RiverMaxCut au plus (BoundRiver).
+            const double rivers = terrain.GetRiverSettings().width > 0.0 && terrain.GetErosion() ? RiverMaxCut + 1.0 : 0.0;
+            return 0.05 * edge + 2.0 * terrain.GetOmittedRelief(octaves) + 1.0 + rivers;
         }
     }
 
@@ -815,16 +818,21 @@ namespace Flux::Planetology {
             return height;
         }
         double carved = height + m_erosion->GetCarve(direction);
+        const LakePoint lake = m_lakes ? m_erosion->GetLakePoint(direction) : LakePoint{};
         const RiverPoint river = rivers && m_rivers.width > 0.0 ? m_erosion->GetRiver(direction, m_rivers) : RiverPoint{};
+        if (river.smooth <= 0.0 && river.flat <= 0.0 && river.ceiling >= 1.0e7) {
+            return m_lakes ? ApplyLake(carved, lake) : carved;
+        }
+        const double base = m_lakes ? ApplyLake(carved, lake) : carved;
         if (river.smooth > 0.0) {
             // Plaine du cours d'eau : le relief sans les octaves plus fines que la carte, celui d'où vient son niveau.
             carved += (GetReliefHeight(direction, std::min(octaves, GetMapOctaves())) - height) * river.smooth;
             carved = LiftPlain(carved, river);
         }
         if (m_lakes) {
-            carved = ApplyLake(carved, m_erosion->GetLakePoint(direction));
+            carved = ApplyLake(carved, lake);
         }
-        return ApplyRiver(carved, river);
+        return BoundRiver(ApplyRiver(carved, river), base);
     }
 
     double Terrain::GetReliefHeight(const Math::Vector3d& direction, std::uint32_t octaves, Zones* zones) const {
