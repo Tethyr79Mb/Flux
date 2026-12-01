@@ -369,6 +369,8 @@ bool RunErosionTests() {
         CHECK(at.depth >= 0.0 && at.depth <= ErosionMap::MaxRiverDepth && at.bed >= 0.0 && at.bed <= 1.0 && at.bank >= 0.0 && at.bank <= 1.0);
         CHECK(at.bed <= at.bank + 1e-9);
         CHECK((at.water != ErosionMap::NoLake) == (at.flat > 0.0)); // de l'eau dans le lit et sur le talus seulement
+        // Jamais d'eau au-dessus des flancs d'une vallée plus basse (mur d'eau).
+        CHECK(at.water == ErosionMap::NoLake || at.water <= at.ceiling - Planetology::RiverBankRise + 1e-9);
         if (map.GetFlow(node) >= 2.0f * static_cast<float>(riverSettings.minFlow) && map.GetFlowDirection(node) != ErosionMap::Outlet) {
             // Le tracé passe par le point : au fond du lit, sous l'eau, au niveau du cours d'eau en ce point.
             CHECK(at.depth >= 0.5 && at.bed > 0.99 && at.bank > 0.99 && at.flat == 1.0);
