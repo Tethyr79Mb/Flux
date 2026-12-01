@@ -1101,6 +1101,59 @@ namespace Flux::Planetology {
         }
     }
 
+    double GetTreeGround(const Terrain& terrain, const TileGpuInputs& inputs, const Math::Vector3d& direction, double u, double v,
+                         Terrain::Zones* zones) {
+        constexpr std::uint32_t C = TileGpuInputs::Columns;
+        const std::uint32_t octaves = inputs.options[0];
+        const std::uint32_t flags = inputs.wetness[3];
+        const double fine = terrain.GetReliefHeight(direction, octaves, zones);
+        // Maille de la grille (décalage -2) et place dedans, comme CarveAt.
+        const double x = std::clamp(u + 2.0, 0.0, static_cast<double>(C - 1));
+        const double y = std::clamp(v + 2.0, 0.0, static_cast<double>(C - 1));
+        const std::uint32_t ci = std::min(static_cast<std::uint32_t>(x), C - 2);
+        const std::uint32_t cj = std::min(static_cast<std::uint32_t>(y), C - 2);
+        const double fu = x - static_cast<double>(ci);
+        const double fv = y - static_cast<double>(cj);
+        const std::uint32_t p = cj * C + ci;
+        const auto bilinear = [&](const float* a) {
+            const double low = a[p] + (a[p + 1] - a[p]) * fu;
+            const double high = a[p + C] + (a[p + C + 1] - a[p + C]) * fu;
+            return low + (high - low) * fv;
+        };
+        const double carved = fine + ((flags & 1u) != 0 ? bilinear(inputs.carve.data()) : 0.0);
+        const auto withLake = [&](double h) {
+            if ((flags & 8u) == 0) {
+                return h;
+            }
+            const double level = std::max({inputs.lakeLevel[p], inputs.lakeLevel[p + 1], inputs.lakeLevel[p + C], inputs.lakeLevel[p + C + 1]});
+            return ApplyLake(h, LakePoint{level, bilinear(inputs.lakeGround.data()), bilinear(inputs.lakeWeight.data())});
+        };
+        double h = carved;
+        double top = 1.0e7;
+        if ((flags & 2u) != 0) {
+            const double a = static_cast<double>(inputs.river[p] >> 24);
+            const double b = static_cast<double>(inputs.river[p + 1] >> 24);
+            const double c = static_cast<double>(inputs.river[p + C] >> 24);
+            const double d = static_cast<double>(inputs.river[p + C + 1] >> 24);
+            const double wa = (1.0 - fu) * (1.0 - fv) * a;
+            const double wb = fu * (1.0 - fv) * b;
+            const double wc = (1.0 - fu) * fv * c;
+            const double wd = fu * fv * d;
+            const double sum = wa + wb + wc + wd;
+            if (sum > 0.0) {
+                // Le niveau n'est donné que là où la plaine l'est : pondéré par elle.
+                RiverPoint river;
+                river.level = (wa * inputs.riverLevel[p] + wb * inputs.riverLevel[p + 1] + wc * inputs.riverLevel[p + C]
+                               + wd * inputs.riverLevel[p + C + 1]) / sum;
+                river.smooth = sum / 255.0;
+                h += (terrain.GetReliefHeight(direction, std::min(octaves, flags >> 8 & 255u)) - fine) * river.smooth;
+                h = LiftPlain(h, river);
+            }
+            top = bilinear(inputs.riverCeiling.data());
+        }
+        return BoundRiver(std::min(withLake(h), top), withLake(carved));
+    }
+
     bool GetTileLakes(const Terrain& terrain, TileKey key, std::array<float, TileSide * TileSide + 3>& lake, const float* riverWater) {
         lake.fill(ErosionMap::NoLake);
         bool any = false;

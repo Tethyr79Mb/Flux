@@ -416,6 +416,12 @@ namespace Flux::Planetology {
                                                + 4 * (TileSide * TileSide + 3)
                                                + 12 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3));
     FLUX_SIM_API void PrepareTileGpu(const Terrain& terrain, TileKey key, TileGpuInputs& inputs);
+    // Le sol des arbres en (u, v) de la tuile (direction : DirectionInTile), comme TreeGround (shaders/PlanetTile.slang)
+    // le calcule à partir de ces entrées : creusement, plaine, plafond et lac en bilinéaire entre les points de la grille,
+    // comme la surface dessinée. GetHeight les calcule exactement, d'où des écarts de quelques décimètres le long des
+    // rivières : le semis du CPU (collision) doit retrouver les arbres du GPU au centimètre.
+    FLUX_SIM_API double GetTreeGround(const Terrain& terrain, const TileGpuInputs& inputs, const Math::Vector3d& direction, double u,
+                                      double v, Terrain::Zones* zones = nullptr);
     // Les lits des rivières d'une tuile, comme PrepareTileGpu les envoie (TileGpuInputs::river) ; floor, water, level et
     // ceiling (Columns x Columns floats, facultatifs) reçoivent leur fond, la surface de leur eau, leur niveau et le
     // plafond du sol (m au-dessus du rayon, ErosionMap::NoLake loin d'une rivière, 1e7 pour le plafond). Faux si aucun
