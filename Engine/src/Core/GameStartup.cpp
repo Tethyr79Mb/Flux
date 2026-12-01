@@ -66,6 +66,7 @@ namespace Flux {
                        .vegetationDistance = settings.vegetationDistance,
                        .modelDetail = settings.modelDetail,
                        .ambientOcclusion = settings.ambientOcclusion,
+                       .contactShadows = settings.contactShadows,
                        .bloom = settings.bloom,
                        .volume = settings.volume});
         engine.SetProject(*project);
@@ -122,6 +123,7 @@ namespace Flux {
         settings.vegetationDistance = engine.GetRenderer().GetVegetationDistance();
         settings.modelDetail = engine.GetRenderer().GetModelDetail();
         settings.ambientOcclusion = engine.GetRenderer().GetAmbientOcclusion();
+        settings.contactShadows = engine.GetRenderer().GetContactShadows();
         settings.bloom = engine.GetRenderer().GetBloom() > 0.0f;
         settings.volume = engine.GetAudio().GetMasterVolume();
         return settings;

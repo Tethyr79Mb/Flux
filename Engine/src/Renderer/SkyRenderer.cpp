@@ -352,6 +352,8 @@ namespace Flux {
             lighting.occlusionRadius = sky.occlusionRadius;
             lighting.occlusionIntensity = sky.occlusionIntensity;
             lighting.occlusionFalloff = sky.occlusionFalloff;
+            lighting.contactShadowLength = sky.contactShadowLength;
+            lighting.contactShadowThickness = sky.contactShadowThickness;
             lighting.toSun = sunDirection.value_or(SunDirection(sky.sunElevation, sky.sunAzimuth));
             lighting.sunColor = sun ? sunLight(sun->lightColor, sun->illuminance) : sunLight(sky.sunColor, sky.sunIlluminance);
             const float brightness = Photometry::FromNits(std::max(sky.luminance, 0.0f));

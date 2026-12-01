@@ -59,7 +59,11 @@ namespace Flux {
             .Field("occlusionIntensity", "Occlusion ambiante : force", &SkyComponent::occlusionIntensity,
                    {.speed = 0.01, .min = 0.0, .max = 4.0, .decimals = 2})
             .Field("occlusionFalloff", "Occlusion ambiante : fondu en fin de portée", &SkyComponent::occlusionFalloff,
-                   {.speed = 0.01, .min = 0.01, .max = 1.0, .decimals = 2});
+                   {.speed = 0.01, .min = 0.01, .max = 1.0, .decimals = 2})
+            .Field("contactShadowLength", "Ombres de contact : longueur (m)", &SkyComponent::contactShadowLength,
+                   {.speed = 0.01, .min = 0.0, .max = 5.0, .decimals = 2})
+            .Field("contactShadowThickness", "Ombres de contact : épaisseur des objets (m)", &SkyComponent::contactShadowThickness,
+                   {.speed = 0.01, .min = 0.01, .max = 5.0, .decimals = 2});
         registry.Register<WorldComponent>("world", "Monde")
             .Field("gravity", "Gravité (m/s²)", &WorldComponent::gravity,
                    {.speed = 0.01, .min = 0.0, .max = 100.0, .decimals = 2})

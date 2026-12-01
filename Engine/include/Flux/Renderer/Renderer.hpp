@@ -9,6 +9,7 @@
 #include "Flux/Planetology/GroundDetail.hpp"
 #include "Flux/Planetology/VegetationDistance.hpp"
 #include "Flux/Renderer/AmbientOcclusion.hpp"
+#include "Flux/Renderer/ContactShadows.hpp"
 #include "Flux/Renderer/GBufferView.hpp"
 #include "Flux/Renderer/ModelDetail.hpp"
 #include "Flux/Renderer/Upscaling.hpp"
@@ -244,6 +245,10 @@ namespace Flux {
         // Occlusion ambiante GTAO (DefaultAmbientOcclusionQuality par défaut) ; portée et force dans le Ciel de la scène.
         void SetAmbientOcclusion(AmbientOcclusionQuality quality);
         AmbientOcclusionQuality GetAmbientOcclusion() const;
+        // Ombres de contact du soleil (DefaultContactShadowQuality par défaut), sans effet avec les ombres en ray tracing ;
+        // longueur et épaisseur dans le Ciel de la scène.
+        void SetContactShadows(ContactShadowQuality quality);
+        ContactShadowQuality GetContactShadows() const;
         // Mode de présentation réellement utilisé, lisible (FIFO, MAILBOX...).
         std::string_view GetPresentModeName() const;
 

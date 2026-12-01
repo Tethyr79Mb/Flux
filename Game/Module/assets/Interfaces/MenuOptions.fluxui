@@ -1,7 +1,7 @@
 {
   "format": "flux.ui",
   "version": 1,
-  "nextId": 131,
+  "nextId": 134,
   "elements": [
     {
       "id": 1,
@@ -1535,13 +1535,129 @@
                   "binding": "Occlusion ambiante"
                 },
                 {
+                  "id": 131,
+                  "type": "text",
+                  "name": "Ombres de contact",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1078.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Ombres de contact",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 132,
+                  "type": "text",
+                  "name": "Aide Ombres de contact",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1118.0
+                  ],
+                  "size": [
+                    1072.0,
+                    28.0
+                  ],
+                  "text": "Ombres fines là où un objet touche une surface. Sans effet avec le ray tracing.",
+                  "fontSize": 18.0,
+                  "textColor": [
+                    0.26225072,
+                    0.33245158,
+                    0.4125427,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 133,
+                  "type": "dropdown",
+                  "name": "Choix Ombres de contact",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    1074.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "options": [
+                    "Désactivées",
+                    "Moyenne",
+                    "Haute"
+                  ],
+                  "value": 2.0,
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "accent": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "binding": "Ombres de contact"
+                },
+                {
                   "id": 29,
                   "type": "text",
                   "name": "Titre Effets",
                   "anchor": "topLeft",
                   "position": [
                     48.0,
-                    1092.0
+                    1184.0
                   ],
                   "size": [
                     1072.0,
@@ -1572,7 +1688,7 @@
                   "anchor": "topLeft",
                   "position": [
                     48.0,
-                    1130.0
+                    1222.0
                   ],
                   "size": [
                     1072.0,
@@ -1600,7 +1716,7 @@
                   "anchor": "topLeft",
                   "position": [
                     48.0,
-                    1150.0
+                    1242.0
                   ],
                   "size": [
                     532.0,
@@ -1631,7 +1747,7 @@
                   "anchor": "topLeft",
                   "position": [
                     48.0,
-                    1190.0
+                    1282.0
                   ],
                   "size": [
                     1072.0,
@@ -1662,7 +1778,7 @@
                   "anchor": "topLeft",
                   "position": [
                     600.0,
-                    1148.0
+                    1240.0
                   ],
                   "size": [
                     40.0,

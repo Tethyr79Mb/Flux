@@ -57,5 +57,6 @@ namespace FluxEditor {
         Flux::VegetationDistance m_vegetationDistance = Flux::DefaultVegetationDistance;
         Flux::ModelDetail m_modelDetail = Flux::DefaultModelDetail;
         Flux::AmbientOcclusionQuality m_ambientOcclusion = Flux::DefaultAmbientOcclusionQuality;
+        Flux::ContactShadowQuality m_contactShadows = Flux::DefaultContactShadowQuality;
     };
 }

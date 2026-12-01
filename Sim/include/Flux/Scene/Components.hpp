@@ -195,6 +195,10 @@ namespace Flux {
         float occlusionRadius = 2.0f;
         float occlusionIntensity = 1.0f;
         float occlusionFalloff = 0.6f;
+        // Ombres de contact du soleil (si les réglages graphiques les activent, sans ray tracing) : distance cherchée vers
+        // le soleil (m) et épaisseur supposée des objets vus (m), derrière laquelle la lumière passe.
+        float contactShadowLength = 0.3f;
+        float contactShadowThickness = 0.05f;
     };
 
     // Réglages du monde de la scène (comme les World Settings d'Unreal) : la gravité et l'air hors des planètes et des
