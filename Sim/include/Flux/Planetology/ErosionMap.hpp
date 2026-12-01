@@ -88,9 +88,10 @@ namespace Flux::Planetology {
     // verticales. Le plafond remonte très vite au bout de la plaine : pas de marche.
     constexpr double RiverValleyGrade = 0.7;
     // Ce que le cours d'eau (plaine, flancs, lit) change au sol, au plus (m, vers le bas et vers le haut) : il ne le
-    // change que sur les tuiles fines (Terrain::HasRiverDetail), une voisine plus grossière n'en sait rien et les jupes
-    // des tuiles doivent couvrir l'écart (jusqu'à 190 m sans borne sur Sol : des trous dans le sol).
-    constexpr double RiverMaxCut = 60.0;
+    // change que sur les tuiles assez fines (Terrain::HasValleyDetail), une voisine plus grossière n'en sait rien et les
+    // jupes des tuiles doivent couvrir l'écart. Assez pour entailler les bosses que la carte ne voit pas (jusqu'à 290 m
+    // sur Sol) : à 60 m, l'eau restait bloquée devant elles.
+    constexpr double RiverMaxCut = 400.0;
     constexpr double RiverMaxLift = 30.0;
     inline double BoundRiver(double shaped, double base) {
         return std::clamp(shaped, base - RiverMaxCut, base + RiverMaxLift);

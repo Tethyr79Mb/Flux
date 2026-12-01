@@ -154,12 +154,31 @@ namespace Flux::Planetology {
         RiverPoint GetRiver(const Math::Vector3d& direction) const {
             return m_erosion && m_rivers.width > 0.0 ? m_erosion->GetRiver(direction, m_rivers) : RiverPoint{};
         }
+        // Ce que GetHeight applique avec ces octaves : rien sans vallée (HasValleyDetail), la vallée sans le lit ni son
+        // eau (flat nul) sans lit (HasRiverDetail).
+        RiverPoint GetRiver(const Math::Vector3d& direction, std::uint32_t octaves) const {
+            if (!HasValleyDetail(octaves)) {
+                return {};
+            }
+            RiverPoint river = GetRiver(direction);
+            if (!HasRiverDetail(octaves)) {
+                river.depth = river.bed = river.bank = river.flat = 0.0;
+                river.water = ErosionMap::NoLake;
+            }
+            return river;
+        }
         const RiverSettings& GetRiverSettings() const { return m_rivers; }
         // Les lits ne comptent qu'avec ces octaves au moins (GetHeight, GetTileRivers) : celles des tuiles dont les
         // sommets sont à MaxRiverSpacing m au plus. Plus loin, un lit de quelques dizaines de mètres étalé sur des
         // sommets espacés de kilomètres ferait de larges bandes, et coûterait jusqu'à 0,7 ms par tuile.
         static constexpr double MaxRiverSpacing = 64.0;
         bool HasRiverDetail(std::uint32_t octaves) const { return m_rivers.width > 0.0 && octaves >= m_riverOctaves; }
+        // La vallée des cours d'eau (plaine lissée, remontée, flancs et entaille jusqu'au niveau de l'eau, sans le lit)
+        // compte dès les tuiles dont les sommets sont à MaxValleySpacing m au plus : seules les tuiles fines la voyaient,
+        // et ce qu'elle change au sol devait être borné à 60 m pour que les jupes couvrent l'écart avec une voisine
+        // plus grossière ; l'eau restait bloquée devant les bosses plus hautes (Bruno, 2026-12-01).
+        static constexpr double MaxValleySpacing = 256.0;
+        bool HasValleyDetail(std::uint32_t octaves) const { return m_rivers.width > 0.0 && octaves >= m_valleyOctaves; }
         // Octaves du relief de la carte d'érosion (celles de son niveau) : la plaine des cours d'eau n'a qu'elles.
         std::uint32_t GetMapOctaves() const { return m_erosion ? GetOctaves(m_erosion->GetLevel()) : 0; }
         // Surface d'un lac dans une direction (unitaire), en m au-dessus du rayon comme GetHeight, là où il pose son eau
@@ -188,8 +207,8 @@ namespace Flux::Planetology {
         // Hauteur au-dessus du rayon (m, de -relief à +relief environ) dans cette direction (unitaire) ; zones : celles
         // du point, si demandées. Avec la carte d'érosion s'il y en a une.
         double GetHeight(const Math::Vector3d& direction, std::uint32_t octaves, Zones* zones = nullptr) const;
-        // GetHeight, avec les rivières même sur des octaves qui n'en ont pas (la parente d'une tuile qui en a : BuildTile).
-        double GetShapedHeight(const Math::Vector3d& direction, std::uint32_t octaves, bool rivers, Zones* zones = nullptr) const;
+        // GetHeight, avec les rivières de riverOctaves (la parente d'une tuile qui en a plus qu'elle : BuildTile).
+        double GetShapedHeight(const Math::Vector3d& direction, std::uint32_t octaves, std::uint32_t riverOctaves, Zones* zones = nullptr) const;
         // La même sans la carte d'érosion : le relief en formule seul (départ de la carte, humidité du relief).
         double GetReliefHeight(const Math::Vector3d& direction, std::uint32_t octaves, Zones* zones = nullptr) const;
         // Points déformés où GetHeight lit ses couches : `large` (grandes formes, ravines), `small` (sommets, collines).
@@ -279,6 +298,7 @@ namespace Flux::Planetology {
         RiverSettings m_rivers;    // pour la carte en cours (vide sans elle)
         bool m_lakes = false;
         std::uint32_t m_riverOctaves = 0;
+        std::uint32_t m_valleyOctaves = 0;
     };
 
     // Terrain d'une planète, avec ses cratères et son érosion. La carte d'érosion se relit ou se calcule sur un fil à

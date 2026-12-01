@@ -282,13 +282,24 @@ bool RunErosionTests() {
                 const double sent = (inputs->wetness[3] & 1u) != 0 ? inputs->carve[p] : 0.0;
                 CHECK(std::abs(map.GetCarve(d) - sent) < 1e-3);
                 const Planetology::LakePoint lake = carved->GetLakePoint(d);
-                const auto river = [&](double h) {
-                    return carved->HasRiverDetail(octaves) ? Planetology::ApplyRiver(h, carved->GetRiver(d)) : h;
+                // Vallée et lit des rivières (Terrain::GetShapedHeight) : plaine lissée et remontée, lac, lit, bornés.
+                const Planetology::RiverPoint riverPoint = carved->GetRiver(d, octaves);
+                const auto shaped = [&](double carve, const Planetology::LakePoint& lakePoint) {
+                    const double base = Planetology::ApplyLake(relief + carve, lakePoint);
+                    if (riverPoint.smooth <= 0.0 && riverPoint.flat <= 0.0 && riverPoint.ceiling >= 1.0e7) {
+                        return base;
+                    }
+                    double h = relief + carve;
+                    if (riverPoint.smooth > 0.0) {
+                        h += (carved->GetReliefHeight(d, std::min(octaves, carved->GetMapOctaves())) - relief) * riverPoint.smooth;
+                        h = Planetology::LiftPlain(h, riverPoint);
+                    }
+                    return Planetology::BoundRiver(Planetology::ApplyRiver(Planetology::ApplyLake(h, lakePoint), riverPoint), base);
                 };
-                CHECK(carved->GetHeight(d, octaves) == river(Planetology::ApplyLake(relief + map.GetCarve(d), lake)));
+                CHECK(carved->GetHeight(d, octaves) == shaped(map.GetCarve(d), lake));
                 if ((inputs->wetness[3] & 8u) != 0) {
                     const Planetology::LakePoint gpu{inputs->lakeLevel[p], inputs->lakeGround[p], inputs->lakeWeight[p]};
-                    CHECK(std::abs(river(Planetology::ApplyLake(relief + sent, gpu)) - carved->GetHeight(d, octaves)) < 1e-2);
+                    CHECK(std::abs(shaped(sent, gpu) - carved->GetHeight(d, octaves)) < 1e-2);
                 } else {
                     CHECK(lake.weight == 0.0);
                 }
