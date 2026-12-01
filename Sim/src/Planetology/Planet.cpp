@@ -823,7 +823,8 @@ namespace Flux::Planetology {
         }
         double carved = height + m_erosion->GetCarve(direction);
         const LakePoint lake = m_lakes ? m_erosion->GetLakePoint(direction) : LakePoint{};
-        const RiverPoint river = GetRiver(direction, riverOctaves);
+        RiverPoint river = GetRiver(direction, riverOctaves);
+        river.ceiling = KeepLakeShore(river.ceiling, lake);
         if (river.smooth <= 0.0 && river.flat <= 0.0 && river.ceiling >= 1.0e7) {
             return m_lakes ? ApplyLake(carved, lake) : carved;
         }
@@ -1289,6 +1290,9 @@ namespace Flux::Planetology {
                         inputs.lakeGround[j * C + i] = static_cast<float>(point.ground);
                         inputs.lakeWeight[j * C + i] = static_cast<float>(point.weight);
                         shaped |= point.weight > 0.0;
+                        if (rivers) {
+                            inputs.riverCeiling[j * C + i] = static_cast<float>(KeepLakeShore(inputs.riverCeiling[j * C + i], point));
+                        }
                     }
                 }
             }

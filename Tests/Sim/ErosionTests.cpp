@@ -283,8 +283,9 @@ bool RunErosionTests() {
                 CHECK(std::abs(map.GetCarve(d) - sent) < 1e-3);
                 const Planetology::LakePoint lake = carved->GetLakePoint(d);
                 // Vallée et lit des rivières (Terrain::GetShapedHeight) : plaine lissée et remontée, lac, lit, bornés.
-                const Planetology::RiverPoint riverPoint = carved->GetRiver(d, octaves);
                 const auto shaped = [&](double carve, const Planetology::LakePoint& lakePoint) {
+                    Planetology::RiverPoint riverPoint = carved->GetRiver(d, octaves);
+                    riverPoint.ceiling = Planetology::KeepLakeShore(riverPoint.ceiling, lakePoint);
                     const double base = Planetology::ApplyLake(relief + carve, lakePoint);
                     if (riverPoint.smooth <= 0.0 && riverPoint.flat <= 0.0 && riverPoint.ceiling >= 1.0e7) {
                         return base;
@@ -443,7 +444,8 @@ bool RunErosionTests() {
     for (std::uint32_t node = 0; node < map.GetNodeCount(); node += 31) {
         const Math::Vector3d d = map.GetNodeDirection(node);
         const std::uint32_t fine = carved->GetOctaves(carved->GetMaxLevel());
-        const Planetology::RiverPoint river = carved->GetRiver(d);
+        Planetology::RiverPoint river = carved->GetRiver(d);
+        river.ceiling = Planetology::KeepLakeShore(river.ceiling, carved->GetLakePoint(d));
         // Plaine de la rivière : le détail fin s'efface vers le relief aux octaves de la carte.
         const double relief = carved->GetReliefHeight(d, fine);
         double plain = relief + map.GetCarve(d);

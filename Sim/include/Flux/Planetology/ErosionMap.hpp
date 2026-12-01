@@ -140,6 +140,12 @@ namespace Flux::Planetology {
     }
     // Un lac a de l'eau en ce point (dans le lac ou sur sa rive, où le sol remonté la cache).
     inline bool HasLakeWater(const LakePoint& lake) { return lake.level > -1.0e38 && lake.weight >= 0.5; }
+    // Le plafond d'une vallée (RiverPoint::ceiling) jamais sous la rive d'un lac : la gorge d'une rivière plus basse
+    // (celle qui sort du lac) entaillait sa rive sous sa surface, et l'eau du lac restait en l'air (un mur d'eau). Elle
+    // en sort par une marche au bout du lac.
+    inline double KeepLakeShore(double ceiling, const LakePoint& lake) {
+        return HasLakeWater(lake) && ceiling < 1.0e7 ? std::max(ceiling, lake.level + LakeShoreRise) : ceiling;
+    }
 
     class FLUX_SIM_API ErosionMap {
         public:
