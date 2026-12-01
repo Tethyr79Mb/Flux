@@ -287,7 +287,17 @@ namespace Flux::Planetology {
         BuildWetnessGrid(terrain, plain, wetness);
         // Rivières de la plaine, comme le GPU les reçoit (TileGpuInputs::river, RiverAtSite dans PlanetTile.slang).
         std::array<std::uint32_t, TileGpuInputs::RiverWords> rivers{};
-        const bool hasRivers = GetTileRivers(terrain, plain, rivers);
+        std::array<float, TileGpuInputs::Columns * TileGpuInputs::Columns> riverWater{};
+        const bool hasRivers = GetTileRivers(terrain, plain, rivers, nullptr, riverWater.data());
+        // Surface de l'eau aux sommets de la plaine (TileGpuInputs::lake, WaterAtSite) : pas d'arbre dessous.
+        std::array<float, TileSide * TileSide + 3> water{};
+        const bool hasWater = GetTileLakes(terrain, plain, water, hasRivers ? riverWater.data() : nullptr);
+        const auto waterAt = [&](double u, double v) {
+            const auto i = std::min(static_cast<std::uint32_t>(std::clamp(static_cast<float>(u), 0.0f, static_cast<float>(TileQuads))), TileQuads - 1);
+            const auto j = std::min(static_cast<std::uint32_t>(std::clamp(static_cast<float>(v), 0.0f, static_cast<float>(TileQuads))), TileQuads - 1);
+            return static_cast<double>(std::max({water[j * TileSide + i], water[j * TileSide + i + 1], water[(j + 1) * TileSide + i],
+                                                 water[(j + 1) * TileSide + i + 1]}));
+        };
         // Le sol à la place (u, v) de la grille de la plaine (repère de la planète).
         const auto ground = [&](double u, double v) {
             const Math::Vector3d direction = DirectionInTile(plain, u, v);
@@ -327,7 +337,7 @@ namespace Flux::Planetology {
                 const float low = a.bank + (b.bank - a.bank) * fu;
                 const float high = c.bank + (d.bank - c.bank) * fu;
                 bank = low + (high - low) * fv;
-                site.inBed = a.carved || b.carved || c.carved || d.carved;
+                site.inBed = a.flat > 0.0f || b.flat > 0.0f || c.flat > 0.0f || d.flat > 0.0f;
             }
             site.wet = Lerp(SampleWetness(wetness, u, v), 1.0, bank);
             site.moreForest = ReliefForest * site.wet + RiverForest * bank;
@@ -337,7 +347,7 @@ namespace Flux::Planetology {
         const auto grow = [&](Site& site) {
             Terrain::Zones zones;
             const double height = terrain.GetHeight(site.direction, octaves, &zones);
-            if (height < settings.shape[3] + 2.0 || height > settings.shape[2] - 0.1 * relief) {
+            if (height < settings.shape[3] + 2.0 || height > settings.shape[2] - 0.1 * relief || (hasWater && height < waterAt(site.u, site.v))) {
                 return VegetationSet::MaxBiomes;
             }
             site.local = site.direction * (planetRadius + height);

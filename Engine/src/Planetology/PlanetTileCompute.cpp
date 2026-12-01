@@ -7,7 +7,7 @@ namespace Flux::Planetology {
         constexpr std::uint64_t VertexSize = TileVertexCount * sizeof(ModelVertex);
         constexpr std::uint64_t MorphSize = TileVertexCount * sizeof(MorphVertex);
         constexpr std::uint64_t MeshletSize = TileMeshletCount * sizeof(PlanetTileCompute::Meshlet);
-        static_assert(sizeof(ModelVertex) == 8 * sizeof(float) && sizeof(MorphVertex) == 6 * sizeof(float),
+        static_assert(sizeof(ModelVertex) == 8 * sizeof(float) && sizeof(MorphVertex) == 7 * sizeof(float),
                       "ModelVertex et MorphVertex doivent correspondre à Write dans shaders/PlanetTile.slang");
 
         // Doit correspondre à Constants dans shaders/PlanetTile.slang.

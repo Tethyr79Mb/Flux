@@ -461,7 +461,7 @@ float2 TreeGround(float packed)
     return (float2(float((bits >> 7) & 127u), float(bits & 127u)) / 127.0 - 0.5) * 1.5;
 }
 
-// Hauteur (m, à la taille du modèle) sous laquelle le modèle suit la pente du sol : racines et pied du tronc.
+// Hauteur (m, à la taille du modèle) sous laquelle le modèle suit la pente du sol : pied du tronc.
 static const float TreeGroundBlend = 1.5;
 
 float3 TreePosition(float4 placement, float3 position, out float4 rotation, uint instance)
@@ -469,7 +469,7 @@ float3 TreePosition(float4 placement, float3 position, out float4 rotation, uint
     // Rotation rangée sans w (positif, voir computeScatter) : w porte la teinte et la pente du sol (PackTree).
     rotation = treeInstances[instance * 2 + 1];
     // Les arbres restent droits ; le bas du modèle descend ou monte jusqu'au plan du sol (sans quoi, sur une pente,
-    // les racines flottent côté aval). Le décalage s'efface en montant le tronc.
+    // le pied du tronc flotte côté aval). Le décalage s'efface en montant le tronc.
     const float2 ground = TreeGround(rotation.w);
     const float groundY = sqrt(max(1.0 - dot(ground, ground), 0.25));
     position.y -= dot(ground, position.xz) / groundY * (1.0 - smoothstep(0.0, TreeGroundBlend, position.y));
@@ -572,7 +572,7 @@ PlanetSurface ToPlanetSurface(VertexOutput full)
     return surface;
 }
 
-// Pour l'océan : la profondeur de l'eau (uv.x) au lieu de la normale, que fragmentOcean recalcule.
+// Pour l'eau : sa profondeur (uv.x) au lieu de la normale, que fragmentOcean recalcule, et 1 sur un lac (uv.y).
 struct OceanSurface
 {
     float4 position : SV_Position;
@@ -2471,11 +2471,23 @@ float4 WaveSlopesAt(float2 plane, float2 planeDx, float2 planeDy, out float foam
     return sum;
 }
 
-// Océan : les tuiles de la planète posées sur la sphère du niveau de la mer, le long de la verticale de chaque
-// sommet, puis soulevées par les vagues près de la caméra. uv.x : profondeur de l'eau au sommet (négative sur la terre
-// ferme, que le sol cache de toute façon).
+// Ce que l'eau lit des tuiles de planète : la position, le glissement et la surface d'un lac au-dessus du sommet
+// (MorphVertex::lake, NoLakeDepth loin des lacs).
+static const float NoLakeDepth = -1.0e4; // Planetology::NoLakeDepth
+static const float ShoreDepth = -1.0;    // Planetology::ShoreDepth
+struct WaterVertexInput
+{
+    [[vk::location(0)]] float3 position;
+    [[vk::location(5)]] float3 morphOffset;
+    [[vk::location(7)]] float lake;
+};
+
+// Eau : les tuiles de la planète posées sur la sphère du niveau de la mer ou sur la surface d'un lac (la plus haute
+// des deux), le long de la verticale de chaque sommet, puis soulevées par les vagues de la mer près de la caméra.
+// uv.x : profondeur de l'eau au sommet (négative sur la terre ferme, que le sol cache de toute façon) ; uv.y : 1 sur
+// un lac.
 [shader("vertex")]
-OceanVertexOutput vertexOcean(PlanetVertexInput input, uint drawIndex : SV_VulkanInstanceID)
+OceanVertexOutput vertexOcean(WaterVertexInput input, uint drawIndex : SV_VulkanInstanceID)
 {
     const DrawData draw = draws[drawIndex];
     const PlanetData planet = frame[0].planets[asuint(draw.rim.w)];
@@ -2483,9 +2495,21 @@ OceanVertexOutput vertexOcean(PlanetVertexInput input, uint drawIndex : SV_Vulka
     const float3 ground = input.position + input.morphOffset * morph;
     const float3 local = draw.rim.xyz + ground;
     const float3 up = normalize(local);
-    const float depth = planet.water.w - length(local);
+    // La mer (water.w : 0 sans mer) et un lac : sa surface est au-dessus du sommet sans glissement, qu'on retire. Loin
+    // des lacs, la mer, ou sans mer juste sous le sol : entre un sommet d'un lac et un sommet sec, l'eau passe sous
+    // le sol avant lui (la rive est sur des sommets du lac, à son niveau).
+    const float seaDepth = planet.water.w - length(local);
+    const bool nearLake = input.lake > NoLakeDepth * 0.5;
+    // Un sommet sec au bord de l'eau (ShoreDepth) garde l'eau juste sous son sol pendant qu'il glisse vers sa parente :
+    // avec le niveau fixe des sommets mouillés, elle restait à la hauteur du sol fin au-dessus du sol plus bas de la
+    // parente (nappes sur les tuiles lointaines, qui reculaient à l'approche).
+    const float lakeDepth = !nearLake ? -2.0 : input.lake == ShoreDepth ? ShoreDepth : input.lake - dot(input.morphOffset * morph, up);
+    // Une rivière garde son eau jusqu'à la mer : à l'embouchure, sa surface passe un peu sous celle de la mer, dont
+    // l'eau, épaisse de moins de 2 m sur le lit, est presque transparente (le lit paraissait sec).
+    const bool lake = nearLake && (lakeDepth > seaDepth || (lakeDepth > 0.0 && seaDepth < lakeDepth + 2.0));
+    const float depth = lake || planet.water.w <= 0.0 ? lakeDepth : seaDepth;
     float3 position = ground + up * depth;
-    if (HasWaves(draw)) {
+    if (HasWaves(draw) && !lake) {
         const FrameData f = frame[0];
         const float3 world = Transform(draw.world, position).xyz;
         const float fade = saturate(1.0 - length(world) / f.waveEast.w) * saturate(depth / WaveShoreDepth);
@@ -2499,8 +2523,8 @@ OceanVertexOutput vertexOcean(PlanetVertexInput input, uint drawIndex : SV_Vulka
         }
     }
     OceanVertexOutput output;
-    output.base = ToOceanSurface(Output(drawIndex, position, up, float2(depth, 0.0)));
-    output.planetPosition = up * planet.water.w;
+    output.base = ToOceanSurface(Output(drawIndex, position, up, float2(depth, lake ? 1.0 : 0.0)));
+    output.planetPosition = up * (lake ? length(local) + lakeDepth : planet.water.w);
     output.airScattered = AirTo(output.base.worldPosition, output.airTransmittance);
     output.seaSky = float3(0.0);
     output.seaSkyThrough = float3(1.0);
@@ -2525,9 +2549,9 @@ float3 WaveSlope(float3 x)
                   PlanetNoise(x + float3(0, 0, e)) - PlanetNoise(x - float3(0, 0, e))) / (2.0 * e);
 }
 
-// Surface de l'océan : reflet du ciel et du soleil (de plus en plus fort en regardant de biais), couleur de l'eau au
-// large ; là où elle est peu profonde, transparente (on voit le fond). Vaguelettes de près (pente d'un bruit qui
-// glisse avec le temps), effacées au loin où elles scintilleraient.
+// Surface de l'océan et des lacs : reflet du ciel et du soleil (de plus en plus fort en regardant de biais), couleur
+// de l'eau au large ; là où elle est peu profonde, transparente (on voit le fond). Vaguelettes de près (pente d'un
+// bruit qui glisse avec le temps), effacées au loin où elles scintilleraient ; plus douces sur un lac, sans houle.
 // Eau : sa couleur (prémultipliée) et, avec le ray tracing, la part de la lumière du soleil à part du fond qu'elle
 // laisse voir (mélangée elle aussi : 1 - alpha).
 struct OceanOutput
@@ -2550,6 +2574,7 @@ OceanOutput fragmentOcean(OceanVertexOutput input)
     if (depth <= 0.0) {
         discard;
     }
+    const bool lake = v.uv.y > 0.5;
     const float3 local = input.planetPosition;
     const float3 up = normalize(local);
     const float distance = length(v.worldPosition);
@@ -2564,7 +2589,7 @@ OceanOutput fragmentOcean(OceanVertexOutput input)
     float foam = 0.0;
     // De loin, les vagues qu'on ne dessine plus élargissent le reflet du soleil.
     float roughness = lerp(0.06, 0.22, saturate(distance / 20000.0));
-    if (HasWaves(draw)) {
+    if (HasWaves(draw) && !lake) {
         // Vagues de la simulation (OceanWavesGpu) : normale du déplacement (les crêtes pointues, dx / dx et dz / dz,
         // resserrent la surface et raidissent la pente), écume là où elles se replient.
         const float fade = saturate(1.0 - distance / f.waveNorth.w) * saturate(depth / WaveShoreDepth);
@@ -2576,8 +2601,8 @@ OceanOutput fragmentOcean(OceanVertexOutput input)
         }
         roughness = lerp(0.04, 0.22, saturate(distance / f.waveNorth.w));
     } else {
-        // Les autres mers : vaguelettes de près, pente d'un bruit qui glisse avec le temps.
-        const float waves = saturate(1.0 - distance / 2000.0);
+        // Les autres mers et les lacs : vaguelettes de près, pente d'un bruit qui glisse avec le temps.
+        const float waves = saturate(1.0 - distance / 2000.0) * (lake ? 0.5 : 1.0);
         if (waves > 0.0) {
             float3 slope = WaveSlope(local * (1.0 / 9.0) + float3(time * 0.21, 0.0, time * 0.13)) * 0.6
                          + WaveSlope(local * (1.0 / 2.3) + float3(-time * 0.37, time * 0.29, 0.0)) * 0.4;
@@ -2618,8 +2643,9 @@ OceanOutput fragmentOcean(OceanVertexOutput input)
                      + surface.diffuse * ambient + SceneLights(v.worldPosition, surface);
 
     // Opaque à partir de quelques mètres de fond, et sous l'écume ; le reflet compte d'autant plus qu'on regarde de
-    // biais (Fresnel).
-    const float alpha = saturate(max(max(1.0 - exp(-depth / 4.0), fresnel), foam));
+    // biais (Fresnel). L'eau douce (lacs, rivières) est plus trouble : un lit d'un mètre d'eau se voit (avec 4 m, le
+    // sable du fond restait presque nu).
+    const float alpha = saturate(max(max(1.0 - exp(-depth / (lake ? 1.0 : 4.0)), fresnel), foam));
     const float3 rim = PlanetRim(planet, worldUp, surface.toEye);
     OceanOutput output;
     output.color = float4(Radiance((lit * input.airTransmittance + input.airScattered + rim) * alpha), alpha); // prémultiplié

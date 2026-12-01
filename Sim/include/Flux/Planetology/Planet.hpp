@@ -113,6 +113,7 @@ namespace Flux::Planetology {
         // Lits des rivières sur la carte (ErosionComponent::riverArea, riverWidth).
         double riverArea = 50.0; // km²
         double riverWidth = 0.0; // m, 0 : aucun
+        bool lakes = false;      // lacs de la carte (ErosionComponent::lakes)
 
         bool operator==(const ReliefShape&) const = default;
     };
@@ -143,17 +144,35 @@ namespace Flux::Planetology {
         double GetCraterRise() const { return m_craterRise; }
         // Carte d'érosion ajoutée au relief (nullptr : aucune) et ce qu'elle creuse au plus (m, positif) : le relief va
         // aussi jusqu'à GetErosionDepth() plus bas.
-        // Les lits des rivières (GetRiver) creusent encore ErosionMap::MaxRiverDepth au plus.
+        // Le fond des lits des rivières (GetRiver) descend encore ErosionMap::MaxRiverDepth au plus sous la carte.
         void SetErosion(std::shared_ptr<const ErosionMap> erosion);
         const ErosionMap* GetErosion() const { return m_erosion.get(); }
         double GetErosionDepth() const {
             return m_erosion ? m_erosion->GetDepth() + (m_rivers.width > 0.0 ? ErosionMap::MaxRiverDepth : 0.0) : 0.0;
         }
-        // Lit des rivières dans une direction (unitaire) : rien sans carte ; GetHeight en retire déjà la profondeur.
+        // Lit des rivières dans une direction (unitaire) : rien sans carte ; GetHeight y applique déjà ApplyRiver (HasRiverDetail).
         RiverPoint GetRiver(const Math::Vector3d& direction) const {
             return m_erosion && m_rivers.width > 0.0 ? m_erosion->GetRiver(direction, m_rivers) : RiverPoint{};
         }
         const RiverSettings& GetRiverSettings() const { return m_rivers; }
+        // Les lits ne comptent qu'avec ces octaves au moins (GetHeight, GetTileRivers) : celles des tuiles dont les
+        // sommets sont à MaxRiverSpacing m au plus. Plus loin, un lit de quelques dizaines de mètres étalé sur des
+        // sommets espacés de kilomètres ferait de larges bandes, et coûterait jusqu'à 0,7 ms par tuile.
+        static constexpr double MaxRiverSpacing = 64.0;
+        bool HasRiverDetail(std::uint32_t octaves) const { return m_rivers.width > 0.0 && octaves >= m_riverOctaves; }
+        // Octaves du relief de la carte d'érosion (celles de son niveau) : la plaine des cours d'eau n'a qu'elles.
+        std::uint32_t GetMapOctaves() const { return m_erosion ? GetOctaves(m_erosion->GetLevel()) : 0; }
+        // Surface d'un lac dans une direction (unitaire), en m au-dessus du rayon comme GetHeight, là où il pose son eau
+        // (HasLakeWater : dans le lac et sur sa rive) ; ErosionMap::NoLake ailleurs, sans carte ou lacs coupés.
+        double GetLakeLevel(const Math::Vector3d& direction) const {
+            const LakePoint lake = GetLakePoint(direction);
+            return HasLakeWater(lake) ? lake.level : ErosionMap::NoLake;
+        }
+        bool HasLakes() const { return m_erosion && m_lakes; }
+        // Forme du sol autour d'un lac (ErosionMap::GetLakePoint, ApplyLake) ; rien sans lac. GetHeight l'applique déjà.
+        LakePoint GetLakePoint(const Math::Vector3d& direction) const {
+            return m_erosion && m_lakes ? m_erosion->GetLakePoint(direction) : LakePoint{};
+        }
         // Niveau le plus fin utile : environ un mètre et demi entre deux sommets.
         std::uint32_t GetMaxLevel() const { return m_maxLevel; }
         // Octaves du bruit pour une tuile de ce niveau : celles dont le détail est plus grand que l'écart de ses
@@ -169,6 +188,8 @@ namespace Flux::Planetology {
         // Hauteur au-dessus du rayon (m, de -relief à +relief environ) dans cette direction (unitaire) ; zones : celles
         // du point, si demandées. Avec la carte d'érosion s'il y en a une.
         double GetHeight(const Math::Vector3d& direction, std::uint32_t octaves, Zones* zones = nullptr) const;
+        // GetHeight, avec les rivières même sur des octaves qui n'en ont pas (la parente d'une tuile qui en a : BuildTile).
+        double GetShapedHeight(const Math::Vector3d& direction, std::uint32_t octaves, bool rivers, Zones* zones = nullptr) const;
         // La même sans la carte d'érosion : le relief en formule seul (départ de la carte, humidité du relief).
         double GetReliefHeight(const Math::Vector3d& direction, std::uint32_t octaves, Zones* zones = nullptr) const;
         // Points déformés où GetHeight lit ses couches : `large` (grandes formes, ravines), `small` (sommets, collines).
@@ -256,6 +277,8 @@ namespace Flux::Planetology {
         double m_riverArea = 0.0;  // km² (ReliefShape)
         double m_riverWidth = 0.0; // m
         RiverSettings m_rivers;    // pour la carte en cours (vide sans elle)
+        bool m_lakes = false;
+        std::uint32_t m_riverOctaves = 0;
     };
 
     // Terrain d'une planète, avec ses cratères et son érosion. La carte d'érosion se relit ou se calcule sur un fil à
@@ -291,10 +314,16 @@ namespace Flux::Planetology {
     // sphère qui les englobe, jupes comprises.
     // Où va un sommet quand sa tuile prend la forme de sa parente (moins détaillée) : au même endroit que le sommet de
     // la parente s'il en a un, sinon sur le bord du triangle de la parente. Envoyé au GPU à côté de ModelVertex.
+    // lake : hauteur de la surface de l'eau (lac ou rivière, GetTileLakes) au-dessus du sommet (m, moins le sol, sans
+    // le glissement ; négative sur la rive), ou NoLakeDepth loin de l'eau.
+    constexpr float NoLakeDepth = -1.0e4f;
+    // Sommet sec voisin d'un sommet mouillé : l'eau juste sous son sol, le bord de l'eau rejoint la rive.
+    constexpr float ShoreDepth = -1.0f;
     struct MorphVertex
     {
         Math::Vector3f offset; // de la position du sommet à celle de la parente
         Math::Vector3f normal; // normale de la parente à cet endroit
+        float lake = NoLakeDepth;
     };
 
     struct TileMesh
@@ -342,30 +371,55 @@ namespace Flux::Planetology {
         // wetness.w vaut 1 : calculé ici comme Terrain::GetHeight le fait, le GPU n'a qu'à l'ajouter (ou l'interpoler
         // en bilinéaire entre les sommets pour les arbres). Trois de plus : la taille reste un multiple de 16 octets.
         std::array<float, Columns * Columns + 3> carve{};
-        // Lits des rivières (Terrain::GetRiver) aux mêmes points, si wetness.w a son bit 1 : deux points par entier (le
-        // premier dans les 16 bits bas), chacun berges sur 8 bits, lit sur 7, et le bit 15 là où le lit creuse (carve
-        // le compte déjà). Trois de plus : multiple de 16 octets.
-        static constexpr std::uint32_t RiverWords = (Columns * Columns + 1) / 2 + 3;
+        // Lits des rivières (Terrain::GetRiver) aux mêmes points, si wetness.w a son bit 1 : un entier par point, berges
+        // sur les bits 0 à 7, lit sur 8 à 15, part du fond (RiverPoint::flat) sur 16 à 23, plaine (RiverPoint::smooth,
+        // relief aux octaves de la carte, bits 8 à 15 de wetness.w) sur 24 à 31 ; et ce fond (m au-dessus du rayon)
+        // dans riverFloor, son niveau (RiverPoint::level, LiftPlain) dans riverLevel, le plafond des flancs de sa vallée
+        // (RiverPoint::ceiling) dans riverCeiling : le GPU fait comme Terrain::GetShapedHeight. Trois de plus : multiple
+        // de 16 octets.
+        static constexpr std::uint32_t RiverWords = Columns * Columns + 3;
         std::array<std::uint32_t, RiverWords> river{};
+        std::array<float, RiverWords> riverFloor{};
+        std::array<float, RiverWords> riverLevel{};
+        std::array<float, RiverWords> riverCeiling{};
+        // Surface de l'eau (GetTileLakes) aux TileSide x TileSide sommets de la tuile, si wetness.w a son bit 2. Trois de
+        // plus : multiple de 16 octets.
+        std::array<float, TileSide * TileSide + 3> lake{};
+        // Forme du sol autour des lacs (Terrain::GetLakePoint) aux points de carve, si wetness.w a son bit 3 : le GPU
+        // applique ApplyLake à sa hauteur, avant ApplyRiver.
+        std::array<float, Columns * Columns + 3> lakeLevel{};
+        std::array<float, Columns * Columns + 3> lakeGround{};
+        std::array<float, Columns * Columns + 3> lakeWeight{};
     };
     static_assert(sizeof(TileGpuInputs) == 96 + 80 + 16 * (TileGpuInputs::Columns + 2 * TileGpuInputs::Octaves) + 512
-                                               + 4 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3) + 4 * TileGpuInputs::RiverWords);
+                                               + 4 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3) + 16 * TileGpuInputs::RiverWords
+                                               + 4 * (TileSide * TileSide + 3)
+                                               + 12 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3));
     FLUX_SIM_API void PrepareTileGpu(const Terrain& terrain, TileKey key, TileGpuInputs& inputs);
-    // Les lits des rivières d'une tuile, comme PrepareTileGpu les envoie (TileGpuInputs::river) ; depth (Columns x
-    // Columns floats, facultatif) reçoit leur creusement (m, positif). Faux si aucun point n'est près d'une rivière.
+    // Les lits des rivières d'une tuile, comme PrepareTileGpu les envoie (TileGpuInputs::river) ; floor, water, level et
+    // ceiling (Columns x Columns floats, facultatifs) reçoivent leur fond, la surface de leur eau, leur niveau et le
+    // plafond du sol (m au-dessus du rayon, ErosionMap::NoLake loin d'une rivière, 1e7 pour le plafond). Faux si aucun
+    // point n'est près d'une rivière.
     FLUX_SIM_API bool GetTileRivers(const Terrain& terrain, TileKey key, std::array<std::uint32_t, TileGpuInputs::RiverWords>& river,
-                                    float* depth = nullptr);
+                                    float* floor = nullptr, float* water = nullptr, float* level = nullptr,
+                                    float* ceiling = nullptr);
+    // Surface de l'eau (lacs, Terrain::GetLakeLevel, et rivières, riverWater de GetTileRivers si donné ; m au-dessus du
+    // rayon) aux TileSide x TileSide sommets d'une tuile (lake[j.TileSide + i]), ErosionMap::NoLake là où il n'y en a
+    // pas. Faux si la tuile n'a pas d'eau.
+    FLUX_SIM_API bool GetTileLakes(const Terrain& terrain, TileKey key, std::array<float, TileSide * TileSide + 3>& lake,
+                                   const float* riverWater = nullptr);
     // Un point (ci, cj) de cette grille, tel que le GPU le lit (RiverAt dans shaders/PlanetTile.slang).
     struct TileRiver
     {
         float bed = 0.0f;
         float bank = 0.0f;
-        bool carved = false; // le lit creuse ce point
+        float flat = 0.0f;   // part du fond du lit (RiverPoint::flat)
+        float smooth = 0.0f; // plaine du cours d'eau (RiverPoint::smooth)
     };
     inline TileRiver GetTileRiver(const std::array<std::uint32_t, TileGpuInputs::RiverWords>& river, std::uint32_t ci, std::uint32_t cj) {
-        const std::uint32_t p = cj * TileGpuInputs::Columns + ci;
-        const std::uint32_t bits = (river[p / 2] >> ((p & 1u) * 16u)) & 0xFFFFu;
-        return {static_cast<float>((bits >> 8) & 127u) / 127.0f, static_cast<float>(bits & 255u) / 255.0f, (bits >> 15) != 0};
+        const std::uint32_t bits = river[cj * TileGpuInputs::Columns + ci];
+        return {static_cast<float>((bits >> 8) & 255u) / 255.0f, static_cast<float>(bits & 255u) / 255.0f,
+                static_cast<float>((bits >> 16) & 255u) / 255.0f, static_cast<float>(bits >> 24) / 255.0f};
     }
 
     // Surface seule d'une tuile, pour la collision : ses TileSide x TileSide sommets (sans jupe, normales ni

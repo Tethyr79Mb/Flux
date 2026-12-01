@@ -260,7 +260,8 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
 - ⬜ Champs d'astéroïdes (l'instancing des modèles est fait : reste à les générer et à les placer, comme les arbres).
 - ⬜ Rendu vers texture : écrans du cockpit, interfaces dans le monde 3D.
 - 🔧 Fonctions selon le GPU (décisions de Bruno du 2026-10-19 et du 2026-10-29) : chaque fonctionnalité est conçue pour la configuration recommandée (classe RTX 3060 / RX 6700 XT), puis reçoit un repli pour la configuration minimum (GTX 1060 / RX 5700). Le moteur détecte au démarrage ce que la carte sait faire et choisit le chemin, sans réglage à toucher (le panneau Moteur dit le chemin pris). Fait : sol des planètes en mesh shaders (VK_EXT_mesh_shader : RTX 20, RX 6000, Arc et plus récentes) : chaque tuile en 16 paquets de 8x8 carrés (groupes de 128 threads, ou moitiés de 8x4 à 64 threads quand le pilote préfère des groupes plus petits), le GPU écarte les paquets hors champ ou cachés derrière le relief (pyramide de profondeur de l'image précédente). Le chemin de base reste CDLOD + dessin indirect, qui tourne sur une GTX 1060 ou une RX 5700. À améliorer : gain à mesurer en Release chez Bruno ; sommets des bords de paquets calculés deux fois (environ 27 % de sommets en plus) ; un paquet qui réapparaît derrière une crête peut arriver une image en retard ; pas d'élimination des faces de dos par paquet (le sol fait face à la caméra, gain faible) ; modèles et arbres restent en vertex shaders.
-- 🔨 Sous-bois des forêts (Bruno, 2026-11-22) : fait, jeunes arbres en second étage du semis, fougères (espèces « plante » : leur taille, pas d'imposteur), racines au pied des arbres qui suivent la pente (normale du sol gardée au semis), litière (aiguilles, feuilles mortes) peinte sur le sol au pied des arbres de près en décalque projeté (`LitterRenderer`). Limites : litière sur la couleur seule (pas de relief ni de rugosité propres), effacée avant 200 m ; jamais sous l'herbe. À faire : buissons, rochers et branches au sol.
+- 🔨 Sous-bois des forêts (Bruno, 2026-11-22) : fait, jeunes arbres en second étage du semis, fougères (espèces « plante » : leur taille, pas d'imposteur), pied des arbres plaqué sur la pente (normale du sol gardée au semis ; racines modélisées essayées puis retirées, 2026-11-29), litière (aiguilles, feuilles mortes) peinte sur le sol au pied des arbres de près en décalque projeté (`LitterRenderer`). Limites : litière sur la couleur seule (pas de relief ni de rugosité propres), effacée avant 200 m ; jamais sous l'herbe. À faire : buissons, rochers et branches au sol.
+- 🔨 Écorces scannées (Bruno, 2026-11-23) : pin en écorce « Pine Bark » de Poly Haven (CC0) : couleur, normales, rugosité et occlusion en 1K. Les autres arbres gardent leur écorce dessinée par le script.
 - ⬜ Forêts jusqu'à l'horizon (Bruno, 2026-11-22) : arbres visibles à 6-8 km (imposteurs plus légers au loin), puis la couleur des forêts sur le sol.
 - ⬜ Arbres en mesh shaders (Bruno, 2026-10-22, à voir après la mesure du sol) : modèles découpés en paquets à l'import (meshoptimizer), paquets cachés écartés par le GPU et détail choisi paquet par paquet (façon Nanite) au lieu des 3 niveaux fixes : plus de détail de près pour le même temps GPU, transitions moins visibles.
 - 🔨 Ray tracing (Bruno, 2026-10-22 ; avancé au 2026-11-10 pour les ombres du soleil, voir plus haut) : facultatif et détecté au démarrage comme les mesh shaders (la configuration minimum n'en a pas). Éclairage et reflets en rayons plus tard.
@@ -269,10 +270,18 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   calculée au chargement depuis la graine, sur le CPU et déterministe, gardée dans `bin/Cache` (`ErosionMap`, voir
   l'étape 9 de `PLANETOLOGY.md`). Fait : la carte (lacs, débit, vallées creusées) et ses tests, dans le relief affiché et
   la collision (composant « Érosion ») ; lits des rivières (3 à 60 m, tracé lissé, sable et gravier, berges humides et
-  boisées, sans arbre ni herbe dans le lit). À faire : eau des rivières et des lacs, puis cascades (chutes là où le lit
-  descend fort, brume) ; calcul encore long sur les grandes planètes (28 s la première fois pour 1 000 km de rayon sur
-  4 cœurs à 2 GHz, le remplissage des creux reste sur un seul fil) ; lits coûteux sur les tuiles grossières (jusqu'à
-  0,5 ms par tuile).
+  boisées, sans arbre ni herbe dans le lit) ; lacs (creux remplis jusqu'à leur seuil, surface plate, 2 km² et 20 m de fond au moins,
+  réglables ; dessinés par la passe de l'océan, vaguelettes sans houle) ; eau des rivières (niveau par maille qui ne
+  remonte jamais vers l'aval, petits creux entaillés ; fond lisse du lit sous ce niveau, collision comprise ; surface
+  plate en travers qui descend avec le cours, par le chemin des lacs ; plaine lissée autour du lit, remontée au niveau
+  de l'eau là où le relief fin passait dessous : l'eau ne déborde plus du talus ; flancs de vallée à 35° au plus
+  autour du lit, plus de tranchées aux parois verticales ; ce que la rivière change au sol borné à -60 / +30 m, car
+  seules les tuiles fines le voient : 2,5 % des lits restent secs dans les gorges plus profondes). À faire : cascades (chutes là où le lit descend
+  fort, brume) ; eau sans courant animé, ni collision ni nage ; pas d'eau des rivières vue de loin (lits sur les tuiles
+  fines seulement) ; rive des lacs tracée par la carte (fond lisse sous l'eau, creux de la rive remontés juste
+  au-dessus : plus de nappes sur les forêts, mais des rives plates par endroits) ; couleur de l'eau de la mer ; calcul encore long sur les grandes planètes (32 s la première fois pour 1 000 km de rayon, dont 3 s pour les lacs, sur
+  4 cœurs à 2 GHz, le remplissage des creux reste sur un seul fil) ; lits seulement sur les tuiles aux sommets à
+  64 m au plus (rien vu de loin ; 0,1 ms par tuile au plus, au lieu de 0,7 ms sur les grossières).
 - 🔧 Arbres semés et triés par le GPU (`VegetationComponent`) : 3 niveaux de détail (détaillé, simplifié qui fait
   aussi les ombres, imposteur octaédrique au loin), vent, jusqu'à 5 km par défaut, puis la couleur des forêts sur le
   sol (visible de haut et de l'espace). Imposteurs (`TreeImpostors`) : le modèle détaillé de chaque espèce pris par le
@@ -358,6 +367,11 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
 - 🔧 Fleurs dans l'herbe (choix de Bruno du 2026-11-22) : une part des brins (« Herbe : fleurs », 4 %) porte une tête
   colorée (blanc, jaune, mauve, rouge, bleu, orange), par taches de 2,5 m d'une même couleur, un tiers sans fleurs,
   plus au chaud (rien sous 2 °C) et sur les plages vertes ; aucun coût de mémoire, une sortie de sommet inchangée.
+  Corolles de près (Bruno, 2026-11-24) : sous 8 m, en mesh shaders, la tête est une corolle de 4 à 6 pétales selon
+  l'espèce (marguerite, bouton d'or, mauve, coquelicot, bleuet, souci), en coupe ou à plat, au cœur d'une autre couleur,
+  sans test d'alpha. Limites : place d'un groupe de 32 brins bornée (256 sommets), 2 à 3 corolles par groupe, les
+  autres fleurs gardent le losange ; la tête passe du losange à la corolle d'un coup à 8 m ; repli sans mesh shaders en
+  losange. À faire : touffes de fleurs modélisées.
 - 🔧 Herbe (`shaders/Grass.slang`, réglages dans `VegetationComponent`) : brins en courbe de Bézier générés par le GPU
   à chaque image sur les tuiles proches, là où le sol montre de l'herbe (`GetGroundCover`, partagé avec le sol), rien
   en mémoire. Mesh shaders : une tâche par tuile écarte ses 64 carrés de 4 x 4 mailles hors champ, cachés ou sans
@@ -369,8 +383,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   du soleil simple sur les brins (sans recherche d'obstacles, 4 lectures), 3 segments sous 8 m. Coût : 1,90 → 0,99 ms
   (RX 7700 XT, vue de l'éditeur 1070×636), puis 1,30 → 1,03 ms au pré par les carrés (vue 1159×649), dont 0,82 ms de brins (« Sol et herbe sans pixels »). Piste suivante si
   besoin : brins fabriqués une fois par tuile en compute et gardés en mémoire (seul le vent change). À améliorer :
-  couverture du sol calculée par brin (à faire par paquet) ; fleurs simples (losange coloré au bout d'une tige, pas
-  de pétales en volume) ; un peu bleue à l'ombre ;
+  couverture du sol calculée par brin (à faire par paquet) ; un peu bleue à l'ombre ;
   pas d'ombre portée par l'herbe ; ne se couche pas sous les pas
   ni le souffle des réacteurs (étape 3) ; pas de réglage du joueur (étape 2) ; la couleur des brins est la moyenne de
   l'image d'herbe du sol (pas sa teinte locale) ; le mouvement du vent n'entre pas dans les vecteurs de mouvement (TAA).

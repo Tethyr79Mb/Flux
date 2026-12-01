@@ -74,6 +74,7 @@ namespace Flux::Planetology {
                     const TileKey key = TileKey::Unpack(computed[i].key);
                     node->second.lowest = stats[i].lowest;
                     node->second.highest = stats[i].highest;
+                    node->second.lake = stats[i].lake;
                     // Un mètre de marge : les mesures sont en float, la sphère passe par quelques points seulement.
                     node->second.bounds = GetTileBounds(*state->terrain, key, node->second.lowest - 1.0, node->second.highest + 1.0);
                     node->second.tight = true;
@@ -377,7 +378,7 @@ namespace Flux::Planetology {
         }
         visit.tiles.push_back({node.tile, visit.position + visit.rotation.Rotate(node.bounds.origin), node.bounds.origin,
                                visit.position + visit.rotation.Rotate(bounds.center), static_cast<float>(bounds.radius),
-                               static_cast<float>(node.bounds.edge), morphStart, morphScale, node.lowest, whole ? 0u : quarter * TileQuarterIndices,
+                               static_cast<float>(node.bounds.edge), morphStart, morphScale, node.lowest, node.lake, whole ? 0u : quarter * TileQuarterIndices,
                                whole ? 4u * TileQuarterIndices : TileQuarterIndices, covered, shadowOnly});
     }
 
