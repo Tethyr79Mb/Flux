@@ -435,6 +435,52 @@ bool RunErosionTests() {
         }
     }
     CHECK(seamBanks > 0);
+    // Ruban de l'eau (BuildRiverRibbon) : à sa surface, l'eau que GetRiver donne ; il s'arrête au bord (profondeur
+    // négative) ; ses triangles tournés comme ceux des tuiles (même face vue d'en haut, CullMode::Back).
+    {
+        std::uint32_t riverNode = ErosionMap::NoNode;
+        for (std::uint32_t node = 0; node < map.GetNodeCount() && riverNode == ErosionMap::NoNode; ++node) {
+            if (map.GetCanonical(node) == node && map.GetFlow(node) >= 2.0f * static_cast<float>(riverSettings.minFlow)
+                && map.GetFlowDirection(node) != ErosionMap::Outlet && map.GetLakeLevel(node) == ErosionMap::NoLake) {
+                riverNode = node;
+            }
+        }
+        CHECK(riverNode != ErosionMap::NoNode);
+        const Math::Vector3d a = map.GetNodeDirection(riverNode);
+        const Math::Vector3d origin = a * radius;
+        Planetology::RiverRibbon ribbon;
+        map.BuildRiverRibbon(a, 3000.0, riverSettings, origin, ribbon);
+        CHECK(!ribbon.indices.empty() && ribbon.indices.size() % 3 == 0);
+        CHECK(ribbon.positions.size() == ribbon.depths.size() && ribbon.positions.size() == ribbon.ups.size());
+        std::size_t wet = 0, same = 0, edges = 0;
+        for (std::size_t k = 0; k < ribbon.positions.size(); ++k) {
+            const Math::Vector3d up(ribbon.ups[k]);
+            const Math::Vector3d surface = origin + Math::Vector3d(ribbon.positions[k]) + up * static_cast<double>(ribbon.depths[k]);
+            if (ribbon.depths[k] <= 0.0f) {
+                ++edges;
+                continue;
+            }
+            ++wet;
+            const Planetology::RiverPoint at = carved->GetRiver(Math::Normalize(surface));
+            same += at.water != ErosionMap::NoLake && std::abs(at.water - (Math::Length(surface) - radius)) < 0.05 ? 1u : 0u;
+        }
+        std::printf("  ruban : %zu sommets dans l'eau, %zu à la surface de GetRiver, %zu au bord\n", wet, same, edges);
+        CHECK(wet > 100 && edges > 50 && same * 10 >= wet * 9);
+        const std::vector<std::uint32_t> tileIndices = Planetology::BuildTileIndices();
+        Planetology::TileMesh tile;
+        Planetology::BuildTile(*carved, Planetology::FindTile(a, map.GetLevel() + 2), tile);
+        const auto facing = [](const Math::Vector3d& p0, const Math::Vector3d& p1, const Math::Vector3d& p2, const Math::Vector3d& up) {
+            return Math::Dot(Math::Cross(p1 - p0, p2 - p0), up) > 0.0;
+        };
+        const Math::Vector3d tileUp = Math::Normalize(tile.center);
+        const bool tileFacing = facing(Math::Vector3d(tile.vertices[tileIndices[0]].position), Math::Vector3d(tile.vertices[tileIndices[1]].position),
+                                       Math::Vector3d(tile.vertices[tileIndices[2]].position), tileUp);
+        for (std::size_t k = 0; k < ribbon.indices.size(); k += 3) {
+            const std::uint32_t i0 = ribbon.indices[k];
+            CHECK(facing(Math::Vector3d(ribbon.positions[i0]), Math::Vector3d(ribbon.positions[ribbon.indices[k + 1]]),
+                         Math::Vector3d(ribbon.positions[ribbon.indices[k + 2]]), Math::Vector3d(ribbon.ups[i0])) == tileFacing);
+        }
+    }
     // Pas de lit sur les tuiles grossières (sommets à plus de MaxRiverSpacing m) : ni coût ni bandes vues de loin.
     CHECK(carved->HasRiverDetail(carved->GetOctaves(carved->GetMaxLevel())) && !carved->HasRiverDetail(carved->GetOctaves(0)));
     {

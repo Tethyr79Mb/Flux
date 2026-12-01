@@ -1367,7 +1367,7 @@ void TreeInBlock(TreeJob job, uint x, uint y, uint side, inout uint state, out f
     v = clamp((j + float(side) * (0.5 + (TreeRandom(state) - 0.5) * 0.6)) * step, 0.0, float(TileQuads));
 }
 
-// La plus haute surface de l'eau (lac ou rivière, tile.lake) aux quatre sommets autour de la place (u, v), NoLake sans
+// La plus haute surface de l'eau d'un lac (tile.lake) aux quatre sommets autour de la place (u, v), NoLake sans
 // eau : pas d'arbre sous l'eau (le bord d'un lac n'est pas interpolé pour eux).
 float WaterAtSite(float u, float v)
 {

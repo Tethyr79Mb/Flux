@@ -291,6 +291,7 @@ namespace Flux {
             return std::unexpected(planets.error());
         }
         renderer->m_planets = std::move(*planets);
+        renderer->m_rivers = std::make_unique<Planetology::RiverRenderer>(device);
         auto vegetation = Planetology::VegetationRenderer::Create(device);
         if (!vegetation) {
             return std::unexpected(vegetation.error());
@@ -1046,6 +1047,7 @@ namespace Flux {
         ClearDraws();
         m_drawData.clear();
         m_tileData.clear();
+        m_riverData = NoRiverData;
         m_jointMatrices.clear();
         m_lights.clear();
         m_interiors.clear();
@@ -1090,7 +1092,7 @@ namespace Flux {
                 AddPlanet(transform, *planet, scene.TryGet<CraterComponent>(transform.entity), scene.TryGet<ErosionComponent>(transform.entity),
                           scene.TryGet<RimLightComponent>(transform.entity),
                           scene.TryGet<CloudsComponent>(transform.entity), scene.TryGet<VegetationComponent>(transform.entity), view,
-                          assetsDirectory);
+                          assetsDirectory, frameIndex);
                 groundMilliseconds += since(planetStart);
             }
             if (const auto* light = scene.TryGet<LightComponent>(transform.entity)) {
@@ -1493,7 +1495,7 @@ namespace Flux {
     void MeshRenderer::AddPlanet(const RelativeTransform& transform, const PlanetComponent& planet, const CraterComponent* craters,
                                  const ErosionComponent* erosion, const RimLightComponent* rim,
                                  const CloudsComponent* clouds, const VegetationComponent* vegetation, const ViewCone& view,
-                                 const std::filesystem::path& assetsDirectory) {
+                                 const std::filesystem::path& assetsDirectory, std::uint32_t frameIndex) {
         m_planetTiles.clear();
         m_plains.clear();
         static const Planetology::VegetationSet NoBiomes;
@@ -1672,6 +1674,25 @@ namespace Flux {
                                    // que 0,5 m, trop peu pour des strates de 1 m (StrataCoordinate).
                                    static_cast<float>(Math::Length(tile.local) - static_cast<double>(planet.radius))},
                                   {}, {}, {}, {}});
+        }
+        // Eau des rivières : un ruban autour de la caméra, posé comme une tuile (point de référence relatif à la
+        // caméra calculé en double, sans glissement).
+        if (added && m_riverData == NoRiverData) {
+            const Math::Vector3d camera = transform.rotation.Conjugate().Rotate(-transform.position);
+            m_rivers->Update(frameIndex, m_planets->FindTerrain(transform.entity), camera, ocean ? seaRadius : 0.0);
+            if (m_rivers->GetIndexCount(frameIndex) > 0) {
+                const Math::Vector3d origin = m_rivers->GetOrigin(frameIndex);
+                const Math::Vector3f center(transform.position + transform.rotation.Rotate(origin));
+                const Math::Vector3f local(origin);
+                m_riverData = static_cast<std::uint32_t>(m_tileData.size());
+                m_tileData.push_back({Math::Matrix4f::Translation(center) * rotation,
+                                      // normal[0].w, normal[2].w : pas de glissement (PlanetMorph nul) ; normal[1].w :
+                                      // l'écart des sommets du ruban, pour les vaguelettes.
+                                      {{{x.x, x.y, x.z, 1.0e30f}, {y.x, y.y, y.z, 4.0f}, {z.x, z.y, z.z, 0.0f}}},
+                                      {local.x, local.y, local.z, std::bit_cast<float>(index)},
+                                      {},
+                                      {}, {}, {}, {}});
+            }
         }
     }
 
@@ -3070,6 +3091,20 @@ namespace Flux {
     void MeshRenderer::DrawOcean(RHI::CommandList& commands, std::uint32_t frameIndex) const {
         BindState state;
         DrawTiles(commands, state, frameIndex, OceanPass, *m_ocean.transparent);
+        // Eau des rivières : le même programme, ses propres sommets, un appel (après les tuiles : leur eau est derrière
+        // ou ailleurs).
+        if (m_riverData != NoRiverData) {
+            BindPipeline(commands, state, frameIndex, *m_ocean.transparent);
+            const RHI::BindGroup* group = m_groundGroup ? m_groundGroup : &m_models->GetWhiteGroup();
+            if (group != state.group) {
+                state.group = group;
+                commands.SetBindGroup(0, *group);
+            }
+            const DrawParams params{{1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, 0u, 0.0f, 1u, 0.0f, 1.0f, 0.0f, 0.0f, 0u, 0u, {}};
+            commands.PushConstants(&params, sizeof(params));
+            m_rivers->Bind(commands, frameIndex);
+            commands.DrawIndexed(m_rivers->GetIndexCount(frameIndex), 0, static_cast<std::uint32_t>(m_drawData.size()) + m_riverData);
+        }
     }
 
     std::array<const RHI::BindGroupLayout*, 3> MeshRenderer::GetSceneLayouts() const {

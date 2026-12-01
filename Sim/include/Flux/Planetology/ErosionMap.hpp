@@ -147,6 +147,24 @@ namespace Flux::Planetology {
         return HasLakeWater(lake) && ceiling < 1.0e7 ? std::max(ceiling, lake.level + LakeShoreRise) : ceiling;
     }
 
+    // Surface de l'eau des cours d'eau qui ont un lit, en ruban le long de leur tracé (ErosionMap::BuildRiverRibbon) :
+    // un maillage à part, l'eau n'existe que là. Chaque sommet est posé sur le fond du lit (m, repère de la planète,
+    // relatif à l'origine donnée), l'eau à depth au-dessus : sa surface est plate en travers, au niveau de l'eau du
+    // cours d'eau (RiverPoint::water) ; depth passe sous 0 au bord, où l'eau s'arrête.
+    struct RiverRibbon
+    {
+        std::vector<Math::Vector3f> positions;
+        std::vector<Math::Vector3f> ups; // verticale du sommet (unitaire)
+        std::vector<float> depths;
+        std::vector<std::uint32_t> indices; // triangles
+        void Clear() {
+            positions.clear();
+            ups.clear();
+            depths.clear();
+            indices.clear();
+        }
+    };
+
     class FLUX_SIM_API ErosionMap {
         public:
         // Niveau de tuile le plus fin de la carte : 32 x 64 = 2 048 mailles par côté de face.
@@ -259,6 +277,12 @@ namespace Flux::Planetology {
         void GetRiverGrid(std::uint32_t face, std::span<const double> u, std::span<const double> v,
                           std::span<const Math::Vector3d> directions, const RiverSettings& settings, std::span<RiverPoint> out) const;
 
+        // Ruban de l'eau des cours d'eau dont un point du tracé est à range mètres au plus de direction (unitaire),
+        // relatif à origin (m, repère de la planète). Ses sommets suivent le profil du lit (GetRiver) : la surface est
+        // celle que GetRiver donne au plus près de chaque tracé.
+        void BuildRiverRibbon(const Math::Vector3d& direction, double range, const RiverSettings& settings, const Math::Vector3d& origin,
+                              RiverRibbon& out) const;
+
         bool Save(const std::filesystem::path& file) const;
         // Faux si le fichier manque, est abîmé ou ne porte pas cette clé.
         bool Load(const std::filesystem::path& file, std::uint64_t key);
@@ -307,6 +331,9 @@ namespace Flux::Planetology {
         // du rayon), largeurs au départ et à l'arrivée (m), niveaux de l'eau (GetWaterLevel) aux RiverPieces + 1 points.
         void BuildRiverCurves(std::uint32_t face, std::uint32_t i0, std::uint32_t j0, const RiverSettings& settings,
                               const std::function<void(const Math::Vector3d*, double, double, const double*)>& add) const;
+        // Le tracé du pas de node à son receveur, comme BuildRiverCurves le donne.
+        void AddRiverCurve(std::uint32_t node, const RiverSettings& settings,
+                           const std::function<void(const Math::Vector3d*, double, double, const double*)>& add) const;
         // Face et place (u, v de 0 à n) d'une direction.
         void Locate(const Math::Vector3d& direction, std::uint32_t& face, double& u, double& v) const;
         std::uint32_t BorderSlot(std::uint32_t face, std::uint32_t i, std::uint32_t j) const;

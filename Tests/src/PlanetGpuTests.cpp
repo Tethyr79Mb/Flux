@@ -390,7 +390,8 @@ bool RunPlanetGpuTests() {
     std::vector<Planetology::MorphVertex> morph(Planetology::TileVertexCount);
     std::uint32_t riverVertices = 0; // sommets au fond d'un lit
     std::uint32_t lakeVertices = 0;  // sommets sous un lac
-    std::uint32_t riverWater = 0;    // sommets au fond d'un lit, sous son eau
+    // Sommets au fond d'un lit sans eau de la tuile : celle des rivières est un ruban à part (BuildRiverRibbon).
+    std::uint32_t riverBeds = 0;
     for (std::size_t n = 0; n < cases.size(); ++n) {
         const Case& c = cases[n];
         Planetology::TileMesh mesh;
@@ -445,7 +446,7 @@ bool RunPlanetGpuTests() {
                     return false;
                 }
                 riverVertices += river.bed > 0.5f ? 1u : 0u;
-                riverWater += river.flat == 1.0f && mesh.morph[v].lake > 0.0f ? 1u : 0u;
+                riverBeds += river.flat == 1.0f && mesh.morph[v].lake == Planetology::NoLakeDepth ? 1u : 0u;
             }
         }
         CHECK(std::abs(stats[n].lowest - mesh.lowest) < 2.0 * tolerance + 1.0e-6 * mesh.lowest);
@@ -457,6 +458,6 @@ bool RunPlanetGpuTests() {
         CHECK(std::abs(stats[n].lake - lakeTop) < tolerance + 1.0e-6 * mesh.lowest);
         CHECK(CheckMeshlets(**compute, tiles[n], vertices, morph));
     }
-    CHECK(riverVertices > 0 && lakeVertices > 0 && riverWater > 0);
+    CHECK(riverVertices > 0 && lakeVertices > 0 && riverBeds > 0);
     return CheckTurningCamera(**device) && CheckMovingCamera(**device);
 }
