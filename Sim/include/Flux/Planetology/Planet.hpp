@@ -113,6 +113,7 @@ namespace Flux::Planetology {
         // Lits des rivières sur la carte (ErosionComponent::riverArea, riverWidth).
         double riverArea = 50.0; // km²
         double riverWidth = 0.0; // m, 0 : aucun
+        double riverMinWidth = 0.0; // m, les plus petites (au plus riverWidth)
         bool lakes = false;      // lacs de la carte (ErosionComponent::lakes)
 
         bool operator==(const ReliefShape&) const = default;
@@ -295,6 +296,7 @@ namespace Flux::Planetology {
         std::shared_ptr<const ErosionMap> m_erosion;
         double m_riverArea = 0.0;  // km² (ReliefShape)
         double m_riverWidth = 0.0; // m
+        double m_riverMinWidth = 0.0; // m
         RiverSettings m_rivers;    // pour la carte en cours (vide sans elle)
         bool m_lakes = false;
         std::uint32_t m_riverOctaves = 0;

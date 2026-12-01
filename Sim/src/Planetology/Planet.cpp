@@ -374,6 +374,7 @@ namespace Flux::Planetology {
                              .seaHeight = planet.seaLevel * 0.01 * planet.relief};
             shape.riverArea = std::max(static_cast<double>(erosion->riverArea), 0.0);
             shape.riverWidth = std::max(static_cast<double>(erosion->riverWidth), 0.0);
+            shape.riverMinWidth = std::clamp(static_cast<double>(erosion->riverMinWidth), 0.0, shape.riverWidth);
             // Le niveau des cours d'eau qui ont un lit est relevé le long de leur tracé, dans la carte.
             shape.valleys.riverArea = shape.riverWidth > 0.0 ? shape.riverArea : 0.0;
             shape.lakes = erosion->lakes;
@@ -390,7 +391,8 @@ namespace Flux::Planetology {
             const double cell = m_radius * (std::numbers::pi / 2.0) / static_cast<double>(m_erosion->GetResolution());
             const double cellArea = cell * cell * 1.0e-6; // km²
             m_rivers = {.radius = m_radius, .minFlow = std::max(m_riverArea, 1.0e-3) / cellArea,
-                        .fullFlow = std::max(5000.0, m_riverArea) / cellArea, .width = m_riverWidth};
+                        .fullFlow = std::max(5000.0, m_riverArea) / cellArea, .width = m_riverWidth,
+                        .minWidth = m_riverMinWidth};
         }
     }
 
@@ -411,7 +413,8 @@ namespace Flux::Planetology {
 
     Terrain::Terrain(double radius, double relief, std::int32_t seed, const ReliefShape& shape)
         : m_radius(std::max(radius, 1.0)), m_relief(std::max(relief, 0.0)), m_riverArea(shape.riverArea),
-          m_riverWidth(shape.eroded ? shape.riverWidth : 0.0), m_lakes(shape.eroded && shape.lakes) {
+          m_riverWidth(shape.eroded ? shape.riverWidth : 0.0), m_riverMinWidth(shape.eroded ? shape.riverMinWidth : 0.0),
+          m_lakes(shape.eroded && shape.lakes) {
         // Longueur d'onde de la première octave d'une couche à l'échelle du rayon.
         const auto natural = [&](LayerIndex index) {
             return m_radius * 2.0 * std::numbers::pi / (BaseFrequency * std::ldexp(1.0, static_cast<int>(Layers[index].first)));

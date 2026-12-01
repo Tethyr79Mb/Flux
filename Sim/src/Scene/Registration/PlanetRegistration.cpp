@@ -217,6 +217,8 @@ namespace Flux {
                    {.speed = 1.0, .min = 1.0, .max = 1.0e5, .decimals = 0})
             .Field("riverWidth", "Largeur des fleuves (m)", &ErosionComponent::riverWidth,
                    {.speed = 0.5, .min = 0.0, .max = 200.0, .decimals = 0})
+            .Field("riverMinWidth", "Largeur des ruisseaux (m)", &ErosionComponent::riverMinWidth,
+                   {.speed = 0.5, .min = 0.0, .max = 200.0, .decimals = 0})
             .Field("lakes", "Lacs", &ErosionComponent::lakes)
             .Field("lakeArea", "Lacs à partir de (km²)", &ErosionComponent::lakeArea,
                    {.speed = 0.1, .min = 0.0, .max = 1000.0, .decimals = 1})
