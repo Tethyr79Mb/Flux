@@ -12,6 +12,7 @@
 #include "Renderer/RayTracingScene.hpp"
 #include "Renderer/ReflectionProbes.hpp"
 #include "Planetology/PlanetRenderer.hpp"
+#include "Planetology/RiverRenderer.hpp"
 #include "Planetology/VegetationRenderer.hpp"
 #include "Flux/Renderer/RHI/RHI.hpp"
 #include "Renderer/SkyRenderer.hpp"
@@ -501,7 +502,7 @@ namespace Flux {
         void AddPlanet(const RelativeTransform& transform, const PlanetComponent& planet, const CraterComponent* craters,
                        const ErosionComponent* erosion, const RimLightComponent* rim,
                        const CloudsComponent* clouds, const VegetationComponent* vegetation, const ViewCone& view,
-                       const std::filesystem::path& assetsDirectory);
+                       const std::filesystem::path& assetsDirectory, std::uint32_t frameIndex);
         void PrepareVegetation(const Camera& camera, float aspect, const std::filesystem::path& assetsDirectory,
                                std::uint32_t frameIndex);
         // Les nuages d'une planète (ses PlanetGpu::cloud*), dans FrameData.
@@ -562,6 +563,11 @@ namespace Flux {
         std::unique_ptr<RayTracingScene> m_rayTracing; // nul sans ray tracing
         std::unique_ptr<ModelCache> m_models;
         std::unique_ptr<Planetology::PlanetRenderer> m_planets;
+        // Eau des rivières de la première planète qui en a (ruban, dessiné avec l'eau des tuiles) ; sa case dans
+        // m_tileData (NoRiverData : rien à dessiner).
+        static constexpr std::uint32_t NoRiverData = ~0u;
+        std::unique_ptr<Planetology::RiverRenderer> m_rivers;
+        std::uint32_t m_riverData = NoRiverData;
         std::unique_ptr<Planetology::VegetationRenderer> m_vegetation;
         std::unique_ptr<TreeImpostors> m_impostors; // avant m_models dans la destruction : il lui rend ses cases
         std::unique_ptr<RHI::Pipeline> m_impostorBake; // capture (vertexImpostorBake)

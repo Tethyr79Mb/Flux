@@ -79,10 +79,19 @@ namespace Flux::Planetology {
         double level = -3.0e38f; // niveau du cours d'eau le plus proche (m au-dessus du rayon), dans toute sa plaine
         // Plafond du sol (m au-dessus du rayon, RiverValleyGrade) : le plus bas de tous les cours d'eau proches.
         double ceiling = 1.0e7;
+        // Plancher du sol (m au-dessus du rayon, NoRiverBound loin de tout) : le plus haut de tous les cours d'eau
+        // proches, le haut de leurs berges (niveau plus RiverBankRise) puis RiverBankFall au-delà du talus. L'eau d'une
+        // rivière touche ainsi ses deux berges, même à côté d'une rivière plus basse (affluent, vallée voisine) ; le
+        // plafond ne descend jamais sous lui. Pas dans l'eau d'un lac (Terrain::GetShapedHeight).
+        double bound = -1.0e7;
     };
+    constexpr double NoRiverBound = -1.0e7;
 
     // Haut des berges au-dessus du niveau d'un cours d'eau (m) : LiftPlain y remonte la plaine.
     constexpr double RiverBankRise = 0.5;
+    // Pente du plancher (RiverPoint::bound) au-delà du talus (m par m, 45°) : la berge d'une rivière haute descend vers
+    // une rivière plus basse voisine.
+    constexpr double RiverBankFall = 1.0;
     // Pente des flancs de la vallée d'un cours d'eau (m par m, 35°) au-delà du haut du talus : le sol y reste sous ce
     // plafond. Sans lui, là où le niveau traverse une bosse de la carte, le lit était une tranchée de 30 m aux parois
     // verticales. Le plafond remonte très vite au bout de la plaine : pas de marche.
@@ -90,9 +99,11 @@ namespace Flux::Planetology {
     // Ce que le cours d'eau (plaine, flancs, lit) change au sol, au plus (m, vers le bas et vers le haut) : il ne le
     // change que sur les tuiles assez fines (Terrain::HasValleyDetail), une voisine plus grossière n'en sait rien et les
     // jupes des tuiles doivent couvrir l'écart. Assez pour entailler les bosses que la carte ne voit pas (jusqu'à 290 m
-    // sur Sol) : à 60 m, l'eau restait bloquée devant elles.
+    // sur Sol) : à 60 m, l'eau restait bloquée devant elles. Vers le haut, assez pour que les berges (RiverPoint::bound)
+    // passent au-dessus d'un creux que la carte ne voit pas (jusqu'à 60 m sur Sol) : à 30 m, l'eau débordait d'un côté.
+    // La jupe de la tuile la plus haute couvre l'écart.
     constexpr double RiverMaxCut = 400.0;
-    constexpr double RiverMaxLift = 30.0;
+    constexpr double RiverMaxLift = 100.0;
     inline double BoundRiver(double shaped, double base) {
         return std::clamp(shaped, base - RiverMaxCut, base + RiverMaxLift);
     }
@@ -140,12 +151,34 @@ namespace Flux::Planetology {
     }
     // Un lac a de l'eau en ce point (dans le lac ou sur sa rive, où le sol remonté la cache).
     inline bool HasLakeWater(const LakePoint& lake) { return lake.level > -1.0e38 && lake.weight >= 0.5; }
+    // Le plancher d'une rivière (RiverPoint::bound), sauf dans l'eau d'un lac : il y ferait une digue.
+    inline double RiverBound(const RiverPoint& river, const LakePoint& lake) {
+        return HasLakeWater(lake) ? NoRiverBound : river.bound;
+    }
     // Le plafond d'une vallée (RiverPoint::ceiling) jamais sous la rive d'un lac : la gorge d'une rivière plus basse
     // (celle qui sort du lac) entaillait sa rive sous sa surface, et l'eau du lac restait en l'air (un mur d'eau). Elle
     // en sort par une marche au bout du lac.
     inline double KeepLakeShore(double ceiling, const LakePoint& lake) {
         return HasLakeWater(lake) && ceiling < 1.0e7 ? std::max(ceiling, lake.level + LakeShoreRise) : ceiling;
     }
+
+    // Surface de l'eau des cours d'eau qui ont un lit, en ruban le long de leur tracé (ErosionMap::BuildRiverRibbon) :
+    // un maillage à part, l'eau n'existe que là. Chaque sommet est posé sur le fond du lit (m, repère de la planète,
+    // relatif à l'origine donnée), l'eau à depth au-dessus : sa surface est plate en travers, au niveau de l'eau du
+    // cours d'eau (RiverPoint::water) ; depth passe sous 0 au bord, où l'eau s'arrête.
+    struct RiverRibbon
+    {
+        std::vector<Math::Vector3f> positions;
+        std::vector<Math::Vector3f> ups; // verticale du sommet (unitaire)
+        std::vector<float> depths;
+        std::vector<std::uint32_t> indices; // triangles
+        void Clear() {
+            positions.clear();
+            ups.clear();
+            depths.clear();
+            indices.clear();
+        }
+    };
 
     class FLUX_SIM_API ErosionMap {
         public:
@@ -259,6 +292,12 @@ namespace Flux::Planetology {
         void GetRiverGrid(std::uint32_t face, std::span<const double> u, std::span<const double> v,
                           std::span<const Math::Vector3d> directions, const RiverSettings& settings, std::span<RiverPoint> out) const;
 
+        // Ruban de l'eau des cours d'eau dont un point du tracé est à range mètres au plus de direction (unitaire),
+        // relatif à origin (m, repère de la planète). Ses sommets suivent le profil du lit (GetRiver) : la surface est
+        // celle que GetRiver donne au plus près de chaque tracé.
+        void BuildRiverRibbon(const Math::Vector3d& direction, double range, const RiverSettings& settings, const Math::Vector3d& origin,
+                              RiverRibbon& out) const;
+
         bool Save(const std::filesystem::path& file) const;
         // Faux si le fichier manque, est abîmé ou ne porte pas cette clé.
         bool Load(const std::filesystem::path& file, std::uint64_t key);
@@ -307,6 +346,9 @@ namespace Flux::Planetology {
         // du rayon), largeurs au départ et à l'arrivée (m), niveaux de l'eau (GetWaterLevel) aux RiverPieces + 1 points.
         void BuildRiverCurves(std::uint32_t face, std::uint32_t i0, std::uint32_t j0, const RiverSettings& settings,
                               const std::function<void(const Math::Vector3d*, double, double, const double*)>& add) const;
+        // Le tracé du pas de node à son receveur, comme BuildRiverCurves le donne.
+        void AddRiverCurve(std::uint32_t node, const RiverSettings& settings,
+                           const std::function<void(const Math::Vector3d*, double, double, const double*)>& add) const;
         // Face et place (u, v de 0 à n) d'une direction.
         void Locate(const Math::Vector3d& direction, std::uint32_t& face, double& u, double& v) const;
         std::uint32_t BorderSlot(std::uint32_t face, std::uint32_t i, std::uint32_t j) const;

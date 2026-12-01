@@ -26,7 +26,7 @@
 namespace Flux::Planetology {
     namespace {
         // Change dès que le calcul change : les cartes en cache d'avant sont alors refaites.
-        constexpr std::uint32_t MethodVersion = 8;
+        constexpr std::uint32_t MethodVersion = 9;
         constexpr std::uint32_t FileMagic = 0x52455846u; // « FXER »
         constexpr double QuarterPi = std::numbers::pi / 4.0;
         // Arrondi des hauteurs de départ (m) : efface l'écart d'exp, pow ou sin d'une bibliothèque à l'autre.
@@ -1061,6 +1061,30 @@ namespace Flux::Planetology {
         for (std::uint32_t node = 0; node < count; ++node) {
             m_carve[node] = m_carve[GetCanonical(node)];
         }
+        // Le sol entre deux points après ces gorges : creusées dans la carte (bilinéaire, sur une maille autour d'elles),
+        // elles abaissent aussi le tracé des affluents voisins, échantillonné avant. Leur niveau descend alors avec ce
+        // sol (RiverBankRise au-dessus au plus), sans passer sous le niveau du receveur ni remonter vers l'aval : sur
+        // Sol, un affluent restait tenu 130 m au-dessus de la gorge où il se jette, son eau suspendue au-dessus de la
+        // pente. Les points de la carte gardent leur niveau (déjà creusés jusqu'à lui).
+        ParallelRange(rivers, threads, [&](std::uint32_t begin, std::uint32_t end) {
+            std::array<Math::Vector3d, Samples> points;
+            for (std::uint32_t r = begin; r < end; ++r) {
+                const std::size_t base = static_cast<std::size_t>(r) * Samples;
+                const double floor = down[r] != NoNode ? level[static_cast<std::size_t>(down[r]) * Samples] : level[base + RiverPieces];
+                GetRiverPoints(m_profileNodes[r], points.data());
+                double previous = level[base];
+                for (std::uint32_t k = 1; k < RiverPieces; ++k) {
+                    const Math::Vector3d direction = Math::Normalize(points[k]);
+                    const std::size_t slot = base + k;
+                    if (!wet[slot]) {
+                        const double lowered = terrain.GetReliefHeight(direction, octaves) + GetCarve(direction) + RiverBankRise;
+                        level[slot] = std::max(std::min(level[slot], lowered), std::min(floor, level[slot]));
+                    }
+                    previous = std::min(previous, level[slot]);
+                    level[slot] = previous;
+                }
+            }
+        });
         m_profile.resize(static_cast<std::size_t>(rivers) * (RiverPieces - 1));
         for (std::uint32_t r = 0; r < rivers; ++r) {
             for (std::uint32_t k = 1; k < RiverPieces; ++k) {
@@ -1118,20 +1142,26 @@ namespace Flux::Planetology {
             // Fond arrondi jusqu'au bord du lit (0,65 de la profondeur), puis le talus jusqu'au sol ; le sable et le
             // gravier jusqu'au haut du talus, les berges humides plus loin. level : niveau du cours d'eau en ce point ;
             // nearest : la distance du plus proche déjà vu (lui seul donne flat, floor et water).
-            void Apply(double s, double level, RiverPoint& point, double& nearest) const {
-                double carve = 0.0;
+            double Carve(double s) const {
                 if (s < half) {
-                    carve = depth * (1.0 - 0.35 * (s / half) * (s / half));
-                } else if (s < half + slope) {
-                    carve = 0.65 * depth * (1.0 - SmoothStep(0.0, slope, s - half));
+                    return depth * (1.0 - 0.35 * (s / half) * (s / half));
                 }
+                return s < half + slope ? 0.65 * depth * (1.0 - SmoothStep(0.0, slope, s - half)) : 0.0;
+            }
+            void Apply(double s, double level, RiverPoint& point, double& nearest) const {
+                const double carve = Carve(s);
                 point.depth = std::max(point.depth, carve);
                 point.bed = std::max(point.bed, 1.0 - SmoothStep(0.8 * half, half + 0.5 * slope, s));
                 point.bank = std::max(point.bank, 1.0 - SmoothStep(half, half + banks, s));
-                point.smooth = std::max(point.smooth, std::nearbyint((1.0 - SmoothStep(half + slope, plain, s)) * 255.0) / 255.0);
+                const double smooth = std::nearbyint((1.0 - SmoothStep(half + slope, plain, s)) * 255.0) / 255.0;
+                point.smooth = std::max(point.smooth, smooth);
                 const double wall = std::max(s - half - slope, 0.0);
                 const double end = std::max(s - 0.6 * plain, 0.0) / (0.4 * plain);
                 point.ceiling = std::min(point.ceiling, level + RiverBankRise + RiverValleyGrade * wall + 5000.0 * end * end);
+                // Dans la plaine seulement : les tuiles sans plaine n'envoient rien au GPU (GetTileRivers).
+                if (smooth > 0.0) {
+                    point.bound = std::max(point.bound, level + RiverBankRise - RiverBankFall * wall);
+                }
                 if (s < nearest) {
                     nearest = s;
                     // Fond lisse dans le lit, mêlé au sol sur le talus ; l'eau 0,3 de la profondeur sous le niveau, dans le
@@ -1306,11 +1336,94 @@ namespace Flux::Planetology {
                     RiverProfile(curve->startWidth + (curve->endWidth - curve->startWidth) * nearestT, cap).Apply(s, nearestLevel, point, nearest);
                 }
             }
-            // Près d'un cours d'eau plus bas (un affluent qui le rejoint), les flancs de sa vallée (ceiling) passent sous le
-            // niveau du plus proche : pas d'eau là, elle serait au-dessus du sol (un mur d'eau).
-            if (point.water != NoLake && point.water > point.ceiling - RiverBankRise) {
-                point.water = NoLake;
+            // Les flancs d'une vallée plus basse (ceiling) ne coupent pas les berges d'une rivière plus haute (bound).
+            point.ceiling = std::max(point.ceiling, point.bound);
+        }
+    }
+
+    void ErosionMap::BuildRiverRibbon(const Math::Vector3d& direction, double range, const RiverSettings& settings,
+                                      const Math::Vector3d& origin, RiverRibbon& out) const {
+        out.Clear();
+        if (IsEmpty() || !(settings.width > 0.0) || !(settings.radius > 0.0)) {
+            return;
+        }
+        const double size = static_cast<double>(m_resolution);
+        const double radius = settings.radius;
+        const double cellMeters = radius * (std::numbers::pi / 2.0) / size;
+        const double cap = RiverCap * cellMeters;
+        const double maxWidth = std::max(MinRiverWidth, std::min(settings.width, RiverMaxWidth * cellMeters));
+        const auto minFlow = static_cast<float>(settings.minFlow);
+        // Points à portée, de voisin en voisin (coutures comprises) : un tracé part de chacun vers son receveur.
+        std::uint32_t face = 0;
+        double u = 0.0;
+        double v = 0.0;
+        Locate(direction, face, u, v);
+        const auto start = Canonical(face, static_cast<std::uint32_t>(std::nearbyint(std::clamp(u, 0.0, size))),
+                                     static_cast<std::uint32_t>(std::nearbyint(std::clamp(v, 0.0, size))));
+        const auto steps = static_cast<std::uint32_t>(std::min(std::ceil(range / cellMeters) + 2.0, 256.0));
+        std::vector<std::uint32_t> seen{start};
+        std::unordered_map<std::uint32_t, bool> visited{{start, true}};
+        std::size_t begin = 0;
+        for (std::uint32_t step = 0; step < steps; ++step) {
+            const std::size_t end = seen.size();
+            for (std::size_t k = begin; k < end; ++k) {
+                std::uint32_t neighbors[8];
+                GetNeighbors(seen[k], neighbors);
+                for (const std::uint32_t other : neighbors) {
+                    if (other != NoNode && visited.emplace(other, true).second) {
+                        seen.push_back(other);
+                    }
+                }
             }
+            begin = end;
+        }
+        // Colonnes du ruban en travers (fractions de half, puis de slope au-delà) : le fond arrondi, le talus, le bord
+        // où l'eau s'arrête (RiverProfile::Apply : de l'eau là où le lit creuse plus que WaterDrop de sa profondeur).
+        constexpr std::array<double, 5> Bed{0.0, 0.5, 1.0, 1.0, 1.0};
+        constexpr std::array<double, 5> Bank{0.0, 0.0, 0.0, 0.5, 1.0};
+        constexpr auto Columns = static_cast<std::uint32_t>(2 * Bed.size() - 1);
+        const double range2 = (range / radius) * (range / radius);
+        for (const std::uint32_t node : seen) {
+            if (m_flow[node] < minFlow || m_direction[node] == Outlet) {
+                continue;
+            }
+            AddRiverCurve(node, settings, [&](const Math::Vector3d* points, double startWidth, double endWidth, const double* levels) {
+                bool near = false;
+                for (std::uint32_t k = 0; k <= RiverPieces && !near; ++k) {
+                    const Math::Vector3d gap = points[k] - direction;
+                    near = Math::Dot(gap, gap) <= range2;
+                }
+                if (!near) {
+                    return;
+                }
+                const auto first = static_cast<std::uint32_t>(out.positions.size());
+                for (std::uint32_t k = 0; k <= RiverPieces; ++k) {
+                    const double t = static_cast<double>(k) / RiverPieces;
+                    const RiverProfile profile(std::min(startWidth, maxWidth) + (std::min(endWidth, maxWidth) - std::min(startWidth, maxWidth)) * t, cap);
+                    const Math::Vector3d along = points[std::min(k + 1, RiverPieces)] - points[k > 0 ? k - 1 : 0];
+                    const Math::Vector3d up = Math::Normalize(points[k]);
+                    const Math::Vector3d side = Math::Normalize(Math::Cross(along, up));
+                    const double water = levels[k] - WaterDrop * profile.depth;
+                    for (std::uint32_t c = 0; c < Columns; ++c) {
+                        const std::uint32_t index = c < Bed.size() ? static_cast<std::uint32_t>(Bed.size()) - 1 - c : c - static_cast<std::uint32_t>(Bed.size()) + 1;
+                        const double s = Bed[index] * profile.half + Bank[index] * profile.slope;
+                        const double across = c < Bed.size() - 1 ? -s : s;
+                        const Math::Vector3d d = Math::Normalize(points[k] + side * (across / radius));
+                        const double floor = levels[k] - profile.Carve(s);
+                        const Math::Vector3d p = d * (radius + floor) - origin;
+                        out.positions.emplace_back(static_cast<float>(p.x), static_cast<float>(p.y), static_cast<float>(p.z));
+                        out.ups.emplace_back(static_cast<float>(d.x), static_cast<float>(d.y), static_cast<float>(d.z));
+                        out.depths.push_back(static_cast<float>(water - floor));
+                    }
+                }
+                for (std::uint32_t k = 0; k < RiverPieces; ++k) {
+                    for (std::uint32_t c = 0; c + 1 < Columns; ++c) {
+                        const std::uint32_t a = first + k * Columns + c;
+                        const std::uint32_t b = a + Columns;
+                        out.indices.insert(out.indices.end(), {a, a + 1, b, a + 1, b + 1, b});
+                    }
+                }
+            });
         }
     }
 
@@ -1362,29 +1475,34 @@ namespace Flux::Planetology {
             }
         }
 
+        for (const std::uint32_t node : nodes) {
+            AddRiverCurve(node, settings, add);
+        }
+    }
+
+    void ErosionMap::AddRiverCurve(std::uint32_t node, const RiverSettings& settings,
+                                   const std::function<void(const Math::Vector3d*, double, double, const double*)>& add) const {
         const auto widthOf = [&](double flow) {
             const double share = settings.fullFlow > 0.0 ? std::min(flow / settings.fullFlow, 1.0) : 1.0;
             return std::max(settings.width * std::sqrt(share), MinRiverWidth);
         };
-        for (const std::uint32_t node : nodes) {
-            const std::uint32_t down = GetReceiver(node);
-            std::array<Math::Vector3d, RiverPieces + 1> points;
-            GetRiverPoints(node, points.data());
-            // Le niveau relevé le long du tracé (BuildRiverProfile), sinon droit d'un point à l'autre.
-            std::array<double, RiverPieces + 1> levels;
-            levels[0] = GetWaterLevel(node);
-            levels[RiverPieces] = GetWaterLevel(down);
-            const auto found = std::lower_bound(m_profileNodes.begin(), m_profileNodes.end(), node);
-            for (std::uint32_t k = 1; k < RiverPieces; ++k) {
-                levels[k] = found != m_profileNodes.end() && *found == node
-                                ? m_waterBase + m_waterStep * static_cast<double>(m_profile[static_cast<std::size_t>(found - m_profileNodes.begin()) * (RiverPieces - 1) + k - 1])
-                                : levels[0] + (levels[RiverPieces] - levels[0]) * (static_cast<double>(k) / RiverPieces);
-            }
-            // Largeur : celle du point, qui rejoint celle de l'aval sur le cours principal (un affluent garde la
-            // sienne jusqu'au confluent).
-            const double startWidth = widthOf(m_flow[node]);
-            add(points.data(), startWidth, MainDonor(down) == node ? widthOf(m_flow[down]) : startWidth, levels.data());
+        const std::uint32_t down = GetReceiver(node);
+        std::array<Math::Vector3d, RiverPieces + 1> points;
+        GetRiverPoints(node, points.data());
+        // Le niveau relevé le long du tracé (BuildRiverProfile), sinon droit d'un point à l'autre.
+        std::array<double, RiverPieces + 1> levels;
+        levels[0] = GetWaterLevel(node);
+        levels[RiverPieces] = GetWaterLevel(down);
+        const auto found = std::lower_bound(m_profileNodes.begin(), m_profileNodes.end(), node);
+        for (std::uint32_t k = 1; k < RiverPieces; ++k) {
+            levels[k] = found != m_profileNodes.end() && *found == node
+                            ? m_waterBase + m_waterStep * static_cast<double>(m_profile[static_cast<std::size_t>(found - m_profileNodes.begin()) * (RiverPieces - 1) + k - 1])
+                            : levels[0] + (levels[RiverPieces] - levels[0]) * (static_cast<double>(k) / RiverPieces);
         }
+        // Largeur : celle du point, qui rejoint celle de l'aval sur le cours principal (un affluent garde la
+        // sienne jusqu'au confluent).
+        const double startWidth = widthOf(m_flow[node]);
+        add(points.data(), startWidth, MainDonor(down) == node ? widthOf(m_flow[down]) : startWidth, levels.data());
     }
 
     std::uint32_t ErosionMap::MainDonor(std::uint32_t node) const {
