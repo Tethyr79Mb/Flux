@@ -402,9 +402,8 @@ namespace Flux::Planetology {
         std::array<float, RiverWords> riverFloor{};
         std::array<float, RiverWords> riverLevel{};
         std::array<float, RiverWords> riverCeiling{};
-        // Plancher des berges (RiverPoint::bound, déjà NoRiverBound dans l'eau d'un lac : RiverBound). Un de plus :
-        // multiple de 16 octets.
-        std::array<float, RiverWords + 1> riverBound{};
+        // Plancher des berges (RiverPoint::bound, déjà NoRiverBound dans l'eau d'un lac : RiverBound).
+        std::array<float, RiverWords> riverBound{};
         // Surface de l'eau (GetTileLakes) aux TileSide x TileSide sommets de la tuile, si wetness.w a son bit 2. Trois de
         // plus : multiple de 16 octets.
         std::array<float, TileSide * TileSide + 3> lake{};
@@ -415,8 +414,7 @@ namespace Flux::Planetology {
         std::array<float, Columns * Columns + 3> lakeWeight{};
     };
     static_assert(sizeof(TileGpuInputs) == 96 + 80 + 16 * (TileGpuInputs::Columns + 2 * TileGpuInputs::Octaves) + 512
-                                               + 4 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3) + 16 * TileGpuInputs::RiverWords
-                                               + 4 * (TileGpuInputs::RiverWords + 1)
+                                               + 4 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3) + 20 * TileGpuInputs::RiverWords
                                                + 4 * (TileSide * TileSide + 3)
                                                + 12 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3));
     FLUX_SIM_API void PrepareTileGpu(const Terrain& terrain, TileKey key, TileGpuInputs& inputs);

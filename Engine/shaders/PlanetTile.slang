@@ -55,7 +55,7 @@ struct TileInputs
     float riverFloor[RiverWords];
     float riverLevel[RiverWords];
     float riverCeiling[RiverWords];
-    float riverBound[RiverWords + 1]; // plancher des berges (Planetology::RiverPoint::bound) ; un de plus pour l'alignement
+    float riverBound[RiverWords]; // plancher des berges (Planetology::RiverPoint::bound)
     // Surface des lacs (m au-dessus du rayon) aux sommets de la tuile, si wetness.w a son bit 2 ; NoLake là où il n'y
     // en a pas. Planetology::GetTileLakes.
     float lake[TileSide * TileSide + 3];
