@@ -116,7 +116,9 @@ namespace Flux::Planetology {
         constexpr double RiverMaxWidth = 0.2;  // largeur la plus grande du lit, en mailles
         constexpr double MeanderShare = 0.12;  // écart le plus grand du méandre au milieu d'un pas, en longueur de corde
         constexpr std::uint32_t RiverPieces = ErosionMap::RiverPieces;
-        constexpr double WaterDrop = 0.3;        // surface de l'eau sous le niveau d'un cours d'eau, en profondeur du lit
+        // Surface de l'eau sous le niveau d'un cours d'eau, en profondeur du lit. Le lit a 1,5 m de fond au moins : à 0,5 m,
+        // l'eau d'un ruisseau ne se voyait presque pas (Bruno, 2026-12-01).
+        constexpr double WaterDrop = 0.2;
 
         std::uint16_t FlowCode(float flow) { return static_cast<std::uint16_t>(std::bit_cast<std::uint32_t>(flow) >> 16); }
 
@@ -1105,7 +1107,7 @@ namespace Flux::Planetology {
             double half = 0.0, depth = 0.0, slope = 0.0, banks = 0.0, reach = 0.0, plain = 0.0;
 
             RiverProfile(double width, double cap)
-                : half(0.5 * width), depth(std::clamp(0.06 * width, 0.5, ErosionMap::MaxRiverDepth)),
+                : half(0.5 * width), depth(std::clamp(1.0 + 0.05 * width, 1.5, ErosionMap::MaxRiverDepth)),
                   slope(std::min(std::max({4.0 * depth, 0.5 * width, 5.0}), cap - half)),
                   banks(std::min(3.0 * width + 20.0, cap - half)), reach(std::max(cap, half + slope + 1.0)),
                   plain(std::min(reach, half + slope + 6.0 * half + 60.0)) {}
