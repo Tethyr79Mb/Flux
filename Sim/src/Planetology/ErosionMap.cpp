@@ -26,7 +26,7 @@
 namespace Flux::Planetology {
     namespace {
         // Change dès que le calcul change : les cartes en cache d'avant sont alors refaites.
-        constexpr std::uint32_t MethodVersion = 8;
+        constexpr std::uint32_t MethodVersion = 9;
         constexpr std::uint32_t FileMagic = 0x52455846u; // « FXER »
         constexpr double QuarterPi = std::numbers::pi / 4.0;
         // Arrondi des hauteurs de départ (m) : efface l'écart d'exp, pow ou sin d'une bibliothèque à l'autre.
@@ -1061,6 +1061,30 @@ namespace Flux::Planetology {
         for (std::uint32_t node = 0; node < count; ++node) {
             m_carve[node] = m_carve[GetCanonical(node)];
         }
+        // Le sol entre deux points après ces gorges : creusées dans la carte (bilinéaire, sur une maille autour d'elles),
+        // elles abaissent aussi le tracé des affluents voisins, échantillonné avant. Leur niveau descend alors avec ce
+        // sol (RiverBankRise au-dessus au plus), sans passer sous le niveau du receveur ni remonter vers l'aval : sur
+        // Sol, un affluent restait tenu 130 m au-dessus de la gorge où il se jette, son eau suspendue au-dessus de la
+        // pente. Les points de la carte gardent leur niveau (déjà creusés jusqu'à lui).
+        ParallelRange(rivers, threads, [&](std::uint32_t begin, std::uint32_t end) {
+            std::array<Math::Vector3d, Samples> points;
+            for (std::uint32_t r = begin; r < end; ++r) {
+                const std::size_t base = static_cast<std::size_t>(r) * Samples;
+                const double floor = down[r] != NoNode ? level[static_cast<std::size_t>(down[r]) * Samples] : level[base + RiverPieces];
+                GetRiverPoints(m_profileNodes[r], points.data());
+                double previous = level[base];
+                for (std::uint32_t k = 1; k < RiverPieces; ++k) {
+                    const Math::Vector3d direction = Math::Normalize(points[k]);
+                    const std::size_t slot = base + k;
+                    if (!wet[slot]) {
+                        const double lowered = terrain.GetReliefHeight(direction, octaves) + GetCarve(direction) + RiverBankRise;
+                        level[slot] = std::max(std::min(level[slot], lowered), std::min(floor, level[slot]));
+                    }
+                    previous = std::min(previous, level[slot]);
+                    level[slot] = previous;
+                }
+            }
+        });
         m_profile.resize(static_cast<std::size_t>(rivers) * (RiverPieces - 1));
         for (std::uint32_t r = 0; r < rivers; ++r) {
             for (std::uint32_t k = 1; k < RiverPieces; ++k) {

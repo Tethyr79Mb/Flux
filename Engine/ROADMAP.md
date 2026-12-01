@@ -273,7 +273,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   boisées, sans arbre ni herbe dans le lit) ; lacs (creux remplis jusqu'à leur seuil, surface plate, 2 km² et 20 m de fond au moins,
   réglables ; les plus grands gardés jusqu'à 3 % des terres, « Part des lacs », les autres creux percés (Lindsay 2016) ; dessinés par la passe de l'océan, vaguelettes sans houle) ; eau des rivières (niveau par maille qui ne
   remonte jamais vers l'aval, relevé tous les 115 m le long du tracé sur le sol lissé, entre bosses entaillées et
-  creux remplis (10 m au plus), la carte creusée jusqu'à lui ; fond lisse du lit sous ce niveau, collision comprise ; surface
+  creux remplis (10 m au plus), la carte creusée jusqu'à lui, les affluents redescendus dans ces gorges ; fond lisse du lit sous ce niveau, collision comprise ; surface
   plate en travers qui descend avec le cours, en ruban le long du tracé (8 km autour de la caméra, un appel, plus de mur d'eau entre deux sommets) ; plaine lissée autour du lit, remontée au niveau
   de l'eau là où le relief fin passait dessous : l'eau ne déborde plus du talus ; flancs de vallée à 35° au plus
   autour du lit, plus de tranchées aux parois verticales ; vallée (plaine, flancs, entaille jusqu'au niveau)
