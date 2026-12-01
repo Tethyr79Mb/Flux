@@ -1129,10 +1129,15 @@ namespace Flux::Planetology {
                 point.depth = std::max(point.depth, carve);
                 point.bed = std::max(point.bed, 1.0 - SmoothStep(0.8 * half, half + 0.5 * slope, s));
                 point.bank = std::max(point.bank, 1.0 - SmoothStep(half, half + banks, s));
-                point.smooth = std::max(point.smooth, std::nearbyint((1.0 - SmoothStep(half + slope, plain, s)) * 255.0) / 255.0);
+                const double smooth = std::nearbyint((1.0 - SmoothStep(half + slope, plain, s)) * 255.0) / 255.0;
+                point.smooth = std::max(point.smooth, smooth);
                 const double wall = std::max(s - half - slope, 0.0);
                 const double end = std::max(s - 0.6 * plain, 0.0) / (0.4 * plain);
                 point.ceiling = std::min(point.ceiling, level + RiverBankRise + RiverValleyGrade * wall + 5000.0 * end * end);
+                // Dans la plaine seulement : les tuiles sans plaine n'envoient rien au GPU (GetTileRivers).
+                if (smooth > 0.0) {
+                    point.bound = std::max(point.bound, level + RiverBankRise - RiverBankFall * wall);
+                }
                 if (s < nearest) {
                     nearest = s;
                     // Fond lisse dans le lit, mêlé au sol sur le talus ; l'eau 0,3 de la profondeur sous le niveau, dans le
@@ -1307,11 +1312,8 @@ namespace Flux::Planetology {
                     RiverProfile(curve->startWidth + (curve->endWidth - curve->startWidth) * nearestT, cap).Apply(s, nearestLevel, point, nearest);
                 }
             }
-            // Près d'un cours d'eau plus bas (un affluent qui le rejoint), les flancs de sa vallée (ceiling) passent sous le
-            // niveau du plus proche : pas d'eau là, elle serait au-dessus du sol (un mur d'eau).
-            if (point.water != NoLake && point.water > point.ceiling - RiverBankRise) {
-                point.water = NoLake;
-            }
+            // Les flancs d'une vallée plus basse (ceiling) ne coupent pas les berges d'une rivière plus haute (bound).
+            point.ceiling = std::max(point.ceiling, point.bound);
         }
     }
 

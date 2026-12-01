@@ -825,7 +825,7 @@ namespace Flux::Planetology {
         const LakePoint lake = m_lakes ? m_erosion->GetLakePoint(direction) : LakePoint{};
         RiverPoint river = GetRiver(direction, riverOctaves);
         river.ceiling = KeepLakeShore(river.ceiling, lake);
-        if (river.smooth <= 0.0 && river.flat <= 0.0 && river.ceiling >= 1.0e7) {
+        if (river.smooth <= 0.0 && river.flat <= 0.0 && river.ceiling >= 1.0e7 && river.bound <= NoRiverBound) {
             return m_lakes ? ApplyLake(carved, lake) : carved;
         }
         const double base = m_lakes ? ApplyLake(carved, lake) : carved;
@@ -837,7 +837,7 @@ namespace Flux::Planetology {
         if (m_lakes) {
             carved = ApplyLake(carved, lake);
         }
-        return BoundRiver(ApplyRiver(carved, river), base);
+        return BoundRiver(ApplyRiver(std::max(carved, RiverBound(river, lake)), river), base);
     }
 
     double Terrain::GetReliefHeight(const Math::Vector3d& direction, std::uint32_t octaves, Zones* zones) const {
@@ -1149,7 +1149,9 @@ namespace Flux::Planetology {
             }
             top = bilinear(inputs.riverCeiling.data());
         }
-        return BoundRiver(std::min(withLake(h), top), withLake(carved));
+        // Plancher des berges : après le lac, avant le plafond (qui ne descend jamais sous lui), comme GetShapedHeight.
+        const double bound = (flags & 2u) != 0 ? bilinear(inputs.riverBound.data()) : NoRiverBound;
+        return BoundRiver(std::min(std::max(withLake(h), bound), top), withLake(carved));
     }
 
     bool GetTileLakes(const Terrain& terrain, TileKey key, std::array<float, TileSide * TileSide + 3>& lake) {
@@ -1181,7 +1183,7 @@ namespace Flux::Planetology {
     }
 
     bool GetTileRivers(const Terrain& terrain, TileKey key, std::array<std::uint32_t, TileGpuInputs::RiverWords>& river, float* floor,
-                       float* level, float* ceiling) {
+                       float* level, float* ceiling, float* bound) {
         constexpr std::uint32_t C = TileGpuInputs::Columns;
         river.fill(0u);
         const ErosionMap* erosion = terrain.GetErosion();
@@ -1232,6 +1234,9 @@ namespace Flux::Planetology {
             }
             if (ceiling) {
                 ceiling[p] = static_cast<float>(point.ceiling);
+            }
+            if (bound) {
+                bound[p] = static_cast<float>(point.bound);
             }
             if (point.bank <= 0.0 && point.flat <= 0.0 && point.smooth <= 0.0) {
                 continue;
@@ -1301,7 +1306,7 @@ namespace Flux::Planetology {
             // Lits des rivières : le GPU y mêle sa hauteur au fond (ApplyRiver), comme GetHeight. Leur eau est un ruban à
             // part (ErosionMap::BuildRiverRibbon).
             const bool rivers = GetTileRivers(terrain, key, inputs.river, inputs.riverFloor.data(), inputs.riverLevel.data(),
-                                             inputs.riverCeiling.data());
+                                             inputs.riverCeiling.data(), inputs.riverBound.data());
             const bool lakes = GetTileLakes(terrain, key, inputs.lake);
             // Forme du sol autour des lacs, aux mêmes points (hors de la face : par la direction, comme GetHeight).
             bool shaped = false;
@@ -1321,6 +1326,9 @@ namespace Flux::Planetology {
                         shaped |= point.weight > 0.0;
                         if (rivers) {
                             inputs.riverCeiling[j * C + i] = static_cast<float>(KeepLakeShore(inputs.riverCeiling[j * C + i], point));
+                            if (HasLakeWater(point)) {
+                                inputs.riverBound[j * C + i] = static_cast<float>(NoRiverBound);
+                            }
                         }
                     }
                 }

@@ -402,6 +402,9 @@ namespace Flux::Planetology {
         std::array<float, RiverWords> riverFloor{};
         std::array<float, RiverWords> riverLevel{};
         std::array<float, RiverWords> riverCeiling{};
+        // Plancher des berges (RiverPoint::bound, déjà NoRiverBound dans l'eau d'un lac : RiverBound). Un de plus :
+        // multiple de 16 octets.
+        std::array<float, RiverWords + 1> riverBound{};
         // Surface de l'eau (GetTileLakes) aux TileSide x TileSide sommets de la tuile, si wetness.w a son bit 2. Trois de
         // plus : multiple de 16 octets.
         std::array<float, TileSide * TileSide + 3> lake{};
@@ -413,6 +416,7 @@ namespace Flux::Planetology {
     };
     static_assert(sizeof(TileGpuInputs) == 96 + 80 + 16 * (TileGpuInputs::Columns + 2 * TileGpuInputs::Octaves) + 512
                                                + 4 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3) + 16 * TileGpuInputs::RiverWords
+                                               + 4 * (TileGpuInputs::RiverWords + 1)
                                                + 4 * (TileSide * TileSide + 3)
                                                + 12 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3));
     FLUX_SIM_API void PrepareTileGpu(const Terrain& terrain, TileKey key, TileGpuInputs& inputs);
@@ -422,11 +426,12 @@ namespace Flux::Planetology {
     // rivières : le semis du CPU (collision) doit retrouver les arbres du GPU au centimètre.
     FLUX_SIM_API double GetTreeGround(const Terrain& terrain, const TileGpuInputs& inputs, const Math::Vector3d& direction, double u,
                                       double v, Terrain::Zones* zones = nullptr);
-    // Les lits des rivières d'une tuile, comme PrepareTileGpu les envoie (TileGpuInputs::river) ; floor, level et ceiling
-    // (Columns x Columns floats, facultatifs) reçoivent leur fond, leur niveau et le plafond du sol (m au-dessus du
-    // rayon, 1e7 pour le plafond). Faux si aucun point n'est près d'une rivière.
+    // Les lits des rivières d'une tuile, comme PrepareTileGpu les envoie (TileGpuInputs::river) ; floor, level, ceiling et
+    // bound (Columns x Columns floats, facultatifs) reçoivent leur fond, leur niveau, le plafond et le plancher du sol
+    // (m au-dessus du rayon, 1e7 pour le plafond, NoRiverBound pour le plancher). Faux si aucun point n'est près d'une
+    // rivière.
     FLUX_SIM_API bool GetTileRivers(const Terrain& terrain, TileKey key, std::array<std::uint32_t, TileGpuInputs::RiverWords>& river,
-                                    float* floor = nullptr, float* level = nullptr, float* ceiling = nullptr);
+                                    float* floor = nullptr, float* level = nullptr, float* ceiling = nullptr, float* bound = nullptr);
     // Surface de l'eau des lacs (Terrain::GetLakeLevel, m au-dessus du rayon) aux TileSide x TileSide sommets d'une tuile
     // (lake[j.TileSide + i]), ErosionMap::NoLake là où il n'y en a pas. Faux si la tuile n'a pas d'eau. Celle des
     // rivières est un ruban à part (ErosionMap::BuildRiverRibbon).

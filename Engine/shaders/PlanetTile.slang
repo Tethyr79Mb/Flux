@@ -55,6 +55,7 @@ struct TileInputs
     float riverFloor[RiverWords];
     float riverLevel[RiverWords];
     float riverCeiling[RiverWords];
+    float riverBound[RiverWords + 1]; // plancher des berges (Planetology::RiverPoint::bound) ; un de plus pour l'alignement
     // Surface des lacs (m au-dessus du rayon) aux sommets de la tuile, si wetness.w a son bit 2 ; NoLake là où il n'y
     // en a pas. Planetology::GetTileLakes.
     float lake[TileSide * TileSide + 3];
@@ -754,7 +755,7 @@ float WithPlain(float h, float fine, float3 delta, uint octaves, uint ci, uint c
 // La plaine remontée au niveau du cours d'eau, plus RiverBankRise, là où elle passe dessous (Planetology::LiftPlain).
 static const float RiverBankRise = 0.5; // Planetology::RiverBankRise
 static const float RiverMaxCut = 400.0; // Planetology::RiverMaxCut
-static const float RiverMaxLift = 30.0; // Planetology::RiverMaxLift
+static const float RiverMaxLift = 100.0; // Planetology::RiverMaxLift
 float LiftPlain(float h, float level, float plain)
 {
     return h + max(level + RiverBankRise - h, 0.0) * plain;
@@ -767,6 +768,7 @@ float TreeGround(float3 delta, uint octaves, float u, float v, out float2 zones)
     const float fine = Height(delta, octaves, zones);
     float h = fine + CarveAt(u, v);
     float top = 1.0e7; // plafond des flancs de la vallée, après le lac comme ApplyRiver
+    float bound = -1.0e7; // plancher des berges (Planetology::NoRiverBound)
     if ((tile.wetness.w & 2u) != 0) {
         const float x = clamp(u + 2.0, 0.0, float(Columns - 1));
         const float y = clamp(v + 2.0, 0.0, float(Columns - 1));
@@ -792,9 +794,11 @@ float TreeGround(float3 delta, uint octaves, float u, float v, out float2 zones)
         // sommets autour.
         top = lerp(lerp(tile.riverCeiling[p], tile.riverCeiling[p + 1], fu),
                    lerp(tile.riverCeiling[p + Columns], tile.riverCeiling[p + Columns + 1], fu), fv);
+        bound = lerp(lerp(tile.riverBound[p], tile.riverBound[p + 1], fu),
+                     lerp(tile.riverBound[p + Columns], tile.riverBound[p + Columns + 1], fu), fv);
     }
     const float base = WithLakeAt(fine + CarveAt(u, v), u, v);
-    return clamp(min(WithLakeAt(h, u, v), top), base - RiverMaxCut, base + RiverMaxLift);
+    return clamp(min(max(WithLakeAt(h, u, v), bound), top), base - RiverMaxCut, base + RiverMaxLift);
 }
 
 float TreeGround(float3 delta, uint octaves, float u, float v)
@@ -824,7 +828,9 @@ float ShapedAt(float fine, float carve, float3 delta, uint octaves, uint ci, uin
     if ((tile.wetness.w & 2u) == 0) {
         return base;
     }
-    const float shaped = WithRiver(WithLake(WithPlain(fine + carve, fine, delta, octaves, ci, cj), ci, cj), ci, cj);
+    // Plancher des berges après le lac (déjà sans effet dans son eau), avant le lit : Terrain::GetShapedHeight.
+    const float banked = max(WithLake(WithPlain(fine + carve, fine, delta, octaves, ci, cj), ci, cj), tile.riverBound[cj * Columns + ci]);
+    const float shaped = WithRiver(banked, ci, cj);
     return clamp(shaped, base - RiverMaxCut, base + RiverMaxLift);
 }
 

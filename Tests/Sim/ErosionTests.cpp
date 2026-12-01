@@ -287,7 +287,8 @@ bool RunErosionTests() {
                     Planetology::RiverPoint riverPoint = carved->GetRiver(d, octaves);
                     riverPoint.ceiling = Planetology::KeepLakeShore(riverPoint.ceiling, lakePoint);
                     const double base = Planetology::ApplyLake(relief + carve, lakePoint);
-                    if (riverPoint.smooth <= 0.0 && riverPoint.flat <= 0.0 && riverPoint.ceiling >= 1.0e7) {
+                    if (riverPoint.smooth <= 0.0 && riverPoint.flat <= 0.0 && riverPoint.ceiling >= 1.0e7
+                        && riverPoint.bound <= Planetology::NoRiverBound) {
                         return base;
                     }
                     double h = relief + carve;
@@ -295,7 +296,9 @@ bool RunErosionTests() {
                         h += (carved->GetReliefHeight(d, std::min(octaves, carved->GetMapOctaves())) - relief) * riverPoint.smooth;
                         h = Planetology::LiftPlain(h, riverPoint);
                     }
-                    return Planetology::BoundRiver(Planetology::ApplyRiver(Planetology::ApplyLake(h, lakePoint), riverPoint), base);
+                    // Plancher des berges, sauf dans l'eau d'un lac.
+                    h = std::max(Planetology::ApplyLake(h, lakePoint), Planetology::RiverBound(riverPoint, lakePoint));
+                    return Planetology::BoundRiver(Planetology::ApplyRiver(h, riverPoint), base);
                 };
                 CHECK(carved->GetHeight(d, octaves) == shaped(map.GetCarve(d), lake));
                 if ((inputs->wetness[3] & 8u) != 0) {
@@ -452,20 +455,26 @@ bool RunErosionTests() {
         map.BuildRiverRibbon(a, 3000.0, riverSettings, origin, ribbon);
         CHECK(!ribbon.indices.empty() && ribbon.indices.size() % 3 == 0);
         CHECK(ribbon.positions.size() == ribbon.depths.size() && ribbon.positions.size() == ribbon.ups.size());
-        std::size_t wet = 0, same = 0, edges = 0;
+        std::size_t wet = 0, same = 0, edges = 0, spilled = 0;
+        const std::uint32_t fine = carved->GetOctaves(carved->GetMaxLevel());
         for (std::size_t k = 0; k < ribbon.positions.size(); ++k) {
             const Math::Vector3d up(ribbon.ups[k]);
             const Math::Vector3d surface = origin + Math::Vector3d(ribbon.positions[k]) + up * static_cast<double>(ribbon.depths[k]);
             if (ribbon.depths[k] <= 0.0f) {
+                // Au bord, les berges (RiverPoint::bound) au-dessus de l'eau des deux côtés, sauf dans un lac.
                 ++edges;
+                const Math::Vector3d d = Math::Normalize(surface);
+                const Planetology::LakePoint lake = carved->GetLakePoint(d);
+                spilled += !Planetology::HasLakeWater(lake) && carved->GetHeight(d, fine) < Math::Length(surface) - radius - 1.0 ? 1u : 0u;
                 continue;
             }
             ++wet;
             const Planetology::RiverPoint at = carved->GetRiver(Math::Normalize(surface));
             same += at.water != ErosionMap::NoLake && std::abs(at.water - (Math::Length(surface) - radius)) < 0.05 ? 1u : 0u;
         }
-        std::printf("  ruban : %zu sommets dans l'eau, %zu à la surface de GetRiver, %zu au bord\n", wet, same, edges);
-        CHECK(wet > 100 && edges > 50 && same * 10 >= wet * 9);
+        std::printf("  ruban : %zu sommets dans l'eau, %zu à la surface de GetRiver, %zu au bord dont %zu au-dessus du sol\n", wet, same,
+                    edges, spilled);
+        CHECK(wet > 100 && edges > 50 && same * 10 >= wet * 9 && spilled * 100 <= edges);
         const std::vector<std::uint32_t> tileIndices = Planetology::BuildTileIndices();
         Planetology::TileMesh tile;
         Planetology::BuildTile(*carved, Planetology::FindTile(a, map.GetLevel() + 2), tile);
@@ -499,7 +508,7 @@ bool RunErosionTests() {
             plain += (carved->GetReliefHeight(d, std::min(fine, carved->GetMapOctaves())) - relief) * river.smooth;
             plain = Planetology::LiftPlain(plain, river);
         }
-        const double ground = Planetology::ApplyLake(plain, carved->GetLakePoint(d));
+        const double ground = std::max(Planetology::ApplyLake(plain, carved->GetLakePoint(d)), Planetology::RiverBound(river, carved->GetLakePoint(d)));
         const double base = Planetology::ApplyLake(relief + map.GetCarve(d), carved->GetLakePoint(d));
         const double height = carved->GetHeight(d, fine);
         // Ce que la rivière change est borné : les tuiles grossières, sans rivière, restent à portée des jupes.

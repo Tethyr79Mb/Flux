@@ -79,10 +79,19 @@ namespace Flux::Planetology {
         double level = -3.0e38f; // niveau du cours d'eau le plus proche (m au-dessus du rayon), dans toute sa plaine
         // Plafond du sol (m au-dessus du rayon, RiverValleyGrade) : le plus bas de tous les cours d'eau proches.
         double ceiling = 1.0e7;
+        // Plancher du sol (m au-dessus du rayon, NoRiverBound loin de tout) : le plus haut de tous les cours d'eau
+        // proches, le haut de leurs berges (niveau plus RiverBankRise) puis RiverBankFall au-delà du talus. L'eau d'une
+        // rivière touche ainsi ses deux berges, même à côté d'une rivière plus basse (affluent, vallée voisine) ; le
+        // plafond ne descend jamais sous lui. Pas dans l'eau d'un lac (Terrain::GetShapedHeight).
+        double bound = -1.0e7;
     };
+    constexpr double NoRiverBound = -1.0e7;
 
     // Haut des berges au-dessus du niveau d'un cours d'eau (m) : LiftPlain y remonte la plaine.
     constexpr double RiverBankRise = 0.5;
+    // Pente du plancher (RiverPoint::bound) au-delà du talus (m par m, 45°) : la berge d'une rivière haute descend vers
+    // une rivière plus basse voisine.
+    constexpr double RiverBankFall = 1.0;
     // Pente des flancs de la vallée d'un cours d'eau (m par m, 35°) au-delà du haut du talus : le sol y reste sous ce
     // plafond. Sans lui, là où le niveau traverse une bosse de la carte, le lit était une tranchée de 30 m aux parois
     // verticales. Le plafond remonte très vite au bout de la plaine : pas de marche.
@@ -90,9 +99,11 @@ namespace Flux::Planetology {
     // Ce que le cours d'eau (plaine, flancs, lit) change au sol, au plus (m, vers le bas et vers le haut) : il ne le
     // change que sur les tuiles assez fines (Terrain::HasValleyDetail), une voisine plus grossière n'en sait rien et les
     // jupes des tuiles doivent couvrir l'écart. Assez pour entailler les bosses que la carte ne voit pas (jusqu'à 290 m
-    // sur Sol) : à 60 m, l'eau restait bloquée devant elles.
+    // sur Sol) : à 60 m, l'eau restait bloquée devant elles. Vers le haut, assez pour que les berges (RiverPoint::bound)
+    // passent au-dessus d'un creux que la carte ne voit pas (jusqu'à 60 m sur Sol) : à 30 m, l'eau débordait d'un côté.
+    // La jupe de la tuile la plus haute couvre l'écart.
     constexpr double RiverMaxCut = 400.0;
-    constexpr double RiverMaxLift = 30.0;
+    constexpr double RiverMaxLift = 100.0;
     inline double BoundRiver(double shaped, double base) {
         return std::clamp(shaped, base - RiverMaxCut, base + RiverMaxLift);
     }
@@ -140,6 +151,10 @@ namespace Flux::Planetology {
     }
     // Un lac a de l'eau en ce point (dans le lac ou sur sa rive, où le sol remonté la cache).
     inline bool HasLakeWater(const LakePoint& lake) { return lake.level > -1.0e38 && lake.weight >= 0.5; }
+    // Le plancher d'une rivière (RiverPoint::bound), sauf dans l'eau d'un lac : il y ferait une digue.
+    inline double RiverBound(const RiverPoint& river, const LakePoint& lake) {
+        return HasLakeWater(lake) ? NoRiverBound : river.bound;
+    }
     // Le plafond d'une vallée (RiverPoint::ceiling) jamais sous la rive d'un lac : la gorge d'une rivière plus basse
     // (celle qui sort du lac) entaillait sa rive sous sa surface, et l'eau du lac restait en l'air (un mur d'eau). Elle
     // en sort par une marche au bout du lac.
