@@ -342,7 +342,7 @@ namespace FluxEditor {
             changed = true;
         }
         ui.EndDisabled();
-        ui.SetItemTooltip(std::format("{} couches au plus", MaxMaterialLayers));
+        ui.SetItemTooltip(std::format("{} couches au plus ; la configuration minimum (GTX 1060) n'affiche que les 2 premières", MaxMaterialLayers));
         return changed;
     }
 
