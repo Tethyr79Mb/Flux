@@ -1307,15 +1307,9 @@ namespace Flux::Planetology {
                 }
             }
             // Près d'un cours d'eau plus bas (un affluent qui le rejoint), les flancs de sa vallée (ceiling) passent sous le
-            // niveau du plus proche : son lit et son eau descendent avec eux (rapides vers le confluent ; sa plaine y est
-            // déjà, sous le plafond). Sans cela, l'eau de l'affluent restait à son niveau au-dessus de la gorge : un mur
-            // d'eau.
-            const double shift = point.level - (point.ceiling - RiverBankRise);
-            if (shift > 0.0 && point.level > -1.0e38) {
-                point.floor -= shift;
-                if (point.water != NoLake) {
-                    point.water -= shift;
-                }
+            // niveau du plus proche : pas d'eau là, elle serait au-dessus du sol (un mur d'eau).
+            if (point.water != NoLake && point.water > point.ceiling - RiverBankRise) {
+                point.water = NoLake;
             }
         }
     }
