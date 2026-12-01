@@ -370,6 +370,7 @@ namespace Flux {
         bool lakes = true;          // eau dans les creux de la carte que l'eau remplit (couleur de l'eau de Planète)
         float lakeArea = 2.0f;      // km², surface d'un lac au moins
         float lakeDepth = 20.0f;    // m, profondeur d'un lac au moins (les creux moins profonds : la rivière les traverse)
+        float lakeShare = 3.0f;     // %, part des terres sous les lacs au plus (les plus grands gardés, les autres percés)
     };
 
     // Végétation d'une planète (sur l'entité de son PlanetComponent) : des arbres semés par le GPU autour de la caméra,

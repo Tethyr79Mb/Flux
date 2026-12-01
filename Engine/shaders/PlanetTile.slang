@@ -753,7 +753,7 @@ float WithPlain(float h, float fine, float3 delta, uint octaves, uint ci, uint c
 
 // La plaine remontée au niveau du cours d'eau, plus RiverBankRise, là où elle passe dessous (Planetology::LiftPlain).
 static const float RiverBankRise = 0.5; // Planetology::RiverBankRise
-static const float RiverMaxCut = 60.0;  // Planetology::RiverMaxCut
+static const float RiverMaxCut = 400.0; // Planetology::RiverMaxCut
 static const float RiverMaxLift = 30.0; // Planetology::RiverMaxLift
 float LiftPlain(float h, float level, float plain)
 {

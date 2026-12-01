@@ -2,6 +2,7 @@
 #include "Planetology/ReliefWetness.hpp"
 
 #include <algorithm>
+#include <memory>
 #include <cmath>
 #include <numbers>
 
@@ -285,13 +286,15 @@ namespace Flux::Planetology {
         const TreeBlocks blocks = GetTreeBlocks(terrain, set);
         WetnessGrid wetness;
         BuildWetnessGrid(terrain, plain, wetness);
-        // Rivières de la plaine, comme le GPU les reçoit (TileGpuInputs::river, RiverAtSite dans PlanetTile.slang).
-        std::array<std::uint32_t, TileGpuInputs::RiverWords> rivers{};
-        std::array<float, TileGpuInputs::Columns * TileGpuInputs::Columns> riverWater{};
-        const bool hasRivers = GetTileRivers(terrain, plain, rivers, nullptr, riverWater.data());
-        // Surface de l'eau aux sommets de la plaine (TileGpuInputs::lake, WaterAtSite) : pas d'arbre dessous.
-        std::array<float, TileSide * TileSide + 3> water{};
-        const bool hasWater = GetTileLakes(terrain, plain, water, hasRivers ? riverWater.data() : nullptr);
+        // La plaine telle que le GPU la reçoit (VegetationRenderer) : rivières (RiverAtSite dans PlanetTile.slang),
+        // surface de l'eau aux sommets (WaterAtSite : pas d'arbre dessous) et sol des arbres (GetTreeGround).
+        const auto inputs = std::make_unique<TileGpuInputs>();
+        PrepareTileGpu(terrain, plain, *inputs);
+        inputs->options[0] = octaves;
+        const auto& rivers = inputs->river;
+        const auto& water = inputs->lake;
+        const bool hasRivers = (inputs->wetness[3] & 2u) != 0;
+        const bool hasWater = (inputs->wetness[3] & 4u) != 0;
         const auto waterAt = [&](double u, double v) {
             const auto i = std::min(static_cast<std::uint32_t>(std::clamp(static_cast<float>(u), 0.0f, static_cast<float>(TileQuads))), TileQuads - 1);
             const auto j = std::min(static_cast<std::uint32_t>(std::clamp(static_cast<float>(v), 0.0f, static_cast<float>(TileQuads))), TileQuads - 1);
@@ -301,7 +304,7 @@ namespace Flux::Planetology {
         // Le sol à la place (u, v) de la grille de la plaine (repère de la planète).
         const auto ground = [&](double u, double v) {
             const Math::Vector3d direction = DirectionInTile(plain, u, v);
-            return direction * (planetRadius + terrain.GetHeight(direction, octaves));
+            return direction * (planetRadius + GetTreeGround(terrain, *inputs, direction, u, v));
         };
         // Une place : sa forêt d'abord (avant le relief, cher), puis le sol et le biome qui y pousse (comme SowSite et
         // SiteBiome, shaders/PlanetTile.slang).
@@ -346,7 +349,7 @@ namespace Flux::Planetology {
         // Biome qui pousse sur la place (MaxBiomes : aucun, ou plage, neige).
         const auto grow = [&](Site& site) {
             Terrain::Zones zones;
-            const double height = terrain.GetHeight(site.direction, octaves, &zones);
+            const double height = GetTreeGround(terrain, *inputs, site.direction, site.u, site.v, &zones);
             if (height < settings.shape[3] + 2.0 || height > settings.shape[2] - 0.1 * relief || (hasWater && height < waterAt(site.u, site.v))) {
                 return VegetationSet::MaxBiomes;
             }
