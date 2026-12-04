@@ -53,7 +53,7 @@ bool RunVegetationTests() {
     const VegetationComponent vegetation;
     const Planetology::VegetationSet& set = library.Get(assets, vegetation);
     CHECK(set.biomes.size() == 6);
-    CHECK(set.species.size() == 9); // épicéa, sapin, pin, fougère (deux variantes chacun), feuillu
+    CHECK(set.species.size() == 14); // épicéa, sapin, pin, fougère (deux variantes chacun), feuillu (six)
     for (const Planetology::VegetationSet::Species& tree : set.species) {
         for (const std::string& model : {tree.models.model, tree.models.lodModel, tree.models.farModel}) {
             CHECK(std::filesystem::exists(assets / Platform::PathFromUtf8(model)));
