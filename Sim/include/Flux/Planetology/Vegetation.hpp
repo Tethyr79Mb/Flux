@@ -17,6 +17,7 @@ namespace Flux::Planetology {
         struct Variant
         {
             std::string model, lodModel, farModel; // relatifs au dossier des assets
+            float weight = 1.0f; // part relative dans l'espèce (poids 2 : deux fois plus d'arbres que poids 1)
         };
         std::vector<Variant> variants;
         float minScale = 0.7f, maxScale = 1.3f; // x le modèle

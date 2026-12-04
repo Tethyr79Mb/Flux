@@ -215,6 +215,7 @@ namespace Flux::Planetology {
                 m_sowVegetation.species[s] = {species.minScale, species.maxScale,
                                               std::cos(species.maxSlope * (std::numbers::pi_v<float> / 180.0f)),
                                               species.plant ? 1.0f : 0.0f};
+                m_sowVegetation.variantShares[s / 4][s % 4] = species.variantShare;
             }
             const TreeBlocks blocks = GetTreeBlocks(terrain, biomes);
             m_sowVegetation.counts = {static_cast<std::uint32_t>(count), blocks.used, std::bit_cast<std::uint32_t>(blocks.biomeGrove), 0};

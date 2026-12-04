@@ -458,7 +458,12 @@ namespace FluxEditor {
         bool changed = false;
         TreeSpecies& species = m_species;
         if (ui.CollapsingHeader("Variantes")) {
-            ui.TextDisabled("Chaque arbre prend une variante au hasard. Une planète en montre 8 au plus, tous biomes réunis.");
+            ui.TextDisabled("Chaque arbre prend une variante au hasard, selon son poids. Une planète en montre 16 au plus, tous "
+                            "biomes réunis.");
+            float totalWeight = 0.0f;
+            for (const TreeSpecies::Variant& variant : species.variants) {
+                totalWeight += variant.weight;
+            }
             std::optional<std::size_t> removed;
             for (std::size_t v = 0; v < species.variants.size(); ++v) {
                 TreeSpecies::Variant& variant = species.variants[v];
@@ -467,6 +472,10 @@ namespace FluxEditor {
                 changed |= DrawAsset(engine, ui, "Près", AssetType::Model, variant.model);
                 changed |= DrawAsset(engine, ui, "Simplifié", AssetType::Model, variant.lodModel);
                 changed |= DrawAsset(engine, ui, "Loin", AssetType::Model, variant.farModel);
+                changed |= ui.DragFloat("Poids", variant.weight, 0.05f, 0.0, 100.0, 2);
+                ui.SetItemTooltip(std::format("Part des arbres de l'espèce : {:.0f} %. Poids 2 : deux fois plus que poids 1.",
+                                              totalWeight > 0.0f ? 100.0f * variant.weight / totalWeight
+                                                                 : 100.0f / static_cast<float>(species.variants.size())));
                 ui.BeginDisabled(species.variants.size() == 1);
                 if (ui.Button("Retirer la variante")) {
                     removed = v;

@@ -88,11 +88,14 @@ namespace Flux::Planetology {
         for (const Json& entry : *variants) {
             TreeSpecies::Variant variant;
             if (!entry.is_object() || !ReadString(entry, "model", variant.model, error) || !ReadString(entry, "lodModel", variant.lodModel, error)
-                || !ReadString(entry, "farModel", variant.farModel, error)) {
+                || !ReadString(entry, "farModel", variant.farModel, error) || !ReadNumber(entry, "weight", variant.weight, error)) {
                 return std::unexpected(error.empty() ? "variante : un objet { \"model\": ... } attendu" : error);
             }
             if (variant.model.empty()) {
                 return std::unexpected("variante sans « model »");
+            }
+            if (!(variant.weight >= 0.0f)) {
+                return std::unexpected("« weight » d'une variante doit être positif ou nul");
             }
             // Sans simplifié ni lointain : le précédent sert.
             if (variant.lodModel.empty()) {
@@ -219,8 +222,10 @@ namespace Flux::Planetology {
         std::string text = "{\n  \"variants\": [\n";
         for (std::size_t v = 0; v < species.variants.size(); ++v) {
             const TreeSpecies::Variant& variant = species.variants[v];
-            text += std::format("    {{\n      \"model\": {},\n      \"lodModel\": {},\n      \"farModel\": {}\n    }}{}\n",
-                                String(variant.model), String(variant.lodModel), String(variant.farModel),
+            // Poids écrit seulement s'il change quelque chose : les fichiers sans poids restent tels quels.
+            const std::string weight = variant.weight != 1.0f ? std::format(",\n      \"weight\": {}", Number(variant.weight)) : "";
+            text += std::format("    {{\n      \"model\": {},\n      \"lodModel\": {},\n      \"farModel\": {}{}\n    }}{}\n",
+                                String(variant.model), String(variant.lodModel), String(variant.farModel), weight,
                                 v + 1 < species.variants.size() ? "," : "");
         }
         const Math::LinearColor& color = species.canopyColor;

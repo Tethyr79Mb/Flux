@@ -206,6 +206,7 @@ namespace Flux::Planetology {
             std::array<std::array<std::uint32_t, 4>, VegetationSet::MaxBiomes / 4> blocks;
             std::array<std::array<std::uint32_t, 4>, VegetationSet::MaxBiomes> understorySpecies;
             std::array<std::array<float, 4>, VegetationSet::MaxBiomes> understoryShares;
+            std::array<std::array<float, 4>, MaxSpecies / 4> variantShares;
         };
         // Doit correspondre à CullCell dans shaders/Vegetation.slang.
         struct CullCell

@@ -1228,6 +1228,7 @@ struct SowVegetation
     uint4 blocks[MaxBiomes / 4];   // côté des blocs de chaque espèce de chaque biome, 4 bits chacune (TreeBlocks)
     uint4 understorySpecies[MaxBiomes]; // comme biomeSpecies, pour le sous-bois
     float4 understoryShares[MaxBiomes];
+    float4 variantShares[MaxSpecies / 4]; // part cumulée de chaque variante dans son espèce (Variant::weight)
 };
 
 [[vk::binding(2, 0)]] StructuredBuffer<TreeJob> treeJobs;
@@ -1455,7 +1456,12 @@ bool Plant(SowSite site, uint firstVariant, uint variants, float scaleFactor, in
     first = float4(0.0);
     second = float4(0.0);
     const uint octaves = tile.options.x;
-    const uint species = min(firstVariant + min(uint(TreeRandom(state) * float(variants)), variants - 1), MaxSpecies - 1);
+    // Comme plant (TreeSowing.cpp) : la première variante dont la part cumulée dépasse le tirage.
+    const float pick = TreeRandom(state);
+    uint species = min(firstVariant, MaxSpecies - 1);
+    for (uint v = 1; v < variants && species + 1 < MaxSpecies && pick >= sowVegetation[0].variantShares[species / 4][species % 4]; ++v) {
+        ++species;
+    }
     const float4 traits = sowVegetation[0].species[species];
     // Pente : le sol un quart de maille plus loin le long des deux axes de la face.
     const float e = 0.25;
