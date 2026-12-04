@@ -68,7 +68,7 @@ travail, voir `CLAUDE.md` ; pour ce qui reste à faire, `Engine/ROADMAP.md` et `
   contre un autre moteur.
 - **Ars Solaris.exe** (cible CMake `Game`) n'a qu'un `main` d'une ligne : `Flux::GameStartup` (`Core/GameStartup.hpp`) lit le projet et les
   réglages du joueur (`GameSettings`, `Reglages.json` à côté de l'exe : fenêtre, plein écran, V-Sync, volume, panneau Moteur), crée
-  le moteur avec, charge GameModule.dll, ouvre la scène de démarrage et lance `Engine::Run` ; à la fermeture, il relit
+  le moteur avec, charge GameModule.dll (ou appelle le jeu lié dans l'exe, build monolithique), ouvre la scène de démarrage et lance `Engine::Run` ; à la fermeture, il relit
   ces réglages sur le moteur et réécrit le fichier (créé dès le premier lancement ; fermer la console arrête aussi la
   boucle proprement, `Platform::CatchConsoleClose`). Comme dans Unreal, le moteur possède la boucle et
   appelle le jeu (même boucle que le mode Jouer de l'éditeur, condition du rechargement à chaud).
@@ -745,6 +745,10 @@ du sol, de l'océan, des nuages et des arbres (`MeshRenderer` et `shaders/Mesh.s
 - CMake + Ninja, préréglages MSVC (`CMakePresets.json`) : Debug, Release, et « Release + débogage » (RelWithDebInfo)
   pour tester vite en gardant les points d'arrêt. Dépendances par FetchContent dans `out/deps/<préréglage>`. Jolt est
   compilé optimisé même en Debug.
+- Build monolithique (`FLUX_MONOLITHIC`, préréglage « Release monolithique (sortie) ») : la version livrée. FluxSim,
+  FluxNet, FluxEngine et les dépendances deviennent statiques, avec LTO ; Ars Solaris.exe lie GameClient et appelle
+  `Game::Register` sans DLL (`GameModule::Link`), ArsSolarisServer est lui aussi un seul exe. Pas d'éditeur dans ce
+  mode. Seule la DLL de FSR (AMD) reste à part. CI : `.github/workflows/monolithique.yml`.
 - `cmake/FluxSources.cmake` trouve les sources tout seul ; `FluxPrecompiled.cmake` les en-têtes précompilés ;
   `FluxResources.cmake` les shaders ; `FluxVersion.cmake` la version affichée (numéro de `project()` + commit Git).
 - Sous Linux, seule FluxSim est compilée (`FLUX_BUILD_ENGINE` à OFF) ; dossiers `Platform/Win32` et `Platform/Linux`

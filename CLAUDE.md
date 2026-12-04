@@ -43,7 +43,8 @@ Vue technique d'ensemble : `ARCHITECTURE.md` ; planètes et relief : `PLANETOLOG
   dépendance CMake manquante.
 - La CI GitHub compile Debug + Release sur chaque PR : avec MSVC tout le projet, FluxSimTests et FluxTests
   (`.github/workflows/msvc.yml`) ; avec GCC 14 sous Linux FluxSim, FluxSimTests et le
-  serveur (`linux.yml`).
+  serveur (`linux.yml`). Le build monolithique (`FLUX_MONOLITHIC`, préréglage `msvc-monolithic`, sans éditeur) est
+  compilé par `monolithique.yml` sur les PR qui touchent au build et sur master.
 - Juger les performances en Release seulement, jamais en Debug.
 
 ## Choix d'architecture (décidés, ne pas remettre en cause sans le demander)

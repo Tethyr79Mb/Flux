@@ -18,6 +18,12 @@ namespace Flux {
     using RegisterGameFn   = void (*)(Engine&);
     using UnregisterGameFn = void (*)(Engine&);
 
+    // Le jeu lié dans l'exe (build monolithique, FLUX_MONOLITHIC) : ses fonctions, appelées directement.
+    struct GameEntryPoints {
+        RegisterGameFn registerGame = nullptr;
+        UnregisterGameFn unregisterGame = nullptr;
+    };
+
     class FLUX_API GameModule {
         public:
         enum class LoadMode {
@@ -26,6 +32,9 @@ namespace Flux {
         };
 
         static std::expected<GameModule, std::string> Load(const std::filesystem::path& path, LoadMode mode);
+        // Sans DLL ni vérification de version (moteur et jeu compilés ensemble) ; même enregistrement et
+        // désenregistrement qu'un module chargé.
+        static GameModule Link(GameEntryPoints entryPoints);
 
         GameModule() = default;
         ~GameModule();
@@ -37,7 +46,8 @@ namespace Flux {
 
         void Register(Engine& engine);
         // Appelé aussi par le destructeur : plus aucun objet du jeu ne doit survivre ensuite.
-        // Vide la scène et retire les composants enregistrés par le jeu : leur code est dans la DLL.
+        // Vide la scène et retire les composants enregistrés par le jeu : leur code est dans la DLL (ou, lié dans l'exe,
+        // ils ne doivent pas survivre au jeu pour autant).
         void Unregister();
 
         private:
