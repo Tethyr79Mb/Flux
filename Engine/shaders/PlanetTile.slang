@@ -25,7 +25,7 @@ static const uint VertexCount = TileSide * TileSide + 4 * TileSide; // TileVerte
 static const uint MeshletQuads = 8;                                 // TileMeshletQuads
 static const uint MeshletSide = TileQuads / MeshletQuads;
 static const uint MeshletCount = MeshletSide * MeshletSide;
-static const uint RiverWords = (Columns * Columns + 1) / 2 + 3; // TileGpuInputs::RiverWords
+static const uint RiverWords = Columns * Columns + 3; // TileGpuInputs::RiverWords
 
 // Doit correspondre à Planetology::TileGpuInputs.
 struct TileInputs
@@ -49,12 +49,21 @@ struct TileInputs
     // Creusement de la carte d'érosion (m) aux points des colonnes (ci, cj) de la grille, calculé par le CPU comme
     // Terrain::GetHeight ; trois de plus pour l'alignement.
     float carve[Columns * Columns + 3];
-    // Lits des rivières aux mêmes points, deux par entier (le premier dans les 16 bits bas) : berges sur 8 bits, lit sur
-    // 7, bit 15 là où le lit creuse (carve le compte déjà). Planetology::GetTileRivers.
+    // Lits des rivières aux mêmes points : berges sur les bits 0 à 7, lit sur 8 à 15, part du fond sur 16 à 23 ; et ce
+    // fond (m au-dessus du rayon). Planetology::GetTileRivers.
     uint river[RiverWords];
+    float riverFloor[RiverWords];
+    float riverLevel[RiverWords];
+    float riverCeiling[RiverWords];
+    float riverBound[RiverWords]; // plancher des berges (Planetology::RiverPoint::bound)
     // Surface des lacs (m au-dessus du rayon) aux sommets de la tuile, si wetness.w a son bit 2 ; NoLake là où il n'y
     // en a pas. Planetology::GetTileLakes.
     float lake[TileSide * TileSide + 3];
+    // Forme du sol autour des lacs aux points des colonnes (Terrain::GetLakePoint), si wetness.w a son bit 3 :
+    // surface, sol de la carte, part du lac. Planetology::PrepareTileGpu.
+    float lakeLevel[Columns * Columns + 3];
+    float lakeGround[Columns * Columns + 3];
+    float lakeWeight[Columns * Columns + 3];
 };
 
 struct Constants
@@ -658,19 +667,175 @@ float Carve(uint ci, uint cj)
     return (tile.wetness.w & 1u) != 0 ? tile.carve[cj * Columns + ci] : 0.0;
 }
 
-// Rivière au point des colonnes (ci, cj) : x : part du lit ; y : des berges ; z : 1 là où le lit creuse.
+// Rivière au point des colonnes (ci, cj) : x : part du lit ; y : des berges ; z : du fond (ApplyRiver).
 float3 RiverAt(uint ci, uint cj)
 {
     if ((tile.wetness.w & 2u) == 0) {
         return float3(0.0);
     }
-    const uint p = cj * Columns + ci;
-    const uint bits = (tile.river[p / 2] >> ((p & 1u) * 16u)) & 0xFFFFu;
-    return float3(float((bits >> 8) & 127u) * (1.0 / 127.0), float(bits & 255u) * (1.0 / 255.0), float(bits >> 15));
+    const uint bits = tile.river[cj * Columns + ci];
+    return float3(float((bits >> 8) & 255u), float(bits & 255u), float((bits >> 16) & 255u)) * (1.0 / 255.0);
 }
 
-// La même entre les points (u, v comme CarveAt) : lit et berges en bilinéaire ; z : 1 si le lit creuse l'un des
-// quatre points autour (pas d'arbre : le creusement entre les points n'est pas interpolé pour eux).
+// ApplyLake (ErosionMap.hpp) : sous l'eau, le fond lisse de la carte ; sur la rive, les creux remontés juste au-dessus
+// de l'eau.
+static const float LakeShoreRise = 0.5; // Planetology::LakeShoreRise
+float LakeStep(float x)
+{
+    x = saturate(x);
+    return x * x * (3.0 - 2.0 * x);
+}
+
+float ApplyLake(float h, float level, float ground, float weight)
+{
+    if (weight <= 0.0) {
+        return h;
+    }
+    const float depth = level - ground;
+    const float share = LakeStep(weight * 2.0);
+    if (depth <= 0.0) {
+        return h + max(min(ground, level + LakeShoreRise) - h, 0.0) * share;
+    }
+    const float change = ground - h;
+    return h + (min(change, 0.0) * LakeStep(depth) + max(change, 0.0) * (1.0 - LakeStep(depth * 0.5))) * share;
+}
+
+// Le sol h au point des colonnes (ci, cj), près d'un lac.
+float WithLake(float h, uint ci, uint cj)
+{
+    if ((tile.wetness.w & 8u) == 0) {
+        return h;
+    }
+    const uint p = cj * Columns + ci;
+    return ApplyLake(h, tile.lakeLevel[p], tile.lakeGround[p], tile.lakeWeight[p]);
+}
+
+// Le même entre les points (u, v comme CarveAt) : surface la plus haute des quatre (constante par maille de la carte),
+// sol et part du lac en bilinéaire.
+float WithLakeAt(float h, float u, float v)
+{
+    if ((tile.wetness.w & 8u) == 0) {
+        return h;
+    }
+    const float x = clamp(u + 2.0, 0.0, float(Columns - 1));
+    const float y = clamp(v + 2.0, 0.0, float(Columns - 1));
+    const uint ci = min(uint(x), Columns - 2);
+    const uint cj = min(uint(y), Columns - 2);
+    const float fu = x - float(ci);
+    const float fv = y - float(cj);
+    const uint p = cj * Columns + ci;
+    const float level = max(max(tile.lakeLevel[p], tile.lakeLevel[p + 1]), max(tile.lakeLevel[p + Columns], tile.lakeLevel[p + Columns + 1]));
+    const float ground = lerp(lerp(tile.lakeGround[p], tile.lakeGround[p + 1], fu), lerp(tile.lakeGround[p + Columns], tile.lakeGround[p + Columns + 1], fu), fv);
+    const float weight = lerp(lerp(tile.lakeWeight[p], tile.lakeWeight[p + 1], fu), lerp(tile.lakeWeight[p + Columns], tile.lakeWeight[p + Columns + 1], fu), fv);
+    return ApplyLake(h, level, ground, weight);
+}
+
+// Octaves du relief de la carte d'érosion (Terrain::GetMapOctaves) : celles de la plaine des cours d'eau.
+uint MapOctaves(uint octaves)
+{
+    return min(octaves, (tile.wetness.w >> 8) & 255u);
+}
+
+// Plaine d'un cours d'eau (RiverPoint::smooth) au point des colonnes (ci, cj) : le relief fine (h le contient, avec le
+// creusement) y perd ses octaves plus fines que la carte, comme Terrain::GetShapedHeight.
+float WithPlain(float h, float fine, float3 delta, uint octaves, uint ci, uint cj)
+{
+    if ((tile.wetness.w & 2u) == 0) {
+        return h;
+    }
+    const uint p = cj * Columns + ci;
+    const float plain = float(tile.river[p] >> 24) * (1.0 / 255.0);
+    if (plain <= 0.0) {
+        return h;
+    }
+    h += (Height(delta, MapOctaves(octaves)) - fine) * plain;
+    return LiftPlain(h, tile.riverLevel[p], plain);
+}
+
+// La plaine remontée au niveau du cours d'eau, plus RiverBankRise, là où elle passe dessous (Planetology::LiftPlain).
+static const float RiverBankRise = 0.5; // Planetology::RiverBankRise
+static const float RiverMaxCut = 400.0; // Planetology::RiverMaxCut
+static const float RiverMaxLift = 100.0; // Planetology::RiverMaxLift
+float LiftPlain(float h, float level, float plain)
+{
+    return h + max(level + RiverBankRise - h, 0.0) * plain;
+}
+
+// Le même entre les points (u, v comme CarveAt), la plaine en bilinéaire (son niveau pondéré par elle) : le sol des
+// arbres.
+float TreeGround(float3 delta, uint octaves, float u, float v, out float2 zones)
+{
+    const float fine = Height(delta, octaves, zones);
+    float h = fine + CarveAt(u, v);
+    float top = 1.0e7; // plafond des flancs de la vallée, après le lac comme ApplyRiver
+    float bound = -1.0e7; // plancher des berges (Planetology::NoRiverBound)
+    if ((tile.wetness.w & 2u) != 0) {
+        const float x = clamp(u + 2.0, 0.0, float(Columns - 1));
+        const float y = clamp(v + 2.0, 0.0, float(Columns - 1));
+        const uint ci = min(uint(x), Columns - 2);
+        const uint cj = min(uint(y), Columns - 2);
+        const uint p = cj * Columns + ci;
+        const float a = float(tile.river[p] >> 24);
+        const float b = float(tile.river[p + 1] >> 24);
+        const float c = float(tile.river[p + Columns] >> 24);
+        const float d = float(tile.river[p + Columns + 1] >> 24);
+        const float fu = x - float(ci);
+        const float fv = y - float(cj);
+        const float4 w = float4((1.0 - fu) * (1.0 - fv) * a, fu * (1.0 - fv) * b, (1.0 - fu) * fv * c, fu * fv * d);
+        const float sum = w.x + w.y + w.z + w.w;
+        if (sum > 0.0) {
+            // Le niveau n'est donné que là où la plaine l'est : pondéré par elle.
+            const float level = dot(w, float4(tile.riverLevel[p], tile.riverLevel[p + 1], tile.riverLevel[p + Columns],
+                                              tile.riverLevel[p + Columns + 1])) / sum;
+            h += (Height(delta, MapOctaves(octaves)) - fine) * (sum * (1.0 / 255.0));
+            h = LiftPlain(h, level, sum * (1.0 / 255.0));
+        }
+        // Flancs de la vallée (RiverValleyGrade, RiverMaxCut au plus) : plafond en bilinéaire, comme le sol des
+        // sommets autour.
+        top = lerp(lerp(tile.riverCeiling[p], tile.riverCeiling[p + 1], fu),
+                   lerp(tile.riverCeiling[p + Columns], tile.riverCeiling[p + Columns + 1], fu), fv);
+        bound = lerp(lerp(tile.riverBound[p], tile.riverBound[p + 1], fu),
+                     lerp(tile.riverBound[p + Columns], tile.riverBound[p + Columns + 1], fu), fv);
+    }
+    const float base = WithLakeAt(fine + CarveAt(u, v), u, v);
+    return clamp(min(max(WithLakeAt(h, u, v), bound), top), base - RiverMaxCut, base + RiverMaxLift);
+}
+
+float TreeGround(float3 delta, uint octaves, float u, float v)
+{
+    float2 zones;
+    return TreeGround(delta, octaves, u, v, zones);
+}
+
+// Le sol h au point des colonnes (ci, cj), avec le lit d'une rivière : il ne fait que creuser vers son fond, comme
+// ApplyRiver (ErosionMap.hpp).
+float WithRiver(float h, uint ci, uint cj)
+{
+    if ((tile.wetness.w & 2u) == 0) {
+        return h;
+    }
+    const float flat = float((tile.river[cj * Columns + ci] >> 16) & 255u) * (1.0 / 255.0);
+    const uint p = cj * Columns + ci;
+    const float cut = min(h, tile.riverCeiling[p]);
+    return cut + min(tile.riverFloor[p] - cut, 0.0) * flat;
+}
+
+// Le sol au point des colonnes (ci, cj) : creusé par la carte, puis plaine, lac et lit (Terrain::GetShapedHeight),
+// ce que le cours d'eau change borné par BoundRiver.
+float ShapedAt(float fine, float carve, float3 delta, uint octaves, uint ci, uint cj)
+{
+    const float base = WithLake(fine + carve, ci, cj);
+    if ((tile.wetness.w & 2u) == 0) {
+        return base;
+    }
+    // Plancher des berges après le lac (déjà sans effet dans son eau), avant le lit : Terrain::GetShapedHeight.
+    const float banked = max(WithLake(WithPlain(fine + carve, fine, delta, octaves, ci, cj), ci, cj), tile.riverBound[cj * Columns + ci]);
+    const float shaped = WithRiver(banked, ci, cj);
+    return clamp(shaped, base - RiverMaxCut, base + RiverMaxLift);
+}
+
+// La même entre les points (u, v comme CarveAt) : lit et berges en bilinéaire ; z : 1 si le fond du lit touche l'un
+// des quatre points autour (pas d'arbre : le lit entre les points n'est pas interpolé pour eux).
 float3 RiverAtSite(float u, float v)
 {
     if ((tile.wetness.w & 2u) == 0) {
@@ -687,7 +852,7 @@ float3 RiverAtSite(float u, float v)
     const float3 c = RiverAt(ci, cj + 1);
     const float3 d = RiverAt(ci + 1, cj + 1);
     const float2 mixed = lerp(lerp(a.xy, b.xy, fu), lerp(c.xy, d.xy, fu), fv);
-    return float3(mixed, max(max(a.z, b.z), max(c.z, d.z)));
+    return float3(mixed, max(max(a.z, b.z), max(c.z, d.z)) > 0.0 ? 1.0 : 0.0);
 }
 
 // Le même entre les points (u, v : position dans la grille, comme TreeDelta) : bilinéaire entre les sommets, à moins
@@ -859,12 +1024,27 @@ void Write(uint index, float3 position, float3 normal, float3 morphOffset, float
 
 static const float NoLake = -3.0e38;      // ErosionMap::NoLake
 static const float NoLakeDepth = -1.0e4;  // Planetology::NoLakeDepth
+static const float ShoreDepth = -1.0;     // Planetology::ShoreDepth
 
 // Surface d'un lac au-dessus du sommet (i, j) de la tuile (m), comme BuildTile : NoLakeDepth loin des lacs.
 float LakeAt(uint i, uint j)
 {
+    if ((tile.wetness.w & 4u) == 0) {
+        return NoLakeDepth;
+    }
     const float level = tile.lake[j * TileSide + i];
-    return (tile.wetness.w & 4u) != 0 && level != NoLake ? level - wideHeights[(j + 1) * Wide + (i + 1)] : NoLakeDepth;
+    if (level != NoLake) {
+        return level - wideHeights[(j + 1) * Wide + (i + 1)];
+    }
+    // Voisin d'un sommet mouillé : l'eau juste sous son sol, pour que le bord de l'eau rejoigne la rive au lieu de
+    // plonger vers la mer (des parois d'eau à pic). Comme BuildTile.
+    for (uint n = 0; n < 9; ++n) {
+        const int2 at = int2(i, j) + int2(int(n % 3) - 1, int(n / 3) - 1);
+        if (all(at >= 0) && all(at < int(TileSide)) && tile.lake[at.y * TileSide + at.x] != NoLake) {
+            return ShoreDepth;
+        }
+    }
+    return NoLakeDepth;
 }
 
 // Jupe sous un sommet d'un lac : la même surface que le bord.
@@ -938,13 +1118,17 @@ void computeMain(uint thread : SV_GroupIndex)
             const uint i = p % Wide;
             const uint j = p / Wide;
             float2 zones;
-            wideHeights[p] = Height(Delta(i + 1, j + 1), tile.options.x, zones) + Carve(i + 1, j + 1);
+            const float3 delta = Delta(i + 1, j + 1);
+            const float fine = Height(delta, tile.options.x, zones);
+            wideHeights[p] = ShapedAt(fine, Carve(i + 1, j + 1), delta, tile.options.x, i + 1, j + 1);
             wideZones[p] = packHalf2x16(zones);
         } else {
             const uint c = p - Wide * Wide;
             const uint ci = c % Coarse;
             const uint cj = c / Coarse;
-            coarseHeights[c] = Height(Delta(2 * ci, 2 * cj), tile.options.y) + Carve(2 * ci, 2 * cj);
+            const float3 delta = Delta(2 * ci, 2 * cj);
+            const float fine = Height(delta, tile.options.y);
+            coarseHeights[c] = ShapedAt(fine, Carve(2 * ci, 2 * cj), delta, tile.options.y, 2 * ci, 2 * cj);
         }
     }
     GroupMemoryBarrierWithGroupSync();
@@ -1189,6 +1373,19 @@ void TreeInBlock(TreeJob job, uint x, uint y, uint side, inout uint state, out f
     v = clamp((j + float(side) * (0.5 + (TreeRandom(state) - 0.5) * 0.6)) * step, 0.0, float(TileQuads));
 }
 
+// La plus haute surface de l'eau d'un lac (tile.lake) aux quatre sommets autour de la place (u, v), NoLake sans
+// eau : pas d'arbre sous l'eau (le bord d'un lac n'est pas interpolé pour eux).
+float WaterAtSite(float u, float v)
+{
+    if ((tile.wetness.w & 4u) == 0) {
+        return NoLake;
+    }
+    const uint i = min(uint(clamp(u, 0.0, float(TileQuads))), TileQuads - 1);
+    const uint j = min(uint(clamp(v, 0.0, float(TileQuads))), TileQuads - 1);
+    return max(max(tile.lake[j * TileSide + i], tile.lake[j * TileSide + i + 1]),
+               max(tile.lake[(j + 1) * TileSide + i], tile.lake[(j + 1) * TileSide + i + 1]));
+}
+
 // Une place : sa forêt d'abord (avant le relief, cher), puis le sol et le biome qui y pousse (SiteBiome). Comme Site
 // dans SowPlain (Planetology/TreeSowing.cpp).
 struct SowSite
@@ -1231,9 +1428,9 @@ uint SiteBiome(TreeJob job, inout SowSite site)
     const float relief = max(job.shape.y, 1.0);
     const uint biomeCount = min(sowVegetation[0].counts.x, MaxBiomes);
     float2 zones;
-    const float height = Height(site.delta, tile.options.x, zones) + CarveAt(site.u, site.v);
-    // Ni plage (ni fond de la mer), ni neige (en dessous, la limite des arbres).
-    if (height < job.shape.w + 2.0 || height > job.shape.z - 0.1 * relief) {
+    const float height = TreeGround(site.delta, tile.options.x, site.u, site.v, zones);
+    // Ni plage (ni fond de la mer), ni neige (en dessous, la limite des arbres), ni sous l'eau d'un lac.
+    if (height < job.shape.w + 2.0 || height > job.shape.z - 0.1 * relief || height < WaterAtSite(site.u, site.v)) {
         return MaxBiomes;
     }
     site.position = Local(site.delta, height);
@@ -1262,9 +1459,9 @@ bool Plant(SowSite site, uint firstVariant, uint variants, float scaleFactor, in
     const float4 traits = sowVegetation[0].species[species];
     // Pente : le sol un quart de maille plus loin le long des deux axes de la face.
     const float e = 0.25;
-    const float3 du = Local(TreeDelta(site.u + e, site.v), Height(TreeDelta(site.u + e, site.v), octaves) + CarveAt(site.u + e, site.v))
+    const float3 du = Local(TreeDelta(site.u + e, site.v), TreeGround(TreeDelta(site.u + e, site.v), octaves, site.u + e, site.v))
                     - site.position;
-    const float3 dv = Local(TreeDelta(site.u, site.v + e), Height(TreeDelta(site.u, site.v + e), octaves) + CarveAt(site.u, site.v + e))
+    const float3 dv = Local(TreeDelta(site.u, site.v + e), TreeGround(TreeDelta(site.u, site.v + e), octaves, site.u, site.v + e))
                     - site.position;
     const float3 up = normalize(site.local);
     const float3 normal = normalize(cross(du, dv));

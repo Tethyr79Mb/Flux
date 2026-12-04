@@ -8,6 +8,7 @@
 #include "Renderer/EnvironmentRenderer.hpp"
 #include "Renderer/ExposureRenderer.hpp"
 #include "Renderer/AmbientOcclusionRenderer.hpp"
+#include "Renderer/ContactShadowRenderer.hpp"
 #include "Renderer/LightingRenderer.hpp"
 #include "Renderer/DecalRenderer.hpp"
 #include "Renderer/LitterRenderer.hpp"
@@ -124,6 +125,7 @@ namespace Flux {
         std::unique_ptr<DecalRenderer> decals;         // décalcomanies, sur le G-buffer
         std::unique_ptr<RayShadowRenderer> rayShadows; // nul sans ray tracing
         std::unique_ptr<AmbientOcclusionRenderer> ambientOcclusion; // GTAO, entre le G-buffer et l'éclairage
+        std::unique_ptr<ContactShadowRenderer> contactShadows;      // de même, sans ombres en rayons
         // FSR : créé pour la taille de la vue quand un mode FSR est choisi, libéré en Natif (sa mémoire vidéo).
         std::unique_ptr<RHI::Upscaler> upscaler;
         RHI::Extent upscalerExtent;
@@ -186,6 +188,7 @@ namespace Flux {
             bool fsr = false;           // FSR agrandit cette image (sinon anticrénelage, ou rien)
             RHI::UpscaleInputs upscale; // ses paramètres, textures remplies par sa passe
             AmbientOcclusionRenderer::Settings occlusion; // réglages du ciel de la scène
+            ContactShadowRenderer::Settings contact;
         };
         FrameState frame;
         // Textures de travail du graphe.
@@ -210,6 +213,7 @@ namespace Flux {
             // Occlusion ambiante, brute puis lissée (AmbientOcclusionRenderer::WorkFormat).
             RenderGraph::ResourceId occlusionRaw = 0;
             RenderGraph::ResourceId occlusion = 0;
+            RenderGraph::ResourceId contactShadows = 0; // ContactShadowRenderer::MaskFormat
             // Ray tracing seulement (sinon 0) : lumière du soleil à part, puis rayons et lissages (RayShadowRenderer).
             RenderGraph::ResourceId sceneSun = 0;
             RenderGraph::ResourceId rays = 0;
@@ -251,7 +255,8 @@ namespace Flux {
                             .surface = graph.GetTexture(targets.gbufferSurface),
                             .color = graph.GetTexture(targets.sceneColor),
                             .sun = rayShadows ? graph.GetTexture(targets.sceneSun) : nullptr,
-                            .ambientOcclusion = graph.GetTexture(targets.occlusion)});
+                            .ambientOcclusion = graph.GetTexture(targets.occlusion),
+                            .contactShadows = graph.GetTexture(targets.contactShadows)});
             litter->Bind({.depth = graph.GetTexture(targets.sceneDepth), .normals = graph.GetTexture(targets.gbufferNormals),
                           .surface = graph.GetTexture(targets.gbufferSurface)});
             decals->Bind({.depth = graph.GetTexture(targets.sceneDepth), .base = graph.GetTexture(targets.gbufferBase),
@@ -260,6 +265,9 @@ namespace Flux {
             ambientOcclusion->Bind({.depth = graph.GetTexture(targets.sceneDepth), .base = graph.GetTexture(targets.gbufferBase),
                                     .normals = graph.GetTexture(targets.gbufferNormals),
                                     .raw = graph.GetTexture(targets.occlusionRaw), .filtered = graph.GetTexture(targets.occlusion)});
+            contactShadows->Bind({.depth = graph.GetTexture(targets.sceneDepth), .base = graph.GetTexture(targets.gbufferBase),
+                                  .normals = graph.GetTexture(targets.gbufferNormals),
+                                  .mask = graph.GetTexture(targets.contactShadows)});
             if (rayShadows) {
                 rayShadows->Bind({.depth = graph.GetTexture(targets.sceneDepth), .sun = graph.GetTexture(targets.sceneSun),
                                   .rays = graph.GetTexture(targets.rays), .rows = graph.GetTexture(targets.rayRows),
@@ -393,6 +401,12 @@ namespace Flux {
             return presented;
         }
 
+        // Ombres de contact calculées à cette image : réglées, et pas d'ombres en rayons (elles voient déjà ces contacts).
+        bool ContactShadowsActive() const {
+            const bool rays = rayShadows && meshes->AreRayShadowsActive() && meshes->GetSceneStructure(frame.index);
+            return sceneVisible && contactShadows->IsActive() && !rays;
+        }
+
         // Zone de la scène dans la fenêtre, FSR et taille de rendu de l'image.
         void PrepareView() {
             frame.scene3d = SceneRect();
@@ -477,6 +491,7 @@ namespace Flux {
             SkyLighting skyLighting = sky->Prepare(scene, camera, aspect, renderHeight, assetsDirectory, frame.preExposure, frameIndex);
             frame.occlusion = {.radius = skyLighting.occlusionRadius, .intensity = skyLighting.occlusionIntensity,
                                .falloff = skyLighting.occlusionFalloff};
+            frame.contact = {.length = skyLighting.contactShadowLength, .thickness = skyLighting.contactShadowThickness};
             frame.cameraInAir = skyLighting.atmosphere.scale[1] > 0.0f;
             environment->Prepare(skyLighting.environmentSource, frameIndex);
             skyLighting.environment = &environment->GetReflections();
@@ -674,6 +689,8 @@ namespace Flux {
             constexpr RenderGraph::TextureDesc occlusionDesc{AmbientOcclusionRenderer::WorkFormat, TextureSize::Render, true, true};
             targets.occlusionRaw = graph.CreateTexture("occlusion ambiante brute", Lifetime::Frame, occlusionDesc);
             targets.occlusion = graph.CreateTexture("occlusion ambiante", Lifetime::Frame, occlusionDesc);
+            targets.contactShadows = graph.CreateTexture("ombres de contact", Lifetime::Frame,
+                                                         {ContactShadowRenderer::MaskFormat, TextureSize::Render, true, true});
             if (rayShadows) {
                 targets.sceneSun = graph.CreateTexture("lumière du soleil", Lifetime::Frame,
                                                        {MeshRenderer::SunFormat, TextureSize::Render, true, true});
@@ -908,6 +925,16 @@ namespace Flux {
                 .Step("lissage de l'occlusion", [this](RHI::CommandList& commands) {
                     ambientOcclusion->Denoise(commands, meshes->GetRayShadowView(), frame.occlusion);
                 });
+            // Ombres de contact du soleil (ContactShadowRenderer), lues par la passe « éclairage ».
+            graph.AddPass("ombres de contact")
+                .When([this] { return ContactShadowsActive(); })
+                .Reads(sceneDepth)
+                .Reads(gbufferBase)
+                .Reads(gbufferNormals)
+                .Writes(targets.contactShadows, RHI::TextureAccess::Storage)
+                .Step("ombres de contact", [this](RHI::CommandList& commands) {
+                    contactShadows->Compute(commands, meshes->GetRayShadowView(), frame.contact);
+                });
             // Les pixels du G-buffer éclairés en compute, avec le code du rendu direct (LightingRenderer).
             auto lightingPass = graph.AddPass("éclairage");
             if (rayShadows) {
@@ -929,9 +956,11 @@ namespace Flux {
                 .Reads(gbufferNormals)
                 .Reads(gbufferSurface)
                 .Reads(targets.occlusion)
+                .Reads(targets.contactShadows)
                 .Writes(sceneColor, RHI::TextureAccess::Storage)
                 .Step("éclairage", [this](RHI::CommandList& commands) {
-                    lighting->Draw(commands, frame.index, meshes->GetRayShadowView().forward[3], ambientOcclusion->GetStride());
+                    lighting->Draw(commands, frame.index, meshes->GetRayShadowView().forward[3], ambientOcclusion->GetStride(),
+                                   ContactShadowsActive());
                 });
             auto scenePass = graph.AddPass("scène");
             if (rayShadows) {
@@ -1275,6 +1304,11 @@ namespace Flux {
             return std::unexpected(ambientOcclusion.error());
         }
         impl->ambientOcclusion = std::move(*ambientOcclusion);
+        auto contactShadows = ContactShadowRenderer::Create(*impl->device);
+        if (!contactShadows) {
+            return std::unexpected(contactShadows.error());
+        }
+        impl->contactShadows = std::move(*contactShadows);
         if (impl->meshes->HasRayTracing()) {
             auto rayShadows = RayShadowRenderer::Create(*impl->device, sceneFormat);
             if (!rayShadows) {
@@ -1517,6 +1551,14 @@ namespace Flux {
 
     AmbientOcclusionQuality Renderer::GetAmbientOcclusion() const {
         return m_impl->ambientOcclusion->GetQuality();
+    }
+
+    void Renderer::SetContactShadows(ContactShadowQuality quality) {
+        m_impl->contactShadows->SetQuality(quality);
+    }
+
+    ContactShadowQuality Renderer::GetContactShadows() const {
+        return m_impl->contactShadows->GetQuality();
     }
 
     void Renderer::SetGroundDetail(GroundDetail detail) {

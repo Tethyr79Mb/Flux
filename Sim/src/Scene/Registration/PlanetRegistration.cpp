@@ -59,7 +59,11 @@ namespace Flux {
             .Field("occlusionIntensity", "Occlusion ambiante : force", &SkyComponent::occlusionIntensity,
                    {.speed = 0.01, .min = 0.0, .max = 4.0, .decimals = 2})
             .Field("occlusionFalloff", "Occlusion ambiante : fondu en fin de portée", &SkyComponent::occlusionFalloff,
-                   {.speed = 0.01, .min = 0.01, .max = 1.0, .decimals = 2});
+                   {.speed = 0.01, .min = 0.01, .max = 1.0, .decimals = 2})
+            .Field("contactShadowLength", "Ombres de contact : longueur (m)", &SkyComponent::contactShadowLength,
+                   {.speed = 0.01, .min = 0.0, .max = 5.0, .decimals = 2})
+            .Field("contactShadowThickness", "Ombres de contact : épaisseur des objets (m)", &SkyComponent::contactShadowThickness,
+                   {.speed = 0.01, .min = 0.01, .max = 5.0, .decimals = 2});
         registry.Register<WorldComponent>("world", "Monde")
             .Field("gravity", "Gravité (m/s²)", &WorldComponent::gravity,
                    {.speed = 0.01, .min = 0.0, .max = 100.0, .decimals = 2})
@@ -215,7 +219,11 @@ namespace Flux {
                    {.speed = 0.5, .min = 0.0, .max = 200.0, .decimals = 0})
             .Field("lakes", "Lacs", &ErosionComponent::lakes)
             .Field("lakeArea", "Lacs à partir de (km²)", &ErosionComponent::lakeArea,
-                   {.speed = 0.1, .min = 0.0, .max = 1000.0, .decimals = 1});
+                   {.speed = 0.1, .min = 0.0, .max = 1000.0, .decimals = 1})
+            .Field("lakeDepth", "Lacs à partir de (m de fond)", &ErosionComponent::lakeDepth,
+                   {.speed = 0.5, .min = 1.0, .max = 1000.0, .decimals = 0})
+            .Field("lakeShare", "Part des lacs (% des terres)", &ErosionComponent::lakeShare,
+                   {.speed = 0.1, .min = 0.0, .max = 100.0, .decimals = 1});
         registry.Register<CloudsComponent>("clouds", "Nuages")
             .Field("altitude", "Altitude (m)", &CloudsComponent::altitude,
                    {.speed = 10.0, .min = 0.0, .max = 1.0e6, .decimals = 0})

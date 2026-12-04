@@ -20,6 +20,8 @@
 // Occlusion ambiante (AmbientOcclusion.slang) : x, part de la lumière ambiante qui arrive ; y, distance devant la caméra.
 // Lue si params.color.y (pas entre deux pixels calculés : 1 ou 2) n'est pas nul.
 [[vk::binding(6, 3)]] Sampler2D ambientOcclusion;
+// Ombres de contact du soleil (ContactShadows.slang) : la part du soleil qui arrive. Lue si params.color.z n'est pas nul.
+[[vk::binding(7, 3)]] Sampler2D contactShadows;
 #ifdef FLUX_RAY_QUERY
 [[vk::binding(5, 3)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> lightingSun;
 #endif
@@ -114,9 +116,13 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
     const float3 geometryNormal = DecodeOctahedron(normals.zw);
     const float4 material = gbufferSurface.Load(texel);
     const float screenOcclusion = ScreenOcclusion(int2(id.xy), params.color.x / depth);
+    const float contact = params.color.z != 0.0 ? contactShadows.Load(texel).r : 1.0;
     if (params.cascade != 0) {
-        // Vue « occlusion ambiante » (GBufferView::AmbientOcclusion) : l'occlusion de l'écran seule, en gris.
-        const float3 shown = params.cascade == 4 ? float3(screenOcclusion) : GBufferDebug(params.cascade, base.rgb, normal, material);
+        // Vues « occlusion ambiante » et « ombres de contact » (GBufferView::AmbientOcclusion et ContactShadows) : l'une
+        // ou l'autre seule, en gris.
+        const float3 shown = params.cascade == 4   ? float3(screenOcclusion)
+                             : params.cascade == 5 ? float3(contact)
+                                                   : GBufferDebug(params.cascade, base.rgb, normal, material);
         lightingColor[id.xy] = float4(shown, 1.0);
 #ifdef FLUX_RAY_QUERY
         lightingSun[id.xy] = float4(0.0);
@@ -129,7 +135,8 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
     Surface surface;
     surface.normal = normal;
     surface.toEye = normalize(-worldPosition);
-    float clouds = CloudShadow(worldPosition);
+    // Les ombres de contact retirent le soleil comme l'ombre des nuages (LightSurface la multiplie au soleil seul).
+    float clouds = CloudShadow(worldPosition) * contact;
     bool foliage = false;
     float shadowLift = 0.0;
     float occlusion = material.z;

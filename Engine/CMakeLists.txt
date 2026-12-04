@@ -56,6 +56,7 @@ flux_add_version(FluxEngine)
 
 flux_add_shaders(FluxShaders
         shaders/AmbientOcclusion.slang
+        shaders/ContactShadows.slang
         shaders/CloudNoise.slang
         shaders/Clouds.slang
         shaders/Culling.slang

@@ -195,6 +195,10 @@ namespace Flux {
         float occlusionRadius = 2.0f;
         float occlusionIntensity = 1.0f;
         float occlusionFalloff = 0.6f;
+        // Ombres de contact du soleil (si les réglages graphiques les activent, sans ray tracing) : distance cherchée vers
+        // le soleil (m) et épaisseur supposée des objets vus (m), derrière laquelle la lumière passe.
+        float contactShadowLength = 0.3f;
+        float contactShadowThickness = 0.05f;
     };
 
     // Réglages du monde de la scène (comme les World Settings d'Unreal) : la gravité et l'air hors des planètes et des
@@ -369,6 +373,8 @@ namespace Flux {
         float riverWidth = 60.0f;   // m, largeur du lit des plus grands fleuves (0 : pas de lit)
         bool lakes = true;          // eau dans les creux de la carte que l'eau remplit (couleur de l'eau de Planète)
         float lakeArea = 2.0f;      // km², surface d'un lac au moins
+        float lakeDepth = 20.0f;    // m, profondeur d'un lac au moins (les creux moins profonds : la rivière les traverse)
+        float lakeShare = 3.0f;     // %, part des terres sous les lacs au plus (les plus grands gardés, les autres percés)
     };
 
     // Végétation d'une planète (sur l'entité de son PlanetComponent) : des arbres semés par le GPU autour de la caméra,

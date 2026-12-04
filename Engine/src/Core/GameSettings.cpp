@@ -110,6 +110,15 @@ namespace Flux::GameSettingsFile {
                 warnings->push_back("« ambientOcclusion » ignoré (valeur non valide)");
             }
         }
+        if (const auto contact = document.find("contactShadows"); contact != document.end()) {
+            const auto found = contact->is_string() ? std::ranges::find(ContactShadowQualityKeys, contact->get<std::string>())
+                                                    : ContactShadowQualityKeys.end();
+            if (found != ContactShadowQualityKeys.end()) {
+                settings.contactShadows = static_cast<ContactShadowQuality>(found - ContactShadowQualityKeys.begin());
+            } else if (warnings) {
+                warnings->push_back("« contactShadows » ignoré (valeur non valide)");
+            }
+        }
         if (const auto upscaling = document.find("upscaling"); upscaling != document.end()) {
             const auto found = upscaling->is_string() ? std::ranges::find(UpscalingKeys, upscaling->get<std::string>()) : UpscalingKeys.end();
             if (found != UpscalingKeys.end()) {
@@ -143,6 +152,7 @@ namespace Flux::GameSettingsFile {
         document["vegetationDistance"] = VegetationDistanceKeys[static_cast<std::size_t>(settings.vegetationDistance)];
         document["modelDetail"] = ModelDetailKeys[static_cast<std::size_t>(settings.modelDetail)];
         document["ambientOcclusion"] = AmbientOcclusionQualityKeys[static_cast<std::size_t>(settings.ambientOcclusion)];
+        document["contactShadows"] = ContactShadowQualityKeys[static_cast<std::size_t>(settings.contactShadows)];
         document["upscaling"] = UpscalingKeys[static_cast<std::size_t>(settings.upscaling)];
         document["sharpness"] = std::round(settings.sharpness * 100.0) / 100.0;
         document["fieldOfView"] = std::round(settings.fieldOfView);

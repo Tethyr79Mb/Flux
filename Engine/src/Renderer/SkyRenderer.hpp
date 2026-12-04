@@ -38,6 +38,9 @@ namespace Flux {
         float occlusionRadius = 2.0f;
         float occlusionIntensity = 1.0f;
         float occlusionFalloff = 0.6f;
+        // Ombres de contact (SkyComponent::contactShadowLength et contactShadowThickness).
+        float contactShadowLength = 0.3f;
+        float contactShadowThickness = 0.05f;
         // D'où l'environnement tire sa lumière (EnvironmentRenderer::Prepare).
         EnvironmentSource environmentSource;
         // Textures de l'environnement, remplies par le Renderer (EnvironmentRenderer) : reflets et leur nombre de
