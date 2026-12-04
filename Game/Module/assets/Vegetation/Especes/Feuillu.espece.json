@@ -4,6 +4,31 @@
       "model": "Modeles/Arbre/Arbre.glb",
       "lodModel": "Modeles/Arbre/Arbre-lod1.glb",
       "farModel": "Modeles/Arbre/Arbre-loin.glb"
+    },
+    {
+      "model": "Modeles/Arbre/Arbre-2.glb",
+      "lodModel": "Modeles/Arbre/Arbre-2-lod1.glb",
+      "farModel": "Modeles/Arbre/Arbre-2-loin.glb"
+    },
+    {
+      "model": "Modeles/Arbre/Arbre-automne.glb",
+      "lodModel": "Modeles/Arbre/Arbre-automne-lod1.glb",
+      "farModel": "Modeles/Arbre/Arbre-automne-loin.glb"
+    },
+    {
+      "model": "Modeles/Arbre/Arbre-automne-2.glb",
+      "lodModel": "Modeles/Arbre/Arbre-automne-2-lod1.glb",
+      "farModel": "Modeles/Arbre/Arbre-automne-2-loin.glb"
+    },
+    {
+      "model": "Modeles/Arbre/Arbre-rouge.glb",
+      "lodModel": "Modeles/Arbre/Arbre-rouge-lod1.glb",
+      "farModel": "Modeles/Arbre/Arbre-rouge-loin.glb"
+    },
+    {
+      "model": "Modeles/Arbre/Arbre-rouge-2.glb",
+      "lodModel": "Modeles/Arbre/Arbre-rouge-2-lod1.glb",
+      "farModel": "Modeles/Arbre/Arbre-rouge-2-loin.glb"
     }
   ],
   "minScale": 1.6,
