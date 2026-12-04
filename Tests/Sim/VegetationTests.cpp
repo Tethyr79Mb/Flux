@@ -27,6 +27,15 @@ bool RunVegetationTests() {
     CHECK(!Planetology::ParseTreeSpecies(R"({"variants": [{"lodModel": "a.glb"}]})"));
     CHECK(!Planetology::ParseTreeSpecies(R"({"variants": [{"model": "a.glb"}], "tint": "fort"})"));
     CHECK(!Planetology::ParseTreeSpecies("pas du JSON"));
+    // Poids des variantes : 1 sans le champ, relu tel quel, écrit seulement s'il change ; négatif refusé.
+    CHECK(species->variants[0].weight == 1.0f);
+    auto weighted = Planetology::ParseTreeSpecies(R"({"variants": [{"model": "a.glb", "weight": 2.5}, {"model": "b.glb"}]})");
+    CHECK(weighted && weighted->variants[0].weight == 2.5f && weighted->variants[1].weight == 1.0f);
+    const std::string weightedText = Planetology::WriteTreeSpecies(*weighted);
+    CHECK(weightedText.find("\"weight\"") == weightedText.rfind("\"weight\""));
+    auto weightedAgain = Planetology::ParseTreeSpecies(weightedText);
+    CHECK(weightedAgain && weightedAgain->variants[0].weight == 2.5f && weightedAgain->variants[1].weight == 1.0f);
+    CHECK(!Planetology::ParseTreeSpecies(R"({"variants": [{"model": "a.glb", "weight": -1}]})"));
 
     // Biome : conditions et espèces, 4 au plus.
     auto biome = Planetology::ParseVegetationBiome(R"({"zones": {"plains": 0, "mountains": 1}, "temperature": [-5, 10],
@@ -53,7 +62,15 @@ bool RunVegetationTests() {
     const VegetationComponent vegetation;
     const Planetology::VegetationSet& set = library.Get(assets, vegetation);
     CHECK(set.biomes.size() == 6);
-    CHECK(set.species.size() == 14); // épicéa, sapin, pin, fougère (deux variantes chacun), feuillu (six)
+    CHECK(set.species.size() == 15); // épicéa, sapin, pin, fougère (deux variantes chacun), feuillu (sept)
+    // Feuillu : trois verts de poids 2, quatre d'automne de poids 1, soit 60 % de verts.
+    const auto broadleaf = std::ranges::find(set.species, std::string("Modeles/Arbre/Arbre.glb"),
+                                             [](const Planetology::VegetationSet::Species& tree) { return tree.models.model; });
+    CHECK(broadleaf != set.species.end() && set.species.end() - broadleaf >= 7);
+    if (broadleaf != set.species.end() && set.species.end() - broadleaf >= 7) {
+        CHECK(std::abs(broadleaf[0].variantShare - 0.2f) < 1e-5f && std::abs(broadleaf[2].variantShare - 0.6f) < 1e-5f);
+        CHECK(broadleaf[6].variantShare == 1.0f);
+    }
     for (const Planetology::VegetationSet::Species& tree : set.species) {
         for (const std::string& model : {tree.models.model, tree.models.lodModel, tree.models.farModel}) {
             CHECK(std::filesystem::exists(assets / Platform::PathFromUtf8(model)));

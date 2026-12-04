@@ -45,6 +45,7 @@ namespace Flux::Planetology {
             float spacing = 12.0f;                        // m (TreeSpecies::spacing)
             std::string litter;                           // TreeSpecies::litter
             bool plant = false;                           // TreeSpecies::plant
+            float variantShare = 1.0f;                    // part cumulée des variantes de l'espèce jusqu'à celle-ci (Variant::weight)
         };
         std::vector<Species> species;
         std::vector<BiomeGpu> biomes;

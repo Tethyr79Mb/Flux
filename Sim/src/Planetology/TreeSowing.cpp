@@ -373,8 +373,13 @@ namespace Flux::Planetology {
         // autre côté de bloc peut encore poser le sien).
         const auto plant = [&](const Site& site, std::uint32_t firstVariant, std::uint32_t variants, double scaleFactor,
                                std::uint32_t& state, bool understory) {
-            const auto variant = std::min(static_cast<std::uint32_t>(TreeRandom(state) * variants), variants - 1);
-            const std::uint32_t species = std::min(firstVariant + variant, VegetationSet::MaxSpecies - 1);
+            // Comme Plant (PlanetTile.slang) : la première variante dont la part cumulée dépasse le tirage.
+            const double pick = TreeRandom(state);
+            std::uint32_t species = std::min(firstVariant, VegetationSet::MaxSpecies - 1);
+            for (std::uint32_t v = 1; v < variants && species + 1 < VegetationSet::MaxSpecies && species < set.species.size()
+                                      && pick >= set.species[species].variantShare; ++v) {
+                ++species;
+            }
             if (species >= set.species.size()) {
                 return true; // le GPU lui donne une taille nulle
             }
