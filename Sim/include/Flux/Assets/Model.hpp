@@ -66,6 +66,9 @@ namespace Flux {
         // Relief : carte de normales (repère tangent, comme glTF), creusée ou accentuée par normalScale.
         int normalImage = -1;
         float normalScale = 1.0f;
+        // Relief creusé (parallax occlusion mapping) : profondeur en unités d'UV, hauteur dans l'alpha de la carte de
+        // normales (clair : en relief). Lue dans les « extras » du matériau glTF (parallaxDepth) ; 0 : aucun.
+        float parallaxDepth = 0.0f;
         // Lumière ambiante bloquée par les creux (canal rouge de l'image) ; 0 : aucun effet, 1 : plein effet.
         int occlusionImage = -1;
         float occlusionStrength = 1.0f;
