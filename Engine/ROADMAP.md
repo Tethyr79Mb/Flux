@@ -497,9 +497,11 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   vérifie au démarrage qu'il est à jour.
 - ⬜ Launcher (paramètres, bouton Jouer), par-dessus les mises à jour du moteur.
 - ⬜ Protection contre la triche (Bruno, 2026-11-09) : le serveur décide déjà de tout (un fichier modifié ne change que ce que voit le tricheur). Plus tard : assets en paquets `.pak` dont l'empreinte est vérifiée au lancement (manifeste ci-dessus), envoi limité à ce qui est près du joueur (étape 10 du multijoueur), anti-triche (Easy Anti-Cheat ou équivalent) vers la bêta.
-- ⬜ Version alpha livrée (Bruno, 2026-11-08) : option CMake de build monolithique, FluxSim, FluxEngine et le module du jeu liés
-  statiquement avec LTO dans un seul exécutable, pour le client et pour le serveur. Le développement garde les DLL (module du jeu
-  rechargé à chaud). Références : Unreal (liaison modulaire ou monolithique, publié), Star Citizen (un seul StarCitizen.exe livré).
+- 🔧 Version alpha livrée (Bruno, 2026-11-08) : option CMake `FLUX_MONOLITHIC` (préréglage « Release monolithique »), FluxSim,
+  FluxNet, FluxEngine et le jeu liés statiquement avec LTO, un exe pour le client et un pour le serveur ; CI `monolithique.yml`.
+  Le développement garde les DLL (module du jeu rechargé à chaud). Limites : DLL de FSR (AMD) à part, pas encore d'installateur
+  ni de dossier de sortie rangé. Références : Unreal (liaison modulaire ou monolithique, publié), Star Citizen (un seul
+  StarCitizen.exe livré).
 - 🔨 Render graph (demande de Bruno, 2026-10-22), en 4 étapes :
   - ✅ 1. Squelette : passes et étapes déclarées avec leurs lectures et écritures, ordre vérifié, mesures GPU du panneau Moteur par passe et par étape.
   - ✅ 2. Barrières des textures calculées par le graphe : usage retenu par texture, une barrière par lot avant chaque passe, plus de transitions devinées dans `BeginRenderPass`/`EndRenderPass`. Barrières différées (Bruno, 2026-11-13) : textures, barrière de calcul et copies regroupées en un seul `vkCmdPipelineBarrier2` avant la commande suivante ; `ComputeBarrier` ne vise que ses lecteurs (calculs, dessins, CPU). Restent séparées les vraies dépendances en chaîne (niveaux du bloom et de la pyramide de profondeur, étapes du semis et du tri des arbres).

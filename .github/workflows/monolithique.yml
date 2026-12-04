@@ -1,0 +1,123 @@
+# Compile le build monolithique (FLUX_MONOLITHIC : tout lié en statique avec LTO, un exe pour le jeu et un pour le
+# serveur, la version livrée) avec MSVC et avec GCC 14, puis lance les tests. Pas à chaque PR : l'édition de liens LTO
+# est lente et ce mode ne casse en général que quand on touche au build ou au démarrage du jeu. Donc : les PR qui
+# touchent à ces fichiers, chaque envoi sur master (une casse venue d'ailleurs est vue juste après la fusion), et à la
+# main depuis l'onglet Actions.
+name: Monolithique
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+    paths:
+      - "**/CMakeLists.txt"
+      - "cmake/**"
+      - "CMakePresets.json"
+      - "Engine/include/Flux/Core/GameModule.hpp"
+      - "Engine/include/Flux/Core/GameStartup.hpp"
+      - "Engine/src/Core/GameModule.cpp"
+      - "Engine/src/Core/GameStartup.cpp"
+      - "Game/Client/**"
+      - "Game/Module/Dll/**"
+      - ".github/workflows/monolithique.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  msvc:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      # slangc, comme dans msvc.yml.
+      - name: Slang
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo shader-slang/slang --pattern "slang-*-windows-x86_64.zip" --dir "$env:RUNNER_TEMP"
+          $zip = Get-ChildItem "$env:RUNNER_TEMP\slang-*-windows-x86_64.zip" | Select-Object -First 1
+          Expand-Archive $zip.FullName -DestinationPath "$env:RUNNER_TEMP\slang"
+          "VULKAN_SDK=$env:RUNNER_TEMP\slang" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - uses: actions/cache@v4
+        with:
+          path: out/deps/msvc-monolithic
+          key: deps-msvc-monolithic-${{ hashFiles('cmake/FluxDependencies.cmake') }}
+
+      # Cache de compilation, comme dans msvc.yml ; l'édition de liens LTO est refaite à chaque fois.
+      - uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Configurer
+        run: >
+          cmake --preset msvc-monolithic
+          -DFLUX_COMPILER_CACHE=sccache
+          -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded
+          -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+
+      - name: Compiler
+        env:
+          SCCACHE_GHA_ENABLED: "true"
+        run: cmake --build --preset msvc-monolithic
+
+      # Aucune DLL du projet ne doit sortir de ce build (seules celles des tiers, comme FSR, restent à part).
+      - name: Sans DLL du projet
+        shell: pwsh
+        run: |
+          $dlls = Get-ChildItem "bin/msvc-monolithic" -Filter "*.dll" | Where-Object { $_.Name -match '^(FluxSim|FluxNet|FluxEngine|GameModule)\.dll$' }
+          if ($dlls) { Write-Error "DLL du projet dans le build monolithique : $($dlls.Name -join ', ')"; exit 1 }
+          Get-ChildItem "bin/msvc-monolithic" -Filter "*.exe" | ForEach-Object { Write-Host "$($_.Name) : $([math]::Round($_.Length / 1MB, 1)) Mo" }
+
+      # Sans GPU logiciel : les tests GPU tournent dans msvc.yml, ce job vérifie que le moteur lié en statique marche.
+      - name: Tests
+        run: ctest --test-dir out/build/msvc-monolithic --output-on-failure
+
+  linux:
+    runs-on: ubuntu-24.04
+    env:
+      CC: gcc-14
+      CXX: g++-14
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          lfs: false
+
+      - name: Outils
+        run: sudo apt-get update -q && sudo apt-get install -y -q g++-14 ninja-build libssl-dev
+
+      - uses: actions/cache@v4
+        with:
+          path: out/deps/linux-monolithic
+          key: deps-linux-monolithic-${{ hashFiles('cmake/FluxDependencies.cmake') }}
+
+      - uses: mozilla-actions/sccache-action@v0.0.9
+
+      - name: Configurer
+        run: >
+          cmake -S . -B out/build/linux-monolithic -G Ninja
+          -DCMAKE_BUILD_TYPE=Release
+          -DFLUX_MONOLITHIC=ON
+          -DFETCHCONTENT_BASE_DIR=${{ github.workspace }}/out/deps/linux-monolithic
+          -DFLUX_COMPILER_CACHE=sccache
+
+      - name: Compiler
+        env:
+          SCCACHE_GHA_ENABLED: "true"
+        run: cmake --build out/build/linux-monolithic
+
+      - name: Sans bibliothèque du projet
+        run: |
+          if ls out/build/linux-monolithic/bin/*.so 2>/dev/null; then echo "bibliothèque partagée dans le build monolithique"; exit 1; fi
+          ls -la out/build/linux-monolithic/bin/ArsSolarisServer
+
+      - name: Tests
+        run: ctest --test-dir out/build/linux-monolithic --output-on-failure

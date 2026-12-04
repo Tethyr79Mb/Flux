@@ -61,6 +61,13 @@ namespace Flux {
         return module;
     }
 
+    GameModule GameModule::Link(GameEntryPoints entryPoints) {
+        GameModule module;
+        module.m_register = entryPoints.registerGame;
+        module.m_unregister = entryPoints.unregisterGame;
+        return module;
+    }
+
     GameModule::~GameModule() {
         Reset();
     }

@@ -35,11 +35,18 @@
       "displayName": "Visual Studio (MSVC) Release + débogage",
       "inherits": "msvc-base",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo" }
+    },
+    {
+      "name": "msvc-monolithic",
+      "displayName": "Visual Studio (MSVC) Release monolithique (sortie)",
+      "inherits": "msvc-base",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "FLUX_MONOLITHIC": "ON" }
     }
   ],
   "buildPresets": [
     { "name": "msvc-debug", "configurePreset": "msvc-debug" },
     { "name": "msvc-release", "configurePreset": "msvc-release" },
-    { "name": "msvc-relwithdebinfo", "configurePreset": "msvc-relwithdebinfo" }
+    { "name": "msvc-relwithdebinfo", "configurePreset": "msvc-relwithdebinfo" },
+    { "name": "msvc-monolithic", "configurePreset": "msvc-monolithic" }
   ]
 }

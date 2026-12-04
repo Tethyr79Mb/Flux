@@ -1,9 +1,9 @@
 # FluxSim : la simulation, sans rendu, son ni fenêtre (scène EnTT, physique Jolt, planètes côté CPU, modèles, journal).
 # Compilée sous Windows (FluxSim.dll, sous FluxEngine) et sous Linux (libFluxSim.so) : c'est la base du futur serveur
 # de jeu. Une bibliothèque partagée plutôt que statique : moteur, module du jeu et serveur doivent partager un seul
-# registre de composants et un seul journal. Rien ici ne doit inclure Vulkan, FreeType, msdfgen, miniaudio ni Win32
+# registre de composants et un seul journal (le build monolithique y arrive autrement : tout est dans un seul exe). Rien ici ne doit inclure Vulkan, FreeType, msdfgen, miniaudio ni Win32
 # (hors Platform/Win32) ; la CI Linux le vérifie.
-add_library(FluxSim SHARED)
+add_library(FluxSim ${FLUX_LIBRARY_TYPE}) # STATIC dans le build monolithique (FLUX_MONOLITHIC)
 flux_add_sources(FluxSim src include)
 add_library(Flux::Sim ALIAS FluxSim)
 
@@ -17,6 +17,9 @@ generate_export_header(FluxSim
         BASE_NAME FLUX_SIM
         EXPORT_MACRO_NAME FLUX_SIM_API
         EXPORT_FILE_NAME ${CMAKE_CURRENT_BINARY_DIR}/include/Flux/SimExport.hpp)
+if(FLUX_MONOLITHIC)
+    target_compile_definitions(FluxSim PUBLIC FLUX_SIM_STATIC_DEFINE) # FLUX_SIM_API vide : rien à exporter
+endif()
 
 target_include_directories(FluxSim
         PUBLIC
