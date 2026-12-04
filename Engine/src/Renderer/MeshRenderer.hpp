@@ -12,6 +12,7 @@
 #include "Renderer/RayTracingScene.hpp"
 #include "Renderer/ReflectionProbes.hpp"
 #include "Planetology/PlanetRenderer.hpp"
+#include "Planetology/ErosionTestRenderer.hpp"
 #include "Planetology/RiverRenderer.hpp"
 #include "Planetology/VegetationRenderer.hpp"
 #include "Flux/Renderer/RHI/RHI.hpp"
@@ -567,6 +568,7 @@ namespace Flux {
         // m_tileData (NoRiverData : rien à dessiner).
         static constexpr std::uint32_t NoRiverData = ~0u;
         std::unique_ptr<Planetology::RiverRenderer> m_rivers;
+        std::unique_ptr<Planetology::ErosionTestRenderer> m_erosionTests; // après m_models : détruit avant (lui rend ses places)
         std::uint32_t m_riverData = NoRiverData;
         std::unique_ptr<Planetology::VegetationRenderer> m_vegetation;
         std::unique_ptr<TreeImpostors> m_impostors; // avant m_models dans la destruction : il lui rend ses cases

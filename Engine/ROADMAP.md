@@ -285,6 +285,12 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   au-dessus : plus de nappes sur les forêts, mais des rives plates par endroits) ; couleur de l'eau de la mer ; calcul encore long sur les grandes planètes (32 s la première fois pour 1 000 km de rayon, dont 3 s pour les lacs, sur
   4 cœurs à 2 GHz, le remplissage des creux reste sur un seul fil) ; lits seulement sur les tuiles aux sommets à
   64 m au plus (rien vu de loin ; 0,1 ms par tuile au plus, au lieu de 0,7 ms sur les grossières).
+- 🔨 Érosion à la demande par tuile (expérience, 2026-12-05) : chaque tuile fine érode seule sa fenêtre par gouttes,
+  depuis la graine (déterministe, rien de stocké), sur le relief grossier ; raccords par fenêtres qui se recouvrent
+  (`TileErosion`, scène `Rendu/Erosion`, composant « Érosion par tuile (essai) », à comparer à une érosion d'un bloc et à
+  un filtre de ravines sans simulation). Limites : sur une surface plate seulement ; environ 45 ms par tuile de 128 x 128
+  mailles sur un fil ; une tuile seule demande les fenêtres de ses 8 voisines (cache à prévoir) ; ravines invisibles de
+  loin, là où il n'y a pas de tuile fine ; filtre encore bruité.
 - 🔧 Arbres semés et triés par le GPU (`VegetationComponent`) : 3 niveaux de détail (détaillé, simplifié qui fait
   aussi les ombres, imposteur octaédrique au loin), vent, jusqu'à 5 km par défaut, puis la couleur des forêts sur le
   sol (visible de haut et de l'espace). Imposteurs (`TreeImpostors`) : le modèle détaillé de chaque espèce pris par le

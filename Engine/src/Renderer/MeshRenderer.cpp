@@ -292,6 +292,7 @@ namespace Flux {
         }
         renderer->m_planets = std::move(*planets);
         renderer->m_rivers = std::make_unique<Planetology::RiverRenderer>(device);
+        renderer->m_erosionTests = std::make_unique<Planetology::ErosionTestRenderer>(*renderer->m_models);
         auto vegetation = Planetology::VegetationRenderer::Create(device);
         if (!vegetation) {
             return std::unexpected(vegetation.error());
@@ -1120,7 +1121,11 @@ namespace Flux {
                 m_probeList.push_back({transform, probe, static_cast<float>(Math::Length(transform.position))});
             }
             EntityDraw draw{.transform = &transform};
-            if (const auto* renderer = scene.TryGet<MeshRendererComponent>(transform.entity)) {
+            if (const auto* test = scene.TryGet<ErosionTestComponent>(transform.entity)) {
+                draw.model = m_erosionTests->Find(transform.entity, *test);
+                draw.automaticLod = false; // pas de niveaux simplifiés : les ravines resteraient de près
+                draw.tint = {1.0f, 1.0f, 1.0f, 1.0f};
+            } else if (const auto* renderer = scene.TryGet<MeshRendererComponent>(transform.entity)) {
                 draw.model = renderer->mesh == MeshType::Sphere ? &m_models->GetSphere() : &m_models->GetCube();
                 draw.tint = renderer->color;
                 const float luminance = Photometry::FromNits(std::max(renderer->luminance, 0.0f));
@@ -1158,6 +1163,7 @@ namespace Flux {
             }
             m_entityDraws.push_back(draw);
         }
+        m_erosionTests->EndFrame();
 
         // Sondes de reflets : les plus proches de la caméra, et celle à capturer à cette image (ses objets voisins sont
         // gardés par ComputeEntity, même hors du champ).

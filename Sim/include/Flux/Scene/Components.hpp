@@ -5,6 +5,7 @@
 #include "Flux/Math/Quaternion.hpp"
 #include "Flux/Math/Vector3.hpp"
 #include "Flux/Math/WorldPosition.hpp"
+#include "Flux/Planetology/TileErosion.hpp"
 
 #include <entt/entity/entity.hpp>
 
@@ -375,6 +376,41 @@ namespace Flux {
         float lakeArea = 2.0f;      // km², surface d'un lac au moins
         float lakeDepth = 20.0f;    // m, profondeur d'un lac au moins (les creux moins profonds : la rivière les traverse)
         float lakeShare = 3.0f;     // %, part des terres sous les lacs au plus (les plus grands gardés, les autres percés)
+    };
+
+    // Banc d'essai de l'érosion à la demande par tuile (Planetology/TileErosion.hpp, scène Rendu/Erosion) : une surface
+    // plate de tiles x tiles tuiles, centrée sur l'entité, recalculée en arrière-plan quand un réglage change (la
+    // console donne le temps de calcul). Pas de collision. Les réglages des gouttes sont en mailles : les mêmes à toute
+    // finesse.
+    struct ErosionTestComponent
+    {
+        Planetology::TileErosionView view = Planetology::TileErosionView::Tiles;
+        Planetology::TileSeam seam = Planetology::TileSeam::Overlap;
+        bool showTiles = false; // une tuile sur deux plus sombre (damier)
+        std::int32_t seed = 1;
+        std::int32_t tiles = 8;       // tuiles par côté
+        std::int32_t tileCells = 128; // mailles par côté d'une tuile
+        float cellSize = 2.0f;        // m
+        float height = 800.0f;        // m, amplitude du relief de départ
+        float scale = 1500.0f;        // m, plus grande longueur d'onde
+        float ridges = 0.7f;          // 0 : bosses arrondies, 1 : crêtes vives
+        std::int32_t octaves = 6;
+        float coarseCell = 32.0f;     // m, maille de la carte grossière
+        float coarseDrops = 3.0f;     // gouttes par maille grossière
+        float drops = 0.5f;           // gouttes par maille fine
+        std::int32_t life = 64;       // pas d'une goutte au plus
+        float inertia = 0.1f;
+        float capacity = 4.0f;
+        float erosion = 0.3f;
+        float deposition = 0.1f;
+        float evaporation = 0.02f;
+        float radius = 2.0f;          // mailles
+        float overlap = 0.5f;         // part d'une tuile ajoutée aux fenêtres (bande de fondu des raccords)
+        float filterDepth = 6.0f;     // m
+        float filterSpacing = 48.0f;  // m
+        std::int32_t filterOctaves = 4;
+        Math::LinearColor color{0.30f, 0.27f, 0.24f, 1.0f}; // roche brune claire
+        float roughness = 0.9f;
     };
 
     // Végétation d'une planète (sur l'entité de son PlanetComponent) : des arbres semés par le GPU autour de la caméra,
