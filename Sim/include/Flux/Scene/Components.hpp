@@ -396,12 +396,12 @@ namespace Flux {
         float ridges = 0.7f;          // 0 : bosses arrondies, 1 : crêtes vives
         std::int32_t octaves = 6;
         float coarseCell = 32.0f;     // m, maille de la carte grossière
-        float coarseDrops = 3.0f;     // gouttes par maille grossière
-        float drops = 0.5f;           // gouttes par maille fine
+        float coarseDrops = 0.5f;     // gouttes par maille grossière
+        float drops = 0.2f;           // gouttes par maille fine
         std::int32_t life = 64;       // pas d'une goutte au plus
         float inertia = 0.1f;
-        float capacity = 4.0f;
-        float erosion = 0.3f;
+        float capacity = 2.0f;
+        float erosion = 0.15f;
         float deposition = 0.1f;
         float evaporation = 0.02f;
         float radius = 2.0f;          // mailles

@@ -44,14 +44,14 @@ namespace Flux::Planetology {
 
         // Carte grossière : érodée d'un bloc (comme ErosionMap sur une planète).
         double coarseCell = 32.0;  // m
-        double coarseDrops = 3.0;  // gouttes par maille grossière
+        double coarseDrops = 0.5;  // gouttes par maille grossière
 
         // Gouttes (érosion fine et grossière, en mailles : les mêmes réglages à toute finesse).
-        double drops = 0.5;        // gouttes par maille
+        double drops = 0.2;        // gouttes par maille
         std::uint32_t life = 64;   // pas d'une goutte au plus
         double inertia = 0.1;      // 0 : suit la pente ; 1 : garde sa direction
-        double capacity = 4.0;     // sédiments emportés par unité de pente, de vitesse et d'eau
-        double erosion = 0.3;      // part du manque arrachée à chaque pas
+        double capacity = 2.0;     // sédiments emportés par unité de pente, de vitesse et d'eau
+        double erosion = 0.15;     // part du manque arrachée à chaque pas
         double deposition = 0.1;   // part du surplus déposée à chaque pas
         double evaporation = 0.02; // eau perdue à chaque pas
         double radius = 2.0;       // mailles, rayon du creusement
