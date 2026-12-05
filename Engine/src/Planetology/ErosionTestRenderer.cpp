@@ -49,6 +49,11 @@ namespace Flux::Planetology {
         s.filterDepth = component.filterDepth;
         s.filterSpacing = component.filterSpacing;
         s.filterOctaves = static_cast<std::uint32_t>(std::clamp(component.filterOctaves, 0, 8));
+        s.motifs = static_cast<std::uint32_t>(std::clamp(component.motifs, 1, 16));
+        s.motifCells = static_cast<std::uint32_t>(std::clamp(component.motifCells, 16, 1024));
+        s.motifSlope = component.motifSlope;
+        s.motifDrops = component.motifDrops;
+        s.motifStrength = component.motifStrength;
         key.view = component.view;
         key.showTiles = component.showTiles;
         key.color = component.color;

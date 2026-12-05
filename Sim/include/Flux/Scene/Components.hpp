@@ -409,6 +409,11 @@ namespace Flux {
         float filterDepth = 6.0f;     // m
         float filterSpacing = 48.0f;  // m
         std::int32_t filterOctaves = 4;
+        std::int32_t motifs = 4;          // motifs d'érosion calculés une fois (vue Motifs)
+        std::int32_t motifCells = 256;    // mailles par côté d'un motif
+        float motifSlope = 0.5f;          // pente du plan érodé
+        float motifDrops = 1.0f;          // gouttes par maille
+        float motifStrength = 1.0f;
         // Textures du sol des planètes (Textures/Sol) : herbe partout, roche sur les pentes plus raides que rockAngle
         // (fondu sur rockBlend degrés), répétées tous les textureSize mètres. Sans : couleur unie.
         bool textured = true;

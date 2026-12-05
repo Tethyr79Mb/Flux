@@ -1,6 +1,7 @@
 // Érosion à la demande par tuile (TileErosion) : même relief avec 1 fil ou 4, une tuile calculée seule égale au bit
 // près la même zone de la surface entière, l'érosion ne s'efface pas aux raccords (fenêtres qui se recouvrent), alors
-// qu'elle s'y efface avec les bords ramenés au relief grossier, et elle creuse bien les flancs.
+// qu'elle s'y efface avec les bords ramenés au relief grossier, et elle creuse bien les flancs ; les motifs calculés
+// une fois se raccordent sur eux-mêmes et creusent les flancs.
 #include "Check.hpp"
 
 #include "Flux/Planetology/TileErosion.hpp"
@@ -94,5 +95,33 @@ bool RunTileErosionTests() {
         const std::size_t k = std::size_t{settings.tileCells} * size + i; // une ligne de bords
         CHECK(std::abs(fadedHeights[k] - coarse[k]) < 1.0e-3f);
     }
+
+    // Motifs : raccordés sur eux-mêmes (pas d'écart plus grand entre la dernière colonne et la première qu'ailleurs),
+    // et posés sur les flancs.
+    CHECK(erosion.GetMotifCount() == settings.motifs);
+    const std::uint32_t n = settings.motifCells;
+    for (std::uint32_t index = 0; index < erosion.GetMotifCount(); ++index) {
+        const std::vector<float>& motif = erosion.GetMotif(index);
+        CHECK(motif.size() == std::size_t{n} * n);
+        double inside = 0.0, wrap = 0.0;
+        for (std::uint32_t j = 0; j < n; ++j) {
+            const float* row = &motif[std::size_t{j} * n];
+            for (std::uint32_t i = 1; i < n; ++i) {
+                inside += std::abs(row[i] - row[i - 1]);
+            }
+            wrap += std::abs(row[0] - row[n - 1]);
+        }
+        const double ratio = (wrap / n) / (inside / (static_cast<double>(n) * (n - 1)));
+        std::printf("  motif %u : écart au raccord / ailleurs : %.2f\n", index, ratio);
+        CHECK(ratio > 0.5 && ratio < 1.6);
+    }
+    const std::vector<float> motifs = erosion.Build(TileErosionView::Motifs, 4);
+    double motifChange = 0.0;
+    for (std::size_t k = 0; k < motifs.size(); ++k) {
+        motifChange += std::abs(motifs[k] - coarse[k]);
+    }
+    motifChange /= static_cast<double>(motifs.size());
+    std::printf("  motifs posés : %.2f m en moyenne\n", motifChange);
+    CHECK(motifChange > 0.3);
     return true;
 }

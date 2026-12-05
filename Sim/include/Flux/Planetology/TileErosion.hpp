@@ -27,6 +27,7 @@ namespace Flux::Planetology {
         Tiles,     // plus l'érosion fine, tuile par tuile
         Reference, // plus l'érosion fine calculée d'un bloc sur toute la surface (ce que les tuiles devraient approcher)
         Filter,    // plus le filtre de ravines, sans simulation
+        Motifs,    // plus des motifs d'érosion calculés une fois, posés tournés dans le sens de la pente
     };
 
     struct TileErosionSettings
@@ -64,6 +65,15 @@ namespace Flux::Planetology {
         double filterSpacing = 48.0; // m, écart des plus grandes ravines
         std::uint32_t filterOctaves = 4;
 
+        // Motifs : quelques carrés de relief érodés une fois sur un plan incliné, qui se raccordent sur eux-mêmes (les
+        // gouttes passent d'un bord à l'autre), posés sur les flancs tournés dans le sens de la pente (une orientation
+        // par case de la moitié d'un motif, mélangées entre cases voisines). Le prix en jeu : quatre lectures par point.
+        std::uint32_t motifs = 4;
+        std::uint32_t motifCells = 256; // mailles par côté d'un motif (cellSize chacune)
+        double motifSlope = 0.5;        // pente du plan érodé (0,5 : 27°)
+        double motifDrops = 1.0;        // gouttes par maille
+        double motifStrength = 1.0;     // creusement posé, x la pente du relief / motifSlope
+
         bool operator==(const TileErosionSettings&) const = default;
     };
 
@@ -85,6 +95,11 @@ namespace Flux::Planetology {
         // Relief de départ (bruit) et relief grossier (plus l'érosion de la carte grossière), en un point (m).
         double GetRaw(double x, double y) const;
         double GetCoarse(double x, double y) const;
+        // Écart érodé d'un motif (m), motifCells² mailles ligne par ligne, raccordé sur lui-même ; descend vers -y.
+        const std::vector<float>& GetMotif(std::uint32_t index) const { return m_motifs[index]; }
+        std::uint32_t GetMotifCount() const { return static_cast<std::uint32_t>(m_motifs.size()); }
+        // Creusement des motifs posés en un point (m, négatif : creusé).
+        double GetMotifOffset(double x, double y) const;
 
         private:
         struct Window
@@ -104,6 +119,7 @@ namespace Flux::Planetology {
         double m_coarseOrigin = 0.0; // m, position de son premier point (négative)
         double m_coarseStep = 0.0;   // m
         std::vector<double> m_coarseDelta;
+        std::vector<std::vector<float>> m_motifs;
 
         Window ErodeWindow(std::uint32_t tileX, std::uint32_t tileY) const;
         Window ErodeWhole() const;
@@ -112,5 +128,6 @@ namespace Flux::Planetology {
         float Blend(std::int32_t i, std::int32_t j, const Window* const* windows, std::uint32_t firstX,
                     std::uint32_t firstY, std::uint32_t stride) const;
         double Filter(double x, double y) const;
+        void BuildMotifs();
     };
 }

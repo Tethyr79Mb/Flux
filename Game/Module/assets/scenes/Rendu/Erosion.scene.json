@@ -104,6 +104,31 @@
       "erosionTest": {
         "view": "filter"
       }
+    },
+    {
+      "id": "fcdff429da3e787c",
+      "name": "Érosion : motifs (calculés une fois)",
+      "transform": {
+        "position": [
+          4200.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "erosionTest": {
+        "view": "motifs"
+      }
     }
   ]
 }

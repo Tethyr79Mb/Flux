@@ -230,7 +230,8 @@ namespace Flux {
                    {"coarse", "Carte grossière", Planetology::TileErosionView::Coarse},
                    {"tiles", "Tuiles", Planetology::TileErosionView::Tiles},
                    {"reference", "Référence (d'un bloc)", Planetology::TileErosionView::Reference},
-                   {"filter", "Filtre (sans simulation)", Planetology::TileErosionView::Filter}})
+                   {"filter", "Filtre (sans simulation)", Planetology::TileErosionView::Filter},
+                   {"motifs", "Motifs (calculés une fois)", Planetology::TileErosionView::Motifs}})
             .Enum("seam", "Raccords", &ErosionTestComponent::seam,
                   {{"overlap", "Fenêtres recouvrantes", Planetology::TileSeam::Overlap},
                    {"coarse", "Bords ramenés au grossier", Planetology::TileSeam::Coarse}})
@@ -268,6 +269,15 @@ namespace Flux {
                    {.speed = 0.5, .min = 1.0, .max = 2000.0, .decimals = 0})
             .Field("filterOctaves", "Filtre : octaves", &ErosionTestComponent::filterOctaves,
                    {.speed = 0.05, .min = 0.0, .max = 8.0, .decimals = 0})
+            .Field("motifs", "Motifs : nombre", &ErosionTestComponent::motifs, {.speed = 0.05, .min = 1.0, .max = 16.0, .decimals = 0})
+            .Field("motifCells", "Motifs : mailles par côté", &ErosionTestComponent::motifCells,
+                   {.speed = 0.5, .min = 16.0, .max = 1024.0, .decimals = 0})
+            .Field("motifSlope", "Motifs : pente érodée", &ErosionTestComponent::motifSlope,
+                   {.speed = 0.01, .min = 0.05, .max = 2.0, .decimals = 2})
+            .Field("motifDrops", "Motifs : gouttes par maille", &ErosionTestComponent::motifDrops,
+                   {.speed = 0.01, .min = 0.0, .max = 20.0, .decimals = 2})
+            .Field("motifStrength", "Motifs : creusement", &ErosionTestComponent::motifStrength,
+                   {.speed = 0.01, .min = 0.0, .max = 5.0, .decimals = 2})
             .Field("textured", "Herbe et roche", &ErosionTestComponent::textured)
             .Field("rockAngle", "Roche à partir de (°)", &ErosionTestComponent::rockAngle,
                    {.speed = 0.2, .min = 0.0, .max = 90.0, .decimals = 1})

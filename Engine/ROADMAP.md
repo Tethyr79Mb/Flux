@@ -288,7 +288,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
 - 🔨 Érosion à la demande par tuile (expérience, 2026-12-05) : chaque tuile fine érode seule sa fenêtre par gouttes,
   depuis la graine (déterministe, rien de stocké), sur le relief grossier ; raccords par fenêtres qui se recouvrent
   (`TileErosion`, scène `Rendu/Erosion`, composant « Érosion par tuile (essai) », à comparer à une érosion d'un bloc et à
-  un filtre de ravines sans simulation ; herbe et roche selon la pente, textures du sol des planètes). Limites : sur une surface plate seulement ; environ 45 ms par tuile de 128 x 128
+  un filtre de ravines sans simulation et à des motifs érodés une fois, posés tournés selon la pente ; herbe et roche selon la pente, textures du sol des planètes). Limites : sur une surface plate seulement ; environ 45 ms par tuile de 128 x 128
   mailles sur un fil ; une tuile seule demande les fenêtres de ses 8 voisines (cache à prévoir) ; ravines invisibles de
   loin, là où il n'y a pas de tuile fine ; filtre encore bruité.
 - 🔧 Arbres semés et triés par le GPU (`VegetationComponent`) : 3 niveaux de détail (détaillé, simplifié qui fait

@@ -172,6 +172,117 @@ namespace Flux::Planetology {
             return static_cast<std::uint64_t>(std::max(perCell, 0.0) * cells + 0.5);
         }
 
+        // Bruit de gradient qui se répète tous les `period` points du réseau (motifs raccordés sur eux-mêmes).
+        double PeriodicNoise(std::uint64_t seed, double x, double y, std::int64_t period) {
+            static constexpr double Gradients[4][2] = {{0.70710678118654752, 0.70710678118654752},
+                                                      {-0.70710678118654752, 0.70710678118654752},
+                                                      {0.70710678118654752, -0.70710678118654752},
+                                                      {-0.70710678118654752, -0.70710678118654752}};
+            const double fx = std::floor(x), fy = std::floor(y);
+            const auto ix = static_cast<std::int64_t>(fx), iy = static_cast<std::int64_t>(fy);
+            const double tx = x - fx, ty = y - fy;
+            const auto wrap = [&](std::int64_t value) { return ((value % period) + period) % period; };
+            const auto corner = [&](std::int64_t cx, std::int64_t cy) {
+                const double* g = Gradients[Hash(seed, wrap(cx), wrap(cy)) & 3u];
+                return g[0] * (tx - static_cast<double>(cx - ix)) + g[1] * (ty - static_cast<double>(cy - iy));
+            };
+            const auto fade = [](double t) { return t * t * t * (t * (t * 6.0 - 15.0) + 10.0); };
+            const double u = fade(tx), v = fade(ty);
+            const double a = corner(ix, iy) + u * (corner(ix + 1, iy) - corner(ix, iy));
+            const double b = corner(ix, iy + 1) + u * (corner(ix + 1, iy + 1) - corner(ix, iy + 1));
+            return a + v * (b - a);
+        }
+
+        // Comme Erode, sur un tore de n x n mailles : hauteur = d[i mod n, j mod n] + slope x j (j sans modulo), d'où
+        // un plan incliné qui descend vers -y ; une goutte qui sort d'un côté rentre de l'autre. Seul d change : le
+        // motif se raccorde sur lui-même.
+        void ErodeWrapped(std::vector<double>& d, std::uint32_t n, double slope, std::uint64_t dropCount,
+                          std::uint64_t seed, const TileErosionSettings& settings) {
+            struct Tap
+            {
+                std::int64_t dx, dy;
+                double weight;
+            };
+            std::vector<Tap> brush;
+            const double radius = std::max(settings.radius, 0.5);
+            const auto reach = static_cast<std::int64_t>(std::ceil(radius));
+            double total = 0.0;
+            for (std::int64_t dy = -reach; dy <= reach; ++dy) {
+                for (std::int64_t dx = -reach; dx <= reach; ++dx) {
+                    const double distance = std::sqrt(static_cast<double>(dx * dx + dy * dy));
+                    if (distance < radius) {
+                        brush.push_back({dx, dy, radius - distance});
+                        total += radius - distance;
+                    }
+                }
+            }
+            for (Tap& tap : brush) {
+                tap.weight /= total;
+            }
+            const auto size = static_cast<std::int64_t>(n);
+            const auto at = [&](std::int64_t i, std::int64_t j) -> double& {
+                return d[static_cast<std::size_t>(((j % size) + size) % size * size + ((i % size) + size) % size)];
+            };
+            const auto height = [&](double x, double y) {
+                const double fx = std::floor(x), fy = std::floor(y);
+                const auto i = static_cast<std::int64_t>(fx), j = static_cast<std::int64_t>(fy);
+                const double tx = x - fx, ty = y - fy;
+                return at(i, j) * (1.0 - tx) * (1.0 - ty) + at(i + 1, j) * tx * (1.0 - ty) + at(i, j + 1) * (1.0 - tx) * ty
+                     + at(i + 1, j + 1) * tx * ty + slope * y;
+            };
+            const double inertia = std::clamp(settings.inertia, 0.0, 1.0);
+            const double keep = 1.0 - std::clamp(settings.evaporation, 0.0, 1.0);
+            Random random(seed);
+            for (std::uint64_t index = 0; index < dropCount; ++index) {
+                double x = random.Next() * static_cast<double>(n);
+                double y = random.Next() * static_cast<double>(n);
+                double dirX = 0.0, dirY = 0.0, speed = 1.0, water = 1.0, sediment = 0.0;
+                for (std::uint32_t step = 0; step < settings.life; ++step) {
+                    const double fx = std::floor(x), fy = std::floor(y);
+                    const auto i = static_cast<std::int64_t>(fx), j = static_cast<std::int64_t>(fy);
+                    const double tx = x - fx, ty = y - fy;
+                    const double h00 = at(i, j) + slope * fy, h10 = at(i + 1, j) + slope * fy;
+                    const double h01 = at(i, j + 1) + slope * (fy + 1.0), h11 = at(i + 1, j + 1) + slope * (fy + 1.0);
+                    const double gradX = (h10 - h00) * (1.0 - ty) + (h11 - h01) * ty;
+                    const double gradY = (h01 - h00) * (1.0 - tx) + (h11 - h10) * tx;
+                    const double current = height(x, y);
+                    dirX = dirX * inertia - gradX * (1.0 - inertia);
+                    dirY = dirY * inertia - gradY * (1.0 - inertia);
+                    const double length = std::sqrt(dirX * dirX + dirY * dirY);
+                    if (length < 1.0e-12) {
+                        break;
+                    }
+                    dirX /= length;
+                    dirY /= length;
+                    x += dirX;
+                    y += dirY;
+                    const double next = height(x, y);
+                    const double drop = next - current;
+                    const double capacity = std::max(-drop * speed * water * settings.capacity, MinCapacity);
+                    if (drop > 0.0 || sediment > capacity) {
+                        const double deposit = drop > 0.0 ? std::min(drop, sediment)
+                                                          : (sediment - capacity) * settings.deposition;
+                        sediment -= deposit;
+                        at(i, j) += deposit * (1.0 - tx) * (1.0 - ty);
+                        at(i + 1, j) += deposit * tx * (1.0 - ty);
+                        at(i, j + 1) += deposit * (1.0 - tx) * ty;
+                        at(i + 1, j + 1) += deposit * tx * ty;
+                    } else {
+                        const double taken = std::min((capacity - sediment) * settings.erosion, -drop);
+                        for (const Tap& tap : brush) {
+                            double& point = at(i + tap.dx, j + tap.dy);
+                            const double above = point + slope * (fy + static_cast<double>(tap.dy)) - next;
+                            const double removed = std::min(taken * tap.weight, std::max(above, 0.0));
+                            point -= removed;
+                            sediment += removed;
+                        }
+                    }
+                    speed = std::sqrt(std::max(speed * speed - drop * Gravity, 0.0));
+                    water *= keep;
+                }
+            }
+        }
+
         template <typename Work>
         void ForEach(std::uint32_t count, unsigned threads, const Work& work) {
             if (threads == 0) {
@@ -247,6 +358,7 @@ namespace Flux::Planetology {
                 m_coarseDelta.swap(blurred);
             }
         }
+        BuildMotifs();
     }
 
     double TileErosion::GetRaw(double x, double y) const {
@@ -455,6 +567,95 @@ namespace Flux::Planetology {
         return offset;
     }
 
+    void TileErosion::BuildMotifs() {
+        const std::uint32_t count = std::min(m_settings.motifs, 16u);
+        const std::uint32_t n = std::clamp(m_settings.motifCells, 16u, 1024u);
+        const double cell = m_settings.cellSize;
+        m_motifs.assign(count, {});
+        ForEach(count, 0, [&](std::uint32_t index) {
+            // Départ : un peu de bruit raccordé (quelques mètres) pour que les gouttes ne descendent pas toutes droit.
+            std::vector<double> d(static_cast<std::size_t>(n) * n);
+            const std::uint64_t seed = Hash(m_settings.seed, -3, index);
+            for (std::uint32_t j = 0; j < n; ++j) {
+                for (std::uint32_t i = 0; i < n; ++i) {
+                    double value = 0.0, amplitude = 16.0;
+                    for (std::int64_t period = 4; period <= 64; period *= 2) {
+                        const double scale = static_cast<double>(period) / n;
+                        value += amplitude * PeriodicNoise(seed + static_cast<std::uint64_t>(period), i * scale, j * scale, period);
+                        amplitude *= 0.5;
+                    }
+                    d[static_cast<std::size_t>(j) * n + i] = value / cell;
+                }
+            }
+            ErodeWrapped(d, n, m_settings.motifSlope, DropCount(m_settings.motifDrops, n + 1), Mix(seed), m_settings);
+            double mean = 0.0;
+            for (const double value : d) {
+                mean += value;
+            }
+            mean /= static_cast<double>(d.size());
+            std::vector<float>& motif = m_motifs[index];
+            motif.resize(d.size());
+            for (std::size_t k = 0; k < d.size(); ++k) {
+                motif[k] = static_cast<float>((d[k] - mean) * cell);
+            }
+        });
+    }
+
+    // Une orientation par case (la moitié d'un motif) : celle de la pente du relief grossier en son coin, un motif et
+    // un décalage tirés au hasard ; les quatre coins voisins mélangés (poids resserrés pour que les ravines ne se
+    // dédoublent que sur une bande étroite). Creusement suivant la pente : rien sur le plat.
+    double TileErosion::GetMotifOffset(double x, double y) const {
+        if (m_motifs.empty()) {
+            return 0.0;
+        }
+        const auto n = static_cast<std::int64_t>(std::clamp(m_settings.motifCells, 16u, 1024u));
+        const double cell = m_settings.cellSize;
+        const double spacing = 0.5 * static_cast<double>(n) * cell;
+        const double gx = x / spacing, gy = y / spacing;
+        const double cx = std::floor(gx), cy = std::floor(gy);
+        const double sx = Smooth(Smooth(gx - cx)), sy = Smooth(Smooth(gy - cy));
+        const double step = 0.5 * spacing;
+        double sum = 0.0;
+        for (int dy = 0; dy <= 1; ++dy) {
+            for (int dx = 0; dx <= 1; ++dx) {
+                const double weight = (dx == 0 ? 1.0 - sx : sx) * (dy == 0 ? 1.0 - sy : sy);
+                if (weight <= 0.0) {
+                    continue;
+                }
+                const auto px = static_cast<std::int64_t>(cx) + dx, py = static_cast<std::int64_t>(cy) + dy;
+                const double cornerX = static_cast<double>(px) * spacing, cornerY = static_cast<double>(py) * spacing;
+                const double gradX = (GetCoarse(cornerX + step, cornerY) - GetCoarse(cornerX - step, cornerY)) / (2.0 * step);
+                const double gradY = (GetCoarse(cornerX, cornerY + step) - GetCoarse(cornerX, cornerY - step)) / (2.0 * step);
+                const double slope = std::sqrt(gradX * gradX + gradY * gradY);
+                if (slope < 1.0e-9) {
+                    continue;
+                }
+                const double downX = -gradX / slope, downY = -gradY / slope;
+                const std::uint64_t h = Hash(m_settings.seed + 991u, px, py);
+                const std::vector<float>& motif = m_motifs[h % m_motifs.size()];
+                const double offsetU = static_cast<double>((h >> 8) & 0xFFFF) / 65536.0 * static_cast<double>(n);
+                const double offsetV = static_cast<double>((h >> 24) & 0xFFFF) / 65536.0 * static_cast<double>(n);
+                const double ox = x - cornerX, oy = y - cornerY;
+                const double along = ox * downX + oy * downY;   // vers l'aval
+                const double across = -ox * downY + oy * downX;
+                const double u = across / cell + offsetU;
+                const double v = -along / cell + offsetV;       // le motif descend vers -y
+                const double fu = std::floor(u), fv = std::floor(v);
+                const auto iu = static_cast<std::int64_t>(fu), iv = static_cast<std::int64_t>(fv);
+                const double tu = u - fu, tv = v - fv;
+                const auto sample = [&](std::int64_t i, std::int64_t j) {
+                    return static_cast<double>(motif[static_cast<std::size_t>(((j % n) + n) % n * n + ((i % n) + n) % n)]);
+                };
+                const double value = sample(iu, iv) * (1.0 - tu) * (1.0 - tv) + sample(iu + 1, iv) * tu * (1.0 - tv)
+                                   + sample(iu, iv + 1) * (1.0 - tu) * tv + sample(iu + 1, iv + 1) * tu * tv;
+                const double amount = std::clamp(slope / std::max(m_settings.motifSlope, 0.01), 0.0, 2.0)
+                                    * Smooth((slope - 0.05) / 0.25) * m_settings.motifStrength;
+                sum += weight * value * amount;
+            }
+        }
+        return sum;
+    }
+
     std::vector<float> TileErosion::Build(TileErosionView view, unsigned threads) const {
         const double cell = m_settings.cellSize;
         std::vector<float> heights(static_cast<std::size_t>(m_size) * m_size);
@@ -475,6 +676,11 @@ namespace Flux::Planetology {
         case TileErosionView::Filter:
             rows([&](std::uint32_t i, std::uint32_t j) {
                 return GetCoarse(i * cell, j * cell) + Filter(i * cell, j * cell);
+            });
+            break;
+        case TileErosionView::Motifs:
+            rows([&](std::uint32_t i, std::uint32_t j) {
+                return GetCoarse(i * cell, j * cell) + GetMotifOffset(i * cell, j * cell);
             });
             break;
         case TileErosionView::Reference: {
