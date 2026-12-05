@@ -61,7 +61,7 @@ namespace Flux::Planetology {
         double overlap = 0.5; // largeur ajoutée aux fenêtres (part d'une tuile), aussi la bande de fondu des raccords
 
         // Filtre de ravines : bandes orientées dans la pente, de plus en plus fines (octaves).
-        double filterDepth = 6.0;    // m, profondeur des plus grandes ravines
+        double filterDepth = 9.0;    // m, profondeur des plus grandes ravines
         double filterSpacing = 48.0; // m, écart des plus grandes ravines
         std::uint32_t filterOctaves = 4;
 

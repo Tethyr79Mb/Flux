@@ -290,7 +290,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   (`TileErosion`, scène `Rendu/Erosion`, composant « Érosion par tuile (essai) », à comparer à une érosion d'un bloc et à
   un filtre de ravines sans simulation et à des motifs érodés une fois, posés tournés selon la pente ; herbe et roche selon la pente, textures du sol des planètes). Limites : sur une surface plate seulement ; environ 45 ms par tuile de 128 x 128
   mailles sur un fil ; une tuile seule demande les fenêtres de ses 8 voisines (cache à prévoir) ; ravines invisibles de
-  loin, là où il n'y a pas de tuile fine ; filtre encore bruité.
+  loin, là où il n'y a pas de tuile fine ; filtre (méthode de Rune Skovbo Johansen) proche de la référence sur les flancs, mais sans les dépôts plats des vallées ; motifs = « texture plaquée ».
 - 🔧 Arbres semés et triés par le GPU (`VegetationComponent`) : 3 niveaux de détail (détaillé, simplifié qui fait
   aussi les ombres, imposteur octaédrique au loin), vent, jusqu'à 5 km par défaut, puis la couleur des forêts sur le
   sol (visible de haut et de l'espace). Imposteurs (`TreeImpostors`) : le modèle détaillé de chaque espèce pris par le

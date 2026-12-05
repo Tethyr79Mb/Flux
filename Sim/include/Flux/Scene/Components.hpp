@@ -406,7 +406,7 @@ namespace Flux {
         float evaporation = 0.02f;
         float radius = 2.0f;          // mailles
         float overlap = 0.5f;         // part d'une tuile ajoutée aux fenêtres (bande de fondu des raccords)
-        float filterDepth = 6.0f;     // m
+        float filterDepth = 9.0f;     // m
         float filterSpacing = 48.0f;  // m
         std::int32_t filterOctaves = 4;
         std::int32_t motifs = 4;          // motifs d'érosion calculés une fois (vue Motifs)

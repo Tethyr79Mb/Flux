@@ -385,15 +385,33 @@ namespace Flux::Planetology {
         return m_settings.height * total / sum;
     }
 
+    // Interpolation bicubique (Catmull-Rom) : en bilinéaire, la pente cassait à chaque maille et la grille de 32 m se
+    // voyait sur les plateaux (ombrage, et masque du filtre qui suit la pente).
     double TileErosion::GetCoarse(double x, double y) const {
         const double u = std::clamp((x - m_coarseOrigin) / m_coarseStep, 0.0, m_coarseSize - 1.000001);
         const double v = std::clamp((y - m_coarseOrigin) / m_coarseStep, 0.0, m_coarseSize - 1.000001);
-        const auto i = static_cast<std::size_t>(u), j = static_cast<std::size_t>(v);
+        const auto i = static_cast<std::int64_t>(u), j = static_cast<std::int64_t>(v);
         const double fx = u - static_cast<double>(i), fy = v - static_cast<double>(j);
-        const std::size_t k = j * m_coarseSize + i;
-        const double delta = m_coarseDelta[k] * (1.0 - fx) * (1.0 - fy) + m_coarseDelta[k + 1] * fx * (1.0 - fy)
-                           + m_coarseDelta[k + m_coarseSize] * (1.0 - fx) * fy
-                           + m_coarseDelta[k + m_coarseSize + 1] * fx * fy;
+        auto weights = [](double t, double* w) {
+            const double t2 = t * t, t3 = t2 * t;
+            w[0] = 0.5 * (-t3 + 2.0 * t2 - t);
+            w[1] = 0.5 * (3.0 * t3 - 5.0 * t2 + 2.0);
+            w[2] = 0.5 * (-3.0 * t3 + 4.0 * t2 + t);
+            w[3] = 0.5 * (t3 - t2);
+        };
+        double wx[4], wy[4];
+        weights(fx, wx);
+        weights(fy, wy);
+        const auto last = static_cast<std::int64_t>(m_coarseSize) - 1;
+        double delta = 0.0;
+        for (int b = 0; b < 4; ++b) {
+            const auto row = static_cast<std::size_t>(std::clamp(j + b - 1, std::int64_t{0}, last)) * m_coarseSize;
+            double line = 0.0;
+            for (int a = 0; a < 4; ++a) {
+                line += wx[a] * m_coarseDelta[row + static_cast<std::size_t>(std::clamp(i + a - 1, std::int64_t{0}, last))];
+            }
+            delta += wy[b] * line;
+        }
         return GetRaw(x, y) + delta;
     }
 
@@ -510,61 +528,93 @@ namespace Flux::Planetology {
         return static_cast<float>(sum / total);
     }
 
-    // Filtre de ravines, point par point (inspiré du « Fast and Gorgeous Erosion Filter » de Rune Skovbo Johansen,
-    // 2026, sans son code) : à chaque octave, des bandes parallèles à la pente (des sillons qui descendent), tirées de
-    // points voisins au hasard et mélangées par leur phase pour ne pas s'annuler ; la pente que creusent les sillons
-    // oriente l'octave suivante, d'où des ravines qui se ramifient. Seulement sur les flancs : les plats restent
-    // intacts. Pour l'affichage seul (cos, sin) : pas exactement le même relief d'une machine à l'autre.
+    // Filtre de ravines, point par point, d'après la méthode décrite par Rune Skovbo Johansen (« Fast and Gorgeous
+    // Erosion Filter », 2026 ; écrit depuis son article, pas depuis son code). À chaque octave : des sillons qui
+    // descendent la pente, tirés de pivots au hasard dans les cases voisines et mélangés par leur phase (cos, sin) ;
+    // le mélange n'est normalisé qu'en partie, pour que les sillons s'effacent là où les pivots se contredisent.
+    // Fondu : le résultat de l'octave va vers une cible (d'abord l'altitude : -1 au fond, +1 en haut) selon un masque
+    // (la pente) ; chaque octave sert de cible à la suivante, et son masque s'éteint sur ses propres crêtes et fonds
+    // (pente du sillon nulle) : les petites ravines naissent sur les flancs des grandes, pas en travers. La pente des
+    // sillons oriente l'octave suivante (essayé : n'en garder que le signe, « ravines droites » : pas de différence
+    // visible ici). Rien sur le plat.
+    // Pour l'affichage seul (cos, sin, pow) : pas exactement le même relief d'une machine à l'autre.
     double TileErosion::Filter(double x, double y) const {
         constexpr double TwoPi = 6.283185307179586;
-        // Pente du relief à l'échelle des plus grandes ravines : le détail plus fin la ferait tourner d'un point à l'autre.
+        constexpr double GullyWeight = 0.5; // < 1 : les crêtes (cible +1) dépassent les sillons, sommets pointus
+        constexpr double Detail = 1.5;      // > 1 : les octaves fines gardent plus de place
+        constexpr double SlopeStart = 0.1, SlopeRange = 0.5; // pentes où les sillons naissent, puis sont entiers
+        auto easeOut = [](double t) {
+            t = std::clamp(t, 0.0, 1.0);
+            return 1.0 - (1.0 - t) * (1.0 - t);
+        };
+        // Pente du relief à l'échelle des plus grandes ravines, gardée pour toutes les octaves : le détail plus fin
+        // ferait tourner les sillons d'un point à l'autre.
         const double step = std::max(m_settings.filterSpacing, m_settings.cellSize);
-        double gradX = (GetCoarse(x + step, y) - GetCoarse(x - step, y)) / (2.0 * step);
-        double gradY = (GetCoarse(x, y + step) - GetCoarse(x, y - step)) / (2.0 * step);
+        const double inputX = (GetCoarse(x + step, y) - GetCoarse(x - step, y)) / (2.0 * step);
+        const double inputY = (GetCoarse(x, y + step) - GetCoarse(x, y - step)) / (2.0 * step);
+        const double inputSlope = std::sqrt(inputX * inputX + inputY * inputY);
+        if (inputSlope < 1.0e-6) {
+            return 0.0;
+        }
+        const double altitude = std::clamp(GetRaw(x, y) / m_settings.height, -1.0, 1.0);
+        double target = altitude;
+        double mask = easeOut((inputSlope - SlopeStart) / SlopeRange);
+        double gullyX = 0.0, gullyY = 0.0; // pente creusée par les octaves déjà faites (sans unité, comme input)
         double spacing = std::max(m_settings.filterSpacing, 2.0 * m_settings.cellSize);
-        double depth = m_settings.filterDepth;
-        double offset = 0.0;
+        double amplitude = m_settings.filterDepth; // du fond à la crête du sillon : GullyWeight x 2 = 1
+        double offset = 0.0, total = 0.0;
         for (std::uint32_t octave = 0; octave < m_settings.filterOctaves; ++octave) {
-            const double slope = std::sqrt(gradX * gradX + gradY * gradY);
-            if (slope < 1.0e-6) {
+            double dirX = inputX + gullyX, dirY = inputY + gullyY;
+            const double length = std::sqrt(dirX * dirX + dirY * dirY);
+            if (length < 1.0e-9) {
                 break;
             }
-            // Travers de la pente : les sillons varient dans ce sens, et descendent la pente.
-            const double acrossX = -gradY / slope, acrossY = gradX / slope;
-            // Sillons de phase locale, tirés des 4 coins de la case (origine décalée au hasard pour chacun), mélangés
-            // par des poids qui font 1 au total : la phase de chaque coin reste nette près de lui ; là où deux coins
-            // se contredisent, les sillons s'effacent (longueur du mélange) au lieu de faire une cassure.
+            dirX /= length;
+            dirY /= length;
+            const double acrossX = -dirY, acrossY = dirX;
+            // Pivots : un par case (taille = écart des sillons), poids en cloche sur la distance au pivot.
             const double gx = x / spacing, gy = y / spacing;
-            const double cx = std::floor(gx), cy = std::floor(gy);
-            const double sx = Smooth(gx - cx), sy = Smooth(gy - cy);
-            double sumCos = 0.0, sumSin = 0.0;
-            for (int dy = 0; dy <= 1; ++dy) {
-                for (int dx = 0; dx <= 1; ++dx) {
-                    const auto px = static_cast<std::int64_t>(cx) + dx, py = static_cast<std::int64_t>(cy) + dy;
-                    const std::uint64_t h = Hash(m_settings.seed + 77u + octave, px, py);
-                    const double shift = static_cast<double>(h & 0xFFFF) / 65535.0;
-                    const double weight = (dx == 0 ? 1.0 - sx : sx) * (dy == 0 ? 1.0 - sy : sy);
-                    const double ox = gx - static_cast<double>(px), oy = gy - static_cast<double>(py);
-                    const double phase = TwoPi * (ox * acrossX + oy * acrossY + shift);
+            const auto cx = static_cast<std::int64_t>(std::floor(gx)), cy = static_cast<std::int64_t>(std::floor(gy));
+            double sumCos = 0.0, sumSin = 0.0, sumWeight = 0.0;
+            for (std::int64_t dy = -1; dy <= 1; ++dy) {
+                for (std::int64_t dx = -1; dx <= 1; ++dx) {
+                    const std::uint64_t h = Hash(m_settings.seed + 77u + octave, cx + dx, cy + dy);
+                    const double pivotX = static_cast<double>(cx + dx) + static_cast<double>(h & 0xFFFF) / 65536.0;
+                    const double pivotY = static_cast<double>(cy + dy) + static_cast<double>((h >> 16) & 0xFFFF) / 65536.0;
+                    const double ox = gx - pivotX, oy = gy - pivotY;
+                    const double bell = std::max(0.0, 1.0 - (ox * ox + oy * oy) / 2.25);
+                    const double weight = bell * bell * bell;
+                    const double phase = TwoPi * (ox * acrossX + oy * acrossY);
                     sumCos += weight * std::cos(phase);
                     sumSin += weight * std::sin(phase);
+                    sumWeight += weight;
                 }
             }
-            const double length = std::sqrt(sumCos * sumCos + sumSin * sumSin);
-            if (length > 1.0e-9) {
-                const double wave = sumCos / length; // 1 : crête du sillon, -1 : fond
-                const double flank = Smooth((slope - 0.05) / 0.35);
-                const double amount = depth * flank * Smooth(length * 1.5);
-                offset += amount * 0.5 * (wave - 1.0);
-                // Pente du sillon (dérivée de cos de la phase) ajoutée : l'octave suivante suit les sillons.
-                const double derivative = -amount * 0.5 * (sumSin / length) * TwoPi / spacing;
-                gradX += derivative * acrossX;
-                gradY += derivative * acrossY;
+            if (sumWeight < 1.0e-9) {
+                break;
             }
+            // Normalisation partielle : x 2 puis longueur bornée à 1.
+            double waveCos = 2.0 * sumCos / sumWeight, waveSin = 2.0 * sumSin / sumWeight;
+            const double wave = std::sqrt(waveCos * waveCos + waveSin * waveSin);
+            if (wave > 1.0) {
+                waveCos /= wave;
+                waveSin /= wave;
+            }
+            // waveCos : -1 au fond du sillon, +1 sur sa crête (GullyWeight réduit les deux, la cible garde ±1).
+            const double faded = target + (GullyWeight * waveCos - target) * mask;
+            offset += amplitude * faded;
+            total += amplitude;
+            // Ravines droites : la pente du sillon ne garde que son signe pour orienter les octaves suivantes.
+            const double gullySlope = -mask * GullyWeight * amplitude * waveSin * TwoPi / spacing;
+            gullyX += gullySlope * acrossX;
+            gullyY += gullySlope * acrossY;
+            target = faded;
+            mask = (1.0 - std::pow(1.0 - mask, Detail)) * easeOut(std::abs(waveSin));
             spacing *= 0.5;
-            depth *= 0.5;
+            amplitude *= 0.5;
         }
-        return offset;
+        // Le plat (masque nul) garderait la cible : retirée pour qu'il reste à sa hauteur.
+        return offset - altitude * total;
     }
 
     void TileErosion::BuildMotifs() {
