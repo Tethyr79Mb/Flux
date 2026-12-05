@@ -409,7 +409,13 @@ namespace Flux {
         float filterDepth = 6.0f;     // m
         float filterSpacing = 48.0f;  // m
         std::int32_t filterOctaves = 4;
-        Math::LinearColor color{0.30f, 0.27f, 0.24f, 1.0f}; // roche brune claire
+        // Textures du sol des planètes (Textures/Sol) : herbe partout, roche sur les pentes plus raides que rockAngle
+        // (fondu sur rockBlend degrés), répétées tous les textureSize mètres. Sans : couleur unie.
+        bool textured = true;
+        float rockAngle = 32.0f;   // °
+        float rockBlend = 8.0f;    // °
+        float textureSize = 4.0f;  // m
+        Math::LinearColor color{0.30f, 0.27f, 0.24f, 1.0f}; // roche brune claire (sans textures)
         float roughness = 0.9f;
     };
 

@@ -1122,7 +1122,7 @@ namespace Flux {
             }
             EntityDraw draw{.transform = &transform};
             if (const auto* test = scene.TryGet<ErosionTestComponent>(transform.entity)) {
-                draw.model = m_erosionTests->Find(transform.entity, *test);
+                draw.model = m_erosionTests->Find(transform.entity, *test, assetsDirectory);
                 draw.automaticLod = false; // pas de niveaux simplifiés : les ravines resteraient de près
                 draw.tint = {1.0f, 1.0f, 1.0f, 1.0f};
             } else if (const auto* renderer = scene.TryGet<MeshRendererComponent>(transform.entity)) {

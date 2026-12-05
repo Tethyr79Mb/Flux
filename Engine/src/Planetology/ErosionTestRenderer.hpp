@@ -6,6 +6,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <thread>
 #include <unordered_map>
@@ -17,6 +18,14 @@ namespace Flux::Planetology {
     // calcul attend sa fin : seul le dernier réglage est recalculé. Rien par image une fois le modèle prêt.
     class ErosionTestRenderer {
         public:
+        struct TextureJob
+        {
+            float rockAngle = 0.0f;
+            float rockBlend = 0.0f;
+            float textureSize = 0.0f;
+            std::filesystem::path assets;
+        };
+
         explicit ErosionTestRenderer(ModelCache& models) : m_models(models) {}
         ~ErosionTestRenderer();
 
@@ -24,7 +33,9 @@ namespace Flux::Planetology {
         ErosionTestRenderer& operator=(const ErosionTestRenderer&) = delete;
 
         // Modèle de la surface de l'entité (le dernier prêt, pendant le calcul du suivant) ; nullptr avant le premier.
-        const GpuModel* Find(entt::entity entity, const ErosionTestComponent& component);
+        // assetsDirectory : d'où lire les textures du sol (vide : couleur unie).
+        const GpuModel* Find(entt::entity entity, const ErosionTestComponent& component,
+                             const std::filesystem::path& assetsDirectory);
         // Une fois par image, après les Find : détruit les surfaces des entités qui n'en ont plus demandé.
         void EndFrame();
 
@@ -36,6 +47,11 @@ namespace Flux::Planetology {
             bool showTiles = false;
             Math::LinearColor color;
             float roughness = 0.0f;
+            bool textured = false;
+            float rockAngle = 0.0f;
+            float rockBlend = 0.0f;
+            float textureSize = 0.0f;
+            std::filesystem::path assets; // dossier des assets (textures du sol)
 
             bool operator==(const Key&) const = default;
         };
@@ -64,7 +80,7 @@ namespace Flux::Planetology {
         ModelCache& m_models;
         std::unordered_map<entt::entity, Surface> m_surfaces;
 
-        static Key MakeKey(const ErosionTestComponent& component);
+        static Key MakeKey(const ErosionTestComponent& component, const std::filesystem::path& assetsDirectory);
         static void Compute(Job& job);
         void Start(Surface& surface);
     };

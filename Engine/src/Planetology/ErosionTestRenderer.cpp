@@ -1,5 +1,6 @@
 #include "Planetology/ErosionTestRenderer.hpp"
 
+#include "Flux/Assets/LayeredMaterial.hpp"
 #include "Flux/Core/Log.hpp"
 
 #include <algorithm>
@@ -17,7 +18,8 @@ namespace Flux::Planetology {
         }
     }
 
-    ErosionTestRenderer::Key ErosionTestRenderer::MakeKey(const ErosionTestComponent& component) {
+    ErosionTestRenderer::Key ErosionTestRenderer::MakeKey(const ErosionTestComponent& component,
+                                                         const std::filesystem::path& assetsDirectory) {
         Key key;
         TileErosionSettings& s = key.settings;
         s.seed = static_cast<std::uint32_t>(std::max(component.seed, 0));
@@ -51,7 +53,54 @@ namespace Flux::Planetology {
         key.showTiles = component.showTiles;
         key.color = component.color;
         key.roughness = component.roughness;
+        key.textured = component.textured && !assetsDirectory.empty();
+        if (key.textured) {
+            key.rockAngle = component.rockAngle;
+            key.rockBlend = component.rockBlend;
+            key.textureSize = std::max(component.textureSize, 0.25f);
+            key.assets = assetsDirectory;
+        }
         return key;
+    }
+
+    namespace {
+        // Herbe partout, roche là où le dit le rouge du masque (pente, en degrés, lue sur les normales des sommets) :
+        // les textures du sol des planètes, en matériau multicouche répété tous les textureSize mètres.
+        void Texture(const ErosionTestRenderer::TextureJob& job, ModelData& data, std::uint32_t size, float extent) {
+            const auto matter = [&](const char* name, const char* title, int maskChannel) {
+                LayeredMaterialLayer layer;
+                layer.name = title;
+                const std::string folder = std::format("Textures/Sol/{}/{}", name, name);
+                layer.colorImage = folder + "-couleur.jpg";
+                layer.normalImage = folder + "-normales.jpg";
+                layer.roughnessImage = folder + "-rugosite.jpg";
+                layer.settings.metallic = 0.0f;
+                layer.settings.tiling = extent / job.textureSize;
+                layer.settings.maskChannel = maskChannel;
+                layer.settings.sharpness = 2.0f;
+                return layer;
+            };
+            LayeredMaterial material;
+            material.layers = {matter("herbe", "Herbe", -1), matter("roche", "Roche", 0)};
+            ImageData mask;
+            mask.size = {static_cast<int>(size), static_cast<int>(size)};
+            mask.rgba.assign(static_cast<std::size_t>(size) * size * 4, 0);
+            const float start = std::cos(std::clamp(job.rockAngle - 0.5f * job.rockBlend, 0.0f, 90.0f) * 0.0174532925f);
+            const float end = std::cos(std::clamp(job.rockAngle + 0.5f * job.rockBlend, 0.0f, 90.0f) * 0.0174532925f);
+            for (std::size_t k = 0; k < data.vertices.size(); ++k) {
+                // Normale verticale (cos de la pente) : start (herbe) -> end (roche).
+                const float up = data.vertices[k].normal.y;
+                const float t = start > end ? std::clamp((start - up) / (start - end), 0.0f, 1.0f) : (up < start ? 1.0f : 0.0f);
+                mask.rgba[k * 4] = static_cast<std::uint8_t>(t * t * (3.0f - 2.0f * t) * 255.0f + 0.5f);
+                mask.rgba[k * 4 + 3] = 255;
+            }
+            ApplyLayeredMaterial(data, 0, material, job.assets, mask);
+            ApplyLayeredMaterial(data, 1, material, job.assets, std::move(mask));
+            data.materials[0].baseColor = {1.0f, 1.0f, 1.0f, 1.0f};
+            for (ModelMaterialLayer& layer : data.materials[1].layers) {
+                layer.tint = {0.6f, 0.6f, 0.6f, 1.0f}; // damier des tuiles
+            }
+        }
     }
 
     // Dans le fil de calcul : relief, puis maillage (normales par différences centrées), centré sur l'entité.
@@ -97,6 +146,10 @@ namespace Flux::Planetology {
         dark.name = "Érosion (tuile sombre)";
         dark.baseColor = {job.key.color.r * 0.6f, job.key.color.g * 0.6f, job.key.color.b * 0.6f, 1.0f};
         data.materials = {light, dark};
+        if (job.key.textured) {
+            Texture({job.key.rockAngle, job.key.rockBlend, job.key.textureSize, job.key.assets}, data, size,
+                    cell * static_cast<float>(size - 1));
+        }
         const std::uint32_t cells = s.tileCells;
         data.indices.reserve(static_cast<std::size_t>(size - 1) * (size - 1) * 6);
         for (std::uint32_t tileY = 0; tileY < s.tiles; ++tileY) {
@@ -140,10 +193,11 @@ namespace Flux::Planetology {
         surface.worker = std::jthread([job = surface.job.get()] { Compute(*job); });
     }
 
-    const GpuModel* ErosionTestRenderer::Find(entt::entity entity, const ErosionTestComponent& component) {
+    const GpuModel* ErosionTestRenderer::Find(entt::entity entity, const ErosionTestComponent& component,
+                                              const std::filesystem::path& assetsDirectory) {
         Surface& surface = m_surfaces[entity];
         surface.seen = true;
-        const Key key = MakeKey(component);
+        const Key key = MakeKey(component, assetsDirectory);
         if (!surface.computed || !(key == surface.key)) {
             surface.key = key;
             surface.computed = false;

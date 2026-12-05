@@ -268,7 +268,14 @@ namespace Flux {
                    {.speed = 0.5, .min = 1.0, .max = 2000.0, .decimals = 0})
             .Field("filterOctaves", "Filtre : octaves", &ErosionTestComponent::filterOctaves,
                    {.speed = 0.05, .min = 0.0, .max = 8.0, .decimals = 0})
-            .Field("color", "Couleur", &ErosionTestComponent::color, {.alpha = false})
+            .Field("textured", "Herbe et roche", &ErosionTestComponent::textured)
+            .Field("rockAngle", "Roche à partir de (°)", &ErosionTestComponent::rockAngle,
+                   {.speed = 0.2, .min = 0.0, .max = 90.0, .decimals = 1})
+            .Field("rockBlend", "Fondu herbe / roche (°)", &ErosionTestComponent::rockBlend,
+                   {.speed = 0.1, .min = 0.0, .max = 45.0, .decimals = 1})
+            .Field("textureSize", "Taille des textures (m)", &ErosionTestComponent::textureSize,
+                   {.speed = 0.05, .min = 0.25, .max = 100.0, .decimals = 2})
+            .Field("color", "Couleur (sans textures)", &ErosionTestComponent::color, {.alpha = false})
             .Field("roughness", "Rugosité", &ErosionTestComponent::roughness, {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2});
         registry.Register<CloudsComponent>("clouds", "Nuages")
             .Field("altitude", "Altitude (m)", &CloudsComponent::altitude,
