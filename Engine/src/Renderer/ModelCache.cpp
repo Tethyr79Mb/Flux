@@ -766,6 +766,18 @@ namespace Flux {
         m_installing.push_back({&model, std::move(*uploaded), ticket});
     }
 
+    std::expected<ModelCache::Generated, std::string> ModelCache::UploadGenerated(const ModelData& data,
+                                                                                  std::string_view name) {
+        m_device.BeginAsyncUploads();
+        auto uploaded = Upload(data, name);
+        const std::uint64_t ticket = m_device.EndAsyncUploads();
+        if (!uploaded) {
+            return std::unexpected(uploaded.error());
+        }
+        uploaded->loaded = true;
+        return Generated{std::move(*uploaded), ticket};
+    }
+
     const GpuModel* ModelCache::Find(const std::filesystem::path& path) {
         auto [found, created] = m_models.try_emplace(Platform::ToGenericUtf8(path.lexically_normal()));
         return Refresh(found->first, path, found->second, created);

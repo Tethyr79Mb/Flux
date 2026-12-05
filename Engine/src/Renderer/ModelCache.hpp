@@ -178,6 +178,18 @@ namespace Flux {
         void SetImage(std::uint32_t slot, const RHI::Texture& texture);
         void FreeImages(std::uint32_t first, std::uint32_t count) { m_imageSlots.Free(first, count); }
 
+        // Modèle fait par le moteur (banc d'essai de l'érosion), envoyé par la file de transfert sans retarder les
+        // images : à dessiner une fois GetDevice().IsUploadReady(ticket) vrai ; RetireGenerated le détruit quand le GPU
+        // ne s'en sert plus.
+        struct Generated
+        {
+            GpuModel model;
+            std::uint64_t ticket = 0;
+        };
+        std::expected<Generated, std::string> UploadGenerated(const ModelData& data, std::string_view name);
+        void RetireGenerated(GpuModel model) { Retire(std::move(model)); }
+        RHI::Device& GetDevice() const { return m_device; }
+
         // Dossier des assets du projet, d'où partent les chemins des matériaux multicouches (ApplyLayeredMaterials).
         void SetAssetsDirectory(const std::filesystem::path& directory);
         // Aperçu de l'éditeur : `text` lu à la place du fichier (un .fluxmat ou la liste d'un modèle), vide : le
