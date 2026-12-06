@@ -1,10 +1,12 @@
 #pragma once
 
 #include "Flux/SimExport.hpp"
+#include "Flux/Assets/Image.hpp"
 #include "Flux/Assets/Model.hpp"
 
 #include <expected>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -61,4 +63,9 @@ namespace Flux {
                                             const std::filesystem::path& assetsDirectory,
                                             std::vector<std::filesystem::path>& dependencies,
                                             const MaterialPreviews* previews = nullptr);
+    // Même chose pour un matériau décrit dans le code (banc d'essai de l'érosion), posé sur data.materials[materialIndex]
+    // avec un masque déjà calculé (dans les UV du modèle) à la place de son image de masque.
+    FLUX_SIM_API void ApplyLayeredMaterial(ModelData& data, std::size_t materialIndex, const LayeredMaterial& material,
+                                           const std::filesystem::path& assetsDirectory,
+                                           std::optional<ImageData> mask = std::nullopt);
 }

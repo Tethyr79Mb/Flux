@@ -223,7 +223,7 @@ struct MaterialLayerData
     uint colorImage;      // rgb : couleur (sRGB) ; a : hauteur
     uint dataImage;       // rouge-vert : normale (repère tangent) ; bleu : rugosité ; alpha : métal
     uint maskChannel;     // 0 à 3 ; 4 : partout
-    uint padding0;
+    float rotation;       // radians : rotation maximale tirée par case (LayerNoRepeat) ; 0 : image répétée telle quelle
     uint padding1;
     uint padding2;
 };
@@ -1539,6 +1539,52 @@ float2 ParallaxUv(MaterialData material, float3 normal, float3 worldPosition, fl
     return at - stride * layer * back;
 }
 
+// Une couche lue sans répétition visible, comme les matières du sol des planètes (SampleGroundNoRepeat) : pavage en
+// triangles fondus, à chaque sommet l'image tournée (jusqu'à layer.rotation) et décalée au hasard ; le plus faible des
+// trois poids est retiré des autres, d'où une ou deux lectures le plus souvent. Normale ramenée dans le repère des UV
+// (rotation inverse) puis rangée comme dans l'image (rouge-vert entre 0 et 1).
+void LayerNoRepeat(out float4 color, out float4 data, MaterialLayerData layer, float2 uv, float2 gx, float2 gy, uint seed)
+{
+    const float bf = uv.y / GroundTriangleHeight;
+    const float af = uv.x / GroundTriangleSide - 0.5 * bf;
+    const int2 base = int2(floor(float2(af, bf)));
+    const float2 f = float2(af, bf) - float2(base);
+    const bool upper = f.x + f.y > 1.0;
+    const int2 v0 = base + (upper ? int2(1, 1) : int2(0, 0));
+    const int2 v1 = base + (upper ? int2(0, 1) : int2(1, 0));
+    const int2 v2 = base + (upper ? int2(1, 0) : int2(0, 1));
+    float3 w = upper ? float3(f.x + f.y - 1.0, 1.0 - f.x, 1.0 - f.y) : float3(1.0 - f.x - f.y, f.x, f.y);
+    w = pow(max(w, 0.0), GroundBlendSharpness);
+    w = max(w - min(w.x, min(w.y, w.z)), 0.0) + 1.0e-6;
+    w /= w.x + w.y + w.z;
+    color = float4(0.0);
+    data = float4(0.0);
+    float kept = 0.0;
+    [unroll]
+    for (int i = 0; i < 3; ++i) {
+        if (w[i] > GroundMinimumWeight) {
+            const int2 v = i == 0 ? v0 : i == 1 ? v1 : v2;
+            const uint variant = uint(v.x) * 0x9e3779b1U ^ GroundHash(uint(v.y) + 101u + seed * 0x632be5abU);
+            const float2 random = GroundRandom(variant * 0x68e31da4U + 17u);
+            const float angle = (random.x * 2.0 - 1.0) * layer.rotation;
+            const float c = cos(angle);
+            const float s = sin(angle);
+            const float2x2 rotation = float2x2(c, -s, s, c);
+            const float2 at = mul(rotation, uv) + GroundRandom(variant * 0xb5297a4dU + 71u);
+            const float2 rgx = mul(rotation, gx);
+            const float2 rgy = mul(rotation, gy);
+            const float4 c4 = materialImages[NonUniformResourceIndex(layer.colorImage)].SampleGrad(at, rgx, rgy);
+            float4 d4 = materialImages[NonUniformResourceIndex(layer.dataImage)].SampleGrad(at, rgx, rgy);
+            d4.rg = mul(d4.rg * 2.0 - 1.0, rotation) * 0.5 + 0.5; // transposée : rotation inverse
+            color += c4 * w[i];
+            data += d4 * w[i];
+            kept += w[i];
+        }
+    }
+    color /= kept;
+    data /= kept;
+}
+
 // Matière d'une surface pendant le mélange des couches.
 struct LayeredSurface
 {
@@ -1569,8 +1615,15 @@ LayeredSurface ApplyMaterialLayers(MaterialData material, float2 uv, LayeredSurf
             continue;
         }
         const float2 layerUv = uv * layer.tiling;
-        const float4 color = materialImages[NonUniformResourceIndex(layer.colorImage)].SampleGrad(layerUv, dx * layer.tiling,
-                                                                                                  dy * layer.tiling);
+        float4 color;
+        float4 data;
+        if (layer.rotation > 0.0) {
+            LayerNoRepeat(color, data, layer, layerUv, dx * layer.tiling, dy * layer.tiling, material.firstLayer + i);
+        } else {
+            color = materialImages[NonUniformResourceIndex(layer.colorImage)].SampleGrad(layerUv, dx * layer.tiling, dy * layer.tiling);
+            // Sans image de données : la blanche, lue comme rugosité et métal pleins ; normalScale vaut alors 0.
+            data = materialImages[NonUniformResourceIndex(layer.dataImage)].SampleGrad(layerUv, dx * layer.tiling, dy * layer.tiling);
+        }
         float weight = layer.tint.a;
         if (masked) {
             weight *= saturate((coverage + (color.a - 0.5) * layer.heightInfluence - 0.5) * layer.sharpness + 0.5);
@@ -1578,9 +1631,6 @@ LayeredSurface ApplyMaterialLayers(MaterialData material, float2 uv, LayeredSurf
         if (weight <= 0.0) {
             continue;
         }
-        // Sans image de données : la blanche, lue comme rugosité et métal pleins ; normalScale vaut alors 0.
-        const float4 data = materialImages[NonUniformResourceIndex(layer.dataImage)].SampleGrad(layerUv, dx * layer.tiling,
-                                                                                                dy * layer.tiling);
         const float2 slope = (data.rg * 2.0 - 1.0) * layer.normalScale;
         const float3 detail = float3(slope, sqrt(saturate(1.0 - dot(slope, slope))));
         s.color = lerp(s.color, color.rgb * layer.tint.rgb, weight);

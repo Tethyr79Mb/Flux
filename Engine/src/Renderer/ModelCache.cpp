@@ -106,7 +106,8 @@ namespace Flux {
             std::uint32_t colorImage; // cases de la table des images (0 : blanche)
             std::uint32_t dataImage;
             std::uint32_t maskChannel; // 0 à 3 ; 4 : partout
-            std::array<std::uint32_t, 3> padding;
+            float rotation;            // radians, 0 : image répétée telle quelle
+            std::array<std::uint32_t, 2> padding;
         };
         static_assert(sizeof(MaterialLayerData) == 64);
 
@@ -625,6 +626,7 @@ namespace Flux {
                                       slotFor(colorSlots, layer.colorImage),
                                       dataImage,
                                       layer.maskChannel >= 0 && layer.maskChannel < 4 ? static_cast<std::uint32_t>(layer.maskChannel) : 4u,
+                                      layer.rotation * 0.0174532925f,
                                       {}});
                 }
             }
@@ -764,6 +766,18 @@ namespace Flux {
         }
         uploaded->materialNames = std::move(result.materialNames);
         m_installing.push_back({&model, std::move(*uploaded), ticket});
+    }
+
+    std::expected<ModelCache::Generated, std::string> ModelCache::UploadGenerated(const ModelData& data,
+                                                                                  std::string_view name) {
+        m_device.BeginAsyncUploads();
+        auto uploaded = Upload(data, name);
+        const std::uint64_t ticket = m_device.EndAsyncUploads();
+        if (!uploaded) {
+            return std::unexpected(uploaded.error());
+        }
+        uploaded->loaded = true;
+        return Generated{std::move(*uploaded), ticket};
     }
 
     const GpuModel* ModelCache::Find(const std::filesystem::path& path) {
