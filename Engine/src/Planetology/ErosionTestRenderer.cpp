@@ -83,6 +83,7 @@ namespace Flux::Planetology {
                 layer.settings.tiling = extent / job.textureSize;
                 layer.settings.maskChannel = maskChannel;
                 layer.settings.sharpness = 2.0f;
+                layer.settings.rotation = 180.0f; // comme les planètes : la roche répétée faisait des écailles
                 return layer;
             };
             LayeredMaterial material;

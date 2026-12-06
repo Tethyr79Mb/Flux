@@ -70,7 +70,8 @@ namespace Flux {
             for (const auto& [key, value] : {std::pair{"metallic", &s.metallic}, std::pair{"roughness", &s.roughness},
                                              std::pair{"tiling", &s.tiling}, std::pair{"normalScale", &s.normalScale},
                                              std::pair{"opacity", &s.opacity}, std::pair{"sharpness", &s.sharpness},
-                                             std::pair{"heightInfluence", &s.heightInfluence}}) {
+                                             std::pair{"heightInfluence", &s.heightInfluence},
+                                             std::pair{"rotation", &s.rotation}}) {
                 if (auto read = ReadNumber(object, key, *value); !read) {
                     return read;
                 }
@@ -96,6 +97,7 @@ namespace Flux {
             s.opacity = std::clamp(s.opacity, 0.0f, 1.0f);
             s.metallic = std::clamp(s.metallic, 0.0f, 1.0f);
             s.roughness = std::clamp(s.roughness, 0.0f, 1.0f);
+            s.rotation = std::clamp(s.rotation, 0.0f, 180.0f);
             return {};
         }
 
@@ -262,6 +264,9 @@ namespace Flux {
             object["opacity"] = s.opacity;
             object["sharpness"] = s.sharpness;
             object["heightInfluence"] = s.heightInfluence;
+            if (s.rotation > 0.0f) {
+                object["rotation"] = s.rotation;
+            }
             layers.push_back(std::move(object));
         }
         document["layers"] = std::move(layers);
