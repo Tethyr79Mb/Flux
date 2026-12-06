@@ -68,6 +68,8 @@ namespace Flux::Planetology {
             float radius; // sphère englobante autour de TileMesh::center, jupes et glissement compris
             float highest; // plus grande distance d'un sommet au centre de la planète (sans les jupes)
             float lake;    // plus haute surface d'un lac au-dessus d'un sommet (m, 0 : aucun lac)
+            float error;   // plus grand écart d'un sommet à la forme de la parente (m, sans les jupes ; 0 au niveau 0)
+            float unused[3];
         };
         // Tuiles calculées la dernière fois que l'image `frameIndex` a servi, dans l'ordre des Add ; à lire une fois
         // le GPU passé (après Device::BeginFrame revenu sur cette image, ou Device::Submit).

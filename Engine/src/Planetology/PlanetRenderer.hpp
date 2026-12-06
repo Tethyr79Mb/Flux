@@ -181,6 +181,8 @@ namespace Flux::Planetology {
             double lowest = 0.0;   // au plus bas possible tant que le GPU n'a pas rendu le sien
             double highest = 0.0;  // plus grande distance d'un sommet au centre de la planète, une fois mesurée
             float lake = 0.0f;     // PlanetTileCompute::Stats::lake, une fois mesurée
+            float error = 0.0f;    // PlanetTileCompute::Stats::error, une fois mesurée
+            float parentFactor = 1.0f; // ReliefFactor de la parente : sa distance de coupe règle le glissement de celle-ci
             std::uint64_t lastUsed = 0;
             bool measured = false; // lowest, highest et bounds viennent des hauteurs mesurées par le GPU
             // bounds tirée de ses hauteurs mesurées ou de celles de sa parente ; sinon de tout le relief de la planète
@@ -236,6 +238,9 @@ namespace Flux::Planetology {
         // Dans le champ de la caméra (pas seulement pour son ombre) ; à appeler sur une tuile que IsCulled garde.
         bool IsBehindHorizon(const Visit& visit, const TileBounds& bounds) const;
         bool InView(const Visit& visit, const TileBounds& bounds) const;
+        // Facteur de la distance de coupe d'un nœud selon son relief (GetSplitDistance x ce facteur) : voir le .cpp.
+        static double ReliefFactor(std::uint32_t level, const Node& node);
+        double GetNodeSplit(const Terrain& terrain, TileKey key, const Node& node) const;
         void VisitNode(Visit& visit, TileKey key, Node& node);
         void Prefetch(Visit& visit, TileKey key, Node& node, bool around);
         void PrefetchAround(Visit& visit, TileKey key, Node& node);

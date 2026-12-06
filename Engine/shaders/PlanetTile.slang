@@ -75,7 +75,8 @@ struct Constants
 [[vk::binding(0, 0)]] StructuredBuffer<TileInputs> inputs;
 // Par tuile, distances au centre de la planète de ses sommets (forme de la parente comprise, sans les jupes) : x la
 // plus petite (océan), z la plus grande ; y rayon de la sphère englobante (autour du centre de la tuile) ; w hauteur
-// de la plus haute surface d'un lac au-dessus d'un sommet (0 : aucun lac).
+// de la plus haute surface d'un lac au-dessus d'un sommet (0 : aucun lac). Puis, dans le second float4, x : le plus grand
+// écart d'un sommet à la forme de la parente (m, sans les jupes), qui règle la découpe (PlanetRenderer::ReliefFactor).
 [[vk::binding(1, 0)]] RWStructuredBuffer<float4> stats;
 // Page de tuiles : la tuile écrit à partir de constants.firstVertex.
 [[vk::binding(0, 1)]] RWStructuredBuffer<float> vertices; // ModelVertex : position, normale, uv (8 floats)
@@ -1139,9 +1140,11 @@ void computeMain(uint thread : SV_GroupIndex)
     float highest = 0.0;
     float radius = 0.0;
     float lake = 0.0;
+    float error = 0.0;
     for (uint v = thread; v < TileSide * TileSide; v += GroupSize) {
         const TileVertex vertex = BuildVertex(v % TileSide, v / TileSide);
         const float lakeDepth = LakeAt(v % TileSide, v / TileSide);
+        error = max(error, length(vertex.morphOffset));
         Write(v, vertex.position, vertex.normal, vertex.morphOffset, vertex.morphNormal, WideZones(v % TileSide, v / TileSide),
               SampleWetness(float(v % TileSide), float(v / TileSide)), RiverAt(v % TileSide + 2, v / TileSide + 2), lakeDepth);
         lake = max(lake, lakeDepth);
@@ -1187,7 +1190,20 @@ void computeMain(uint thread : SV_GroupIndex)
         GroupMemoryBarrierWithGroupSync();
     }
     if (thread == 0) {
-        stats[constants.job] = float4(lowestShared[0], radiusShared[0], highestShared[0], lakeShared[0]);
+        stats[constants.job * 2] = float4(lowestShared[0], radiusShared[0], highestShared[0], lakeShared[0]);
+    }
+    // Écart à la parente, réduit à son tour dans lowestShared (lu ci-dessus) : pas de tableau partagé de plus.
+    GroupMemoryBarrierWithGroupSync();
+    lowestShared[thread] = error;
+    GroupMemoryBarrierWithGroupSync();
+    for (uint stride = GroupSize / 2; stride > 0; stride /= 2) {
+        if (thread < stride) {
+            lowestShared[thread] = max(lowestShared[thread], lowestShared[thread + stride]);
+        }
+        GroupMemoryBarrierWithGroupSync();
+    }
+    if (thread == 0) {
+        stats[constants.job * 2 + 1] = float4(lowestShared[0], 0.0, 0.0, 0.0);
     }
     // Les boîtes sont complètes : la réduction ci-dessus a passé des barrières depuis le dernier AddToMeshlets.
     if (thread < MeshletCount) {
