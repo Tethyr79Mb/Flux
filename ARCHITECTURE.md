@@ -723,7 +723,7 @@ du sol, de l'océan, des nuages et des arbres (`MeshRenderer` et `shaders/Mesh.s
   propre `Scene` (modèle, sol, ciel de studio `Engine/assets/editeur/Studio.png`) et sa caméra en orbite, dessinée à la
   place de la scène ouverte (`Engine::SetViewScene` ; une seule scène dessinée par image).
 - `Mcp/` : serveur MCP pour Claude Code (`McpServer` : JSON-RPC sur `Platform::LocalHttpServer`, 127.0.0.1 seulement ;
-  `EditorTools` : les outils de la scène, `InterfaceTools` : ceux des interfaces, appliqués au JSON du document
+  `EditorTools` : les outils de la scène, `ModelTools` : le visualiseur de modèles, `InterfaceTools` : ceux des interfaces, appliqués au JSON du document
   affiché puis relus, un pas d'annulation par appel). Les requêtes sont lues par des fils réseau, les outils tournent sur le fil principal au
   début de l'image (avant les panneaux) ; un outil qui attend (capture d'écran, mesures) est rappelé à chaque image.
   Les modifications passent par `UndoHistory` : l'instantané JSON de l'objet est modifié puis remis comme un Annuler.

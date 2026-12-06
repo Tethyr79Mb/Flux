@@ -15,6 +15,7 @@
 #include <cctype>
 #include <cmath>
 #include <format>
+#include <numbers>
 #include <string>
 
 namespace FluxEditor {
@@ -40,7 +41,7 @@ namespace FluxEditor {
         std::string Thousands(std::size_t value) {
             std::string digits = std::to_string(value);
             for (int i = static_cast<int>(digits.size()) - 3; i > 0; i -= 3) {
-                digits.insert(static_cast<std::size_t>(i), " "); // espace fine insécable, comme en français
+                digits.insert(static_cast<std::size_t>(i), " "); // espace simple : la police n'a pas l'espace fine
             }
             return digits;
         }
@@ -110,8 +111,9 @@ namespace FluxEditor {
         // ApplyLighting, qui le retire quand « Sol » est décoché).
         open.ground = scene.CreateEntity("Sol");
         const Vector3f size = info.bounds.GetSize();
-        const float extent = std::max({size.x, size.z, 1.0f}) * 4.0f;
-        const float thickness = std::max(extent * 0.002f, 0.01f);
+        // Bien plus grand que le modèle : son bord se perd au loin dans le fond au lieu de couper l'image.
+        const float extent = std::max({size.x, size.z, 1.0f}) * 40.0f;
+        const float thickness = std::max(std::max({size.x, size.z, 1.0f}) * 0.01f, 0.01f);
         TransformComponent& groundTransform = scene.Get<TransformComponent>(open.ground);
         const Vector3f center = info.bounds.GetCenter();
         groundTransform.position = {center.x, info.bounds.min.y - 0.5 * thickness, center.z};
@@ -131,15 +133,19 @@ namespace FluxEditor {
             sky = SkyComponent{};
             sky.image = StudioPanorama();
             sky.luminance = m_lighting.luminance;
+            // Le ciel multiplie sa lumière ambiante et ses reflets par ambient x luminance / 20 (échelle d'avant les
+            // unités physiques, voir SkyRenderer) : à 5000 cd/m², ambient 1 les rendait 1300 fois plus forts que le fond
+            // et l'exposition butait à EV 17. Ici, 1 donne au studio le même éclat dans les reflets que vu en fond.
+            constexpr float NitsPerShaderUnit = 80000.0f / std::numbers::pi_v<float>; // Photometry::NitsPerUnit
+            sky.ambient = m_lighting.ambient * SkyComponent{}.luminance / NitsPerShaderUnit;
         } else {
             // Ciel de la scène ouverte (fond, nébuleuse...), éclairé par le soleil réglé ici.
             sky = SkyComponent{};
             for (const auto [entity, sceneSky] : engine.GetScene().GetRegistry().view<const SkyComponent>().each()) {
-                sky = sceneSky;
+                sky = sceneSky; // sa lumière ambiante comprise
                 break;
             }
         }
-        sky.ambient = m_lighting.ambient;
         sky.sunElevation = m_lighting.sunElevation;
         sky.sunAzimuth = m_lighting.sunAzimuth;
         sky.sunIlluminance = m_lighting.sunIlluminance;
@@ -161,8 +167,9 @@ namespace FluxEditor {
         const Vector3f center = bounds.GetCenter();
         const float radius = std::max(0.5f * Math::Length(bounds.GetSize()), 0.05f);
         open.target = Vector3d(center);
-        // La sphère englobante tient dans le champ vertical, avec une marge.
-        open.distance = 1.15 * radius / std::sin(0.5 * static_cast<double>(open.camera.verticalFov));
+        // La sphère englobante tient presque dans le champ vertical : elle déborde la boîte du modèle, qui reste
+        // ainsi entière sous presque tous les angles (la sphère entière le laissait à un tiers de la largeur).
+        open.distance = 0.8 * radius / std::sin(0.5 * static_cast<double>(open.camera.verticalFov));
     }
 
     void ModelViewer::UpdateCamera(Engine& engine, OpenModel& open, const UI::Rect& view) {
@@ -297,10 +304,11 @@ namespace FluxEditor {
                 ui.SetItemTooltip("Coché : fond gris et boîtes à lumière (reflets sur le métal).\n"
                                   "Décoché : le ciel de la scène ouverte.");
                 if (l.studio) {
-                    changed |= ui.DragFloat("Luminance du studio", l.luminance, 20.0f, 0.0, 100000.0, 0);
+                    changed |= ui.DragFloat("Luminance du studio", l.luminance, 50.0f, 0.0, 200000.0, 0);
                     ui.SetItemTooltip("cd/m² du blanc des boîtes à lumière ; le fond en a environ 10 fois moins");
+                    changed |= ui.DragFloat("Lumière ambiante", l.ambient, 0.01f, 0.0, 10.0, 2);
+                    ui.SetItemTooltip("Lumière et reflets venus du studio : 1 comme en vrai, plus pour déboucher les ombres");
                 }
-                changed |= ui.DragFloat("Lumière ambiante", l.ambient, 0.01f, 0.0, 20.0, 2);
                 changed |= ui.DragFloat("Hauteur du soleil", l.sunElevation, 0.5f, -90.0, 90.0, 1);
                 changed |= ui.DragFloat("Direction du soleil", l.sunAzimuth, 0.5f, -360.0, 360.0, 1);
                 changed |= ui.DragFloat("Éclairement (lux)", l.sunIlluminance, 200.0f, 0.0, 200000.0, 0);
@@ -313,6 +321,45 @@ namespace FluxEditor {
             }
         }
         ui.EndPanel();
+    }
+
+    void ModelViewer::SetOrbit(bool frame, std::optional<float> yaw, std::optional<float> pitch, std::optional<double> distance) {
+        if (!IsActive()) {
+            return;
+        }
+        OpenModel& open = *m_open[static_cast<std::size_t>(m_active)];
+        if (frame) {
+            Frame(open);
+        }
+        open.yaw = yaw.value_or(open.yaw);
+        open.pitch = std::clamp(pitch.value_or(open.pitch), -MaxPitch, MaxPitch);
+        open.distance = std::clamp(distance.value_or(open.distance), 0.01, 1.0e7);
+    }
+
+    std::string ModelViewer::Describe() const {
+        if (!IsActive()) {
+            return std::format("Aucun modèle affiché ({} ouvert(s)).", m_open.size());
+        }
+        const OpenModel& open = *m_open[static_cast<std::size_t>(m_active)];
+        const Info& info = open.info;
+        const Lighting& l = m_lighting;
+        std::string text = std::format("Modèle affiché : {} ({} ouvert(s))\n", Platform::ToGenericUtf8(open.path), m_open.size());
+        if (!info.error.empty()) {
+            text += "Illisible : " + info.error + "\n";
+        }
+        const Vector3f size = info.bounds.GetSize();
+        text += std::format("{} triangles, {} sommets, {:.2f} x {:.2f} x {:.2f} m, {} matériaux{}\n", info.triangles,
+                            info.vertices, size.x, size.y, size.z, info.materials.size(), info.animated ? ", animé" : "");
+        for (const std::string& material : info.materials) {
+            text += "- " + material + "\n";
+        }
+        text += std::format("Caméra : lacet {:.3f}, tangage {:.3f} rad, distance {:.2f} m, visée [{:.2f}, {:.2f}, {:.2f}]\n",
+                            open.yaw, open.pitch, open.distance, open.target.x, open.target.y, open.target.z);
+        text += std::format("Éclairage : studio {}, luminance {} cd/m², ambiante {}, soleil hauteur {} direction {} "
+                            "{} lux, exposition {}, sol {}",
+                            l.studio, l.luminance, l.ambient, l.sunElevation, l.sunAzimuth, l.sunIlluminance, l.exposure,
+                            l.ground);
+        return text;
     }
 
     void ModelViewer::FileMoved(Engine& engine, const std::filesystem::path& from, const std::filesystem::path& to) {

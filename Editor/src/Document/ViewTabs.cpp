@@ -11,6 +11,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <string>
 
 namespace FluxEditor {
     using namespace Flux;
@@ -20,6 +22,25 @@ namespace FluxEditor {
     namespace {
         bool Contains(Vector2f min, Vector2f max, Vector2f point) {
             return point.x >= min.x && point.y >= min.y && point.x < max.x && point.y < max.y;
+        }
+
+        // Le texte s'il tient dans maxWidth, sinon son début suivi de « ... » (coupé entre deux caractères UTF-8).
+        const std::string& Shorten(UI::Context& ui, const std::string& text, float maxWidth) {
+            static thread_local std::string shortened; // rien n'est alloué tant que les noms tiennent
+            if (ui.MeasureText(text).x <= maxWidth) {
+                return text;
+            }
+            shortened = text;
+            while (!shortened.empty()) {
+                do {
+                    shortened.pop_back();
+                } while (!shortened.empty() && (static_cast<unsigned char>(shortened.back()) & 0xC0) == 0x80);
+                if (ui.MeasureText(shortened + "...").x <= maxWidth) {
+                    break;
+                }
+            }
+            shortened += "...";
+            return shortened;
         }
     }
 
@@ -86,11 +107,27 @@ namespace FluxEditor {
         const float iconSize = std::round(style.fontSize);
         const float closeSize = std::round(style.fontSize * 0.9f);
 
+        // Trop d'onglets pour la largeur : chaque nom est raccourci à la même largeur au plus (« ... » au bout), pour que
+        // tous restent visibles et cliquables.
+        const auto frameWidth = [&](const Tab& tab) {
+            return 10.0f + iconSize + 6.0f + (tab.closable ? 8.0f + closeSize + 6.0f : 12.0f) + 3.0f;
+        };
+        float natural = 0.0f;
+        float frames = 0.0f;
+        for (const Tab& tab : tabs) {
+            frames += frameWidth(tab);
+            natural += frameWidth(tab) + ui.MeasureText(tab.label).x;
+        }
+        const float available = view.max.x - view.min.x - 12.0f;
+        const float maxText = natural > available ? std::max((available - frames) / static_cast<float>(tabs.size()), 24.0f)
+                                                  : std::numeric_limits<float>::max();
+
         Clicks clicks;
         float x = view.min.x + 6.0f;
         for (int index = 0; index < static_cast<int>(tabs.size()); ++index) {
             const Tab& tab = tabs[static_cast<std::size_t>(index)];
-            const float textWidth = ui.MeasureText(tab.label).x;
+            const std::string& label = Shorten(ui, tab.label, maxText);
+            const float textWidth = ui.MeasureText(label).x;
             const float width = 10.0f + iconSize + 6.0f + textWidth + (tab.closable ? 8.0f + closeSize + 6.0f : 12.0f);
             const Vector2f min{x, view.min.y + 5.0f};
             const Vector2f max{x + width, barMax.y};
@@ -122,7 +159,7 @@ namespace FluxEditor {
                 list.SetClipRect(view.min, barMax);
             }
             UI::DrawIcon(list, tab.icon, {min.x + 10.0f, 0.5f * (min.y + max.y - iconSize)}, iconSize);
-            list.AddText({min.x + 10.0f + iconSize + 6.0f, 0.5f * (min.y + max.y - style.fontSize) - 1.0f}, tab.label,
+            list.AddText({min.x + 10.0f + iconSize + 6.0f, 0.5f * (min.y + max.y - style.fontSize) - 1.0f}, label,
                          style.fontSize, selected ? style.text : style.textDisabled);
             if (tab.closable && (selected || hovered)) {
                 if (closeHovered) {
