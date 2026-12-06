@@ -1479,6 +1479,7 @@ namespace Flux {
     // caméra, et ce que les shaders de l'eau en lisent (FrameData::waveOrigin et suivants).
     void MeshRenderer::PrepareWaves() {
         m_wavePlanetIndex = -1;
+        m_wavesSeen = false;
         m_waveFrame = {};
         m_waveFrame[0][3] = -1.0f;
         const WaveCandidate& wave = m_waveCandidate;
@@ -1496,6 +1497,7 @@ namespace Flux {
             return;
         }
         m_wavePlanetIndex = wave.index;
+        m_wavesSeen = wave.seen;
         // Crêtes à 4 écarts types (bien plus haut que la hauteur significative), poussées sur le côté par les crêtes pointues.
         m_waveMargin = 4.0f * m_waves->GetHeightDeviation() * (1.0f + wave.settings.choppiness);
         // L'ancrage relatif à la caméra, calculé en double : quelques mètres sous elle au lieu de milliers de km.
@@ -1670,6 +1672,9 @@ namespace Flux {
         }
         // Ce que les vagues soulèvent au-dessus de la mer : celles de l'image d'avant (une seule mer en a).
         const float waveMargin = transform.entity == m_wavePlanet ? m_waveMargin : 0.0f;
+        // Une tuile de mer dans le champ, à moins de WaveNormalRange : seule portée où les shaders lisent les vagues
+        // simulées (le déplacement s'arrête avant, à WaveDisplacementRange).
+        bool seaSeen = false;
         for (const Planetology::PlanetRenderer::Tile& tile : m_planetTiles) {
             const Math::Vector3f center(tile.center);
             // Centre de la tuile dans le repère de la planète : où fragmentPlanet lit l'altitude et le bruit.
@@ -1686,6 +1691,7 @@ namespace Flux {
             const bool lake = added && tile.lake > 0.0f;
             const float above = std::max(sea ? static_cast<float>(seaRadius - tile.lowest) + waveMargin : 0.0f, lake ? tile.lake : 0.0f);
             const bool water = (sea || lake) && view.Contains(sphere, tile.radius + above);
+            seaSeen = seaSeen || (sea && water && !tile.shadowOnly && Math::Length(sphere) - tile.radius - above < WaveNormalRange);
             // Herbe : sur les tuiles à sa portée jusqu'à GrassMaxTileEdge, glissement vers leur parente compris (le pied
             // des brins le suit, ReadGrassPosition) ; un quart de tuile avec les mesh shaders (taskGrass ne garde que ses
             // carrés), la tuile entière seulement par les sommets. Une tuile plus grossière encore à portée (ses filles
@@ -1708,6 +1714,10 @@ namespace Flux {
                                    // que 0,5 m, trop peu pour des strates de 1 m (StrataCoordinate).
                                    static_cast<float>(Math::Length(tile.local) - static_cast<double>(planet.radius))},
                                   {}, {}, {}, {}});
+        }
+        // Mer retenue pour les vagues : celle-ci, si une autre plus proche ne la remplace pas ensuite.
+        if (ocean && m_waveCandidate.entity == transform.entity) {
+            m_waveCandidate.seen = seaSeen;
         }
         // Eau des rivières : un ruban autour de la caméra, posé comme une tuile (point de référence relatif à la
         // caméra calculé en double, sans glissement).

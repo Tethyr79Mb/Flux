@@ -97,8 +97,9 @@ namespace Flux {
         void CullTrees(RHI::CommandList& commands, std::uint32_t frameIndex);
         void CullHidden(RHI::CommandList& commands, std::uint32_t frameIndex);
         // Vagues de la mer la plus proche de la caméra (OceanWavesGpu), avant la passe principale ; rien à faire à cette
-        // image si HasOceanWaves est faux (aucun océan dans la scène).
-        bool HasOceanWaves() const { return m_wavePlanetIndex >= 0; }
+        // image si HasOceanWaves est faux : aucun océan dans la scène, ou aucune eau de cette mer dans le champ assez
+        // près pour que les shaders lisent les vagues (caméra trop haute, regard loin de la mer).
+        bool HasOceanWaves() const { return m_wavePlanetIndex >= 0 && m_wavesSeen; }
         void SimulateOcean(RHI::CommandList& commands);
         // Après la passe principale (sa profondeur lisible), de taille `size` : de quoi écarter à l'image suivante ce
         // qui sera caché (OcclusionCulling).
@@ -668,9 +669,11 @@ namespace Flux {
             double sea = 0.0;      // rayon de la mer (m)
             int index = -1;        // dans m_planetData
             Planetology::OceanWaveSettings settings;
+            bool seen = false;     // une tuile de sa mer est dans le champ à moins de WaveNormalRange
         };
         WaveCandidate m_waveCandidate;
         int m_wavePlanetIndex = -1;               // dans m_planetData, -1 : pas de vagues à cette image
+        bool m_wavesSeen = false;                 // les shaders liront les vagues à cette image (SimulateOcean utile)
         float m_waveMargin = 0.0f;                // m : ce que les vagues soulèvent au plus (sphères des tuiles d'eau)
         double m_waveTime = -1.0;                 // s, à la dernière simulation
         std::array<std::array<float, 4>, 5> m_waveFrame{}; // FrameData::waveOrigin à waveOffsets
