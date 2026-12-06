@@ -1,0 +1,23 @@
+{
+  "variants": [
+    {
+      "model": "Modeles/Coniferes/Souche-1.glb",
+      "lodModel": "Modeles/Coniferes/Souche-1-lod1.glb",
+      "farModel": "Modeles/Coniferes/Souche-1-lod1.glb"
+    },
+    {
+      "model": "Modeles/Coniferes/Souche-2.glb",
+      "lodModel": "Modeles/Coniferes/Souche-2-lod1.glb",
+      "farModel": "Modeles/Coniferes/Souche-2-lod1.glb"
+    }
+  ],
+  "minScale": 0.8,
+  "maxScale": 1.2,
+  "maxSlope": 35,
+  "tint": 0.15,
+  "trunkRadius": 0.42,
+  "trunkHeight": 0.9,
+  "spacing": 6,
+  "canopyColor": [0.05, 0.04, 0.03],
+  "plant": true
+}
