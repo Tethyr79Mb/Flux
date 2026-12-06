@@ -1342,6 +1342,10 @@ namespace Flux {
         }
         if (state.model != &model || state.frame + 1 != m_preparedFrame || state.level >= count) {
             state = {&model, m_preparedFrame, target, target};
+        } else if (target < state.level && !fits(state.level, LodSnapPixels)) {
+            // Bien trop grossier pour sa distance (caméra arrivée vite ou déplacée d'un coup) : le niveau juste tout
+            // de suite, sans attendre ni fondre, plutôt que des facettes visibles pendant le fondu.
+            state = {&model, m_preparedFrame, target, target};
         } else {
             if (target > state.level) {
                 std::uint32_t level = state.level;
@@ -1375,6 +1379,22 @@ namespace Flux {
         const float tolerance = 0.5f * m_cascades[cascade].texelSize / std::max(draw.scale, 1.0e-6f);
         std::uint32_t level = draw.lod;
         while (level < model.lods.size() && model.lods[level].error <= tolerance) {
+            ++level;
+        }
+        return level;
+    }
+
+    std::uint32_t MeshRenderer::ProbeLod(const MeshDraw& draw, const Math::Vector3f& capture) const {
+        const GpuModel& model = *draw.model;
+        if (!draw.automaticLod) {
+            return 0;
+        }
+        // Comme SelectLod, écart d'au plus un pixel, mais dans une face de la sonde (90°) : Size / 2 pixels pour un
+        // mètre à un mètre.
+        const float distance = std::max(Math::Length(draw.center - capture) - draw.radius, 1.0e-3f);
+        const float pixels = 0.5f * static_cast<float>(ReflectionProbes::Size) * draw.scale / distance;
+        std::uint32_t level = 0;
+        while (level < model.lods.size() && model.lods[level].error * pixels <= 1.0f) {
             ++level;
         }
         return level;
@@ -2583,16 +2603,18 @@ namespace Flux {
             AddBatches(false, false); // le test ne vaut que pour la vue de la caméra
         }
         // Capture d'une sonde de reflets : les opaques autour d'elle, entiers (ni blocs écartés ni test des cachés, qui
-        // valent pour la caméra). Les transparents n'y sont pas.
+        // valent pour la caméra), au niveau de détail vu de la sonde (ProbeLod) et sans fondu : la capture reste
+        // jusqu'à la suivante, alors que celui de la caméra change en approchant. Les transparents n'y sont pas.
         passStarts[ProbeModelPass] = m_modelBatches.size();
         if (const std::optional<Math::Vector3f> capture = m_probes->GetCapture()) {
             for (std::uint32_t d = 0; d < m_draws.size(); ++d) {
                 const MeshDraw& draw = m_draws[d];
-                if (!draw.visible || Math::Length(draw.center - *capture) >= ReflectionProbes::CaptureRange + draw.radius) {
+                if (!draw.visible || draw.fade < 0.0f
+                    || Math::Length(draw.center - *capture) >= ReflectionProbes::CaptureRange + draw.radius) {
                     continue;
                 }
                 const Pipelines& pipelines = GetPipelines(draw);
-                for (const ModelPrimitive& primitive : draw.model->GetPrimitives(draw.lod)) {
+                for (const ModelPrimitive& primitive : draw.model->GetPrimitives(ProbeLod(draw, *capture))) {
                     const GpuMaterial& material = draw.model->materials[primitive.material];
                     if (!IsTransparent(draw, material) && primitive.indexCount > 0) {
                         m_batchEntries.push_back({material.doubleSided ? pipelines.probeDoubleSided.get() : pipelines.probe.get(),
