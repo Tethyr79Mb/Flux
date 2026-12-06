@@ -15,7 +15,7 @@
   "maxScale": 2,
   "maxSlope": 35,
   "tint": 0.1,
-  "trunkRadius": 0.32,
+  "trunkRadius": 0.44,
   "trunkHeight": 22,
   "spacing": 15,
   "canopyColor": [0.016, 0.042, 0.013],
