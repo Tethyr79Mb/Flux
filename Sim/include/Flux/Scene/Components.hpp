@@ -96,6 +96,8 @@ namespace Flux {
         // simplifie plus tôt (décor).
         bool automaticLod = true;
         float lodBias = 1.0f;
+        // Éditeur (visualiseur de modèles) : niveau imposé, 0 le modèle complet ; -1 selon la distance. Pas enregistré.
+        std::int32_t forcedLod = -1;
         // Décoché : pas dessiné (arme rangée) ; son squelette et ses animations suivent toujours.
         bool visible = true;
     };

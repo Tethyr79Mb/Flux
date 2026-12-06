@@ -204,6 +204,7 @@ int main(int argc, char** argv) {
     contentBrowser.SetVegetationPanel(&vegetationPanel);
     contentBrowser.SetMaterialPanel(&materialPanel);
     contentBrowser.SetModelViewer(&modelViewer);
+    modelViewer.SetMaterialPanel(&materialPanel);
     sceneEditor.SetMaterialPanel(&materialPanel);
     // Claude (Claude Code sur ce PC) branché sur l'éditeur : mesures, objets de la scène, caméra, captures.
     FluxEditor::EditorToolContext toolContext{.engine = engine, .sceneEditor = sceneEditor, .history = history,
