@@ -294,7 +294,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   plus en deux cartes centrées sur la caméra (rayon 1 km et portée, 4096² chacune, 2048 sur le minimum ; indépendantes
   du regard, choisies par la distance), refaite à chaque image avec
   les imposteurs vus du soleil, y compris ceux hors du champ dont l'ombre y tombe ; le sol et les arbres y prennent le
-  plus sombre avec l'ombre du relief. Limites : texel de 0,5 m jusqu'à 1 km, environ 2,5 m au-delà (ombres floues). Semis réparti sur 16 groupes de threads par plaine (un seul groupe montait à 7,6 ms en vol
+  plus sombre avec l'ombre du relief. Limites : texel de 0,5 m jusqu'à 1 km, environ 2,5 m au-delà (ombres floues). Jusqu'à 1 024 appels de dessin d'arbres par image (256 avant : avec les conifères coupés en blocs de 16 m, la cascade 60-200 m restait sans arbres, 2026-12-06). Semis réparti sur 16 groupes de threads par plaine (un seul groupe montait à 7,6 ms en vol
   au-dessus des forêts de montagne). Toutes les plaines à portée semées d'avance et gardées autour de la caméra et
   sur son trajet, en vue ou non (1 664 au plus, 416 Mo) : en tournant, les arbres sont déjà là ; arbres d'une plaine
   semée en vue (chargement) qui apparaissent un à un en 0,5 s ; budget de 4 plaines semées par image (environ 5 s pour
