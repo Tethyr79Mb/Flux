@@ -1428,9 +1428,11 @@ namespace Flux {
         const Math::Matrix4f previous = moved ? m_previousWorld[index] : Math::Matrix4f::Translation(temporal.cameraDelta) * world;
         m_previousWorld[index] = world;
         m_previousFrame[index] = m_preparedFrame;
-        // normal[1][3] : premier os, posé ensuite avec la pose (sur un seul fil).
+        // normal[0][3] : primitive « Sphère », normale exacte au pixel (Mesh.slang). normal[1][3] : premier os, posé
+        // ensuite avec la pose (sur un seul fil).
+        const float sphere = draw.model == &m_models->GetSphere() ? 1.0f : 0.0f;
         draw.data = {world,
-                     {{{x.x, x.y, x.z, 0.0f}, {y.x, y.y, y.z, 0.0f}, {z.x, z.y, z.z, 0.0f}}},
+                     {{{x.x, x.y, x.z, sphere}, {y.x, y.y, y.z, 0.0f}, {z.x, z.y, z.z, 0.0f}}},
                      rim, {}, previous,
                      {draw.tint.r, draw.tint.g, draw.tint.b, draw.tint.a},
                      {draw.emissive.r, draw.emissive.g, draw.emissive.b, draw.materialOverride ? 1.0f : 0.0f},
