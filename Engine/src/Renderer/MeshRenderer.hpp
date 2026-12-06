@@ -310,6 +310,7 @@ namespace Flux {
             float farDistance = 0.0f;
             bool automaticLod = true;  // ModelComponent::automaticLod
             float lodBias = 1.0f;      // ModelComponent::lodBias
+            std::int32_t forcedLod = -1; // ModelComponent::forcedLod
             Math::LinearColor tint;
             Math::LinearColor emissive{0.0f, 0.0f, 0.0f};
             float metallic = 1.0f;

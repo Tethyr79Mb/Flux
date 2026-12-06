@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Panels/ModelMaterials.hpp"
+
 #include <Flux/Assets/LayeredMaterial.hpp>
 #include <Flux/Core/Uuid.hpp>
 #include <Flux/Math/Quaternion.hpp>
@@ -118,15 +120,7 @@ namespace FluxEditor {
         bool m_readOnly = false; // mode Jouer : on regarde, on ne modifie pas
         Flux::Entity m_inspected = Flux::NullEntity; // entité dont l'inspecteur dessine les champs
         MaterialPanel* m_materials = nullptr;
-        // Liste des matériaux du modèle inspecté, relue au plus une fois par seconde (pas à chaque image).
-        struct MaterialListCache
-        {
-            std::filesystem::path path;
-            std::filesystem::file_time_type time{};
-            std::chrono::steady_clock::time_point checked{};
-            Flux::MaterialList list;
-        };
-        MaterialListCache m_materialList;
+        ModelMaterials m_modelMaterials; // liste des matériaux du modèle inspecté
         // Actions demandées pendant le dessin, appliquées après : on ne détruit rien en parcourant l'arbre.
         Action m_pendingAction = Action::None;
         std::string m_pendingComponent; // clé du composant à ajouter, retirer ou remettre comme dans le prefab

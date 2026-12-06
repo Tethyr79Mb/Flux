@@ -1144,6 +1144,7 @@ namespace Flux {
                 }
                 draw.automaticLod = component->automaticLod;
                 draw.lodBias = component->lodBias;
+                draw.forcedLod = component->forcedLod;
                 draw.tint = component->tint;
                 if (component->overrideMaterial) {
                     draw.materialOverride = true;
@@ -1320,6 +1321,11 @@ namespace Flux {
         draw.fade = 0.0f;
         const std::uint32_t count = draw.automaticLod ? model.GetLodCount() : 1u;
         LodState& state = m_lodStates[entity];
+        if (draw.forcedLod >= 0) { // visualiseur de modèles : ce niveau, sans fondu
+            draw.lod = std::min(static_cast<std::uint32_t>(draw.forcedLod), model.GetLodCount() - 1);
+            state = {&model, m_preparedFrame, draw.lod, draw.lod};
+            return;
+        }
         if (count <= 1) {
             state = {&model, m_preparedFrame};
             return;

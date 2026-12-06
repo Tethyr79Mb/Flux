@@ -1,6 +1,9 @@
 #pragma once
 
+#include "Panels/ModelMaterials.hpp"
+
 #include <Flux/Graphics/Camera.hpp>
+#include <Flux/Renderer/GBufferView.hpp>
 #include <Flux/Math/Box3.hpp>
 #include <Flux/Math/Vector2.hpp>
 #include <Flux/Math/Vector3.hpp>
@@ -9,6 +12,8 @@
 
 #include <cstddef>
 #include <filesystem>
+#include <future>
+#include <string_view>
 #include <memory>
 #include <optional>
 #include <string>
@@ -20,6 +25,8 @@ namespace Flux {
 }
 
 namespace FluxEditor {
+    class MaterialPanel;
+
     // Visualiseur de modèles, comme le Static Mesh Editor d'Unreal : un double-clic sur un .glb du Contenu l'ouvre dans
     // un onglet au-dessus de la vue (ViewTabs), avec sa propre petite scène (le modèle, un sol, un ciel de studio et
     // son soleil) et sa caméra qui tourne autour de lui. La scène ouverte n'est ni modifiée ni déchargée. Le panneau
@@ -28,6 +35,8 @@ namespace FluxEditor {
     class ModelViewer {
         public:
         static bool IsModel(const std::filesystem::path& path); // .glb, .gltf
+        // Panneau Matériau, ouvert par « Modifier » d'un matériau du modèle.
+        void SetMaterialPanel(MaterialPanel* panel) { m_materials = panel; }
 
         // Ouvre le modèle dans un onglet (ou affiche son onglet s'il est déjà ouvert) et l'affiche.
         void Open(Flux::Engine& engine, const std::filesystem::path& path);
@@ -88,10 +97,29 @@ namespace FluxEditor {
             std::string error; // fichier illisible
         };
 
+        // Calculé à part (préparation au rendu, comme le fait le chargement du modèle) : quelques secondes pour une
+        // station, sans geler l'éditeur.
+        struct Details
+        {
+            // Triangles du modèle complet puis de chaque niveau simplifié, et l'écart de chaque niveau (m).
+            std::vector<std::size_t> lodTriangles;
+            std::vector<float> lodErrors;
+            // Modèle de collision voisin (Chasseur.glb : Chasseur-collision.glb), relatif aux assets ; vide sans lui.
+            std::string collision;
+            std::size_t collisionTriangles = 0;
+        };
+
         struct OpenModel
         {
             std::filesystem::path path;
             Info info;
+            std::future<Details> pending; // tant que Details se calcule
+            Details details;
+            bool detailsReady = false;
+            std::vector<std::string> lodLabels;           // « Automatique », « Complet », « Niveau 1 »...
+            std::vector<std::string_view> lodLabelViews;  // pour ui.Choice, vers lodLabels
+            int lodChoice = 0;                            // 0 : automatique, 1 : complet, 2 : niveau 1...
+            bool showCollision = false;
             Flux::Scene scene;
             Flux::Entity model = Flux::NullEntity;
             Flux::Entity ground = Flux::NullEntity;
@@ -109,6 +137,10 @@ namespace FluxEditor {
         static void Frame(OpenModel& open); // cadre le modèle entier
         void UpdateCamera(Flux::Engine& engine, OpenModel& open, const Flux::UI::Rect& view);
         void DrawPanel(Flux::Engine& engine, OpenModel& open);
+        void DrawDetails(Flux::Engine& engine, OpenModel& open);
+        // Fichier montré par l'entité du modèle : le modèle, ou son modèle de collision.
+        void ShowModelFile(Flux::Engine& engine, OpenModel& open) const;
+        static Details ComputeDetails(const std::filesystem::path& path, const std::filesystem::path& assets);
 
         std::vector<std::unique_ptr<OpenModel>> m_open; // Scene ne se déplace pas : un pointeur par modèle
         int m_active = -1;
@@ -118,6 +150,11 @@ namespace FluxEditor {
         bool m_lightingChanged = false;
         bool m_sceneGrid = true; // grille de la scène, rendue au retour à la scène
         Lighting m_lighting;
+        MaterialPanel* m_materials = nullptr;
+        ModelMaterials m_modelMaterials;
+        // Vue du G-buffer pendant l'aperçu (couleur de base, normales...), et celle de la scène, rendue au retour.
+        Flux::GBufferView m_view = Flux::GBufferView::None;
+        Flux::GBufferView m_sceneView = Flux::GBufferView::None;
         // Glissement de la caméra commencé dans la vue (0 : aucun, 1 : tourner, 2 : déplacer).
         int m_drag = 0;
         Flux::Math::Vector2f m_lastMouse{};

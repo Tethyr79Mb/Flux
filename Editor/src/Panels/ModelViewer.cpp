@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <format>
 #include <numbers>
@@ -101,12 +102,16 @@ namespace FluxEditor {
             info.error = model.error();
         }
 
+        if (info.error.empty()) {
+            const Project* project = engine.GetProject();
+            open.pending = std::async(std::launch::async, &ModelViewer::ComputeDetails, open.path,
+                                      project ? project->assetsDirectory : std::filesystem::path{});
+        }
+
         Scene& scene = open.scene;
         open.model = scene.CreateEntity("Modèle");
-        if (const Project* project = engine.GetProject()) {
-            scene.Add<ModelComponent>(open.model).model =
-                Platform::ToGenericUtf8(open.path.lexically_relative(project->assetsDirectory));
-        }
+        scene.Add<ModelComponent>(open.model);
+        ShowModelFile(engine, open);
         // Sol sous le modèle, pour son ombre : une dalle assez grande pour le modèle vu de loin (son aspect :
         // ApplyLighting, qui le retire quand « Sol » est décoché).
         open.ground = scene.CreateEntity("Sol");
@@ -124,6 +129,48 @@ namespace FluxEditor {
         Frame(open);
         open.yaw = 0.6f; // de trois quarts, un peu au-dessus : on voit le dessus et deux côtés
         open.pitch = -0.35f;
+    }
+
+    ModelViewer::Details ModelViewer::ComputeDetails(const std::filesystem::path& path, const std::filesystem::path& assets) {
+        Details details;
+        const auto triangles = [](const std::vector<ModelPrimitive>& primitives) {
+            std::size_t count = 0;
+            for (const ModelPrimitive& primitive : primitives) {
+                count += primitive.indexCount / 3;
+            }
+            return count;
+        };
+        // Comme au chargement pour le rendu (sans les images) : mêmes niveaux simplifiés que ceux dessinés.
+        if (auto model = LoadModelFile(path, false, false)) {
+            PrepareModel(*model, true);
+            details.lodTriangles.push_back(triangles(model->primitives));
+            for (const ModelLod& lod : model->lods) {
+                details.lodTriangles.push_back(triangles(lod.primitives));
+                details.lodErrors.push_back(lod.error);
+            }
+        }
+        const std::filesystem::path collision =
+            path.parent_path() / (Platform::ToUtf8(path.stem()) + "-collision" + Platform::ToUtf8(path.extension()));
+        std::error_code error;
+        if (!assets.empty() && std::filesystem::is_regular_file(collision, error)) {
+            if (auto model = LoadModelFile(collision, false, false)) {
+                details.collision = Platform::ToGenericUtf8(collision.lexically_relative(assets));
+                details.collisionTriangles = model->indices.size() / 3;
+            }
+        }
+        return details;
+    }
+
+    void ModelViewer::ShowModelFile(Engine& engine, OpenModel& open) const {
+        const Project* project = engine.GetProject();
+        ModelComponent& component = open.scene.Get<ModelComponent>(open.model);
+        if (open.showCollision && !open.details.collision.empty()) {
+            component.model = open.details.collision;
+            component.forcedLod = -1;
+        } else {
+            component.model = project ? Platform::ToGenericUtf8(open.path.lexically_relative(project->assetsDirectory)) : std::string{};
+            component.forcedLod = open.lodChoice - 1;
+        }
     }
 
     void ModelViewer::ApplyLighting(Engine& engine, OpenModel& open) const {
@@ -228,6 +275,7 @@ namespace FluxEditor {
             if (m_wasActive) {
                 engine.SetViewScene(nullptr, nullptr);
                 engine.GetRenderer().SetGridVisible(m_sceneGrid);
+                engine.GetRenderer().SetGBufferView(m_sceneView);
                 m_drag = 0;
             }
             m_wasActive = false;
@@ -244,6 +292,7 @@ namespace FluxEditor {
             // La grille de la scène (à y = 0) couperait le modèle : cachée ici, rendue au retour à la scène.
             m_sceneGrid = engine.GetRenderer().IsGridVisible();
             engine.GetRenderer().SetGridVisible(false);
+            m_sceneView = engine.GetRenderer().GetGBufferView();
         }
         m_wasActive = true;
         // La vue montre le modèle : la caméra de la scène ne bouge pas, et la scène n'est pas dessinée.
@@ -253,6 +302,16 @@ namespace FluxEditor {
             for (const std::unique_ptr<OpenModel>& model : m_open) {
                 ApplyLighting(engine, *model);
             }
+        }
+        engine.GetRenderer().SetGBufferView(m_view);
+        if (open.pending.valid() && open.pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+            open.details = open.pending.get();
+            open.detailsReady = true;
+            open.lodLabels = {"Automatique", "Complet"};
+            for (std::size_t level = 1; level < open.details.lodTriangles.size(); ++level) {
+                open.lodLabels.push_back(std::format("Niveau {}", level));
+            }
+            open.lodLabelViews.assign(open.lodLabels.begin(), open.lodLabels.end());
         }
         UpdateCamera(engine, open, view);
         engine.SetViewScene(&open.scene, &open.camera);
@@ -293,9 +352,14 @@ namespace FluxEditor {
                 }
             }
             if (!info.materials.empty() && ui.CollapsingHeader("Matériaux", true, UI::Icon::Image)) {
-                for (const std::string& material : info.materials) {
-                    ui.Text(material);
-                }
+                m_modelMaterials.Draw(engine, open.path, info.materials, false, m_materials);
+            }
+            if (ui.CollapsingHeader("Affichage", true, UI::Icon::Inspector)) {
+                int view = static_cast<int>(m_view);
+                ui.Choice("Vue", view, GBufferViewLabels);
+                m_view = static_cast<GBufferView>(view);
+                ui.SetItemTooltip("Couleur de base, normales, métal et rugosité... à la place de l'éclairage");
+                DrawDetails(engine, open);
             }
             if (ui.CollapsingHeader("Éclairage", true, UI::Icon::Light)) {
                 Lighting& l = m_lighting;
@@ -362,6 +426,43 @@ namespace FluxEditor {
         return text;
     }
 
+    void ModelViewer::DrawDetails(Engine& engine, OpenModel& open) {
+        UI::Context& ui = engine.GetUi();
+        if (!open.info.error.empty()) {
+            return;
+        }
+        if (!open.detailsReady) {
+            ui.TextDisabled("Niveaux de détail et collision : calcul en cours...");
+            return;
+        }
+        const Details& details = open.details;
+        bool changed = false;
+        if (details.lodTriangles.size() > 1) {
+            ui.BeginDisabled(open.showCollision);
+            changed |= ui.Choice("Détail", open.lodChoice, open.lodLabelViews);
+            ui.EndDisabled();
+            ui.SetItemTooltip("Automatique : selon la distance, comme en jeu");
+            for (std::size_t level = 0; level < details.lodTriangles.size(); ++level) {
+                ui.LabelText(level == 0 ? std::string("Complet") : std::format("Niveau {}", level),
+                             level == 0 ? Thousands(details.lodTriangles[0]) + " triangles"
+                                        : std::format("{} triangles, écart {:.3f} m", Thousands(details.lodTriangles[level]),
+                                                      details.lodErrors[level - 1]));
+            }
+        } else if (!details.lodTriangles.empty()) {
+            ui.TextDisabled("Pas de niveau simplifié (modèle animé, petit, ou rien à gagner).");
+        }
+        if (!details.collision.empty()) {
+            changed |= ui.Checkbox("Collision", open.showCollision);
+            ui.SetItemTooltip(details.collision + " : à la place du modèle");
+            ui.LabelText("Triangles de collision", Thousands(details.collisionTriangles));
+        } else {
+            ui.TextDisabled("Pas de modèle de collision (<nom>-collision.glb à côté).");
+        }
+        if (changed) {
+            ShowModelFile(engine, open);
+        }
+    }
+
     void ModelViewer::FileMoved(Engine& engine, const std::filesystem::path& from, const std::filesystem::path& to) {
         const std::filesystem::path normalFrom = from.lexically_normal();
         for (const std::unique_ptr<OpenModel>& open : m_open) {
@@ -371,10 +472,7 @@ namespace FluxEditor {
                 continue; // ni ce fichier, ni dans ce dossier
             }
             open->path = normal == normalFrom ? to : to / relative;
-            if (const Project* project = engine.GetProject()) {
-                open->scene.Get<ModelComponent>(open->model).model =
-                    Platform::ToGenericUtf8(open->path.lexically_relative(project->assetsDirectory));
-            }
+            ShowModelFile(engine, *open);
         }
     }
 
