@@ -1407,7 +1407,12 @@ namespace Flux {
         // Ni en vue ni dans une ombre : rien à dessiner, ni pose à calculer (personnage loin derrière la caméra).
         const std::optional<Math::Vector3f> capture = m_probes->GetCapture();
         const bool captured = capture && Math::Length(relativeCenter - *capture) < ReflectionProbes::CaptureRange + radius;
-        if (!draw.inView && !captured && !CastsAnyShadow(relativeCenter, radius)) {
+        // Reflets en rayons : un objet hors du champ (derrière la caméra, sur le côté) se voit dans un miroir. Gardé
+        // dans la structure jusqu'à RayReflectionRange ; sinon il apparaissait et disparaissait en tournant la caméra.
+        // Pas les animés : ils ne sont pas encore dans les rayons, et leur pose coûte.
+        const bool reflected = m_rayTracing && m_rayTracedReflections && !draw.model->IsAnimated()
+                            && Math::Length(relativeCenter) - radius < RayReflectionRange;
+        if (!draw.inView && !captured && !reflected && !CastsAnyShadow(relativeCenter, radius)) {
             return;
         }
         draw.kept = true;

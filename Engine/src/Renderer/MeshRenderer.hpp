@@ -345,6 +345,8 @@ namespace Flux {
         static constexpr double LodFadeSeconds = 0.3;
         // Vers un niveau plus léger seulement sous cette part de l'écart toléré : pas d'aller-retour à la limite.
         static constexpr float LodHysteresis = 0.75f;
+        // Objets hors du champ gardés dans la structure du ray tracing pour les reflets, jusqu'à cette distance (m).
+        static constexpr float RayReflectionRange = 500.0f;
         // Période (m) des coordonnées des textures du sol : multiple de leurs tailles (GroundScale dans Mesh.slang).
         static constexpr double GroundPeriod = 1024.0;
 
