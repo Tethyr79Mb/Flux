@@ -2899,7 +2899,9 @@ MeshMaterial ReadMeshMaterial(VertexOutput input, bool frontFacing, bool alphaTe
     const float4 materialColor = SampleMaterialGrad(material.baseColorImage, uv, uvDx, uvDy) * material.color;
     const float4 entityTint = draw.tint * float4(tint, 1.0);
     m.base = materialColor * entityTint;
-    if (alphaTest && (m.base.a < material.alphaCutoff || (lodFade && LodFadeHidden(draw.surface.z, input.position.xy)))) {
+    // Pas de fondu dans une sonde : elle ne dessine qu'un niveau (MeshRenderer::ProbeLod).
+    const bool fading = lodFade && !probeCapture;
+    if (alphaTest && (m.base.a < material.alphaCutoff || (fading && LodFadeHidden(draw.surface.z, input.position.xy)))) {
         discard;
     }
     // Face arrière d'un matériau double face : éclairée comme vue de son côté.

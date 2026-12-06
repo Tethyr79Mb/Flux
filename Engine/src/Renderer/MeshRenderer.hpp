@@ -535,6 +535,8 @@ namespace Flux {
         void ComputeEntity(const Scene& scene, const ViewCone& view, const TemporalView& temporal, Entity hidden, EntityDraw& draw);
         void SelectLod(std::size_t entity, float distance, EntityDraw& draw);
         std::uint32_t ShadowLod(const MeshDraw& draw, std::size_t cascade) const;
+        // Niveau de détail pour la capture de la sonde en `capture` (relatif à la caméra), selon sa distance à elle.
+        std::uint32_t ProbeLod(const MeshDraw& draw, const Math::Vector3f& capture) const;
         const ClusterDraw* FindCluster(const MeshDraw& draw, const ModelPrimitive& primitive) const; // nullptr : un bloc
         std::filesystem::path ShaderPath(std::string_view name) const;
         static const RHI::Pipeline& ShadowPipeline(const Pipelines& pipelines, const GpuMaterial& material);
