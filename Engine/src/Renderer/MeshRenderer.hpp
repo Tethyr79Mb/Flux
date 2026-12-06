@@ -124,6 +124,9 @@ namespace Flux {
         // Ombres des modèles fixes en rayons (avec ray tracing, par défaut) ; sinon dans les cascades, pour comparer.
         void SetRayTracedShadows(bool enabled) { m_rayTracedShadows = enabled; }
         bool IsRayTracingShadows() const { return m_rayTracing && m_rayTracedShadows; }
+        // Reflets des surfaces lisses en rayons (avec ray tracing, par défaut) ; sinon la sonde de reflets ou le ciel.
+        void SetRayTracedReflections(bool enabled) { m_rayTracedReflections = enabled; }
+        bool IsRayTracingReflections() const { return m_rayTracing && m_rayTracedReflections; }
         // Troisième cible de la passe de la scène avec le ray tracing : la lumière directe du soleil des pixels opaques
         // (shaders/MeshRays.slang), que RayShadowRenderer ombre en rayons.
         static constexpr RHI::Format SunFormat = RHI::Format::RGBA16Float;
@@ -342,6 +345,8 @@ namespace Flux {
         static constexpr double LodFadeSeconds = 0.3;
         // Vers un niveau plus léger seulement sous cette part de l'écart toléré : pas d'aller-retour à la limite.
         static constexpr float LodHysteresis = 0.75f;
+        // Objets hors du champ gardés dans la structure du ray tracing pour les reflets, jusqu'à cette distance (m).
+        static constexpr float RayReflectionRange = 500.0f;
         // Au-delà de cet écart (en multiples de l'écart toléré), le niveau trop grossier est remplacé sans fondu.
         static constexpr float LodSnapPixels = 3.0f;
         // Période (m) des coordonnées des textures du sol : multiple de leurs tailles (GroundScale dans Mesh.slang).
@@ -601,6 +606,8 @@ namespace Flux {
         // À cette image : la structure haute est construite et les modèles fixes opaques qui y sont (MeshDraw::traced)
         // ne sont plus dessinés dans les cascades proches.
         bool m_rayShadowsActive = false;
+        bool m_rayTracedReflections = true; // choix de SetRayTracedReflections
+        bool m_rayReflectionsActive = false; // à cette image : structure haute construite et reflets en rayons voulus
         std::array<const RHI::AccelerationStructure*, RHI::FramesInFlight> m_boundStructure{}; // liée au groupe de l'image
         RayShadowView m_rayShadowView;
         // Le même sol en mesh shaders (shaders/PlanetMesh.slang), quand le GPU les a : nuls sinon. Le groupe 3 lit les

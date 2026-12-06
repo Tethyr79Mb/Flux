@@ -68,6 +68,12 @@ namespace Flux {
         std::uint32_t meshletCount = 0;
         std::uint32_t firstMeshletWord = 0; // leurs sommets et triangles (GeometryPage::meshletData)
         std::uint32_t meshletWordCount = 0;
+        // Ray tracing, modèles fixes : sa case de la table des modèles touchés par les rayons (NoRayModel : aucune) et
+        // ses cases de celle de leurs pièces (ModelCache::RayModelTableSlot, RayPartTableSlot).
+        static constexpr std::uint32_t NoRayModel = 0xFFFFFFFFu;
+        std::uint32_t rayModel = NoRayModel;
+        std::uint32_t firstRayPart = 0;
+        std::uint32_t rayPartCount = 0;
         std::vector<std::unique_ptr<RHI::Texture>> images;
 
         private:
@@ -149,6 +155,10 @@ namespace Flux {
         static constexpr std::uint32_t ImageTableSlot = 0;
         static constexpr std::uint32_t MaterialTableSlot = 1;
         static constexpr std::uint32_t LayerTableSlot = 2;
+        // Ray tracing (reflets) : de quoi retrouver, au point touché par un rayon, les sommets et le matériau du
+        // triangle (RayModelData et RayPart dans shaders/Mesh.slang).
+        static constexpr std::uint32_t RayModelTableSlot = 3;
+        static constexpr std::uint32_t RayPartTableSlot = 4;
 
         // Groupe 0 : textures du sol des planètes (GroundTextures) ; les modèles n'en lisent rien.
         const RHI::BindGroupLayout& GetGroundLayout() const { return *m_groundLayout; }
@@ -216,6 +226,7 @@ namespace Flux {
         void Retire(GpuModel model);
         bool PlaceGeometry(const ModelData& data, GpuModelResources& resources);
         void CreateBottomLevel(GpuModel& model, std::string_view name);
+        void WriteRayModel(GpuModel& model, std::string_view name);
         void Release(GpuModelResources& resources);
         void Install(ModelLoader::Result& result);
         const GpuModel* Refresh(const std::string& key, const std::filesystem::path& path, GpuModel& model, bool created);
@@ -245,10 +256,14 @@ namespace Flux {
         std::unique_ptr<RHI::BindGroup> m_whiteGroup;
         std::unique_ptr<RHI::Buffer> m_materialTable; // MaterialData, une case par matériau
         std::unique_ptr<RHI::Buffer> m_layerTable;    // MaterialLayerData, une case par couche
+        std::unique_ptr<RHI::Buffer> m_rayModelTable; // RayModelData, une case par modèle dans le ray tracing
+        std::unique_ptr<RHI::Buffer> m_rayPartTable;  // RayPart : géométries de sa structure, puis ses primitives
         std::unique_ptr<RHI::BindGroup> m_sceneGroup;
         RangeAllocator m_imageSlots;
         RangeAllocator m_materialSlots;
         RangeAllocator m_layerSlots;
+        RangeAllocator m_rayModelSlots;
+        RangeAllocator m_rayPartSlots;
         std::vector<GeometryPage> m_pages;
         GpuModel m_cube;
         GpuModel m_sphere;

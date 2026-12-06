@@ -1232,13 +1232,16 @@ namespace Flux {
         // Ray tracing : toutes les entités gardées, en vue ou non (une hors du champ peut faire de l'ombre dedans).
         // Une entité teintée transparente laisse passer la lumière : pas de rayon arrêté par elle.
         m_rayShadowsActive = false;
+        m_rayReflectionsActive = false;
         if (m_rayTracing) {
             m_rayTracing->Begin();
             for (std::uint32_t d = 0; d < m_draws.size(); ++d) {
                 m_draws[d].traced = m_draws[d].tint.a >= 1.0f && m_draws[d].fade >= 0.0f
                                  && m_rayTracing->Add(*m_draws[d].model, m_drawData[d].world, d);
             }
-            m_rayShadowsActive = m_rayTracing->End(frameIndex) && m_rayTracedShadows;
+            const bool built = m_rayTracing->End(frameIndex);
+            m_rayShadowsActive = built && m_rayTracedShadows;
+            m_rayReflectionsActive = built && m_rayTracedReflections;
         }
         m_prepareTimes.entities = since(start) - groundMilliseconds;
         // Tuiles manquantes des planètes (calculées au début de l'image suivante, dessinées à partir d'elle).
@@ -1424,7 +1427,12 @@ namespace Flux {
         // Ni en vue ni dans une ombre : rien à dessiner, ni pose à calculer (personnage loin derrière la caméra).
         const std::optional<Math::Vector3f> capture = m_probes->GetCapture();
         const bool captured = capture && Math::Length(relativeCenter - *capture) < ReflectionProbes::CaptureRange + radius;
-        if (!draw.inView && !captured && !CastsAnyShadow(relativeCenter, radius)) {
+        // Reflets en rayons : un objet hors du champ (derrière la caméra, sur le côté) se voit dans un miroir. Gardé
+        // dans la structure jusqu'à RayReflectionRange ; sinon il apparaissait et disparaissait en tournant la caméra.
+        // Pas les animés : ils ne sont pas encore dans les rayons, et leur pose coûte.
+        const bool reflected = m_rayTracing && m_rayTracedReflections && !draw.model->IsAnimated()
+                            && Math::Length(relativeCenter) - radius < RayReflectionRange;
+        if (!draw.inView && !captured && !reflected && !CastsAnyShadow(relativeCenter, radius)) {
             return;
         }
         draw.kept = true;
@@ -1461,10 +1469,12 @@ namespace Flux {
         m_previousWorld[index] = world;
         m_previousFrame[index] = m_preparedFrame;
         // normal[0][3] : primitive « Sphère », normale exacte au pixel (Mesh.slang). normal[1][3] : premier os, posé
-        // ensuite avec la pose (sur un seul fil).
+        // ensuite avec la pose (sur un seul fil). normal[2][3] : case du modèle dans la table des reflets en rayons
+        // (bits d'un entier, GpuModelResources::rayModel).
         const float sphere = draw.model == &m_models->GetSphere() ? 1.0f : 0.0f;
+        const float rayModel = std::bit_cast<float>(draw.model->resources.rayModel);
         draw.data = {world,
-                     {{{x.x, x.y, x.z, sphere}, {y.x, y.y, y.z, 0.0f}, {z.x, z.y, z.z, 0.0f}}},
+                     {{{x.x, x.y, x.z, sphere}, {y.x, y.y, y.z, 0.0f}, {z.x, z.y, z.z, rayModel}}},
                      rim, {}, previous,
                      {draw.tint.r, draw.tint.g, draw.tint.b, draw.tint.a},
                      {draw.emissive.r, draw.emissive.g, draw.emissive.b, draw.materialOverride ? 1.0f : 0.0f},
@@ -2026,7 +2036,8 @@ namespace Flux {
                 m_boundStructure[frameIndex] = structure;
             }
         }
-        frame.shadowOptions = {m_showShadowCascades ? 1u : 0u, m_shadowTaps, m_rayShadowsActive ? 1u : 0u, 0u};
+        frame.shadowOptions = {m_showShadowCascades ? 1u : 0u, m_shadowTaps, m_rayShadowsActive ? 1u : 0u,
+                               m_rayReflectionsActive ? 1u : 0u};
         frame.lightCount = {static_cast<std::uint32_t>(m_lightData.size()), static_cast<std::uint32_t>(m_interiors.size()),
                             static_cast<std::uint32_t>(m_planetData.size()), temporal.noiseFrame};
         std::ranges::copy(m_ground.GetMaxAngles(), frame.groundRotations.begin());

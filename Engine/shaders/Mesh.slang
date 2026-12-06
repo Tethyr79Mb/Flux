@@ -108,7 +108,8 @@ struct FrameData
     uint4 pyramidSize;
     uint4 pyramidOffsets[4];
     // x : 1 pour teinter chaque pixel selon sa carte d'ombre (CascadeDebugTint) ; y : lectures de la pénombre par pixel ;
-    // z : 1 si les modèles fixes opaques sont dans sceneStructure (ombres en rayons) et plus dans les cascades proches
+    // z : 1 si les modèles fixes opaques sont dans sceneStructure (ombres en rayons) et plus dans les cascades proches ;
+    // w : 1 si les surfaces lisses y cherchent leurs reflets (Lighting.slang, TracedReflection)
     uint4 shadowOptions;
     float4 cascadeDepthRanges; // profondeur couverte par chaque cascade proche, en mètres (de 0 à 1 dans sa carte)
     float4 terrainDepthRanges; // xy : celle des deux cascades du relief
@@ -144,8 +145,9 @@ struct DrawData
     float4 world[4];          // relatif à la caméra, par colonnes
     // Matrice des normales par colonnes dans xyz. normal[1].w : premier os du modèle dans jointColumns (bits d'un
     // entier), modèles animés seulement. normal[0].w : 1 pour la primitive « Sphère » (normale exacte au pixel, voir
-    // ReadMeshMaterial), 0 pour les autres modèles. Tuiles de planète : normal[0].w, distance où commence le
-    // glissement vers la forme parente ; normal[2].w, 1 / sa longueur (0 : pas de glissement).
+    // ReadMeshMaterial), 0 pour les autres modèles ; normal[2].w : case du modèle dans rayModels (bits d'un entier,
+    // NoRayModel sans). Tuiles de planète : normal[0].w, distance où commence le glissement vers la forme parente ;
+    // normal[2].w, 1 / sa longueur (0 : pas de glissement).
     float4 normal[3];
     // Lumière de contour : couleur x intensité (rgb), finesse (w ; 0 : aucune). Tuiles de planète : xyz, centre de la
     // tuile dans le repère de la planète ; w, indice dans FrameData::planets (bits d'un entier).
@@ -292,6 +294,22 @@ struct MaterialLayerData
 [[vk::binding(0, 2)]] Sampler2D materialImages[];
 [[vk::binding(1, 2)]] StructuredBuffer<MaterialData> materials;
 [[vk::binding(2, 2)]] StructuredBuffer<MaterialLayerData> materialLayers;
+
+// Doit correspondre à RayModelData dans ModelCache.cpp : un modèle fixe de la structure du ray tracing, de quoi
+// retrouver le triangle qu'un rayon touche (reflets, Lighting.slang). Adresses basse puis haute.
+struct RayModelData
+{
+    uint2 vertices;      // premier sommet du modèle (ModelVertex : position, normale, uv, 8 flottants)
+    uint2 indices;       // indices de sa page (relatifs au premier sommet du modèle)
+    uint firstGeometry;  // dans rayParts : x, premier indice de chaque géométrie de sa structure, dans l'ordre
+    uint firstPrimitive; // puis ses primitives, dans l'ordre des indices : x premier indice, y nombre, z matériau
+    uint primitiveCount;
+    uint unused;
+};
+// Case d'un modèle sans table (DrawData::normal[2].w) : ses reflets sont gris.
+static const uint NoRayModel = 0xFFFFFFFFu;
+[[vk::binding(3, 2)]] StructuredBuffer<RayModelData> rayModels;
+[[vk::binding(4, 2)]] StructuredBuffer<uint4> rayParts;
 
 // Un même appel dessine des matériaux différents : l'indice peut changer d'un pixel voisin à l'autre.
 float4 SampleMaterial(uint image, float2 uv)
@@ -1388,6 +1406,14 @@ float ProbeAt(float3 worldPosition, float3 direction, float3 normal, float mip, 
     return best;
 }
 
+// Reflet de l'environnement du dernier appel d'Ambient, que Lighting.slang remplace par un rayon (TracedReflection) :
+// sa direction, la lumière lue sans la sonde (ciel ou volume intérieur) et avec elle, et leur poids dans la lumière
+// renvoyée (Fresnel et occlusion compris).
+static float3 ambientReflectDirection = float3(0.0, 1.0, 0.0);
+static float3 ambientSkySpecular = float3(0.0);
+static float3 ambientSpecular = float3(0.0);
+static float3 ambientSpecularWeight = float3(0.0);
+
 // specularOcclusion : part des reflets gardée, si elle diffère de `occlusion` (négative : la même ; Lighting.slang la tire
 // de l'occlusion ambiante de l'écran).
 float3 Ambient(Surface s, float3 worldPosition, float occlusion, float inside, float3 interiorLight, float skyScale,
@@ -1402,11 +1428,14 @@ float3 Ambient(Surface s, float3 worldPosition, float occlusion, float inside, f
     const float3 reflectDirection = normalize(lerp(reflected, s.normal, s.roughness * s.roughness));
     const float mip = s.roughness * f.environment.z;
     float3 specularLight = lerp(environmentMap.SampleLevel(reflectDirection, mip).rgb * sky, interiorLight, inside);
+    ambientSkySpecular = specularLight;
+    ambientReflectDirection = reflectDirection;
     // Dans une sonde, ce qu'elle a vu remplace le ciel et le volume intérieur : la pièce et ses objets, éclairés.
     float3 probeSpecular;
     float3 probeDiffuse;
     const float probe = ProbeAt(worldPosition, reflectDirection, s.normal, mip, probeSpecular, probeDiffuse);
     specularLight = lerp(specularLight, probeSpecular, probe);
+    ambientSpecular = specularLight;
     diffuseLight = lerp(diffuseLight, probeDiffuse, probe);
     const float nv = saturate(dot(s.normal, s.toEye));
     const float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
@@ -1415,7 +1444,8 @@ float3 Ambient(Surface s, float3 worldPosition, float occlusion, float inside, f
     const float a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
     const float2 scaleBias = float2(-1.04, 1.04) * a004 + r.zw;
     const float3 specular = s.f0 * scaleBias.x + scaleBias.y;
-    return s.diffuse * diffuseLight * occlusion + specular * specularLight * (specularOcclusion < 0.0 ? occlusion : specularOcclusion);
+    ambientSpecularWeight = specular * (specularOcclusion < 0.0 ? occlusion : specularOcclusion);
+    return s.diffuse * diffuseLight * occlusion + specularLight * ambientSpecularWeight;
 }
 
 // Lumière renvoyée vers l'œil par les lumières de la scène (ponctuelles et spots) : leur intensité (l'éclairement à
