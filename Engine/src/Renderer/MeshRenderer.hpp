@@ -342,6 +342,8 @@ namespace Flux {
         static constexpr double LodFadeSeconds = 0.3;
         // Vers un niveau plus léger seulement sous cette part de l'écart toléré : pas d'aller-retour à la limite.
         static constexpr float LodHysteresis = 0.75f;
+        // Au-delà de cet écart (en multiples de l'écart toléré), le niveau trop grossier est remplacé sans fondu.
+        static constexpr float LodSnapPixels = 3.0f;
         // Période (m) des coordonnées des textures du sol : multiple de leurs tailles (GroundScale dans Mesh.slang).
         static constexpr double GroundPeriod = 1024.0;
 
@@ -535,6 +537,8 @@ namespace Flux {
         void ComputeEntity(const Scene& scene, const ViewCone& view, const TemporalView& temporal, Entity hidden, EntityDraw& draw);
         void SelectLod(std::size_t entity, float distance, EntityDraw& draw);
         std::uint32_t ShadowLod(const MeshDraw& draw, std::size_t cascade) const;
+        // Niveau de détail pour la capture de la sonde en `capture` (relatif à la caméra), selon sa distance à elle.
+        std::uint32_t ProbeLod(const MeshDraw& draw, const Math::Vector3f& capture) const;
         const ClusterDraw* FindCluster(const MeshDraw& draw, const ModelPrimitive& primitive) const; // nullptr : un bloc
         std::filesystem::path ShaderPath(std::string_view name) const;
         static const RHI::Pipeline& ShadowPipeline(const Pipelines& pipelines, const GpuMaterial& material);
