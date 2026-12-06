@@ -52,11 +52,11 @@ namespace FluxEditor {
         {
             bool studio = true;            // ciel de studio (gris et boîtes à lumière) ; sinon, celui de la scène ouverte
             float luminance = 20000.0f;    // cd/m² du blanc du studio : reflets vifs, fond un peu sous le gris moyen
-            float ambient = 1.0f;          // studio : 1 comme en vrai (reflets aussi clairs que le fond), voir ApplyLighting
+            float ambient = 2.0f;          // studio : 1 comme en vrai (reflets aussi clairs que le fond), 2 débouche les ombres
             float sunElevation = 50.0f;    // degrés
             float sunAzimuth = 35.0f;
             float sunIlluminance = 60000.0f; // lux
-            float exposure = 0.0f;         // stops, sur l'exposition automatique
+            float exposure = 0.3f;         // stops, sur l'exposition automatique (un peu plus clair que le gris moyen)
             bool ground = true;
         };
 

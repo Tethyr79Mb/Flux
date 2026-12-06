@@ -111,8 +111,9 @@ namespace FluxEditor {
         // ApplyLighting, qui le retire quand « Sol » est décoché).
         open.ground = scene.CreateEntity("Sol");
         const Vector3f size = info.bounds.GetSize();
-        const float extent = std::max({size.x, size.z, 1.0f}) * 4.0f;
-        const float thickness = std::max(extent * 0.002f, 0.01f);
+        // Bien plus grand que le modèle : son bord se perd au loin dans le fond au lieu de couper l'image.
+        const float extent = std::max({size.x, size.z, 1.0f}) * 40.0f;
+        const float thickness = std::max(std::max({size.x, size.z, 1.0f}) * 0.01f, 0.01f);
         TransformComponent& groundTransform = scene.Get<TransformComponent>(open.ground);
         const Vector3f center = info.bounds.GetCenter();
         groundTransform.position = {center.x, info.bounds.min.y - 0.5 * thickness, center.z};
@@ -166,8 +167,9 @@ namespace FluxEditor {
         const Vector3f center = bounds.GetCenter();
         const float radius = std::max(0.5f * Math::Length(bounds.GetSize()), 0.05f);
         open.target = Vector3d(center);
-        // La sphère englobante tient dans le champ vertical, avec une marge.
-        open.distance = 1.15 * radius / std::sin(0.5 * static_cast<double>(open.camera.verticalFov));
+        // La sphère englobante tient presque dans le champ vertical : elle déborde la boîte du modèle, qui reste
+        // ainsi entière sous presque tous les angles (la sphère entière le laissait à un tiers de la largeur).
+        open.distance = 0.8 * radius / std::sin(0.5 * static_cast<double>(open.camera.verticalFov));
     }
 
     void ModelViewer::UpdateCamera(Engine& engine, OpenModel& open, const UI::Rect& view) {
