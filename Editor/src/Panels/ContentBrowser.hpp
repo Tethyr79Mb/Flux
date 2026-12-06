@@ -23,6 +23,7 @@ namespace FluxEditor {
     class SceneDocument;
     class VegetationPanel;
     class MaterialPanel;
+    class ModelViewer;
 
     // Panneau « Contenu » : les assets du projet (modèles, images...), comme un explorateur de fichiers : l'arbre des
     // dossiers à gauche, le contenu du dossier choisi à droite en vignettes. On y crée des dossiers et on y range
@@ -39,6 +40,7 @@ namespace FluxEditor {
         void SetVegetationPanel(VegetationPanel* panel) { m_vegetation = panel; }
         // Panneau où s'ouvrent les matériaux multicouches (.fluxmat) : double-clic, « Nouveau matériau ».
         void SetMaterialPanel(MaterialPanel* panel) { m_materials = panel; }
+        void SetModelViewer(ModelViewer* viewer) { m_models = viewer; }
         // Fichiers de scène du dossier assets (sous-dossiers compris), triés par dossier puis par nom.
         const std::vector<std::filesystem::path>& GetScenes() const { return m_scenes; }
         // Prefabs (.prefab.json) du dossier assets, triés de même : le panneau « Placer » les propose.
@@ -126,6 +128,7 @@ namespace FluxEditor {
         InterfaceEditor* m_interfaces = nullptr;
         VegetationPanel* m_vegetation = nullptr;
         MaterialPanel* m_materials = nullptr;
+        ModelViewer* m_models = nullptr;
         double m_sinceScan = 0.0;
         std::uint64_t m_scanCount = 0; // lectures du disque : les résultats de recherche d'avant sont périmés
         std::string m_search;

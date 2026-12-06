@@ -719,6 +719,9 @@ du sol, de l'océan, des nuages et des arbres (`MeshRenderer` et `shaders/Mesh.s
 - `SceneViewport` : vue 3D, sélection (`Picking`), gizmo, glisser-déposer.
 - `SceneDocument` : fichier ouvert, annuler / refaire (état avant/après par objet), titre de la fenêtre.
 - `Interface/` : éditeur des `.fluxui`.
+- `ViewTabs` : onglets au-dessus de la vue (scène, interfaces, modèles). `ModelViewer` : un modèle par onglet, avec sa
+  propre `Scene` (modèle, sol, ciel de studio `Engine/assets/editeur/Studio.png`) et sa caméra en orbite, dessinée à la
+  place de la scène ouverte (`Engine::SetViewScene` ; une seule scène dessinée par image).
 - `Mcp/` : serveur MCP pour Claude Code (`McpServer` : JSON-RPC sur `Platform::LocalHttpServer`, 127.0.0.1 seulement ;
   `EditorTools` : les outils de la scène, `InterfaceTools` : ceux des interfaces, appliqués au JSON du document
   affiché puis relus, un pas d'annulation par appel). Les requêtes sont lues par des fils réseau, les outils tournent sur le fil principal au

@@ -1,0 +1,113 @@
+#pragma once
+
+#include <Flux/Graphics/Camera.hpp>
+#include <Flux/Math/Box3.hpp>
+#include <Flux/Math/Vector2.hpp>
+#include <Flux/Math/Vector3.hpp>
+#include <Flux/Scene/Scene.hpp>
+#include <Flux/UI/Context.hpp>
+
+#include <cstddef>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace Flux {
+    class Engine;
+}
+
+namespace FluxEditor {
+    // Visualiseur de modèles, comme le Static Mesh Editor d'Unreal : un double-clic sur un .glb du Contenu l'ouvre dans
+    // un onglet au-dessus de la vue (ViewTabs), avec sa propre petite scène (le modèle, un sol, un ciel de studio et
+    // son soleil) et sa caméra qui tourne autour de lui. La scène ouverte n'est ni modifiée ni déchargée. Le panneau
+    // « Modèle » donne ses chiffres (triangles, taille, matériaux) et règle l'éclairage de l'aperçu.
+    // Une seule vue 3D est dessinée à la fois : tant qu'un modèle est affiché, la scène ne l'est pas.
+    class ModelViewer {
+        public:
+        static bool IsModel(const std::filesystem::path& path); // .glb, .gltf
+
+        // Ouvre le modèle dans un onglet (ou affiche son onglet s'il est déjà ouvert) et l'affiche.
+        void Open(Flux::Engine& engine, const std::filesystem::path& path);
+
+        // Onglets au-dessus de la vue (ViewTabs).
+        std::size_t GetTabCount() const { return m_open.size(); }
+        std::string GetTabLabel(std::size_t index) const;
+        int GetActiveTab() const { return m_active; } // -1 : aucun modèle affiché
+        void ShowTab(int index) { m_active = index; }  // -1 : aucun
+        void ShowScene() { m_active = -1; }
+        void CloseTab(std::size_t index);
+        // Vrai une fois après Open : le modèle passe devant l'éditeur d'interface.
+        bool TakeOpened() { return std::exchange(m_opened, false); }
+        bool IsActive() const { return m_active >= 0; }
+
+        // Modèle affiché : sa scène dans la vue, la caméra à la souris, le panneau « Modèle ». Sans modèle affiché,
+        // rend la vue à la scène ouverte. view : la place sous les onglets.
+        void Update(Flux::Engine& engine, const Flux::UI::Rect& view);
+
+        // Le Contenu a déplacé, renommé ou supprimé un fichier (ou un dossier et ce qu'il contient).
+        void FileMoved(Flux::Engine& engine, const std::filesystem::path& from, const std::filesystem::path& to);
+        void FileDeleted(const std::filesystem::path& path);
+
+        private:
+        // Ce que dit le fichier, lu une fois à l'ouverture (géométrie seulement, sans images).
+        struct Info
+        {
+            std::size_t vertices = 0;
+            std::size_t triangles = 0;
+            std::vector<std::string> materials; // noms des matériaux du fichier, avant leur réunion pour le rendu
+            Flux::Math::Box3f bounds{{0.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 0.0f}};
+            bool animated = false;
+            std::vector<std::string> warnings;
+            std::string error; // fichier illisible
+        };
+
+        struct OpenModel
+        {
+            std::filesystem::path path;
+            Info info;
+            Flux::Scene scene;
+            Flux::Entity model = Flux::NullEntity;
+            Flux::Entity ground = Flux::NullEntity;
+            Flux::Entity sky = Flux::NullEntity;
+            Flux::Camera camera;
+            // Caméra en orbite : autour de target, à distance mètres, orientée par yaw et pitch (ceux de Camera).
+            Flux::Math::Vector3d target;
+            double distance = 10.0;
+            float yaw = 0.0f;
+            float pitch = 0.0f;
+        };
+
+        // Réglages de l'éclairage, communs à tous les modèles ouverts (un même éclairage pour comparer).
+        struct Lighting
+        {
+            bool studio = true;            // ciel de studio (gris et boîtes à lumière) ; sinon, celui de la scène ouverte
+            float luminance = 5000.0f;     // cd/m² du blanc du studio
+            float ambient = 1.0f;
+            float sunElevation = 50.0f;    // degrés
+            float sunAzimuth = 35.0f;
+            float sunIlluminance = 60000.0f; // lux
+            float exposure = 0.0f;         // stops, sur l'exposition automatique
+            bool ground = true;
+        };
+
+        void Load(Flux::Engine& engine, OpenModel& open);
+        void ApplyLighting(Flux::Engine& engine, OpenModel& open) const;
+        static void Frame(OpenModel& open); // cadre le modèle entier
+        void UpdateCamera(Flux::Engine& engine, OpenModel& open, const Flux::UI::Rect& view);
+        void DrawPanel(Flux::Engine& engine, OpenModel& open);
+
+        std::vector<std::unique_ptr<OpenModel>> m_open; // Scene ne se déplace pas : un pointeur par modèle
+        int m_active = -1;
+        bool m_opened = false;
+        bool m_wasActive = false;
+        bool m_panelPlaced = false;
+        bool m_lightingChanged = false;
+        bool m_sceneGrid = true; // grille de la scène, rendue au retour à la scène
+        Lighting m_lighting;
+        // Glissement de la caméra commencé dans la vue (0 : aucun, 1 : tourner, 2 : déplacer).
+        int m_drag = 0;
+        Flux::Math::Vector2f m_lastMouse{};
+    };
+}

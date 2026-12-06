@@ -90,6 +90,7 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
 
 ### Contenu
 - ⬜ Aperçu des images et des modèles dans les vignettes.
+- 🔨 Visualiseur de modèles, façon Static Mesh Editor (Bruno, 2026-12-06) : double-clic sur un .glb, onglet au-dessus de la vue avec sa propre scène (sol, ciel de studio ou celui de la scène, soleil réglable), caméra en orbite, panneau « Modèle » (triangles, sommets, taille, matériaux). À faire : matériaux par partie et vue des couches, LOD et collision, puis scène et modèle visibles en même temps (rendu de plusieurs vues ; aujourd'hui la scène n'est pas dessinée pendant l'aperçu et ses tuiles de planète sont libérées).
 - ⬜ Accepter les `.gltf` (pas seulement les `.glb`).
 - ⬜ Annuler un déplacement de fichier qui remet aussi les anciens chemins dans les scènes.
 
