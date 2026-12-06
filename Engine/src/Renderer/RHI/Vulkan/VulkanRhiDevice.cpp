@@ -101,7 +101,10 @@ namespace Flux::Vk {
         if (data && !m_device->UploadBuffer(buffer->GetHandle(), 0, data, desc.size, false)) {
             return std::unexpected("envoi d'un buffer au GPU");
         }
-        return std::make_unique<RhiBuffer>(std::move(*buffer));
+        const VkDeviceAddress address = (usage & VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT) != 0
+                                          ? GetBufferAddress(m_device->GetHandle(), buffer->GetHandle())
+                                          : 0;
+        return std::make_unique<RhiBuffer>(std::move(*buffer), address);
     }
 
     std::expected<std::unique_ptr<RHI::AccelerationStructure>, std::string>

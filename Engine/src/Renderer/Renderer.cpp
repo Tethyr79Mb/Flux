@@ -1527,6 +1527,14 @@ namespace Flux {
         return m_impl->meshes->IsRayTracingShadows();
     }
 
+    void Renderer::SetRayTracedReflections(bool enabled) {
+        m_impl->meshes->SetRayTracedReflections(enabled);
+    }
+
+    bool Renderer::IsRayTracingReflections() const {
+        return m_impl->meshes->IsRayTracingReflections();
+    }
+
     void Renderer::SetShowRayShadowMask(bool enabled) {
         if (m_impl->rayShadows) {
             m_impl->rayShadows->SetShowMask(enabled);

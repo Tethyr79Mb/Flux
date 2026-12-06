@@ -223,6 +223,10 @@ namespace Flux {
         // d'ombre, pour comparer. Sans ray tracing, toujours dans les cartes.
         void SetRayTracedShadows(bool enabled);
         bool IsRayTracingShadows() const;
+        // Reflets des surfaces lisses (miroirs, métaux polis) en rayons (GPU avec ray tracing, par défaut) ; false : la
+        // sonde de reflets ou le ciel, comme sans ray tracing.
+        void SetRayTracedReflections(bool enabled);
+        bool IsRayTracingReflections() const;
         // Vue de débogage des ombres en rayons (RayShadowRenderer::SetShowMask) ; sans effet sans ray tracing.
         void SetShowRayShadowMask(bool enabled);
         bool IsShowingRayShadowMask() const;
