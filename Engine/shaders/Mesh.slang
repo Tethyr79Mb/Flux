@@ -143,8 +143,9 @@ struct DrawData
 {
     float4 world[4];          // relatif à la caméra, par colonnes
     // Matrice des normales par colonnes dans xyz. normal[1].w : premier os du modèle dans jointColumns (bits d'un
-    // entier), modèles animés seulement. Tuiles de planète : normal[0].w, distance où commence le glissement vers la
-    // forme parente ; normal[2].w, 1 / sa longueur (0 : pas de glissement).
+    // entier), modèles animés seulement. normal[0].w : 1 pour la primitive « Sphère » (normale exacte au pixel, voir
+    // ReadMeshMaterial), 0 pour les autres modèles. Tuiles de planète : normal[0].w, distance où commence le
+    // glissement vers la forme parente ; normal[2].w, 1 / sa longueur (0 : pas de glissement).
     float4 normal[3];
     // Lumière de contour : couleur x intensité (rgb), finesse (w ; 0 : aucune). Tuiles de planète : xyz, centre de la
     // tuile dans le repère de la planète ; w, indice dans FrameData::planets (bits d'un entier).
@@ -2829,7 +2830,16 @@ MeshMaterial ReadMeshMaterial(VertexOutput input, bool frontFacing, bool alphaTe
     const DrawData draw = draws[input.draw];
     const MaterialData material = materials[input.material];
     MeshMaterial m;
-    const float3 faceNormal = normalize(input.normal) * (frontFacing ? 1.0 : -1.0);
+    float3 normal = input.normal;
+    if (draw.normal[0].w > 0.0) {
+        // Primitive « Sphère » : la normale de la vraie sphère (ou de l'ellipsoïde étiré), pas celle des sommets
+        // interpolée sur chaque triangle, dont les cassures se voient en facettes dans un reflet miroir. Point dans la
+        // sphère de base u = M⁻¹ d = Nᵀ d (N = M⁻ᵀ, la matrice des normales), puis sa normale N u.
+        const float3 d = input.worldPosition - draw.world[3].xyz;
+        const float3 u = float3(dot(draw.normal[0].xyz, d), dot(draw.normal[1].xyz, d), dot(draw.normal[2].xyz, d));
+        normal = draw.normal[0].xyz * u.x + draw.normal[1].xyz * u.y + draw.normal[2].xyz * u.z;
+    }
+    const float3 faceNormal = normalize(normal) * (frontFacing ? 1.0 : -1.0);
     float2 uv = input.uv;
     if (material.parallaxDepth > 0.0) { // le même pour toute la primitive
         uv = ParallaxUv(material, faceNormal, input.worldPosition, input.uv);
