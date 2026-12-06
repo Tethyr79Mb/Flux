@@ -342,6 +342,8 @@ namespace Flux {
         static constexpr double LodFadeSeconds = 0.3;
         // Vers un niveau plus léger seulement sous cette part de l'écart toléré : pas d'aller-retour à la limite.
         static constexpr float LodHysteresis = 0.75f;
+        // Au-delà de cet écart (en multiples de l'écart toléré), le niveau trop grossier est remplacé sans fondu.
+        static constexpr float LodSnapPixels = 3.0f;
         // Période (m) des coordonnées des textures du sol : multiple de leurs tailles (GroundScale dans Mesh.slang).
         static constexpr double GroundPeriod = 1024.0;
 

@@ -1339,6 +1339,10 @@ namespace Flux {
         }
         if (state.model != &model || state.frame + 1 != m_preparedFrame || state.level >= count) {
             state = {&model, m_preparedFrame, target, target};
+        } else if (target < state.level && !fits(state.level, LodSnapPixels)) {
+            // Bien trop grossier pour sa distance (caméra arrivée vite ou déplacée d'un coup) : le niveau juste tout
+            // de suite, sans attendre ni fondre, plutôt que des facettes visibles pendant le fondu.
+            state = {&model, m_preparedFrame, target, target};
         } else {
             if (target > state.level) {
                 std::uint32_t level = state.level;
