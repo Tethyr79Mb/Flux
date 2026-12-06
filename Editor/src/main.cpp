@@ -212,6 +212,7 @@ int main(int argc, char** argv) {
     FluxEditor::McpServer mcp;
     FluxEditor::RegisterEditorTools(mcp, toolContext);
     FluxEditor::RegisterInterfaceTools(mcp, toolContext, interfaceEditor);
+    FluxEditor::RegisterModelTools(mcp, toolContext, modelViewer);
     mcp.Start(McpPort());
     engine.SetEditorUpdate([&](Flux::Engine& e, double deltaSeconds) {
         // Barre de menus d'abord : « Ouvrir » ou « Arrêter » remplacent la scène avant que les panneaux la décrivent.

@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -46,6 +47,30 @@ namespace FluxEditor {
         // rend la vue à la scène ouverte. view : la place sous les onglets.
         void Update(Flux::Engine& engine, const Flux::UI::Rect& view);
 
+        // Réglages de l'éclairage, communs à tous les modèles ouverts (un même éclairage pour comparer).
+        struct Lighting
+        {
+            bool studio = true;            // ciel de studio (gris et boîtes à lumière) ; sinon, celui de la scène ouverte
+            float luminance = 20000.0f;    // cd/m² du blanc du studio : reflets vifs, fond un peu sous le gris moyen
+            float ambient = 1.0f;          // studio : 1 comme en vrai (reflets aussi clairs que le fond), voir ApplyLighting
+            float sunElevation = 50.0f;    // degrés
+            float sunAzimuth = 35.0f;
+            float sunIlluminance = 60000.0f; // lux
+            float exposure = 0.0f;         // stops, sur l'exposition automatique
+            bool ground = true;
+        };
+
+        const Lighting& GetLighting() const { return m_lighting; }
+        void SetLighting(const Lighting& lighting) {
+            m_lighting = lighting;
+            m_lightingChanged = true;
+        }
+        // Outils de Claude (serveur MCP) sur le modèle affiché : caméra (angles en radians comme Camera, distance en
+        // mètres ; recadré d'abord si frame), et ce que dit le panneau, en texte. Sans modèle affiché : rien, et
+        // Describe le dit.
+        void SetOrbit(bool frame, std::optional<float> yaw, std::optional<float> pitch, std::optional<double> distance);
+        std::string Describe() const;
+
         // Le Contenu a déplacé, renommé ou supprimé un fichier (ou un dossier et ce qu'il contient).
         void FileMoved(Flux::Engine& engine, const std::filesystem::path& from, const std::filesystem::path& to);
         void FileDeleted(const std::filesystem::path& path);
@@ -77,19 +102,6 @@ namespace FluxEditor {
             double distance = 10.0;
             float yaw = 0.0f;
             float pitch = 0.0f;
-        };
-
-        // Réglages de l'éclairage, communs à tous les modèles ouverts (un même éclairage pour comparer).
-        struct Lighting
-        {
-            bool studio = true;            // ciel de studio (gris et boîtes à lumière) ; sinon, celui de la scène ouverte
-            float luminance = 5000.0f;     // cd/m² du blanc du studio
-            float ambient = 1.0f;
-            float sunElevation = 50.0f;    // degrés
-            float sunAzimuth = 35.0f;
-            float sunIlluminance = 60000.0f; // lux
-            float exposure = 0.0f;         // stops, sur l'exposition automatique
-            bool ground = true;
         };
 
         void Load(Flux::Engine& engine, OpenModel& open);
