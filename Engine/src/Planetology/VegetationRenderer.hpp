@@ -180,7 +180,7 @@ namespace Flux::Planetology {
             Math::Vector3f position; // relative au point de référence de la tuile de sa plaine
             float scale;
             Math::Vector3f ground;   // normale du sol sous lui, repère de la planète (le haut se déduit de la position)
-            // (espèce (VegetationSet::species) + 16 pour le sous-bois) x 8 + angle autour du haut (radians)
+            // (espèce (VegetationSet::species) + MaxSpecies pour le sous-bois) x 8 + angle autour du haut (radians)
             float speciesAngle;
         };
         // Relit les arbres d'une plaine semée (mémoire Readback, le GPU passé) ; false si elle ne l'est pas.
