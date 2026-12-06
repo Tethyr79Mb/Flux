@@ -7,6 +7,10 @@ if(FLUX_BUILD_ENGINE)
             REQUIRED)
 endif()
 
+# Infos de débogage des shaders en Debug (RenderDoc, Nsight). Elles coûtent cher à slangc : PlanetTile.slang passe de
+# quelques secondes à 6-11 min sur les machines de GitHub. La CI, qui ne débogue pas les shaders, les coupe.
+option(FLUX_SHADER_DEBUG_INFO "Shaders compilés avec -g en Debug" ON)
+
 # flux_add_shaders(<cible> <fichiers .slang>...) : crée la cible qui compile chaque shader en <nom>.spv.
 function(flux_add_shaders target)
     set(outputDirectory ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders)
@@ -30,7 +34,7 @@ function(flux_add_shaders target)
                 COMMAND ${FLUX_SLANGC} ${sourcePath}
                         -target spirv
                         -fvk-use-entrypoint-name
-                        "$<$<CONFIG:Debug>:-g>"
+                        "$<$<AND:$<CONFIG:Debug>,$<BOOL:${FLUX_SHADER_DEBUG_INFO}>>:-g>"
                         -o ${output}
                 DEPENDS ${sourcePath} ${includes}
                 COMMENT "Slang : ${name}.slang"
