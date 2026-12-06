@@ -7,6 +7,7 @@
 #include "Flux/Core/Log.hpp"
 #include "Flux/Graphics/Camera.hpp"
 #include "Flux/Platform/Filesystem.hpp"
+#include "Planetology/TreeSowing.hpp"
 #include "Renderer/LightingRenderer.hpp"
 #include "Scene/Photometry.hpp"
 
@@ -1577,6 +1578,7 @@ namespace Flux {
                 m_planetData[index].strata = {std::min(planet.strata, 1.0f), std::max(planet.strataThickness, 0.2f),
                                               std::max(planet.strataFolds, 0.0f), 0.0f};
             }
+            m_planetData[index].rocks = {planet.rockLine * 0.01f * planet.relief, Planetology::GetRockCosine(planet), 0.0f, 0.0f};
             // Lumière de contour sur les corps sans air seulement : une atmosphère dessine déjà son halo vu de l'espace
             // (ciel et air du sol, diffusion multiple), un contour ajouté le doublait et brillait aussi côté nuit.
             // Effacée sous 5 % du rayon : au sol, presque tout le terrain est vu de biais et la prenait en plein.

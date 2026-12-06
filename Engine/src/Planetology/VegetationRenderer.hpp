@@ -297,7 +297,7 @@ namespace Flux::Planetology {
         SowVegetation m_sowVegetation{};
         std::array<float, MaxSpecies> m_tints{}; // TreeSpecies::tint de chaque espèce
         std::uint32_t m_plants = 0;              // TreeSpecies::plant : bit de chaque espèce
-        std::array<float, 10> m_signature{};
+        std::array<float, 11> m_signature{};
         Math::Quaternionf m_rotation;
         float m_lodDistance = 0.0f, m_farDistance = 0.0f, m_range = 0.0f;
         float m_understoryRange = 0.0f;

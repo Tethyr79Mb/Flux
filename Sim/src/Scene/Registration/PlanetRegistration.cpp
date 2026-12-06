@@ -142,6 +142,10 @@ namespace Flux {
                    {.speed = 0.05, .min = 0.2, .max = 50.0, .decimals = 2})
             .Field("strataFolds", "Plis des strates (m)", &PlanetComponent::strataFolds,
                    {.speed = 1.0, .min = 0.0, .max = 2000.0, .decimals = 0})
+            .Field("rockSlope", "Roche à partir de (° de pente)", &PlanetComponent::rockSlope,
+                   {.speed = 0.5, .min = 0.0, .max = 90.0, .decimals = 1})
+            .Field("rockLine", "Étage rocheux à partir de (% du relief)", &PlanetComponent::rockLine,
+                   {.speed = 0.5, .min = -100.0, .max = 1000.0, .decimals = 1})
             .Group("climate", "Climat")
             .Field("temperature", "Température à l'équateur (°C)", &PlanetComponent::temperature,
                    {.speed = 0.5, .min = -200.0, .max = 200.0, .decimals = 1})

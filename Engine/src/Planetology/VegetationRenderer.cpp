@@ -194,13 +194,13 @@ namespace Flux::Planetology {
         // Les mêmes que le semis du CPU (collision des arbres, PlanetGround).
         const SowSettings settings = GetSowSettings(terrain, planet);
         TreeJob job{};
-        job.options = {0, settings.seed, 0, 0};
+        job.options = {0, settings.seed, std::bit_cast<std::uint32_t>(settings.rockCosine), 0};
         job.shape = settings.shape;
         job.climate = settings.climate;
         // Autre forme, autres réglages, autres biomes : chaque plaine est à resemer.
-        const std::array<float, 10> signature{job.shape[0], job.shape[1], job.shape[2], job.shape[3], job.climate[0],
+        const std::array<float, 11> signature{job.shape[0], job.shape[1], job.shape[2], job.shape[3], job.climate[0],
                                               job.climate[1], job.climate[2], job.climate[3], static_cast<float>(planet.seed),
-                                              static_cast<float>(biomes.revision)};
+                                              static_cast<float>(biomes.revision), settings.rockCosine};
         if (entity != m_sownPlanet || signature != m_signature) {
             Forget();
             m_sowVegetation = {};

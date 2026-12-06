@@ -312,6 +312,11 @@ namespace Flux {
         float strata = 1.0f;
         float strataThickness = 2.5f;
         float strataFolds = 60.0f;
+        // Roche à nu : sur les pentes à partir de rockSlope (°, pour une terre moyenne : plus tôt sur les crêtes, plus
+        // tard au fond des vallons) ; au-dessus de rockLine (% du relief, comme snowLevel), l'étage rocheux : roche dès
+        // 10° et éboulis, ni herbe ni arbres. Les arbres ne poussent pas non plus sur la roche des pentes.
+        float rockSlope = 28.0f;
+        float rockLine = 45.0f;
         float temperature = 20.0f;      // °C à l'équateur, au niveau zéro
         float poleTemperature = -30.0f; // °C aux pôles
         float humidity = 0.5f;          // 0 : planète désertique, 1 : très humide

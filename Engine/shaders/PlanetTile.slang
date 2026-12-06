@@ -1210,8 +1210,8 @@ static const uint TreeGrid = 64;
 struct TreeJob
 {
     uint4 cell;      // face, niveau, x, y de la tuile (le hasard en dépend : mêmes arbres à chaque fois)
-    uint4 options;   // x : case de la plaine (premier arbre : x * TreeGrid²) ; y : graine
-    float4 shape;    // x : rayon ; y : relief ; z : altitude de la neige ; w : haut de la plage (m)
+    uint4 options;   // x : case de la plaine (premier arbre : x * TreeGrid²) ; y : graine ; z : cosinus de rockSlope (float)
+    float4 shape;    // x : rayon ; y : relief ; z : haut des arbres (sous la neige et l'étage rocheux) ; w : haut de la plage (m)
     float4 climate;  // xyz : températures à l'équateur, aux pôles, humidité ; w : rayon de l'océan (0 : aucun)
 };
 
@@ -1394,6 +1394,7 @@ struct SowSite
     float u, v;
     float3 delta, flat;
     float noise, wet, moreForest;
+    float rockLimit; // cosinus de la pente où la roche ne laisse plus d'arbre (SiteBiome)
     bool inBed; // dans le lit d'une rivière : pas d'arbre
     float3 position, local;
     float weights[MaxBiomes];
@@ -1414,6 +1415,7 @@ SowSite PrepareSite(float u, float v, float radius)
     site.wet = lerp(SampleWetness(u, v), 1.0, river.y);
     site.moreForest = ReliefForest * site.wet + RiverForest * river.y;
     site.inBed = river.z > 0.0;
+    site.rockLimit = -1.0;
     site.position = float3(0.0);
     site.local = float3(0.0);
     for (uint b = 0; b < MaxBiomes; ++b) {
@@ -1430,8 +1432,8 @@ uint SiteBiome(TreeJob job, inout SowSite site)
     const uint biomeCount = min(sowVegetation[0].counts.x, MaxBiomes);
     float2 zones;
     const float height = TreeGround(site.delta, tile.options.x, site.u, site.v, zones);
-    // Ni plage (ni fond de la mer), ni neige (en dessous, la limite des arbres), ni sous l'eau d'un lac.
-    if (height < job.shape.w + 2.0 || height > job.shape.z - 0.1 * relief || height < WaterAtSite(site.u, site.v)) {
+    // Ni plage (ni fond de la mer), ni au-dessus de la limite des arbres (neige, étage rocheux), ni sous l'eau d'un lac.
+    if (height < job.shape.w + 2.0 || height > job.shape.z || height < WaterAtSite(site.u, site.v)) {
         return MaxBiomes;
     }
     site.position = Local(site.delta, height);
@@ -1441,6 +1443,8 @@ uint SiteBiome(TreeJob job, inout SowSite site)
     const float3 zoneShares = ZoneShares(zones);
     const float3 lithology = Lithology(site.flat, zones.y);
     const float4 geology = float4(lithology, SoilDepth(site.wet, lithology));
+    // Pas d'arbre là où la roche des pentes prend plus de la moitié du sol (GetGroundCover, sans ses taches).
+    site.rockLimit = RockStart(geology.w, asfloat(job.options.z)) - 0.5 * RockWidth;
     float remaining = 1.0;
     for (uint b = 0; b < MaxBiomes; ++b) {
         site.weights[b] = b < biomeCount ? BiomeFit(sowVegetation[0].biomes[b], zoneShares, altitude, climate, geology) * remaining : 0.0;
@@ -1473,7 +1477,7 @@ bool Plant(SowSite site, uint firstVariant, uint variants, float scaleFactor, in
     const float3 normal = normalize(cross(du, dv));
     const float cosine = dot(normal, up);
     // <= et borné à 1 : une pente maximale nulle n'en laisse aucun, même là où le float arrondit le sol à plat.
-    if (min(abs(cosine), 1.0) <= traits.z) {
+    if (min(abs(cosine), 1.0) <= max(traits.z, site.rockLimit)) {
         return false;
     }
     // Une plante du sous-bois garde sa taille : la réduction du sous-bois fait des jeunes arbres.

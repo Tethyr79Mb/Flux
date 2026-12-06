@@ -20,12 +20,16 @@ namespace Flux::Planetology {
     struct SowSettings
     {
         std::uint32_t seed = 0;         // hasard des places
-        std::array<float, 4> shape{};   // rayon, relief, altitude de la neige, haut de la plage (m)
+        // Rayon, relief, haut des arbres (sous la neige et sous l'étage rocheux), haut de la plage (m).
+        std::array<float, 4> shape{};
         std::array<float, 4> climate{}; // températures à l'équateur, aux pôles, humidité ; rayon de l'océan (0 : aucun)
+        float rockCosine = 0.0f;        // GetRockCosine : pas d'arbre sur la roche des pentes
 
         constexpr bool operator==(const SowSettings&) const = default;
     };
     FLUX_SIM_API SowSettings GetSowSettings(const Terrain& terrain, const PlanetComponent& planet);
+    // Cosinus de PlanetComponent::rockSlope, en float : le sol (PlanetData::rocks.y) et le semis lisent le même.
+    FLUX_SIM_API float GetRockCosine(const PlanetComponent& planet);
 
     // Espacement des arbres : côté (en places de la grille, 1 à MaxTreeBlock) des blocs dont une seule place garde un
     // arbre, pour chaque espèce (4 bits chacune, dans l'ordre de VegetationSet::biomeSpecies) de chaque biome ; et les côtés

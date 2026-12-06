@@ -159,6 +159,8 @@ bool RunVegetationTests() {
         planet.poleTemperature = 15.0f;
         planet.seaLevel = -200.0f;
         planet.snowLevel = 1000.0f;
+        planet.rockLine = 1000.0f; // ni étage rocheux
+        planet.rockSlope = 90.0f;  // ni roche des pentes
         const Planetology::Terrain world(planet);
         Planetology::VegetationSet forest;
         forest.species = {{{"a.glb", "a.glb", "a.glb"}, 1.0f, 1.0f, 90.0f, 0.0f, 0.3f, 10.0f, 12.0f, {}, false}};

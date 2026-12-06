@@ -176,6 +176,8 @@ bool RunVegetationGpuTests() {
     planet.humidity = 1.0f;
     planet.seaLevel = -200.0f;
     planet.snowLevel = 1000.0f;
+    planet.rockLine = 1000.0f; // ni étage rocheux
+    planet.rockSlope = 90.0f;  // ni roche des pentes
     VegetationSet everywhere;
     everywhere.species = {Species(0.7f, 1.3f, 90.0f)};
     AddBiome(everywhere, {1.0f, 1.0f, 1.0f}, 1.0f, 1.0f, {{0, 1.0f}});
