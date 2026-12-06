@@ -60,8 +60,10 @@ namespace Flux::Planetology {
         // Temps (s) que met une plaine semée en vue à faire apparaître tous ses arbres.
         static constexpr float FadeTime = 0.5f;
         static constexpr std::uint32_t MaxSpecies = VegetationSet::MaxSpecies;
-        // Une par primitive de chaque espèce de chaque liste (13 pour une espèce à deux primitives).
-        static constexpr std::uint32_t MaxCommands = 256;
+        // Une par primitive de chaque espèce de chaque liste (13 pour une espèce à deux primitives). Un modèle de plus de
+        // 32 m est coupé en blocs de ModelClusterSize (un conifère de 42 m : 5 ou 6 primitives) : à 256, les 15
+        // variantes du jeu dépassaient, et la dernière liste d'ombres (cascade 60-200 m) restait vide.
+        static constexpr std::uint32_t MaxCommands = 1024;
         // Listes d'arbres de l'image.
         // ForestShadow : arbres hors du champ au-delà des cascades proches dont l'ombre peut y tomber (imposteurs
         // seulement, carte des forêts au loin).
@@ -317,6 +319,7 @@ namespace Flux::Planetology {
         std::array<std::vector<Draw>, ListCount> m_lists;
         std::vector<LitterDraw> m_litter;
         std::vector<RHI::DrawIndexedCommand> m_commands;
+        bool m_commandsFull = false; // MaxCommands atteint une fois (prévenu dans le journal)
         std::vector<CullCell> m_cells;
         std::vector<TreeJob> m_jobs;
         TileGpuInputs m_inputs; // 15 Ko : pas sur la pile

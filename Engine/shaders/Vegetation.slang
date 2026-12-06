@@ -14,7 +14,7 @@
 static const uint ListCount = 8;     // VegetationRenderer::ListCount
 static const float ImpostorFadeShare = 0.3;  // VegetationRenderer::ImpostorFadeShare
 static const uint MaxSpecies = 16;   // VegetationRenderer::MaxSpecies
-static const uint MaxCommands = 256; // VegetationRenderer::MaxCommands
+static const uint MaxCommands = 1024; // VegetationRenderer::MaxCommands
 static const uint SpeciesLists = ListCount * MaxSpecies;
 static const uint TreesPerCell = 2 * 64 * 64; // VegetationRenderer::TreesPerPlain
 static const uint GroupSize = 256;
@@ -319,7 +319,7 @@ void computeCull(uint thread : SV_GroupIndex, uint3 group : SV_GroupID)
 groupshared uint speciesOffsets[SpeciesLists];
 
 [shader("compute")]
-[numthreads(MaxCommands, 1, 1)]
+[numthreads(GroupSize, 1, 1)]
 void computeFinalize(uint thread : SV_GroupIndex)
 {
     // Part de chaque espèce dans sa liste : après les espèces d'avant.
@@ -333,10 +333,11 @@ void computeFinalize(uint thread : SV_GroupIndex)
         commands[Cursors + thread] = offset;
     }
     GroupMemoryBarrierWithGroupSync();
-    if (thread < frame.counts.x) {
-        const uint speciesList = frame.commandLists[thread / 4][thread % 4];
-        commands[thread * 5 + 1] = commands[SpeciesCounters + speciesList];
-        commands[thread * 5 + 4] = FirstInstance(speciesList / MaxSpecies) + speciesOffsets[speciesList];
+    // Plus de commandes que de fils (MaxCommands) : chaque fil en prend une sur GroupSize.
+    for (uint command = thread; command < frame.counts.x; command += GroupSize) {
+        const uint speciesList = frame.commandLists[command / 4][command % 4];
+        commands[command * 5 + 1] = commands[SpeciesCounters + speciesList];
+        commands[command * 5 + 4] = FirstInstance(speciesList / MaxSpecies) + speciesOffsets[speciesList];
     }
     if (thread < ListCount) {
         stats[thread] = commands[ListCounters + thread];
