@@ -62,7 +62,7 @@ bool RunVegetationTests() {
     const VegetationComponent vegetation;
     const Planetology::VegetationSet& set = library.Get(assets, vegetation);
     CHECK(set.biomes.size() == 6);
-    CHECK(set.species.size() == 15); // épicéa, sapin, pin, fougère (deux variantes chacun), feuillu (sept)
+    CHECK(set.species.size() == 17); // épicéa et pin (deux vivants, un mort), sapin, fougère (deux chacun), feuillu (sept)
     // Feuillu : trois verts de poids 2, quatre d'automne de poids 1, soit 60 % de verts.
     const auto broadleaf = std::ranges::find(set.species, std::string("Modeles/Arbre/Arbre.glb"),
                                              [](const Planetology::VegetationSet::Species& tree) { return tree.models.model; });
@@ -90,7 +90,7 @@ bool RunVegetationTests() {
     CHECK(set.biomes[2].zones[0] == 0.0f && set.biomes[2].zones[2] == 1.0f);
     // Sol sans borne au GPU quand le biome ne limite rien (montagne), bornée sinon.
     CHECK(set.biomes[2].soil[0] < 0.0f && set.biomes[2].soil[1] > 1.0f);
-    CHECK(set.biomeSpecies[2][0] >> 8 == 2 && set.biomeSpecies[2][1] >> 8 == 2);
+    CHECK(set.biomeSpecies[2][0] >> 8 == 3 && set.biomeSpecies[2][1] >> 8 == 2); // épicéa : deux vivants, un mort
     CHECK(set.biomes[2].color[3] == 200.0f); // taille des bosquets absente du fichier : par défaut
     // Sous-bois de la montagne : les mêmes variantes que ses arbres (jeunes épicéas et sapins), sans en ajouter.
     CHECK(set.biomes[2].soil[2] > 0.0f && set.biomes[2].soil[3] < 0.5f);

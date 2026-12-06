@@ -264,6 +264,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
 - 🔨 Écorces scannées (Bruno, 2026-11-23) : pin en écorce « Pine Bark » de Poly Haven (CC0) : couleur, normales, rugosité et occlusion en 1K. Relief creusé (parallax occlusion mapping, `ParallaxUv`) jusqu'à 25 m : hauteur dans l'alpha de la carte de normales (intégrée depuis les normales), profondeur dans les extras du matériau glTF (`parallaxDepth`). Limites : contour du tronc lisse, ombres sans le relief. Les autres arbres gardent leur écorce dessinée par le script.
 - ✅ Feuillus variés (Bruno, 2026-12-04) : sept variantes de l'espèce Feuillu, trois vertes et deux par couleur d'automne (orangé, rouge), mêlées arbre par arbre (`tree.py`, palette et forme en arguments). Poids par variante (`weight`, panneau Végétation) : 60 % de verts. Limite : la couleur des forêts vues de loin (`canopyColor`) reste verte.
 - ✅ Sapins refaits (Bruno, 2026-12-06) : tronc plus épais, couronne plus large ; Sapin-1 aux branches hautes, Sapin-2 aux branches presque jusqu'au sol.
+- 🔨 Bois mort (Bruno, 2026-12-06) : épicéas et pins morts debout (cime cassée, branches nues, ≈ 5 % par le poids de leur variante, avec collision). À venir : troncs couchés (collision couchée), branches tombées, souches.
 - ⬜ Forêts jusqu'à l'horizon (Bruno, 2026-11-22) : arbres visibles à 6-8 km (imposteurs plus légers au loin), puis la couleur des forêts sur le sol.
 - ⬜ Arbres en mesh shaders (Bruno, 2026-10-22, à voir après la mesure du sol) : modèles découpés en paquets à l'import (meshoptimizer), paquets cachés écartés par le GPU et détail choisi paquet par paquet (façon Nanite) au lieu des 3 niveaux fixes : plus de détail de près pour le même temps GPU, transitions moins visibles.
 - 🔨 Ray tracing (Bruno, 2026-10-22 ; avancé au 2026-11-10 pour les ombres du soleil, voir plus haut) : facultatif et détecté au démarrage comme les mesh shaders (la configuration minimum n'en a pas). Éclairage et reflets en rayons plus tard.
@@ -329,8 +330,8 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   des forêts (30 %) ; par biome, ses espèces (4 au plus), sa densité et sa taille ; mêmes fichiers d'espèces que les
   arbres (un jeune épicéa est l'épicéa à 0,2), avec collision. Visible jusqu'à 1 500 m (« Sous-bois visible
   jusqu'à »). Biomes livrés : jeunes arbres de leurs espèces (densité 0,05). Coût : places par plaine doublées
-  (256 Ko, 147 Mo pour les 576 plaines), groupes du semis doublés quand un biome en a ; 16 variantes d'espèces par
-  planète (8 avant). Buissons : à venir (PR suivante).
+  (256 Ko, 147 Mo pour les 576 plaines), groupes du semis doublés quand un biome en a ; 32 variantes d'espèces par
+  planète (16 avant le bois mort, 8 avant le sous-bois). Buissons : à venir (PR suivante).
   Humidité du relief (géologie, étape 1, demande de Bruno du 2026-11-13) : creux humides au sol épais, crêtes sèches
   (hauteur moyenne à 300 m autour moins celle du point, relief grossier), sur une grille de 2x2 à 8x8 mailles par
   tuile, rangée dans chaque sommet ; elle ajoute humidité et forêts au fond des vallons pour les arbres, le sol et
@@ -347,7 +348,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   pluie derrière les montagnes ; espacement arrondi à la case du semis (environ 6 m), et quelques arbres d'espèces
   différentes encore proches au bord d'un biome ; semis du CPU (collision) 20 % plus long ; humidité du relief
   effacée sur les tuiles de plus de 5 à 10 km (vallons de 300 m invisibles de haut, pas encore de plus grande échelle),
-  pas de vrai écoulement de l'eau (il faudrait une carte stockée) ; 16 variantes d'arbres au plus par planète ; imposteurs sans relief (pas de profondeur par
+  pas de vrai écoulement de l'eau (il faudrait une carte stockée) ; 32 variantes d'arbres au plus par planète ; imposteurs sans relief (pas de profondeur par
   pixel : ils ne se croisent pas exactement entre eux ni avec le sol), feuillage clairsemé qui s'amincit dans les
   petits mips (seuil d'alpha fixe) ; passage d'un niveau de détail à l'autre sans fondu ; arbres hors du champ sans ombre ; arbre
   découvert en passant une crête dessiné une image plus tard ; une seule planète à arbres à la fois ; au loin, l'arbre posé sur le relief fin peut flotter ou

@@ -1215,7 +1215,7 @@ struct TreeJob
     float4 climate;  // xyz : températures à l'équateur, aux pôles, humidité ; w : rayon de l'océan (0 : aucun)
 };
 
-static const uint MaxSpecies = 16; // VegetationLibrary::MaxSpecies
+static const uint MaxSpecies = 32; // VegetationLibrary::MaxSpecies
 
 // Doit correspondre à VegetationRenderer::SowVegetation : biomes et espèces de la planète.
 struct SowVegetation
@@ -1233,7 +1233,7 @@ struct SowVegetation
 
 [[vk::binding(2, 0)]] StructuredBuffer<TreeJob> treeJobs;
 // Deux float4 par arbre : position relative au point de référence de la tuile, taille ; normale du sol sous lui (repère
-// de la planète ; le haut, radial, se déduit de la position), (espèce + 16 pour le sous-bois) x 8 + angle autour du haut
+// de la planète ; le haut, radial, se déduit de la position), (espèce + MaxSpecies pour le sous-bois) x 8 + angle autour du haut
 // (radians, moins de 8). Les arbres d'une plaine puis son sous-bois, TreeGrid² places chacun (TreesPerPlain).
 [[vk::binding(3, 0)]] RWStructuredBuffer<float4> trees;
 [[vk::binding(4, 0)]] RWStructuredBuffer<uint> treeCounts; // un par case
@@ -1481,7 +1481,7 @@ bool Plant(SowSite site, uint firstVariant, uint variants, float scaleFactor, in
     const float scale = lerp(traits.x, traits.y, TreeRandom(state)) * factor;
     first = float4(site.position, scale);
     // Normale du sol, tournée vers le haut : le bas du modèle (pied du tronc) y est plaqué (TreePosition, Mesh.slang).
-    second = float4(cosine < 0.0 ? -normal : normal, float(species + 16 * layer) * 8.0 + TreeRandom(state) * 6.2831853);
+    second = float4(cosine < 0.0 ? -normal : normal, float(species + MaxSpecies * layer) * 8.0 + TreeRandom(state) * 6.2831853);
     return true;
 }
 

@@ -458,7 +458,7 @@ namespace FluxEditor {
         bool changed = false;
         TreeSpecies& species = m_species;
         if (ui.CollapsingHeader("Variantes")) {
-            ui.TextDisabled("Chaque arbre prend une variante au hasard, selon son poids. Une planète en montre 16 au plus, tous "
+            ui.TextDisabled("Chaque arbre prend une variante au hasard, selon son poids. Une planète en montre 32 au plus, tous "
                             "biomes réunis.");
             float totalWeight = 0.0f;
             for (const TreeSpecies::Variant& variant : species.variants) {

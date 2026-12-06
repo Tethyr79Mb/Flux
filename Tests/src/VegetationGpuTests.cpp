@@ -65,13 +65,13 @@ namespace {
         ++set.revision;
     }
 
-    // Espèce d'un arbre semé, et s'il est du sous-bois (espèce + 16).
+    // Espèce d'un arbre semé, et s'il est du sous-bois (espèce + MaxSpecies).
     std::uint32_t SpeciesOf(const VegetationRenderer::Tree& tree) {
-        return static_cast<std::uint32_t>(tree.speciesAngle / 8.0f) & 15u;
+        return static_cast<std::uint32_t>(tree.speciesAngle / 8.0f) % VegetationRenderer::MaxSpecies;
     }
 
     bool IsUnderstory(const VegetationRenderer::Tree& tree) {
-        return static_cast<std::uint32_t>(tree.speciesAngle / 8.0f) >= 16u;
+        return static_cast<std::uint32_t>(tree.speciesAngle / 8.0f) >= VegetationRenderer::MaxSpecies;
     }
 
     // Planète neuve à chaque semis : le renderer partagé oublie les plaines semées avant (autre relief, autres biomes).
