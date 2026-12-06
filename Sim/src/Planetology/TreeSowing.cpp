@@ -399,8 +399,10 @@ namespace Flux::Planetology {
             const double factor = understory && traits.plant ? 1.0 : scaleFactor;
             const double scale = Lerp(traits.minScale, traits.maxScale, TreeRandom(state)) * factor;
             const Math::Vector3d below = cosine < 0.0 ? -normal : normal;
+            const float angle = static_cast<float>(TreeRandom(state)) * 6.2831853f; // tiré après la taille, comme Plant
             trees.push_back({site.local, static_cast<float>(scale), species, understory,
-                             Math::Vector3f(static_cast<float>(below.x), static_cast<float>(below.y), static_cast<float>(below.z))});
+                             Math::Vector3f(static_cast<float>(below.x), static_cast<float>(below.y), static_cast<float>(below.z)),
+                             angle});
             return true;
         };
         for (std::uint32_t c = 0; c < TreeGrid * TreeGrid; ++c) {

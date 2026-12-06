@@ -36,6 +36,13 @@ bool RunVegetationTests() {
     auto weightedAgain = Planetology::ParseTreeSpecies(weightedText);
     CHECK(weightedAgain && weightedAgain->variants[0].weight == 2.5f && weightedAgain->variants[1].weight == 1.0f);
     CHECK(!Planetology::ParseTreeSpecies(R"({"variants": [{"model": "a.glb", "weight": -1}]})"));
+    // Tronc couché et variante sans collision (bois mort au sol) : relus, écrits seulement s'ils changent quelque chose.
+    CHECK(!species->lying && species->variants[0].collision);
+    auto log = Planetology::ParseTreeSpecies(R"({"variants": [{"model": "a.glb"}, {"model": "b.glb", "collision": false}], "lying": true})");
+    CHECK(log && log->lying && log->variants[0].collision && !log->variants[1].collision);
+    auto logAgain = Planetology::ParseTreeSpecies(Planetology::WriteTreeSpecies(*log));
+    CHECK(logAgain && logAgain->lying && !logAgain->variants[1].collision);
+    CHECK(Planetology::WriteTreeSpecies(*species).find("lying") == std::string::npos);
 
     // Biome : conditions et espèces, 4 au plus.
     auto biome = Planetology::ParseVegetationBiome(R"({"zones": {"plains": 0, "mountains": 1}, "temperature": [-5, 10],
@@ -62,7 +69,8 @@ bool RunVegetationTests() {
     const VegetationComponent vegetation;
     const Planetology::VegetationSet& set = library.Get(assets, vegetation);
     CHECK(set.biomes.size() == 6);
-    CHECK(set.species.size() == 17); // épicéa et pin (deux vivants, un mort), sapin, fougère (deux chacun), feuillu (sept)
+    CHECK(set.species.size() == 23); // épicéa et pin (deux vivants, un mort), sapin, fougère, souche (deux chacun), feuillu (sept),
+                                     // bois couché (deux troncs, deux tas de branches)
     // Feuillu : trois verts de poids 2, quatre d'automne de poids 1, soit 60 % de verts.
     const auto broadleaf = std::ranges::find(set.species, std::string("Modeles/Arbre/Arbre.glb"),
                                              [](const Planetology::VegetationSet::Species& tree) { return tree.models.model; });
@@ -71,6 +79,12 @@ bool RunVegetationTests() {
         CHECK(std::abs(broadleaf[0].variantShare - 0.2f) < 1e-5f && std::abs(broadleaf[2].variantShare - 0.6f) < 1e-5f);
         CHECK(broadleaf[6].variantShare == 1.0f);
     }
+    // Bois couché : troncs avec leur collision couchée, tas de branches sans collision.
+    const std::size_t lying = static_cast<std::size_t>(std::ranges::count_if(set.species, [](const auto& tree) { return tree.lying; }));
+    const std::size_t lyingTrunks = static_cast<std::size_t>(std::ranges::count_if(set.species, [](const auto& tree) {
+        return tree.lying && tree.trunkRadius > 0.0f;
+    }));
+    CHECK(lying == 4 && lyingTrunks == 2);
     for (const Planetology::VegetationSet::Species& tree : set.species) {
         for (const std::string& model : {tree.models.model, tree.models.lodModel, tree.models.farModel}) {
             CHECK(std::filesystem::exists(assets / Platform::PathFromUtf8(model)));
