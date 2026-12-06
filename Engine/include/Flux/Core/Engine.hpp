@@ -335,6 +335,13 @@ namespace Flux {
         HudView GetHudView() const;
         // Éditeur, à chaque image du mode Jouer : sa vue de la scène. Le HUD du jeu s'y dessine alors, comme dans le jeu.
         void SetHudView(Math::Vector2f viewMin, Math::Vector2f viewMax) { m_hudView = HudView{viewMin, viewMax}; }
+        // Éditeur (visualiseur de modèles) : scène et caméra dessinées à la place de la scène ouverte, qui continue
+        // d'exister sans être dessinée ; nullptr : la scène ouverte. Les deux doivent vivre jusqu'au prochain appel.
+        // Une seule scène est dessinée par image : changer de scène vide les tuiles des planètes de l'autre.
+        void SetViewScene(const Scene* scene, const Camera* camera) {
+            m_viewScene = scene && camera ? scene : nullptr;
+            m_viewCamera = camera;
+        }
         // Planète la plus proche du vaisseau, altitude, air (aide au pilotage, infos de vol du jeu). Recrée le relief
         // seulement quand la planète change.
         FlightState GetFlightState(Entity ship);
@@ -380,6 +387,8 @@ namespace Flux {
         bool m_showDebugOverlay = true;
         bool m_drawScreenUi = true;
         std::optional<HudView> m_hudView; // donnée par l'éditeur pour cette image
+        const Scene* m_viewScene = nullptr; // SetViewScene
+        const Camera* m_viewCamera = nullptr;
         bool m_freeCamera = true;
         std::optional<std::string> m_requestedScene;
         std::filesystem::path m_scenePath;

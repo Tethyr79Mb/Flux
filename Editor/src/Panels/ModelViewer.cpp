@@ -1,0 +1,344 @@
+#include "Panels/ModelViewer.hpp"
+
+#include <Flux/Assets/Model.hpp>
+#include <Flux/Core/Engine.hpp>
+#include <Flux/Core/Project.hpp>
+#include <Flux/Platform/Filesystem.hpp>
+#include <Flux/Platform/Input.hpp>
+#include <Flux/Platform/Window.hpp>
+#include <Flux/Renderer/Renderer.hpp>
+#include <Flux/Scene/Components.hpp>
+#include <Flux/UI/DrawList.hpp>
+#include <Flux/UI/Icons.hpp>
+
+#include <algorithm>
+#include <cctype>
+#include <cmath>
+#include <format>
+#include <string>
+
+namespace FluxEditor {
+    using namespace Flux;
+    using Math::Vector2f;
+    using Math::Vector3d;
+    using Math::Vector3f;
+
+    namespace {
+        constexpr std::string_view PanelTitle = "Modèle";
+        constexpr float MaxPitch = 1.55f; // un peu moins que la verticale : le haut de l'image reste défini
+
+        bool Contains(const UI::Rect& rect, Vector2f point) {
+            return point.x >= rect.min.x && point.y >= rect.min.y && point.x < rect.max.x && point.y < rect.max.y;
+        }
+
+        // Panorama du studio : livré avec le moteur (Engine/assets/editeur), hors des assets du projet. Un chemin absolu
+        // passe tel quel au ciel (dossier des assets / chemin absolu = chemin absolu).
+        std::string StudioPanorama() {
+            return Platform::ToGenericUtf8(Platform::GetExecutableDirectory() / "assets" / "editeur" / "Studio.png");
+        }
+
+        std::string Thousands(std::size_t value) {
+            std::string digits = std::to_string(value);
+            for (int i = static_cast<int>(digits.size()) - 3; i > 0; i -= 3) {
+                digits.insert(static_cast<std::size_t>(i), " "); // espace fine insécable, comme en français
+            }
+            return digits;
+        }
+    }
+
+    bool ModelViewer::IsModel(const std::filesystem::path& path) {
+        std::string extension = Platform::ToUtf8(path.extension());
+        std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        return extension == ".glb" || extension == ".gltf";
+    }
+
+    void ModelViewer::Open(Engine& engine, const std::filesystem::path& path) {
+        const std::filesystem::path normal = path.lexically_normal();
+        m_opened = true;
+        for (std::size_t i = 0; i < m_open.size(); ++i) {
+            if (m_open[i]->path.lexically_normal() == normal) {
+                m_active = static_cast<int>(i);
+                return;
+            }
+        }
+        auto open = std::make_unique<OpenModel>();
+        open->path = path;
+        Load(engine, *open);
+        m_open.push_back(std::move(open));
+        m_active = static_cast<int>(m_open.size()) - 1;
+    }
+
+    std::string ModelViewer::GetTabLabel(std::size_t index) const {
+        return Platform::ToUtf8(m_open[index]->path.filename());
+    }
+
+    void ModelViewer::CloseTab(std::size_t index) {
+        m_open.erase(m_open.begin() + static_cast<std::ptrdiff_t>(index));
+        const int closed = static_cast<int>(index);
+        if (m_active == closed) {
+            // L'onglet voisin prend la place ; plus aucun : retour à la scène.
+            m_active = m_open.empty() ? -1 : std::min(closed, static_cast<int>(m_open.size()) - 1);
+        } else if (m_active > closed) {
+            --m_active;
+        }
+    }
+
+    void ModelViewer::Load(Engine& engine, OpenModel& open) {
+        // Géométrie seule, sans les images ni la préparation au rendu : rapide, et les noms des matériaux restent ceux
+        // du fichier (PrepareModel réunit les matériaux identiques). Le rendu charge le modèle de son côté.
+        Info& info = open.info;
+        if (auto model = LoadModelFile(open.path, false, false)) {
+            info.vertices = model->vertices.size();
+            info.triangles = model->indices.size() / 3;
+            info.bounds = model->bounds;
+            info.animated = model->IsAnimated();
+            info.warnings = std::move(model->warnings);
+            for (const ModelMaterial& material : model->materials) {
+                info.materials.push_back(material.name.empty() ? "(sans nom)" : material.name);
+            }
+        } else {
+            info.error = model.error();
+        }
+
+        Scene& scene = open.scene;
+        open.model = scene.CreateEntity("Modèle");
+        if (const Project* project = engine.GetProject()) {
+            scene.Add<ModelComponent>(open.model).model =
+                Platform::ToGenericUtf8(open.path.lexically_relative(project->assetsDirectory));
+        }
+        // Sol sous le modèle, pour son ombre : une dalle assez grande pour le modèle vu de loin (son aspect :
+        // ApplyLighting, qui le retire quand « Sol » est décoché).
+        open.ground = scene.CreateEntity("Sol");
+        const Vector3f size = info.bounds.GetSize();
+        const float extent = std::max({size.x, size.z, 1.0f}) * 4.0f;
+        const float thickness = std::max(extent * 0.002f, 0.01f);
+        TransformComponent& groundTransform = scene.Get<TransformComponent>(open.ground);
+        const Vector3f center = info.bounds.GetCenter();
+        groundTransform.position = {center.x, info.bounds.min.y - 0.5 * thickness, center.z};
+        groundTransform.scale = {extent, thickness, extent};
+        open.sky = scene.CreateEntity("Ciel");
+        scene.Add<SkyComponent>(open.sky);
+        ApplyLighting(engine, open);
+        Frame(open);
+        open.yaw = 0.6f; // de trois quarts, un peu au-dessus : on voit le dessus et deux côtés
+        open.pitch = -0.35f;
+    }
+
+    void ModelViewer::ApplyLighting(Engine& engine, OpenModel& open) const {
+        Scene& scene = open.scene;
+        SkyComponent& sky = scene.Get<SkyComponent>(open.sky);
+        if (m_lighting.studio) {
+            sky = SkyComponent{};
+            sky.image = StudioPanorama();
+            sky.luminance = m_lighting.luminance;
+        } else {
+            // Ciel de la scène ouverte (fond, nébuleuse...), éclairé par le soleil réglé ici.
+            sky = SkyComponent{};
+            for (const auto [entity, sceneSky] : engine.GetScene().GetRegistry().view<const SkyComponent>().each()) {
+                sky = sceneSky;
+                break;
+            }
+        }
+        sky.ambient = m_lighting.ambient;
+        sky.sunElevation = m_lighting.sunElevation;
+        sky.sunAzimuth = m_lighting.sunAzimuth;
+        sky.sunIlluminance = m_lighting.sunIlluminance;
+        sky.autoExposure = true;
+        sky.exposure = m_lighting.exposure;
+        sky.minEv100 = 3.0f;
+        sky.maxEv100 = 17.0f;
+        if (!m_lighting.ground) {
+            scene.Remove<MeshRendererComponent>(open.ground);
+        } else if (!scene.TryGet<MeshRendererComponent>(open.ground)) {
+            MeshRendererComponent& ground = scene.Add<MeshRendererComponent>(open.ground);
+            ground.color = {0.18f, 0.18f, 0.18f}; // gris moyen, mat : ne vole pas la vedette au modèle
+            ground.roughness = 0.85f;
+        }
+    }
+
+    void ModelViewer::Frame(OpenModel& open) {
+        const Math::Box3f& bounds = open.info.bounds;
+        const Vector3f center = bounds.GetCenter();
+        const float radius = std::max(0.5f * Math::Length(bounds.GetSize()), 0.05f);
+        open.target = Vector3d(center);
+        // La sphère englobante tient dans le champ vertical, avec une marge.
+        open.distance = 1.15 * radius / std::sin(0.5 * static_cast<double>(open.camera.verticalFov));
+    }
+
+    void ModelViewer::UpdateCamera(Engine& engine, OpenModel& open, const UI::Rect& view) {
+        const Input& input = engine.GetWindow().GetInput();
+        const UI::Context& ui = engine.GetUi();
+        const Vector2f mouse = input.GetMousePosition();
+        const bool mouseInView = Contains(view, mouse) && !ui.WantsMouse();
+
+        // Glissement commencé dans la vue : il continue même si la souris en sort.
+        if (m_drag == 0 && mouseInView) {
+            if (input.WasMouseButtonPressed(MouseButton::Left) || input.WasMouseButtonPressed(MouseButton::Right)) {
+                m_drag = 1;
+            } else if (input.WasMouseButtonPressed(MouseButton::Middle)) {
+                m_drag = 2;
+            }
+            m_lastMouse = mouse;
+        }
+        const Vector2f delta = mouse - m_lastMouse;
+        m_lastMouse = mouse;
+        if (m_drag == 1) {
+            open.yaw -= delta.x * 0.006f;
+            open.pitch = std::clamp(open.pitch - delta.y * 0.006f, -MaxPitch, MaxPitch);
+            if (!input.IsMouseButtonDown(MouseButton::Left) && !input.IsMouseButtonDown(MouseButton::Right)) {
+                m_drag = 0;
+            }
+        } else if (m_drag == 2) {
+            // Le point sous la souris suit la souris (à la distance du centre visé).
+            const double height = std::max(view.max.y - view.min.y, 1.0f);
+            const double metersPerPixel = 2.0 * open.distance * std::tan(0.5 * static_cast<double>(open.camera.verticalFov)) / height;
+            open.target = open.target - Vector3d(open.camera.GetRight()) * (static_cast<double>(delta.x) * metersPerPixel)
+                        + Vector3d(open.camera.GetUp()) * (static_cast<double>(delta.y) * metersPerPixel);
+            if (!input.IsMouseButtonDown(MouseButton::Middle)) {
+                m_drag = 0;
+            }
+        }
+        if (mouseInView && input.GetWheelDelta() != 0.0f) {
+            open.distance = std::clamp(open.distance * std::pow(0.85, static_cast<double>(input.GetWheelDelta())), 0.01, 1.0e7);
+        }
+        if (mouseInView && !ui.WantsKeyboard() && input.WasLetterPressed('F')) {
+            Frame(open);
+        }
+
+        Camera& camera = open.camera;
+        camera.yaw = open.yaw;
+        camera.pitch = open.pitch;
+        camera.roll = 0.0f;
+        camera.position = {};
+        camera.position.offset = open.target - Vector3d(camera.GetForward()) * open.distance;
+        // Reverse-Z infini : le plan proche seul compte ; près d'un petit objet, il doit être plus près encore.
+        camera.nearPlane = static_cast<float>(std::clamp(open.distance * 0.01, 0.005, 0.5));
+    }
+
+    void ModelViewer::Update(Engine& engine, const UI::Rect& view) {
+        const bool active = IsActive();
+        if (!active) {
+            if (m_wasActive) {
+                engine.SetViewScene(nullptr, nullptr);
+                engine.GetRenderer().SetGridVisible(m_sceneGrid);
+                m_drag = 0;
+            }
+            m_wasActive = false;
+            return;
+        }
+        OpenModel& open = *m_open[static_cast<std::size_t>(m_active)];
+        UI::Context& ui = engine.GetUi();
+        if (!m_wasActive) {
+            if (!m_panelPlaced) {
+                ui.DockPanelNextTo(PanelTitle, "Inspecteur");
+                m_panelPlaced = true;
+            }
+            ui.FocusPanel(PanelTitle);
+            // La grille de la scène (à y = 0) couperait le modèle : cachée ici, rendue au retour à la scène.
+            m_sceneGrid = engine.GetRenderer().IsGridVisible();
+            engine.GetRenderer().SetGridVisible(false);
+        }
+        m_wasActive = true;
+        // La vue montre le modèle : la caméra de la scène ne bouge pas, et la scène n'est pas dessinée.
+        engine.SetCameraInputEnabled(false);
+        engine.GetRenderer().SetSceneVisible(true);
+        if (std::exchange(m_lightingChanged, false)) {
+            for (const std::unique_ptr<OpenModel>& model : m_open) {
+                ApplyLighting(engine, *model);
+            }
+        }
+        UpdateCamera(engine, open, view);
+        engine.SetViewScene(&open.scene, &open.camera);
+        DrawPanel(engine, open);
+        if (!open.info.error.empty()) {
+            UI::DrawList& list = engine.GetRenderer().GetOverlay();
+            list.AddText(view.min + Vector2f{12.0f, 12.0f}, "Modèle illisible : " + open.info.error, ui.GetStyle().fontSize,
+                         ui.GetStyle().text);
+        }
+    }
+
+    void ModelViewer::DrawPanel(Engine& engine, OpenModel& open) {
+        UI::Context& ui = engine.GetUi();
+        const float screenWidth = static_cast<float>(engine.GetWindow().GetSize().x);
+        ui.SetNextPanelIcon(UI::Icon::Model);
+        if (ui.BeginPanel(PanelTitle, {std::max(316.0f, screenWidth - 752.0f), 8.0f}, 368.0f, 0.0f)) {
+            const Info& info = open.info;
+            ui.Text(Platform::ToUtf8(open.path.filename()));
+            if (ui.Button("Cadrer", UI::Icon::Camera)) {
+                Frame(open);
+            }
+            ui.SetItemTooltip("Tout le modèle dans la vue (F, souris sur la vue)");
+            ui.HelpText("Glisser (clic gauche ou droit) : tourner autour. Clic milieu : déplacer. Molette : avancer.");
+
+            if (ui.CollapsingHeader("Infos", true, UI::Icon::Info)) {
+                if (!info.error.empty()) {
+                    ui.Text("Illisible : " + info.error);
+                } else {
+                    const Vector3f size = info.bounds.GetSize();
+                    ui.LabelText("Triangles", Thousands(info.triangles));
+                    ui.LabelText("Sommets", Thousands(info.vertices));
+                    ui.LabelText("Taille", std::format("{:.2f} × {:.2f} × {:.2f} m", size.x, size.y, size.z));
+                    ui.LabelText("Matériaux", std::to_string(info.materials.size()));
+                    ui.LabelText("Animé", info.animated ? "oui" : "non");
+                    for (const std::string& warning : info.warnings) {
+                        ui.TextDisabled(warning);
+                    }
+                }
+            }
+            if (!info.materials.empty() && ui.CollapsingHeader("Matériaux", true, UI::Icon::Image)) {
+                for (const std::string& material : info.materials) {
+                    ui.Text(material);
+                }
+            }
+            if (ui.CollapsingHeader("Éclairage", true, UI::Icon::Light)) {
+                Lighting& l = m_lighting;
+                bool changed = false;
+                changed |= ui.Checkbox("Studio", l.studio);
+                ui.SetItemTooltip("Coché : fond gris et boîtes à lumière (reflets sur le métal).\n"
+                                  "Décoché : le ciel de la scène ouverte.");
+                if (l.studio) {
+                    changed |= ui.DragFloat("Luminance du studio", l.luminance, 20.0f, 0.0, 100000.0, 0);
+                    ui.SetItemTooltip("cd/m² du blanc des boîtes à lumière ; le fond en a environ 10 fois moins");
+                }
+                changed |= ui.DragFloat("Lumière ambiante", l.ambient, 0.01f, 0.0, 20.0, 2);
+                changed |= ui.DragFloat("Hauteur du soleil", l.sunElevation, 0.5f, -90.0, 90.0, 1);
+                changed |= ui.DragFloat("Direction du soleil", l.sunAzimuth, 0.5f, -360.0, 360.0, 1);
+                changed |= ui.DragFloat("Éclairement (lux)", l.sunIlluminance, 200.0f, 0.0, 200000.0, 0);
+                changed |= ui.DragFloat("Exposition", l.exposure, 0.02f, -10.0, 10.0, 2);
+                ui.SetItemTooltip("Décalage de l'exposition automatique, en stops");
+                changed |= ui.Checkbox("Sol", l.ground);
+                if (changed) {
+                    m_lightingChanged = true; // appliqué à tous les modèles ouverts, à l'image suivante
+                }
+            }
+        }
+        ui.EndPanel();
+    }
+
+    void ModelViewer::FileMoved(Engine& engine, const std::filesystem::path& from, const std::filesystem::path& to) {
+        const std::filesystem::path normalFrom = from.lexically_normal();
+        for (const std::unique_ptr<OpenModel>& open : m_open) {
+            const std::filesystem::path normal = open->path.lexically_normal();
+            const std::filesystem::path relative = normal.lexically_relative(normalFrom);
+            if (normal != normalFrom && (relative.empty() || *relative.begin() == "..")) {
+                continue; // ni ce fichier, ni dans ce dossier
+            }
+            open->path = normal == normalFrom ? to : to / relative;
+            if (const Project* project = engine.GetProject()) {
+                open->scene.Get<ModelComponent>(open->model).model =
+                    Platform::ToGenericUtf8(open->path.lexically_relative(project->assetsDirectory));
+            }
+        }
+    }
+
+    void ModelViewer::FileDeleted(const std::filesystem::path& path) {
+        const std::filesystem::path normalPath = path.lexically_normal();
+        for (std::size_t i = m_open.size(); i-- > 0;) {
+            const std::filesystem::path normal = m_open[i]->path.lexically_normal();
+            const std::filesystem::path relative = normal.lexically_relative(normalPath);
+            if (normal == normalPath || (!relative.empty() && *relative.begin() != "..")) {
+                CloseTab(i);
+            }
+        }
+    }
+}
