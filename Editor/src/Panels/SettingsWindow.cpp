@@ -377,6 +377,19 @@ namespace FluxEditor {
         ui.HelpText("Ombres fines du soleil là où un objet touche une surface, que les cartes d'ombres ne voient pas. "
                     "Sans effet avec les ombres en ray tracing. Moyenne cherche deux fois moins loin, pour les petites "
                     "cartes graphiques. Longueur et épaisseur : dans le Ciel de la scène.");
+        if (renderer.GetTimings().rayTracing) {
+            // Pour comparer, pas enregistrés : le ray tracing reste actif au lancement suivant.
+            bool rayShadows = renderer.IsRayTracingShadows();
+            if (ui.Checkbox("Ombres des objets en rayons", rayShadows)) {
+                renderer.SetRayTracedShadows(rayShadows);
+            }
+            bool rayReflections = renderer.IsRayTracingReflections();
+            if (ui.Checkbox("Reflets en rayons", rayReflections)) {
+                renderer.SetRayTracedReflections(rayReflections);
+            }
+            ui.HelpText("Décochés : cartes d'ombres et sonde de reflets, comme sur une carte graphique sans ray tracing. "
+                        "Non enregistrés.");
+        }
 
         ui.SectionTitle("Effets");
         if (ui.Checkbox("Bloom", m_bloomEnabled)) {
