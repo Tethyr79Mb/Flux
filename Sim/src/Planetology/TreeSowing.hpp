@@ -11,7 +11,7 @@
 #include <vector>
 
 namespace Flux::Planetology {
-    // Places possibles d'arbres par côté d'une plaine (TreeGrid dans shaders/PlanetTile.slang).
+    // Places possibles d'arbres par côté d'une plaine (TreeGrid dans shaders/PlanetTrees.slang).
     constexpr std::uint32_t TreeGrid = 64;
     // Niveau des tuiles qui servent de plaines (semées d'un coup) : le premier dont le bord fait au plus 400 m.
     FLUX_SIM_API std::uint32_t GetPlainLevel(const Terrain& terrain);
@@ -32,9 +32,9 @@ namespace Flux::Planetology {
     // employés (bit k), qui écartent les autres places avant le relief. Calculé une fois par le CPU, pour le GPU
     // (SowVegetation) et SowPlain : le même arrondi des deux côtés.
     constexpr std::uint32_t MaxTreeBlock = 8;
-    // Bosquets (GroveValue dans shaders/PlanetTile.slang) : ce qui sépare le tirage des espèces de celui des biomes.
+    // Bosquets (GroveValue dans shaders/PlanetTrees.slang) : ce qui sépare le tirage des espèces de celui des biomes.
     constexpr std::int32_t SpeciesSalt = 7919;
-    // Sous-bois (SowPlain, SowUnderstory dans shaders/PlanetTile.slang) : une place par case, tirée d'un autre hasard
+    // Sous-bois (SowPlain, SowUnderstory dans shaders/PlanetTrees.slang) : une place par case, tirée d'un autre hasard
     // (UnderstorySeed) et décalée d'au plus 40 % de la case ; hors des forêts, UnderstoryOpen de la densité ; écartée à
     // moins de UnderstoryClearance case (2 à 2,5 m) du pied d'un arbre ; espèces par bosquets de UnderstoryGrove fois
     // ceux des arbres (UnderstorySalt sépare leur tirage).
@@ -64,11 +64,11 @@ namespace Flux::Planetology {
         // Normale du sol sous lui (repère de la planète), celle de son test de pente : le moteur y plaque le bas du
         // modèle (racines). Pas utilisée par la collision.
         Math::Vector3f ground{0.0f, 1.0f, 0.0f};
-        float angle = 0.0f; // autour du haut (radians), comme Plant (shaders/PlanetTile.slang) : sens d'un tronc couché
+        float angle = 0.0f; // autour du haut (radians), comme Plant (shaders/PlanetTrees.slang) : sens d'un tronc couché
     };
 
     // Semis d'une plaine (tuile de niveau VegetationRenderer::GetPlainLevel) refait par le CPU, en double, pour la
-    // collision des arbres : copie de SowPlace (shaders/PlanetTile.slang) avec ClimateAt, ForestNoise et BiomeFit
+    // collision des arbres : copie de SowPlace (shaders/PlanetTrees.slang) avec ClimateAt, ForestNoise et BiomeFit
     // (shaders/PlanetClimate.slang), mêmes places, espèces et tailles que les arbres dessinés. Le relief du GPU étant
     // en float, seul un arbre au ras d'un seuil (plage, neige, pente, bord d'une forêt ou d'un biome) peut différer ;
     // VegetationGpuTests vérifie que les deux restent égaux. Toute modification va dans les deux.

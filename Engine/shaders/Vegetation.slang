@@ -4,7 +4,7 @@
 // computeFinalize donne à chaque espèce sa part de sa liste et l'écrit dans ses commandes (une par primitive de son
 // modèle), puis computeScatter y range les arbres, espèce par espèce, pour vertexTree.
 // Les arbres eux-mêmes (place, haut, taille, espèce, angle) ont été semés une fois par computeTrees
-// (shaders/PlanetTile.slang).
+// (shaders/PlanetTrees.slang).
 // Un arbre caché derrière ce que voyait l'image précédente (relief, autres arbres, objets : pyramide de profondeur
 // d'OcclusionCulling) n'entre dans aucune liste de la caméra ; ses ombres restent (cascades, et carte des forêts par la
 // liste des arbres hors du champ), il peut en jeter une dans le champ.

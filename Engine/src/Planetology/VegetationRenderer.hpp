@@ -26,7 +26,7 @@ namespace Flux::Planetology {
     // Arbres d'une planète (VegetationComponent), entièrement sur le GPU.
     // Semis : la surface est découpée en plaines, les tuiles de PlanetRenderer d'un niveau fixe (GetPlainLevel, bord
     // d'environ 200 à 400 m). Chaque plaine en vue est semée une fois par le GPU (computeTrees dans
-    // shaders/PlanetTile.slang) : 64 x 64 places, chacune gardée ou non selon le hasard de sa place (toujours le même),
+    // shaders/PlanetTrees.slang) : 64 x 64 places, chacune gardée ou non selon le hasard de sa place (toujours le même),
     // les biomes (VegetationLibrary : zone du relief, altitude, climat, forêts), la pente, sur le relief le plus fin ;
     // le biome tire aussi l'espèce de l'arbre. Ses arbres restent en mémoire vidéo (MaxPlains plaines) tant qu'elle sert.
     // Chaque image : les arbres des plaines en vue sont triés par le GPU (shaders/Vegetation.slang) en listes : arbre
@@ -42,7 +42,7 @@ namespace Flux::Planetology {
     // Exporté pour les tests (Tests/src/PlanetGpuTests.cpp).
     class FLUX_API VegetationRenderer {
         public:
-        // Doivent correspondre à shaders/PlanetTile.slang et shaders/Vegetation.slang.
+        // Doivent correspondre à shaders/PlanetTrees.slang et shaders/Vegetation.slang.
         static constexpr std::uint32_t TreeGrid = Planetology::TreeGrid;
         // Places d'une plaine : celles des arbres, puis celles du sous-bois (VegetationBiome::understory).
         static constexpr std::uint32_t TreesPerPlain = 2 * TreeGrid * TreeGrid;
@@ -189,7 +189,7 @@ namespace Flux::Planetology {
         private:
         explicit VegetationRenderer(RHI::Device& device) : m_device(device) {}
 
-        // Doit correspondre à TreeJob dans shaders/PlanetTile.slang.
+        // Doit correspondre à TreeJob dans shaders/PlanetTrees.slang.
         struct TreeJob
         {
             std::array<std::uint32_t, 4> cell;
@@ -197,7 +197,7 @@ namespace Flux::Planetology {
             std::array<float, 4> shape;
             std::array<float, 4> climate;
         };
-        // Doit correspondre à SowVegetation dans shaders/PlanetTile.slang.
+        // Doit correspondre à SowVegetation dans shaders/PlanetTrees.slang.
         struct SowVegetation
         {
             std::array<BiomeGpu, VegetationSet::MaxBiomes> biomes;

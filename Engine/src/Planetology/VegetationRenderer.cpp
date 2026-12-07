@@ -28,7 +28,7 @@ namespace Flux::Planetology {
         // Relus par le CPU : arbres de chaque liste, puis cachés.
         constexpr std::uint32_t StatCount = VegetationRenderer::ListCount + 1;
 
-        // Emplacements du groupe du semis (shaders/PlanetTile.slang) et du tri (shaders/Vegetation.slang).
+        // Emplacements du groupe du semis (shaders/PlanetTrees.slang) et du tri (shaders/Vegetation.slang).
         constexpr std::uint32_t SowInputsSlot = 0;
         constexpr std::uint32_t SowJobsSlot = 2;
         constexpr std::uint32_t SowTreesSlot = 3;
@@ -312,7 +312,7 @@ namespace Flux::Planetology {
         job.cell = {plain.key.face, plain.key.level, plain.key.x, plain.key.y};
         job.options[0] = slot;
         m_jobs.push_back(job);
-        // Comme site.local dans shaders/PlanetTile.slang (direction du centre x rayon).
+        // Comme site.local dans shaders/PlanetTrees.slang (direction du centre x rayon).
         const std::array<float, 3> local{m_inputs.center[0] * m_inputs.axisN[3], m_inputs.center[1] * m_inputs.axisN[3],
                                          m_inputs.center[2] * m_inputs.axisN[3]};
         return m_stored.emplace(plain.key.Pack(), StoredPlain{slot, m_frame, m_now, local}).first;

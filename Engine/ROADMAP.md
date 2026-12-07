@@ -377,7 +377,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   réglage reste modifiable ensuite. Voir l'étape 8 de `PLANETOLOGY.md`.
 - ⬜ Canyons (demande de Bruno du 2026-10-21) : gorges creusées dans le relief, parois raides en strates, fond plat ou
   sinueux, sur les planètes sèches comme le long des rivières. À faire dans `Terrain::GetHeight` et `Height`
-  (`PlanetTile.slang`) ensemble ; les parois presque verticales demanderont plus de sommets ou une matière de falaise.
+  (`PlanetRelief.slang`) ensemble ; les parois presque verticales demanderont plus de sommets ou une matière de falaise.
 - 🔧 Fleurs dans l'herbe (choix de Bruno du 2026-11-22) : une part des brins (« Herbe : fleurs », 4 %) porte une tête
   colorée (blanc, jaune, mauve, rouge, bleu, orange), par taches de 2,5 m d'une même couleur, un tiers sans fleurs,
   plus au chaud (rien sous 2 °C) et sur les plages vertes ; aucun coût de mémoire, une sortie de sommet inchangée.

@@ -491,7 +491,7 @@ planète donne directement le sien comme indice d'instance.
   vitesse de chute limite) et porte les vaisseaux ; dans l'atmosphère d'une planète, sa densité remplace celle du monde.
 - Sol des planètes (`PlanetGround`) : tuiles de maillage au niveau de détail le plus fin, calculées sur le CPU en
   `double` autour des objets (sondes), sur 1 à 4 fils. Les arbres aussi : les plaines proches sont resemées par le CPU
-  (`Planetology::SowPlain`, copie de `SowPlace` de `PlanetTile.slang`), une capsule par tronc dans un corps par plaine.
+  (`Planetology::SowPlain`, copie de `SowPlace` de `PlanetTrees.slang`), une capsule par tronc dans un corps par plaine.
 
 ## Animation
 
@@ -562,15 +562,16 @@ planète donne directement le sien comme indice d'instance.
 ## Planètes (Planetology)
 
 Tout ce qui concerne les planètes est réuni dans le domaine Planetology, espace de noms `Flux::Planetology` :
-`include/Flux/Planetology/` (`Planet.hpp` : relief, tuiles ; `Atmosphere.hpp`) et `src/Planetology/` (choix des tuiles
+`include/Flux/Planetology/` (`CubeSphere.hpp` : faces, tuiles, indices, sans relief ; `Planet.hpp` : relief `Terrain`
+et tuiles déformées par lui ; `Atmosphere.hpp`) et `src/Planetology/` (choix des tuiles
 `PlanetRenderer`, relief sur le GPU `PlanetTileCompute`, textures du sol `GroundTextures` (compressées en BC7 sur le
 CPU par `Assets/TextureCompression`, gardées dans `bin/Cache`), données de l'atmosphère pour le GPU `AtmosphereGpu`, sol physique `PlanetGround`, arbres `VegetationRenderer`). Restent ailleurs : les composants
 (`PlanetComponent`, `CloudsComponent`, `VegetationComponent` dans Scene, pour l'inspecteur et la sauvegarde), le dessin
-du sol, de l'océan, des nuages et des arbres (`MeshRenderer` et `shaders/Mesh.slang`) et les shaders `PlanetTile.slang`,
-`PlanetClimate.slang`, `Vegetation.slang` et `Atmosphere.slang`.
+du sol, de l'océan, des nuages et des arbres (`MeshRenderer` et `shaders/Mesh.slang`) et les shaders `PlanetTile.slang` (tuile du
+cube-sphère, qui inclut `PlanetRelief.slang` et `PlanetTrees.slang`), `PlanetClimate.slang`, `Vegetation.slang` et `Atmosphere.slang`.
 
 - Cube-sphère : 6 faces en quadtree, tuiles de 33×33 avec jupes, morphing CDLOD entre niveaux.
-- Relief = une formule (`Terrain::GetHeight`), dupliquée dans `shaders/PlanetTile.slang` pour le GPU. Les deux
+- Relief = une formule (`Terrain::GetHeight`), dupliquée dans `shaders/PlanetRelief.slang` pour le GPU. Les deux
   versions doivent rester égales (`PlanetGpuTests`) ; tout en float sur le GPU, la déformation au centre de la tuile
   venant du CPU en double (voir `PLANETOLOGY.md`). Pas de terrain stocké ni creusable. Couches de bruit de Perlin
   avec leur pente exacte : continents, zones de collines, chaînes de montagnes (bandes où un bruit lent passe par
@@ -663,7 +664,7 @@ du sol, de l'océan, des nuages et des arbres (`MeshRenderer` et `shaders/Mesh.s
 - Arbres (`VegetationComponent`, `VegetationRenderer`), tout sur le GPU pour l'image (la collision refait le semis sur
   le CPU, voir `PlanetGround`). Les plaines sont
   les tuiles d'un niveau fixe (bord de 200 à 400 m) que `PlanetRenderer` visite en vue. Chacune est semée une fois
-  (`computeTrees` dans `PlanetTile.slang`, avec le même `Height` que le sol au détail le plus fin) : 64×64 places, le
+  (`computeTrees` dans `PlanetTrees.slang`, avec le même `Height` que le sol au détail le plus fin) : 64×64 places, le
   hasard tiré de la place sur la face (mêmes arbres à chaque passage), gardées selon les biomes de la planète
   (`VegetationLibrary` lit les `.biome.json` et `.espece.json`, décrits par `Flux/Planetology/Vegetation.hpp` qui les lit
   et les écrit pour l'éditeur, ou l'aperçu d'un réglage en cours, `SetVegetationPreview` ; `BiomeFit` dans `PlanetClimate.slang`, partagé avec

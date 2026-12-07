@@ -12,23 +12,6 @@
 
 namespace Flux::Planetology {
     namespace {
-        // Repère de chaque face : sa normale et ses axes s et t, avec s x t = normale (sommets dans le sens
-        // trigonométrique vu de dehors, comme le cube du moteur).
-        struct Face
-        {
-            Math::Vector3d normal;
-            Math::Vector3d s;
-            Math::Vector3d t;
-        };
-        constexpr std::array<Face, 6> Faces{{
-            {{1, 0, 0}, {0, 0, -1}, {0, 1, 0}},
-            {{-1, 0, 0}, {0, 0, 1}, {0, 1, 0}},
-            {{0, 1, 0}, {1, 0, 0}, {0, 0, -1}},
-            {{0, -1, 0}, {1, 0, 0}, {0, 0, 1}},
-            {{0, 0, 1}, {1, 0, 0}, {0, 1, 0}},
-            {{0, 0, -1}, {-1, 0, 0}, {0, 1, 0}},
-        }};
-
         constexpr double QuarterPi = 0.25 * std::numbers::pi;
 
         // Fréquence du bruit sur la sphère unité : 1,5 donne quelques continents.
@@ -159,7 +142,7 @@ namespace Flux::Planetology {
         // - Crater : suit le rayon des plus grands cratères (Terrain::m_craterScale).
         enum class LayerScale : std::uint8_t { Continent, Zone, Mountain, Crater };
 
-        // Couches du relief (voir GetHeight), dans l'ordre de TileGpuInputs::cells et de shaders/PlanetTile.slang.
+        // Couches du relief (voir GetHeight), dans l'ordre de TileGpuInputs::cells et de shaders/PlanetRelief.slang.
         struct Layer
         {
             std::uint32_t first; // octaves [first, last)
@@ -256,13 +239,6 @@ namespace Flux::Planetology {
             return g;
         }
 
-        // Coordonnée de la grille de toute la face (de 0 à TileQuads x 2^niveau) en s ou t de -1 à 1 : calculée depuis
-        // un entier, donc identique pour un sommet partagé par deux tuiles voisines.
-        double GridToFace(std::int64_t index, std::uint32_t level) {
-            const double cells = static_cast<double>(TileQuads) * static_cast<double>(std::uint64_t{1} << level);
-            return -1.0 + 2.0 * static_cast<double>(index) / cells;
-        }
-
         // Profondeur des jupes d'une tuile (bord de longueur `edge`) : assez pour couvrir l'écart avec une voisine
         // plus grossière (le relief qu'elle n'a pas).
         double SkirtDepth(const Terrain& terrain, std::uint32_t octaves, double edge) {
@@ -271,47 +247,6 @@ namespace Flux::Planetology {
             const double rivers = terrain.GetRiverSettings().width > 0.0 && terrain.GetErosion() ? RiverMaxCut + 1.0 : 0.0;
             return 0.05 * edge + 2.0 * terrain.GetOmittedRelief(octaves) + 1.0 + rivers;
         }
-    }
-
-    Math::Vector3d GetFaceAxisS(std::uint32_t face) {
-        return Faces[face % 6].s;
-    }
-
-    Math::Vector3d GetFaceAxisT(std::uint32_t face) {
-        return Faces[face % 6].t;
-    }
-
-    Math::Vector3d GetFaceNormal(std::uint32_t face) {
-        return Faces[face % 6].normal;
-    }
-
-    Math::Vector3d DirectionFromFace(std::uint32_t face, double s, double t) {
-        const Face& f = Faces[face % 6];
-        const double a = std::tan(s * QuarterPi);
-        const double b = std::tan(t * QuarterPi);
-        return Math::Normalize(f.normal + f.s * a + f.t * b);
-    }
-
-    void FaceFromDirection(const Math::Vector3d& direction, std::uint32_t& face, double& s, double& t) {
-        const double ax = std::abs(direction.x);
-        const double ay = std::abs(direction.y);
-        const double az = std::abs(direction.z);
-        if (ax >= ay && ax >= az) {
-            face = direction.x >= 0.0 ? 0 : 1;
-        } else if (ay >= az) {
-            face = direction.y >= 0.0 ? 2 : 3;
-        } else {
-            face = direction.z >= 0.0 ? 4 : 5;
-        }
-        const Face& f = Faces[face];
-        const double along = Math::Dot(direction, f.normal);
-        if (along <= 0.0) {
-            s = t = 0.0; // direction nulle
-            return;
-        }
-        const Math::Vector3d onCube = direction / along;
-        s = std::atan(Math::Dot(onCube, f.s)) / QuarterPi;
-        t = std::atan(Math::Dot(onCube, f.t)) / QuarterPi;
     }
 
     namespace {
@@ -1250,7 +1185,7 @@ namespace Flux::Planetology {
             v[i] = (GridToFace(y0 + static_cast<std::int64_t>(i) - 2, key.level) + 1.0) * 0.5 * n;
         }
         // Comme DirectionFromFace, les tangentes une fois par colonne et par ligne.
-        const Face& f = Faces[key.face % 6];
+        const CubeFace& f = CubeFaces[key.face % 6];
         std::array<double, C> a{};
         std::array<double, C> b{};
         for (std::uint32_t i = 0; i < C; ++i) {
@@ -1293,7 +1228,7 @@ namespace Flux::Planetology {
     }
 
     void PrepareTileGpu(const Terrain& terrain, TileKey key, TileGpuInputs& inputs) {
-        const Face& f = Faces[key.face % 6];
+        const CubeFace& f = CubeFaces[key.face % 6];
         const double R = terrain.GetRadius();
         const std::uint32_t octaves = terrain.GetOctaves(key.level);
         const auto x0 = static_cast<std::int64_t>(key.x) * TileQuads;
@@ -1422,18 +1357,6 @@ namespace Flux::Planetology {
         }
     }
 
-    Math::Vector3d DirectionInTile(TileKey key, double u, double v) {
-        const Face& f = Faces[key.face % 6];
-        const auto tangent = [&](std::uint32_t first, double at) {
-            const std::uint32_t cell = std::min(static_cast<std::uint32_t>(std::max(at, 0.0)), TileQuads - 1);
-            const auto index = static_cast<std::int64_t>(first) * TileQuads + cell;
-            const double a = std::tan(GridToFace(index, key.level) * QuarterPi);
-            const double b = std::tan(GridToFace(index + 1, key.level) * QuarterPi);
-            return a + (b - a) * (at - static_cast<double>(cell));
-        };
-        return Math::Normalize(f.normal + f.s * tangent(key.x, u) + f.t * tangent(key.y, v));
-    }
-
     void BuildTileSurface(const Terrain& terrain, TileKey key, Math::Vector3d& center, std::vector<Math::Vector3f>& positions) {
         // Mêmes calculs que BuildTile, dans le même ordre : mêmes doubles, donc mêmes floats.
         const double R = terrain.GetRadius();
@@ -1450,62 +1373,5 @@ namespace Flux::Planetology {
                 positions[j * TileSide + i] = Math::Vector3f(d * (R + terrain.GetHeight(d, octaves)) - center);
             }
         }
-    }
-
-    TileKey FindTile(const Math::Vector3d& direction, std::uint32_t level) {
-        std::uint32_t face = 0;
-        double s = 0.0;
-        double t = 0.0;
-        FaceFromDirection(direction, face, s, t);
-        const double tiles = static_cast<double>(std::uint64_t{1} << level);
-        const auto cell = [&](double value) {
-            return static_cast<std::uint32_t>(std::clamp(std::floor((value + 1.0) * 0.5 * tiles), 0.0, tiles - 1.0));
-        };
-        return {static_cast<std::uint8_t>(face), static_cast<std::uint8_t>(level), cell(s), cell(t)};
-    }
-
-    std::vector<std::uint32_t> BuildTileIndices(std::uint32_t step) {
-        // Rangés par quart (ceux de l'enfant 0, puis 1, 2, 3) : un quart se dessine seul (PlanetRenderer::VisitNode).
-        constexpr std::uint32_t Half = TileQuads / 2;
-        const auto quarter = [](double i, double j) { return (i < Half ? 0u : 1u) + (j < Half ? 0u : 2u); };
-        std::array<std::vector<std::uint32_t>, 4> quarters;
-        for (std::uint32_t j = 0; j < TileQuads; j += step) {
-            for (std::uint32_t i = 0; i < TileQuads; i += step) {
-                const std::uint32_t a = j * TileSide + i;
-                const std::uint32_t b = a + step;
-                const std::uint32_t c = a + step * TileSide + step;
-                const std::uint32_t d = a + step * TileSide;
-                quarters[quarter(i, j)].insert(quarters[quarter(i, j)].end(), {a, b, c, a, c, d});
-            }
-        }
-        // Le bord de la grille, dans l'ordre des jupes (BuildTile).
-        const auto border = [](std::uint32_t edge, std::uint32_t k) {
-            switch (edge) {
-                case 0: return k;                                               // bas, s croissant
-                case 1: return k * TileSide + TileQuads;                        // droite, t croissant
-                case 2: return TileQuads * TileSide + (TileQuads - k);          // haut, s décroissant
-                default: return (TileQuads - k) * TileSide;                     // gauche, t décroissant
-            }
-        };
-        for (std::uint32_t edge = 0; edge < 4; ++edge) {
-            const std::uint32_t first = TileSide * TileSide + edge * TileSide;
-            for (std::uint32_t k = 0; k < TileQuads; k += step) {
-                const std::uint32_t top0 = border(edge, k);
-                const std::uint32_t top1 = border(edge, k + step);
-                const std::uint32_t low0 = first + k;
-                const std::uint32_t low1 = first + k + step;
-                // Au quart qui contient le milieu de ce bout de bord.
-                std::vector<std::uint32_t>& to = quarters[quarter(0.5 * (top0 % TileSide + top1 % TileSide),
-                                                                  0.5 * (top0 / TileSide + top1 / TileSide))];
-                // Tournée vers l'extérieur de la tuile : (bord, jupe, bord suivant) puis (bord suivant, jupe, jupe suivante).
-                to.insert(to.end(), {top0, low0, top1, top1, low0, low1});
-            }
-        }
-        std::vector<std::uint32_t> indices;
-        indices.reserve(4 * TileQuarterIndexCount(step));
-        for (const std::vector<std::uint32_t>& part : quarters) {
-            indices.insert(indices.end(), part.begin(), part.end());
-        }
-        return indices;
     }
 }
