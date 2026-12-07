@@ -36,6 +36,21 @@
       "opacity": 1,
       "sharpness": 4,
       "heightInfluence": 0.5
+    },
+    {
+      "name": "Saleté (creux)",
+      "colorImage": "Materiaux/Couches/Salete/couleur.jpg",
+      "normalImage": "Materiaux/Couches/Salete/normales.jpg",
+      "heightImage": "Materiaux/Couches/Salete/couleur.jpg",
+      "mask": "g",
+      "tint": [0.6, 0.5, 0.4],
+      "metallic": 0,
+      "roughness": 0.85,
+      "tiling": 10,
+      "normalScale": 0.5,
+      "opacity": 1,
+      "sharpness": 4,
+      "heightInfluence": 0.5
     }
   ]
 }
