@@ -278,6 +278,7 @@ namespace Flux {
         float plainRoughness = 1.0f;
         float reliefRoughness = 1.0f;
         float gullyDepth = 1.0f;
+        float gullyDetail = 1.5f; // place laissée aux ravines fines sur les flancs des grandes (1 : peu, 3 : beaucoup)
         float erosion = 1.0f;
         float warp = 1.0f;
         std::int32_t seed = 1;

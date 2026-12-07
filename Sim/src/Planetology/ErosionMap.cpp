@@ -26,7 +26,7 @@
 namespace Flux::Planetology {
     namespace {
         // Change dès que le calcul change : les cartes en cache d'avant sont alors refaites.
-        constexpr std::uint32_t MethodVersion = 9;
+        constexpr std::uint32_t MethodVersion = 12;
         constexpr std::uint32_t FileMagic = 0x52455846u; // « FXER »
         constexpr double QuarterPi = std::numbers::pi / 4.0;
         // Arrondi des hauteurs de départ (m) : efface l'écart d'exp, pow ou sin d'une bibliothèque à l'autre.
@@ -177,7 +177,7 @@ namespace Flux::Planetology {
         hash.Add(terrain.GetCraterOctaves());
         const Terrain::ShapeConstants& shape = terrain.GetShapeConstants();
         for (const double v : {shape.chainStart, shape.chainEnd, shape.hillStart, shape.hillEnd, shape.detailPlains,
-                               shape.detailHills, shape.detailMountains, shape.hillWeight, shape.gullyAmplitude,
+                               shape.detailHills, shape.detailMountains, shape.hillWeight, shape.gullyAmplitude, shape.gullyDetail,
                                shape.erosion, shape.warpLarge, shape.warpSmall, shape.craterChance, shape.craterGain,
                                shape.craterDepth, shape.craterRim, shape.craterWear, shape.craterComplex}) {
             hash.Add(v);

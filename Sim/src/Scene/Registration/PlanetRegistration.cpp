@@ -117,6 +117,8 @@ namespace Flux {
                    {.speed = 0.01, .min = 0.0, .max = 5.0, .decimals = 2})
             .Field("gullyDepth", "Ravines", &PlanetComponent::gullyDepth,
                    {.speed = 0.01, .min = 0.0, .max = 4.0, .decimals = 2})
+            .Field("gullyDetail", "Ravines : détail", &PlanetComponent::gullyDetail,
+                   {.speed = 0.01, .min = 0.5, .max = 4.0, .decimals = 2})
             .Field("erosion", "Érosion", &PlanetComponent::erosion, {.speed = 0.01, .min = 0.0, .max = 5.0, .decimals = 2})
             .Field("warp", "Déformation", &PlanetComponent::warp, {.speed = 0.01, .min = 0.0, .max = 4.0, .decimals = 2})
             .Field("seed", "Graine", &PlanetComponent::seed, {.speed = 0.1, .min = 0.0, .max = 1.0e6, .decimals = 0})
