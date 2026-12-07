@@ -23,6 +23,9 @@ namespace Flux::RHI {
         // Buffer Readback seulement, quand le GPU a fini de l'écrire (après Device::Submit, ou BeginFrame revenu sur
         // l'image qui l'a écrit).
         virtual void Read(void* data, std::uint64_t size, std::uint64_t offset = 0) const = 0;
+        // Adresse lue par les shaders (pointeurs) : buffers BufferUsage::AccelerationInput ou AccelerationScratch en
+        // mémoire vidéo seulement, 0 pour les autres.
+        virtual std::uint64_t GetDeviceAddress() const = 0;
     };
 
     // Mémoire d'envoi (Device::CreateStagingBuffer) remplie par le CPU, sur n'importe quel fil, puis copiée telle

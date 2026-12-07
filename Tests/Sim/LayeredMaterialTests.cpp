@@ -38,7 +38,7 @@ bool RunLayeredMaterialTests() {
         "layers": [
             { "name": "Peinture", "colorImage": "Couches/peinture.png", "tint": [0.5, 0.25, 1.0], "tiling": 8 },
             { "name": "Métal nu", "mask": "g", "normalImage": "Couches/metal-normales.png", "metallicImage": "Couches/metal.png",
-              "normalDirectX": true, "sharpness": 8, "heightInfluence": 0.75 }
+              "normalDirectX": true, "sharpness": 8, "heightInfluence": 0.75, "rotation": 90 }
         ]
     })";
     const auto material = ParseLayeredMaterial(Text);
@@ -65,6 +65,8 @@ bool RunLayeredMaterialTests() {
     CHECK(again->layers[1].normalDirectX);
     CHECK(again->layers[1].settings.maskChannel == 1);
     CHECK(again->layers[1].settings.heightInfluence == 0.75f);
+    CHECK(again->layers[1].settings.rotation == 90.0f);
+    CHECK(again->layers[0].settings.rotation == 0.0f);
     CHECK(again->layers[0].settings.metallic == 0.0f);
     CHECK(again->layers[0].settings.tint.r == 0.5f);
 

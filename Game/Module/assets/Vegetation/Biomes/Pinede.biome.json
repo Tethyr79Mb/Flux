@@ -11,6 +11,8 @@
   "understoryDensity": 0.05,
   "understoryScale": 0.2,
   "understory": [
-    {"species": "Vegetation/Especes/Pin.espece.json", "share": 100}
+    {"species": "Vegetation/Especes/Pin.espece.json", "share": 100},
+    {"species": "Vegetation/Especes/BoisCouche.espece.json", "share": 40},
+    {"species": "Vegetation/Especes/Souche.espece.json", "share": 30}
   ]
 }

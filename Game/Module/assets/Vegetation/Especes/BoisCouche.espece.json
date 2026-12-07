@@ -1,0 +1,38 @@
+{
+  "variants": [
+    {
+      "model": "Modeles/Coniferes/Tronc-couche-1.glb",
+      "lodModel": "Modeles/Coniferes/Tronc-couche-1-lod1.glb",
+      "farModel": "Modeles/Coniferes/Tronc-couche-1-lod1.glb"
+    },
+    {
+      "model": "Modeles/Coniferes/Tronc-couche-2.glb",
+      "lodModel": "Modeles/Coniferes/Tronc-couche-2-lod1.glb",
+      "farModel": "Modeles/Coniferes/Tronc-couche-2-lod1.glb"
+    },
+    {
+      "model": "Modeles/Coniferes/Branches-1.glb",
+      "lodModel": "Modeles/Coniferes/Branches-1-lod1.glb",
+      "farModel": "Modeles/Coniferes/Branches-1-lod1.glb",
+      "weight": 1.5,
+      "collision": false
+    },
+    {
+      "model": "Modeles/Coniferes/Branches-2.glb",
+      "lodModel": "Modeles/Coniferes/Branches-2-lod1.glb",
+      "farModel": "Modeles/Coniferes/Branches-2-lod1.glb",
+      "weight": 1.5,
+      "collision": false
+    }
+  ],
+  "minScale": 0.85,
+  "maxScale": 1.15,
+  "maxSlope": 10,
+  "tint": 0.15,
+  "trunkRadius": 0.4,
+  "trunkHeight": 9,
+  "spacing": 10,
+  "canopyColor": [0.05, 0.04, 0.03],
+  "plant": true,
+  "lying": true
+}

@@ -385,6 +385,9 @@ namespace FluxEditor {
         changed |= ui.DragFloat("Relief", s.normalScale, 0.01f, 0.0, 4.0, 2);
         ui.SetItemTooltip("Force des normales de la couche (0 : lisse)");
         changed |= ui.DragFloat("Opacité", s.opacity, 0.01f, 0.0, 1.0, 2);
+        changed |= ui.DragFloat("Rotation au hasard (°)", s.rotation, 1.0f, 0.0, 180.0, 0);
+        ui.SetItemTooltip("Image tournée et décalée au hasard par case, cases fondues : plus de répétition visible "
+                          "(grandes surfaces). 0 : image répétée telle quelle");
         ui.BeginDisabled(s.maskChannel < 0);
         changed |= ui.DragFloat("Netteté du bord", s.sharpness, 0.1f, 1.0, 64.0, 1);
         ui.SetItemTooltip("1 : fondu sur tout le masque ; plus : bord franc");

@@ -60,8 +60,10 @@ namespace Flux::Planetology {
         // Temps (s) que met une plaine semée en vue à faire apparaître tous ses arbres.
         static constexpr float FadeTime = 0.5f;
         static constexpr std::uint32_t MaxSpecies = VegetationSet::MaxSpecies;
-        // Une par primitive de chaque espèce de chaque liste (13 pour une espèce à deux primitives).
-        static constexpr std::uint32_t MaxCommands = 256;
+        // Une par primitive de chaque espèce de chaque liste (13 pour une espèce à deux primitives). Un modèle de plus de
+        // 32 m est coupé en blocs de ModelClusterSize (un conifère de 42 m : 5 ou 6 primitives) : à 256, les 15
+        // variantes du jeu dépassaient, et la dernière liste d'ombres (cascade 60-200 m) restait vide.
+        static constexpr std::uint32_t MaxCommands = 1024;
         // Listes d'arbres de l'image.
         // ForestShadow : arbres hors du champ au-delà des cascades proches dont l'ombre peut y tomber (imposteurs
         // seulement, carte des forêts au loin).
@@ -178,7 +180,7 @@ namespace Flux::Planetology {
             Math::Vector3f position; // relative au point de référence de la tuile de sa plaine
             float scale;
             Math::Vector3f ground;   // normale du sol sous lui, repère de la planète (le haut se déduit de la position)
-            // (espèce (VegetationSet::species) + 16 pour le sous-bois) x 8 + angle autour du haut (radians)
+            // (espèce (VegetationSet::species) + MaxSpecies pour le sous-bois) x 8 + angle autour du haut (radians)
             float speciesAngle;
         };
         // Relit les arbres d'une plaine semée (mémoire Readback, le GPU passé) ; false si elle ne l'est pas.
@@ -206,6 +208,7 @@ namespace Flux::Planetology {
             std::array<std::array<std::uint32_t, 4>, VegetationSet::MaxBiomes / 4> blocks;
             std::array<std::array<std::uint32_t, 4>, VegetationSet::MaxBiomes> understorySpecies;
             std::array<std::array<float, 4>, VegetationSet::MaxBiomes> understoryShares;
+            std::array<std::array<float, 4>, MaxSpecies / 4> variantShares;
         };
         // Doit correspondre à CullCell dans shaders/Vegetation.slang.
         struct CullCell
@@ -316,6 +319,7 @@ namespace Flux::Planetology {
         std::array<std::vector<Draw>, ListCount> m_lists;
         std::vector<LitterDraw> m_litter;
         std::vector<RHI::DrawIndexedCommand> m_commands;
+        bool m_commandsFull = false; // MaxCommands atteint une fois (prévenu dans le journal)
         std::vector<CullCell> m_cells;
         std::vector<TreeJob> m_jobs;
         TileGpuInputs m_inputs; // 15 Ko : pas sur la pile

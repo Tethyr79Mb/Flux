@@ -88,11 +88,14 @@ namespace Flux::Planetology {
         for (const Json& entry : *variants) {
             TreeSpecies::Variant variant;
             if (!entry.is_object() || !ReadString(entry, "model", variant.model, error) || !ReadString(entry, "lodModel", variant.lodModel, error)
-                || !ReadString(entry, "farModel", variant.farModel, error)) {
+                || !ReadString(entry, "farModel", variant.farModel, error) || !ReadNumber(entry, "weight", variant.weight, error) || !ReadBool(entry, "collision", variant.collision, error)) {
                 return std::unexpected(error.empty() ? "variante : un objet { \"model\": ... } attendu" : error);
             }
             if (variant.model.empty()) {
                 return std::unexpected("variante sans « model »");
+            }
+            if (!(variant.weight >= 0.0f)) {
+                return std::unexpected("« weight » d'une variante doit être positif ou nul");
             }
             // Sans simplifié ni lointain : le précédent sert.
             if (variant.lodModel.empty()) {
@@ -108,7 +111,8 @@ namespace Flux::Planetology {
             || !ReadNumber(*document, "trunkRadius", species.trunkRadius, error)
             || !ReadNumber(*document, "trunkHeight", species.trunkHeight, error)
             || !ReadNumber(*document, "spacing", species.spacing, error)
-            || !ReadString(*document, "litter", species.litter, error) || !ReadBool(*document, "plant", species.plant, error)) {
+            || !ReadString(*document, "litter", species.litter, error) || !ReadBool(*document, "plant", species.plant, error)
+            || !ReadBool(*document, "lying", species.lying, error)) {
             return std::unexpected(error);
         }
         if (const auto color = document->find("canopyColor"); color != document->end()) {
@@ -219,17 +223,23 @@ namespace Flux::Planetology {
         std::string text = "{\n  \"variants\": [\n";
         for (std::size_t v = 0; v < species.variants.size(); ++v) {
             const TreeSpecies::Variant& variant = species.variants[v];
-            text += std::format("    {{\n      \"model\": {},\n      \"lodModel\": {},\n      \"farModel\": {}\n    }}{}\n",
-                                String(variant.model), String(variant.lodModel), String(variant.farModel),
+            // Poids écrit seulement s'il change quelque chose : les fichiers sans poids restent tels quels.
+            std::string weight = variant.weight != 1.0f ? std::format(",\n      \"weight\": {}", Number(variant.weight)) : "";
+            if (!variant.collision) {
+                weight += ",\n      \"collision\": false";
+            }
+            text += std::format("    {{\n      \"model\": {},\n      \"lodModel\": {},\n      \"farModel\": {}{}\n    }}{}\n",
+                                String(variant.model), String(variant.lodModel), String(variant.farModel), weight,
                                 v + 1 < species.variants.size() ? "," : "");
         }
         const Math::LinearColor& color = species.canopyColor;
         text += std::format("  ],\n  \"minScale\": {},\n  \"maxScale\": {},\n  \"maxSlope\": {},\n  \"tint\": {},\n"
                             "  \"trunkRadius\": {},\n  \"trunkHeight\": {},\n  \"spacing\": {},\n  \"canopyColor\": [{}, {}, {}],\n"
-                            "  \"litter\": {},\n  \"plant\": {}\n}}\n",
+                            "  \"litter\": {},\n  \"plant\": {}{}\n}}\n",
                             Number(species.minScale), Number(species.maxScale), Number(species.maxSlope), Number(species.tint),
                             Number(species.trunkRadius), Number(species.trunkHeight), Number(species.spacing),
-                            Number(color.r), Number(color.g), Number(color.b), String(species.litter), species.plant);
+                            Number(color.r), Number(color.g), Number(color.b), String(species.litter), species.plant,
+                            species.lying ? ",\n  \"lying\": true" : "");
         return text;
     }
 

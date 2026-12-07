@@ -20,6 +20,8 @@
 // Occlusion ambiante (AmbientOcclusion.slang) : x, part de la lumière ambiante qui arrive ; y, distance devant la caméra.
 // Lue si params.color.y (pas entre deux pixels calculés : 1 ou 2) n'est pas nul.
 [[vk::binding(6, 3)]] Sampler2D ambientOcclusion;
+// Ombres de contact du soleil (ContactShadows.slang) : la part du soleil qui arrive. Lue si params.color.z n'est pas nul.
+[[vk::binding(7, 3)]] Sampler2D contactShadows;
 #ifdef FLUX_RAY_QUERY
 [[vk::binding(5, 3)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> lightingSun;
 #endif
@@ -90,6 +92,185 @@ float3 GBufferDebug(uint view, float3 base, float3 normal, float4 surface)
 // Part du soleil gardée côté à contre-jour d'un imposteur, malgré son ombre sur lui-même (computeLighting).
 static const float ImpostorBacklitLeak = 0.5;
 
+#ifdef FLUX_RAY_QUERY
+// Reflets en rayons des surfaces lisses (FrameData::shadowOptions.w) : un rayon dans la direction du reflet, dans la
+// structure des ombres (modèles fixes opaques). Le point touché est éclairé comme un pixel (soleil et son ombre, ciel
+// ou sonde, volumes intérieurs, lampes) ; manqué, le ciel (ou le volume intérieur) sans la sonde, dont l'image figée
+// ne vaut que vue de son centre. Un seul rayon, sans flou : jusqu'à TracedReflectionFull de rugosité, puis fondu vers
+// la sonde jusqu'à TracedReflectionRoughness (l'étape suivante y tirera des rayons dispersés, débruités).
+// Pas encore dans les rayons : le sol des planètes, les arbres, l'herbe, l'eau, les transparents, les personnages.
+static const float TracedReflectionFull = 0.15;
+static const float TracedReflectionRoughness = 0.3;
+static const float MaxTracedReflection = 5000.0;
+
+uint64_t RayAddress(uint2 address)
+{
+    return (uint64_t(address.y) << 32) | uint64_t(address.x);
+}
+
+float3 RayVertexPosition(float* vertices, uint i)
+{
+    return float3(vertices[i * 8u], vertices[i * 8u + 1u], vertices[i * 8u + 2u]);
+}
+
+float3 RayVertexNormal(float* vertices, uint i)
+{
+    return float3(vertices[i * 8u + 3u], vertices[i * 8u + 4u], vertices[i * 8u + 5u]);
+}
+
+float2 RayVertexUv(float* vertices, uint i)
+{
+    return float2(vertices[i * 8u + 6u], vertices[i * 8u + 7u]);
+}
+
+// Matériau du triangle dont le premier indice est `index` : la primitive qui le contient. Les primitives d'un modèle
+// se suivent dans ses indices (PrepareModel) : recherche par moitiés.
+uint RayMaterial(RayModelData model, uint index)
+{
+    uint low = 0u;
+    uint high = model.primitiveCount;
+    while (high - low > 1u) {
+        const uint middle = (low + high) / 2u;
+        if (rayParts[model.firstPrimitive + middle].x <= index) {
+            low = middle;
+        } else {
+            high = middle;
+        }
+    }
+    const uint4 part = rayParts[model.firstPrimitive + low];
+    return index - part.x < part.y ? part.z : 0u;
+}
+
+// Image d'un matériau lue au point touché : niveau de mip selon la largeur du cône du rayon à cette distance
+// (Akenine-Möller et al. 2019, « cône de rayon ») rapportée à la taille d'un texel sur le triangle.
+float4 SampleRayImage(uint image, float2 uv, float footprint)
+{
+    uint width;
+    uint height;
+    materialImages[NonUniformResourceIndex(image)].GetDimensions(width, height);
+    const float lod = log2(max(footprint * float(max(width, height)), 1.0e-6));
+    return materialImages[NonUniformResourceIndex(image)].SampleLevel(uv, max(lod, 0.0));
+}
+
+// Lumière renvoyée par le point touché vers l'origine du rayon, comme LightSurface pour un pixel (sans l'air entre
+// les deux : quelques mètres, le plus souvent).
+float3 ShadeRayHit(Surface s, float3 position, float3 geometryNormal, float3 emissive)
+{
+    const FrameData f = frame[0];
+    const float3 toSun = f.toSun.xyz;
+    const float sunFacing = dot(geometryNormal, toSun);
+    float sun = 0.0;
+    if (sunFacing > 0.0) {
+        traceSunHere = true; // ombre en rayon si les ombres le sont (shadowOptions.z), sinon les cartes
+        sun = SunVisibility(position, geometryNormal, sunFacing) * CloudShadow(position);
+        traceSunHere = false;
+    }
+    float3 interiorLight;
+    const float inside = InteriorAt(position, interiorLight);
+    float3 sunColor = f.sunColor.rgb;
+    float skyScale = 1.0;
+    float3 skyLit = float3(0.0);
+    if (HasAtmosphere(f.atmosphere)) {
+        const float3 local = position - f.atmosphere.center.xyz;
+        skyScale = AtmosphereNightSky(f.atmosphere, local, toSun);
+        sunColor *= AtmosphereSunTransmittance(f.atmosphere, local, toSun);
+        skyLit = (s.diffuse + s.f0 * (1.0 - s.roughness)) * AtmosphereAmbient(f.atmosphere, local, s.normal, toSun)
+               * (Pi * (1.0 - inside));
+    }
+    return Shade(s, toSun, sunColor * sun) + Ambient(s, position, 1.0, inside, interiorLight, skyScale) + skyLit
+         + SceneLights(position, s) + emissive;
+}
+
+// Reflet en rayon depuis `origin` (surface de normale `normal`) dans `direction`. pixelAngle : angle d'un pixel de la
+// vue (cône du rayon). false si le rayon ne touche aucun modèle.
+bool TracedReflection(float3 origin, float3 normal, float3 direction, float pixelAngle, out float3 radiance)
+{
+    radiance = float3(0.0);
+    const float originDistance = length(origin);
+    RayDesc ray;
+    // Départ décalé comme pour l'ombre (TracedSunVisibility) : la surface ne se touche pas elle-même.
+    ray.Origin = origin + normal * (0.01 + 2.0e-5 * originDistance);
+    ray.Direction = direction;
+    ray.TMin = 0.0;
+    ray.TMax = MaxTracedReflection;
+    RayQuery<RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
+    query.TraceRayInline(sceneStructure, 0, 0xFF, ray);
+    while (query.Proceed()) {
+    }
+    if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) {
+        return false;
+    }
+    const float t = query.CommittedRayT();
+    const float3 position = ray.Origin + direction * t;
+    const DrawData draw = draws[query.CommittedInstanceID()];
+    const uint slot = asuint(draw.normal[2].w);
+    Surface s;
+    s.toEye = -direction;
+    if (slot == NoRayModel) {
+        // Modèle sans table (tables pleines) : gris moyen mat, face au rayon.
+        s.normal = -direction;
+        s.diffuse = float3(0.5);
+        s.f0 = float3(0.04);
+        s.roughness = 1.0;
+        radiance = ShadeRayHit(s, position, -direction, float3(0.0));
+        return true;
+    }
+    const RayModelData model = rayModels[slot];
+    const uint first = rayParts[model.firstGeometry + query.CommittedGeometryIndex()].x + 3u * query.CommittedPrimitiveIndex();
+    uint* indices = (uint*)RayAddress(model.indices);
+    float* vertices = (float*)RayAddress(model.vertices);
+    const uint i0 = indices[first];
+    const uint i1 = indices[first + 1u];
+    const uint i2 = indices[first + 2u];
+    const float2 barycentrics = query.CommittedTriangleBarycentrics();
+    const float3 weights = float3(1.0 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
+    const float3 p0 = Transform(draw.world, RayVertexPosition(vertices, i0)).xyz;
+    const float3 p1 = Transform(draw.world, RayVertexPosition(vertices, i1)).xyz;
+    const float3 p2 = Transform(draw.world, RayVertexPosition(vertices, i2)).xyz;
+    const float2 uv0 = RayVertexUv(vertices, i0);
+    const float2 uv1 = RayVertexUv(vertices, i1);
+    const float2 uv2 = RayVertexUv(vertices, i2);
+    const float2 uv = uv0 * weights.x + uv1 * weights.y + uv2 * weights.z;
+    const float3 n = RayVertexNormal(vertices, i0) * weights.x + RayVertexNormal(vertices, i1) * weights.y
+                   + RayVertexNormal(vertices, i2) * weights.z;
+    float3 shading = draw.normal[0].xyz * n.x + draw.normal[1].xyz * n.y + draw.normal[2].xyz * n.z;
+    if (draw.normal[0].w > 0.0) { // primitive « Sphère » : la vraie sphère (ReadMeshMaterial)
+        const float3 d = position - draw.world[3].xyz;
+        const float3 u = float3(dot(draw.normal[0].xyz, d), dot(draw.normal[1].xyz, d), dot(draw.normal[2].xyz, d));
+        shading = draw.normal[0].xyz * u.x + draw.normal[1].xyz * u.y + draw.normal[2].xyz * u.z;
+    }
+    const float3 edgeCross = cross(p1 - p0, p2 - p0);
+    float3 geometryNormal = normalize(edgeCross);
+    // Face vue par le rayon : celle de derrière pour un matériau double face (ou l'intérieur d'une coque).
+    if (dot(geometryNormal, direction) > 0.0) {
+        geometryNormal = -geometryNormal;
+    }
+    shading = normalize(shading);
+    if (dot(shading, geometryNormal) < 0.0) {
+        shading = -shading;
+    }
+    const MaterialData material = materials[RayMaterial(model, first)];
+    // Largeur du cône à ce point, en unités d'UV : celle du pixel à l'origine, élargie sur tout le trajet.
+    const float uvArea = abs((uv1.x - uv0.x) * (uv2.y - uv0.y) - (uv2.x - uv0.x) * (uv1.y - uv0.y));
+    const float worldArea = max(length(edgeCross), 1.0e-12);
+    const float footprint = (originDistance + t) * pixelAngle * sqrt(uvArea / worldArea);
+    const float4 color = SampleRayImage(material.baseColorImage, uv, footprint) * material.color * draw.tint;
+    const float4 metallicRoughness = SampleRayImage(material.metallicRoughnessImage, uv, footprint);
+    const bool fixed = draw.emissive.w != 0.0;
+    const float metallic = saturate(fixed ? draw.surface.x : material.metallic * metallicRoughness.b * draw.surface.x);
+    s.normal = shading;
+    s.roughness = saturate(fixed ? draw.surface.y : material.roughness * metallicRoughness.g * draw.surface.y);
+    s.diffuse = color.rgb * (1.0 - metallic);
+    s.f0 = lerp(float3(0.04), color.rgb, metallic);
+    float3 emissive = material.emissive.rgb + draw.emissive.rgb;
+    if (any(emissive > 0.0)) {
+        emissive *= SampleRayImage(material.emissiveImage, uv, footprint).rgb;
+    }
+    radiance = ShadeRayHit(s, position, geometryNormal, emissive);
+    return true;
+}
+#endif
+
 [shader("compute")]
 [numthreads(LightingGroupSize, LightingGroupSize, 1)]
 void computeLighting(uint3 id : SV_DispatchThreadID)
@@ -114,9 +295,13 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
     const float3 geometryNormal = DecodeOctahedron(normals.zw);
     const float4 material = gbufferSurface.Load(texel);
     const float screenOcclusion = ScreenOcclusion(int2(id.xy), params.color.x / depth);
+    const float contact = params.color.z != 0.0 ? contactShadows.Load(texel).r : 1.0;
     if (params.cascade != 0) {
-        // Vue « occlusion ambiante » (GBufferView::AmbientOcclusion) : l'occlusion de l'écran seule, en gris.
-        const float3 shown = params.cascade == 4 ? float3(screenOcclusion) : GBufferDebug(params.cascade, base.rgb, normal, material);
+        // Vues « occlusion ambiante » et « ombres de contact » (GBufferView::AmbientOcclusion et ContactShadows) : l'une
+        // ou l'autre seule, en gris.
+        const float3 shown = params.cascade == 4   ? float3(screenOcclusion)
+                             : params.cascade == 5 ? float3(contact)
+                                                   : GBufferDebug(params.cascade, base.rgb, normal, material);
         lightingColor[id.xy] = float4(shown, 1.0);
 #ifdef FLUX_RAY_QUERY
         lightingSun[id.xy] = float4(0.0);
@@ -129,7 +314,8 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
     Surface surface;
     surface.normal = normal;
     surface.toEye = normalize(-worldPosition);
-    float clouds = CloudShadow(worldPosition);
+    // Les ombres de contact retirent le soleil comme l'ombre des nuages (LightSurface la multiplie au soleil seul).
+    float clouds = CloudShadow(worldPosition) * contact;
     bool foliage = false;
     float shadowLift = 0.0;
     float occlusion = material.z;
@@ -170,8 +356,23 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
     const float specularOcclusion = min(occlusion, SpecularOcclusion(saturate(dot(surface.normal, surface.toEye)), screen,
                                                                      surface.roughness));
     float inside;
-    const float3 lit = LightSurface(surface, geometryNormal, worldPosition, visibility, clouds, inside, foliage, material.xw,
-                                    shadowLift, specularOcclusion);
+    float3 lit = LightSurface(surface, geometryNormal, worldPosition, visibility, clouds, inside, foliage, material.xw,
+                              shadowLift, specularOcclusion);
+#ifdef FLUX_RAY_QUERY
+    // Surface lisse : le reflet de l'environnement (sonde ou ciel) remplacé par celui du rayon, en fondu vers la sonde
+    // quand la rugosité monte.
+    if (f.shadowOptions.w != 0 && kind == 1 && surface.roughness < TracedReflectionRoughness && params.cascade == 0) {
+        const float3 direction = ambientReflectDirection;
+        const float3 weight = ambientSpecularWeight;
+        const float3 previous = ambientSpecular;
+        float3 traced;
+        if (!TracedReflection(worldPosition, geometryNormal, direction, 2.0 * length(f.cameraUp.xyz) / float(size.y), traced)) {
+            traced = ambientSkySpecular;
+        }
+        const float keep = 1.0 - smoothstep(TracedReflectionFull, TracedReflectionRoughness, surface.roughness);
+        lit += weight * (traced - previous) * keep;
+    }
+#endif
     float3 transmittance;
     const float3 scattered = AirTo(worldPosition, transmittance);
     // Lumière propre déjà multipliée par l'exposition (Radiance) : seulement voilée par l'air ici.

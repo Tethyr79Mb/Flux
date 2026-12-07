@@ -154,6 +154,23 @@ namespace {
         const ModelMaterial& lit = screenModel->materials[0];
         CHECK(lit.emissive.r == 4.0f && lit.emissive.g == 2.0f && lit.emissive.b == 1.0f && lit.emissiveImage == -1);
 
+        // Relief creusé : profondeur lue dans les extras, seulement avec une carte de normales (sa hauteur est dans
+        // l'alpha), bornée.
+        const auto parallax = [&](const char* name, const std::string& fields) {
+            const std::string bark = R"(, "materials": [{"name": "Ecorce")" + fields + R"(}],
+                "textures": [{"source": 0}],
+                "images": [{"uri": "data:image/png;base64,)" + Base64(Png.data(), Png.size()) + R"("}])";
+            const std::string barkJson = TriangleJson(true, buffer.size(), R"(, "uri": "donn%C3%A9es%20%C3%A9.bin")", "", bark);
+            WriteFile(directory / name, barkJson.data(), barkJson.size());
+            const auto barkModel = LoadModelFile(directory / name);
+            return barkModel && barkModel->materials.size() == 1 ? barkModel->materials[0].parallaxDepth : -1.0f;
+        };
+        CHECK(parallax("ecorce.gltf", R"(, "normalTexture": {"index": 0}, "extras": {"parallaxDepth": 0.03})") == 0.03f);
+        CHECK(parallax("ecorce-plate.gltf", R"(, "extras": {"parallaxDepth": 0.03})") == 0.0f);
+        CHECK(parallax("ecorce-profonde.gltf", R"(, "normalTexture": {"index": 0}, "extras": {"parallaxDepth": 9})") == 0.25f);
+        CHECK(parallax("ecorce-sans.gltf", R"(, "normalTexture": {"index": 0}, "extras": {"autre": 1})") == 0.0f);
+        CHECK(skin.parallaxDepth == 0.0f);
+
         // À copier avec le .gltf : le .bin (l'image est intégrée).
         const auto files = ListModelFiles(path);
         CHECK(files && *files == std::vector<std::string>{"données é.bin"});

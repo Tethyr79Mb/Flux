@@ -27,6 +27,22 @@ bool RunVegetationTests() {
     CHECK(!Planetology::ParseTreeSpecies(R"({"variants": [{"lodModel": "a.glb"}]})"));
     CHECK(!Planetology::ParseTreeSpecies(R"({"variants": [{"model": "a.glb"}], "tint": "fort"})"));
     CHECK(!Planetology::ParseTreeSpecies("pas du JSON"));
+    // Poids des variantes : 1 sans le champ, relu tel quel, écrit seulement s'il change ; négatif refusé.
+    CHECK(species->variants[0].weight == 1.0f);
+    auto weighted = Planetology::ParseTreeSpecies(R"({"variants": [{"model": "a.glb", "weight": 2.5}, {"model": "b.glb"}]})");
+    CHECK(weighted && weighted->variants[0].weight == 2.5f && weighted->variants[1].weight == 1.0f);
+    const std::string weightedText = Planetology::WriteTreeSpecies(*weighted);
+    CHECK(weightedText.find("\"weight\"") == weightedText.rfind("\"weight\""));
+    auto weightedAgain = Planetology::ParseTreeSpecies(weightedText);
+    CHECK(weightedAgain && weightedAgain->variants[0].weight == 2.5f && weightedAgain->variants[1].weight == 1.0f);
+    CHECK(!Planetology::ParseTreeSpecies(R"({"variants": [{"model": "a.glb", "weight": -1}]})"));
+    // Tronc couché et variante sans collision (bois mort au sol) : relus, écrits seulement s'ils changent quelque chose.
+    CHECK(!species->lying && species->variants[0].collision);
+    auto log = Planetology::ParseTreeSpecies(R"({"variants": [{"model": "a.glb"}, {"model": "b.glb", "collision": false}], "lying": true})");
+    CHECK(log && log->lying && log->variants[0].collision && !log->variants[1].collision);
+    auto logAgain = Planetology::ParseTreeSpecies(Planetology::WriteTreeSpecies(*log));
+    CHECK(logAgain && logAgain->lying && !logAgain->variants[1].collision);
+    CHECK(Planetology::WriteTreeSpecies(*species).find("lying") == std::string::npos);
 
     // Biome : conditions et espèces, 4 au plus.
     auto biome = Planetology::ParseVegetationBiome(R"({"zones": {"plains": 0, "mountains": 1}, "temperature": [-5, 10],
@@ -53,7 +69,22 @@ bool RunVegetationTests() {
     const VegetationComponent vegetation;
     const Planetology::VegetationSet& set = library.Get(assets, vegetation);
     CHECK(set.biomes.size() == 6);
-    CHECK(set.species.size() == 9); // épicéa, sapin, pin, fougère (deux variantes chacun), feuillu
+    CHECK(set.species.size() == 23); // épicéa et pin (deux vivants, un mort), sapin, fougère, souche (deux chacun), feuillu (sept),
+                                     // bois couché (deux troncs, deux tas de branches)
+    // Feuillu : trois verts de poids 2, quatre d'automne de poids 1, soit 60 % de verts.
+    const auto broadleaf = std::ranges::find(set.species, std::string("Modeles/Arbre/Arbre.glb"),
+                                             [](const Planetology::VegetationSet::Species& tree) { return tree.models.model; });
+    CHECK(broadleaf != set.species.end() && set.species.end() - broadleaf >= 7);
+    if (broadleaf != set.species.end() && set.species.end() - broadleaf >= 7) {
+        CHECK(std::abs(broadleaf[0].variantShare - 0.2f) < 1e-5f && std::abs(broadleaf[2].variantShare - 0.6f) < 1e-5f);
+        CHECK(broadleaf[6].variantShare == 1.0f);
+    }
+    // Bois couché : troncs avec leur collision couchée, tas de branches sans collision.
+    const std::size_t lying = static_cast<std::size_t>(std::ranges::count_if(set.species, [](const auto& tree) { return tree.lying; }));
+    const std::size_t lyingTrunks = static_cast<std::size_t>(std::ranges::count_if(set.species, [](const auto& tree) {
+        return tree.lying && tree.trunkRadius > 0.0f;
+    }));
+    CHECK(lying == 4 && lyingTrunks == 2);
     for (const Planetology::VegetationSet::Species& tree : set.species) {
         for (const std::string& model : {tree.models.model, tree.models.lodModel, tree.models.farModel}) {
             CHECK(std::filesystem::exists(assets / Platform::PathFromUtf8(model)));
@@ -73,7 +104,7 @@ bool RunVegetationTests() {
     CHECK(set.biomes[2].zones[0] == 0.0f && set.biomes[2].zones[2] == 1.0f);
     // Sol sans borne au GPU quand le biome ne limite rien (montagne), bornée sinon.
     CHECK(set.biomes[2].soil[0] < 0.0f && set.biomes[2].soil[1] > 1.0f);
-    CHECK(set.biomeSpecies[2][0] >> 8 == 2 && set.biomeSpecies[2][1] >> 8 == 2);
+    CHECK(set.biomeSpecies[2][0] >> 8 == 3 && set.biomeSpecies[2][1] >> 8 == 2); // épicéa : deux vivants, un mort
     CHECK(set.biomes[2].color[3] == 200.0f); // taille des bosquets absente du fichier : par défaut
     // Sous-bois de la montagne : les mêmes variantes que ses arbres (jeunes épicéas et sapins), sans en ajouter.
     CHECK(set.biomes[2].soil[2] > 0.0f && set.biomes[2].soil[3] < 0.5f);

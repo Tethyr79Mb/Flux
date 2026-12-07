@@ -64,6 +64,7 @@ namespace Flux::Planetology {
         // Normale du sol sous lui (repère de la planète), celle de son test de pente : le moteur y plaque le bas du
         // modèle (racines). Pas utilisée par la collision.
         Math::Vector3f ground{0.0f, 1.0f, 0.0f};
+        float angle = 0.0f; // autour du haut (radians), comme Plant (shaders/PlanetTile.slang) : sens d'un tronc couché
     };
 
     // Semis d'une plaine (tuile de niveau VegetationRenderer::GetPlainLevel) refait par le CPU, en double, pour la

@@ -12,6 +12,8 @@
 #include "Renderer/RayTracingScene.hpp"
 #include "Renderer/ReflectionProbes.hpp"
 #include "Planetology/PlanetRenderer.hpp"
+#include "Planetology/ErosionTestRenderer.hpp"
+#include "Planetology/RiverRenderer.hpp"
 #include "Planetology/VegetationRenderer.hpp"
 #include "Flux/Renderer/RHI/RHI.hpp"
 #include "Renderer/SkyRenderer.hpp"
@@ -122,6 +124,9 @@ namespace Flux {
         // Ombres des modèles fixes en rayons (avec ray tracing, par défaut) ; sinon dans les cascades, pour comparer.
         void SetRayTracedShadows(bool enabled) { m_rayTracedShadows = enabled; }
         bool IsRayTracingShadows() const { return m_rayTracing && m_rayTracedShadows; }
+        // Reflets des surfaces lisses en rayons (avec ray tracing, par défaut) ; sinon la sonde de reflets ou le ciel.
+        void SetRayTracedReflections(bool enabled) { m_rayTracedReflections = enabled; }
+        bool IsRayTracingReflections() const { return m_rayTracing && m_rayTracedReflections; }
         // Troisième cible de la passe de la scène avec le ray tracing : la lumière directe du soleil des pixels opaques
         // (shaders/MeshRays.slang), que RayShadowRenderer ombre en rayons.
         static constexpr RHI::Format SunFormat = RHI::Format::RGBA16Float;
@@ -308,6 +313,7 @@ namespace Flux {
             float farDistance = 0.0f;
             bool automaticLod = true;  // ModelComponent::automaticLod
             float lodBias = 1.0f;      // ModelComponent::lodBias
+            std::int32_t forcedLod = -1; // ModelComponent::forcedLod
             Math::LinearColor tint;
             Math::LinearColor emissive{0.0f, 0.0f, 0.0f};
             float metallic = 1.0f;
@@ -339,6 +345,10 @@ namespace Flux {
         static constexpr double LodFadeSeconds = 0.3;
         // Vers un niveau plus léger seulement sous cette part de l'écart toléré : pas d'aller-retour à la limite.
         static constexpr float LodHysteresis = 0.75f;
+        // Objets hors du champ gardés dans la structure du ray tracing pour les reflets, jusqu'à cette distance (m).
+        static constexpr float RayReflectionRange = 500.0f;
+        // Au-delà de cet écart (en multiples de l'écart toléré), le niveau trop grossier est remplacé sans fondu.
+        static constexpr float LodSnapPixels = 3.0f;
         // Période (m) des coordonnées des textures du sol : multiple de leurs tailles (GroundScale dans Mesh.slang).
         static constexpr double GroundPeriod = 1024.0;
 
@@ -501,7 +511,7 @@ namespace Flux {
         void AddPlanet(const RelativeTransform& transform, const PlanetComponent& planet, const CraterComponent* craters,
                        const ErosionComponent* erosion, const RimLightComponent* rim,
                        const CloudsComponent* clouds, const VegetationComponent* vegetation, const ViewCone& view,
-                       const std::filesystem::path& assetsDirectory);
+                       const std::filesystem::path& assetsDirectory, std::uint32_t frameIndex);
         void PrepareVegetation(const Camera& camera, float aspect, const std::filesystem::path& assetsDirectory,
                                std::uint32_t frameIndex);
         // Les nuages d'une planète (ses PlanetGpu::cloud*), dans FrameData.
@@ -532,6 +542,8 @@ namespace Flux {
         void ComputeEntity(const Scene& scene, const ViewCone& view, const TemporalView& temporal, Entity hidden, EntityDraw& draw);
         void SelectLod(std::size_t entity, float distance, EntityDraw& draw);
         std::uint32_t ShadowLod(const MeshDraw& draw, std::size_t cascade) const;
+        // Niveau de détail pour la capture de la sonde en `capture` (relatif à la caméra), selon sa distance à elle.
+        std::uint32_t ProbeLod(const MeshDraw& draw, const Math::Vector3f& capture) const;
         const ClusterDraw* FindCluster(const MeshDraw& draw, const ModelPrimitive& primitive) const; // nullptr : un bloc
         std::filesystem::path ShaderPath(std::string_view name) const;
         static const RHI::Pipeline& ShadowPipeline(const Pipelines& pipelines, const GpuMaterial& material);
@@ -562,6 +574,12 @@ namespace Flux {
         std::unique_ptr<RayTracingScene> m_rayTracing; // nul sans ray tracing
         std::unique_ptr<ModelCache> m_models;
         std::unique_ptr<Planetology::PlanetRenderer> m_planets;
+        // Eau des rivières de la première planète qui en a (ruban, dessiné avec l'eau des tuiles) ; sa case dans
+        // m_tileData (NoRiverData : rien à dessiner).
+        static constexpr std::uint32_t NoRiverData = ~0u;
+        std::unique_ptr<Planetology::RiverRenderer> m_rivers;
+        std::unique_ptr<Planetology::ErosionTestRenderer> m_erosionTests; // après m_models : détruit avant (lui rend ses places)
+        std::uint32_t m_riverData = NoRiverData;
         std::unique_ptr<Planetology::VegetationRenderer> m_vegetation;
         std::unique_ptr<TreeImpostors> m_impostors; // avant m_models dans la destruction : il lui rend ses cases
         std::unique_ptr<RHI::Pipeline> m_impostorBake; // capture (vertexImpostorBake)
@@ -588,6 +606,8 @@ namespace Flux {
         // À cette image : la structure haute est construite et les modèles fixes opaques qui y sont (MeshDraw::traced)
         // ne sont plus dessinés dans les cascades proches.
         bool m_rayShadowsActive = false;
+        bool m_rayTracedReflections = true; // choix de SetRayTracedReflections
+        bool m_rayReflectionsActive = false; // à cette image : structure haute construite et reflets en rayons voulus
         std::array<const RHI::AccelerationStructure*, RHI::FramesInFlight> m_boundStructure{}; // liée au groupe de l'image
         RayShadowView m_rayShadowView;
         // Le même sol en mesh shaders (shaders/PlanetMesh.slang), quand le GPU les a : nuls sinon. Le groupe 3 lit les

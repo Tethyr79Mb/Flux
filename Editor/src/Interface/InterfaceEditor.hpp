@@ -11,6 +11,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Flux {
@@ -32,9 +33,15 @@ namespace FluxEditor {
         // Revient à la scène (mode Jouer).
         void ShowScene() { m_active = -1; }
 
-        // Onglets au-dessus de la vue (rien sans interface ouverte) ; retourne la place qui reste pour la vue.
-        // À appeler après la disposition (EditorLayout::Update), avant les panneaux.
-        Flux::UI::Rect DrawTabs(Flux::Engine& engine, const Flux::UI::Rect& view);
+        // Onglets au-dessus de la vue (ViewTabs) : un par interface ouverte, dans l'ordre d'ouverture.
+        std::size_t GetTabCount() const { return m_open.size(); }
+        std::string GetTabLabel(std::size_t index) const; // nom, « * » si modifiée
+        int GetActiveTab() const { return m_active; }     // -1 : aucune affichée
+        void ShowTab(int index);                          // -1 : aucune
+        // Propose d'enregistrer d'abord ; l'onglet reste ouvert si l'utilisateur annule.
+        void CloseTab(Flux::Engine& engine, std::size_t index) { Close(engine, index); }
+        // Vrai une fois après une ouverture (Open, OpenFile) : l'interface passe devant le visualiseur de modèles.
+        bool TakeOpened() { return std::exchange(m_opened, false); }
         // Écran de l'interface affichée, et ses panneaux. Sans interface affichée, ne fait que rendre la vue à la scène.
         void Update(Flux::Engine& engine, const Flux::UI::Rect& view);
         // Ctrl+S, Ctrl+Z, Ctrl+Y, Ctrl+D, Suppr, flèches : à appeler à chaque frame, avant les panneaux, quand une
@@ -150,6 +157,7 @@ namespace FluxEditor {
         std::vector<OpenInterface> m_open;
         int m_active = -1;
         bool m_wasActive = false;
+        bool m_opened = false;
         bool m_panelsPlaced = false;
         Drag m_drag;
         // Élément glissé dans l'arbre du panneau Interface.
@@ -165,6 +173,5 @@ namespace FluxEditor {
         // Rectangle de l'écran et échelle à la dernière frame (pour les gestes au clavier).
         Flux::Interface::Rect m_screen;
         float m_scale = 0.0f;
-        int m_hoveredTab = -1;
     };
 }

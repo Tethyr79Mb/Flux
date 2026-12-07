@@ -55,6 +55,7 @@ struct TileInputs
     float riverFloor[RiverWords];
     float riverLevel[RiverWords];
     float riverCeiling[RiverWords];
+    float riverBound[RiverWords]; // plancher des berges (Planetology::RiverPoint::bound)
     // Surface des lacs (m au-dessus du rayon) aux sommets de la tuile, si wetness.w a son bit 2 ; NoLake là où il n'y
     // en a pas. Planetology::GetTileLakes.
     float lake[TileSide * TileSide + 3];
@@ -753,8 +754,8 @@ float WithPlain(float h, float fine, float3 delta, uint octaves, uint ci, uint c
 
 // La plaine remontée au niveau du cours d'eau, plus RiverBankRise, là où elle passe dessous (Planetology::LiftPlain).
 static const float RiverBankRise = 0.5; // Planetology::RiverBankRise
-static const float RiverMaxCut = 60.0;  // Planetology::RiverMaxCut
-static const float RiverMaxLift = 30.0; // Planetology::RiverMaxLift
+static const float RiverMaxCut = 400.0; // Planetology::RiverMaxCut
+static const float RiverMaxLift = 100.0; // Planetology::RiverMaxLift
 float LiftPlain(float h, float level, float plain)
 {
     return h + max(level + RiverBankRise - h, 0.0) * plain;
@@ -767,6 +768,7 @@ float TreeGround(float3 delta, uint octaves, float u, float v, out float2 zones)
     const float fine = Height(delta, octaves, zones);
     float h = fine + CarveAt(u, v);
     float top = 1.0e7; // plafond des flancs de la vallée, après le lac comme ApplyRiver
+    float bound = -1.0e7; // plancher des berges (Planetology::NoRiverBound)
     if ((tile.wetness.w & 2u) != 0) {
         const float x = clamp(u + 2.0, 0.0, float(Columns - 1));
         const float y = clamp(v + 2.0, 0.0, float(Columns - 1));
@@ -792,9 +794,11 @@ float TreeGround(float3 delta, uint octaves, float u, float v, out float2 zones)
         // sommets autour.
         top = lerp(lerp(tile.riverCeiling[p], tile.riverCeiling[p + 1], fu),
                    lerp(tile.riverCeiling[p + Columns], tile.riverCeiling[p + Columns + 1], fu), fv);
+        bound = lerp(lerp(tile.riverBound[p], tile.riverBound[p + 1], fu),
+                     lerp(tile.riverBound[p + Columns], tile.riverBound[p + Columns + 1], fu), fv);
     }
     const float base = WithLakeAt(fine + CarveAt(u, v), u, v);
-    return clamp(min(WithLakeAt(h, u, v), top), base - RiverMaxCut, base + RiverMaxLift);
+    return clamp(min(max(WithLakeAt(h, u, v), bound), top), base - RiverMaxCut, base + RiverMaxLift);
 }
 
 float TreeGround(float3 delta, uint octaves, float u, float v)
@@ -824,7 +828,9 @@ float ShapedAt(float fine, float carve, float3 delta, uint octaves, uint ci, uin
     if ((tile.wetness.w & 2u) == 0) {
         return base;
     }
-    const float shaped = WithRiver(WithLake(WithPlain(fine + carve, fine, delta, octaves, ci, cj), ci, cj), ci, cj);
+    // Plancher des berges après le lac (déjà sans effet dans son eau), avant le lit : Terrain::GetShapedHeight.
+    const float banked = max(WithLake(WithPlain(fine + carve, fine, delta, octaves, ci, cj), ci, cj), tile.riverBound[cj * Columns + ci]);
+    const float shaped = WithRiver(banked, ci, cj);
     return clamp(shaped, base - RiverMaxCut, base + RiverMaxLift);
 }
 
@@ -1209,7 +1215,7 @@ struct TreeJob
     float4 climate;  // xyz : températures à l'équateur, aux pôles, humidité ; w : rayon de l'océan (0 : aucun)
 };
 
-static const uint MaxSpecies = 16; // VegetationLibrary::MaxSpecies
+static const uint MaxSpecies = 32; // VegetationLibrary::MaxSpecies
 
 // Doit correspondre à VegetationRenderer::SowVegetation : biomes et espèces de la planète.
 struct SowVegetation
@@ -1222,11 +1228,12 @@ struct SowVegetation
     uint4 blocks[MaxBiomes / 4];   // côté des blocs de chaque espèce de chaque biome, 4 bits chacune (TreeBlocks)
     uint4 understorySpecies[MaxBiomes]; // comme biomeSpecies, pour le sous-bois
     float4 understoryShares[MaxBiomes];
+    float4 variantShares[MaxSpecies / 4]; // part cumulée de chaque variante dans son espèce (Variant::weight)
 };
 
 [[vk::binding(2, 0)]] StructuredBuffer<TreeJob> treeJobs;
 // Deux float4 par arbre : position relative au point de référence de la tuile, taille ; normale du sol sous lui (repère
-// de la planète ; le haut, radial, se déduit de la position), (espèce + 16 pour le sous-bois) x 8 + angle autour du haut
+// de la planète ; le haut, radial, se déduit de la position), (espèce + MaxSpecies pour le sous-bois) x 8 + angle autour du haut
 // (radians, moins de 8). Les arbres d'une plaine puis son sous-bois, TreeGrid² places chacun (TreesPerPlain).
 [[vk::binding(3, 0)]] RWStructuredBuffer<float4> trees;
 [[vk::binding(4, 0)]] RWStructuredBuffer<uint> treeCounts; // un par case
@@ -1367,7 +1374,7 @@ void TreeInBlock(TreeJob job, uint x, uint y, uint side, inout uint state, out f
     v = clamp((j + float(side) * (0.5 + (TreeRandom(state) - 0.5) * 0.6)) * step, 0.0, float(TileQuads));
 }
 
-// La plus haute surface de l'eau (lac ou rivière, tile.lake) aux quatre sommets autour de la place (u, v), NoLake sans
+// La plus haute surface de l'eau d'un lac (tile.lake) aux quatre sommets autour de la place (u, v), NoLake sans
 // eau : pas d'arbre sous l'eau (le bord d'un lac n'est pas interpolé pour eux).
 float WaterAtSite(float u, float v)
 {
@@ -1449,7 +1456,12 @@ bool Plant(SowSite site, uint firstVariant, uint variants, float scaleFactor, in
     first = float4(0.0);
     second = float4(0.0);
     const uint octaves = tile.options.x;
-    const uint species = min(firstVariant + min(uint(TreeRandom(state) * float(variants)), variants - 1), MaxSpecies - 1);
+    // Comme plant (TreeSowing.cpp) : la première variante dont la part cumulée dépasse le tirage.
+    const float pick = TreeRandom(state);
+    uint species = min(firstVariant, MaxSpecies - 1);
+    for (uint v = 1; v < variants && species + 1 < MaxSpecies && pick >= sowVegetation[0].variantShares[species / 4][species % 4]; ++v) {
+        ++species;
+    }
     const float4 traits = sowVegetation[0].species[species];
     // Pente : le sol un quart de maille plus loin le long des deux axes de la face.
     const float e = 0.25;
@@ -1469,7 +1481,7 @@ bool Plant(SowSite site, uint firstVariant, uint variants, float scaleFactor, in
     const float scale = lerp(traits.x, traits.y, TreeRandom(state)) * factor;
     first = float4(site.position, scale);
     // Normale du sol, tournée vers le haut : le bas du modèle (pied du tronc) y est plaqué (TreePosition, Mesh.slang).
-    second = float4(cosine < 0.0 ? -normal : normal, float(species + 16 * layer) * 8.0 + TreeRandom(state) * 6.2831853);
+    second = float4(cosine < 0.0 ? -normal : normal, float(species + MaxSpecies * layer) * 8.0 + TreeRandom(state) * 6.2831853);
     return true;
 }
 

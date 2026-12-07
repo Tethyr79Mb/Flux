@@ -1,4 +1,4 @@
-add_library(FluxEngine SHARED)
+add_library(FluxEngine ${FLUX_LIBRARY_TYPE}) # STATIC dans le build monolithique (FLUX_MONOLITHIC)
 # Tous les fichiers de src/ (et les en-têtes publics, pour les voir dans l'IDE) : voir cmake/FluxSources.cmake.
 flux_add_sources(FluxEngine src include)
 add_library(Flux::Engine ALIAS FluxEngine)
@@ -11,6 +11,9 @@ generate_export_header(FluxEngine
         BASE_NAME FLUX
         EXPORT_MACRO_NAME FLUX_API
         EXPORT_FILE_NAME ${CMAKE_CURRENT_BINARY_DIR}/include/Flux/Export.hpp)
+if(FLUX_MONOLITHIC)
+    target_compile_definitions(FluxEngine PUBLIC FLUX_STATIC_DEFINE) # FLUX_API vide : rien à exporter
+endif()
 
 target_include_directories(FluxEngine
         PUBLIC
@@ -56,6 +59,7 @@ flux_add_version(FluxEngine)
 
 flux_add_shaders(FluxShaders
         shaders/AmbientOcclusion.slang
+        shaders/ContactShadows.slang
         shaders/CloudNoise.slang
         shaders/Clouds.slang
         shaders/Culling.slang

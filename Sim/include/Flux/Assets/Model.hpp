@@ -43,6 +43,9 @@ namespace Flux {
         // saleté s'accroche d'abord à ses grains, l'écaille de peinture suit ses bosses).
         float sharpness = 4.0f;
         float heightInfluence = 0.5f;
+        // Rotation maximale (degrés) de l'image, tirée au hasard par case d'un pavage en triangles fondus : casse la
+        // répétition d'une matière posée sur une grande surface (roche, herbe). 0 : image répétée telle quelle.
+        float rotation = 0.0f;
         int maskChannel = -1; // canal du masque (0 rouge à 3 alpha) ; -1 : partout
 
         bool operator==(const ModelMaterialLayer&) const = default;
@@ -66,6 +69,9 @@ namespace Flux {
         // Relief : carte de normales (repère tangent, comme glTF), creusée ou accentuée par normalScale.
         int normalImage = -1;
         float normalScale = 1.0f;
+        // Relief creusé (parallax occlusion mapping) : profondeur en unités d'UV, hauteur dans l'alpha de la carte de
+        // normales (clair : en relief). Lue dans les « extras » du matériau glTF (parallaxDepth) ; 0 : aucun.
+        float parallaxDepth = 0.0f;
         // Lumière ambiante bloquée par les creux (canal rouge de l'image) ; 0 : aucun effet, 1 : plein effet.
         int occlusionImage = -1;
         float occlusionStrength = 1.0f;

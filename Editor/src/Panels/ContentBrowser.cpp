@@ -3,6 +3,7 @@
 #include "Document/SceneDocument.hpp"
 #include "Interface/InterfaceEditor.hpp"
 #include "Panels/MaterialPanel.hpp"
+#include "Panels/ModelViewer.hpp"
 #include "Panels/VegetationPanel.hpp"
 #include "Search.hpp"
 
@@ -525,6 +526,9 @@ namespace FluxEditor {
             if (tile.doubleClicked && material && m_materials) {
                 m_materials->Open(engine, entry.path);
             }
+            if (tile.doubleClicked && !entry.directory && m_models && ModelViewer::IsModel(entry.path)) {
+                m_models->Open(engine, entry.path);
+            }
             if (tile.doubleClicked && !entry.directory && IsSound(entry.path) && engine.GetProject()) {
                 // Écouter le son, une fois.
                 engine.GetAudio().PlayOnce(Platform::ToGenericUtf8(entry.path.lexically_relative(engine.GetProject()->assetsDirectory)));
@@ -618,6 +622,9 @@ namespace FluxEditor {
         }
         if (!entry.directory && MaterialPanel::IsMaterial(entry.path) && m_materials && ui.MenuItem("Régler dans le panneau Matériau")) {
             m_materials->Open(engine, entry.path);
+        }
+        if (!entry.directory && ModelViewer::IsModel(entry.path) && m_models && ui.MenuItem("Ouvrir dans le visualiseur")) {
+            m_models->Open(engine, entry.path);
         }
         if (!entry.directory && IsPrefab(entry.path)
             && ui.MenuItem("Ouvrir le prefab", {},
@@ -906,6 +913,9 @@ namespace FluxEditor {
         if (m_materials) {
             m_materials->FileMoved(engine, from, to);
         }
+        if (m_models) {
+            m_models->FileMoved(engine, from, to);
+        }
         ReplaceReferences(engine.GetScene(), components, oldReference, newReference);
         if (const std::optional<std::filesystem::path> openScene = moved(document.GetPath())) {
             document.FileRenamed(document.GetPath(), *openScene);
@@ -990,6 +1000,9 @@ namespace FluxEditor {
         }
         if (m_materials) {
             m_materials->FileDeleted(engine, path);
+        }
+        if (m_models) {
+            m_models->FileDeleted(path);
         }
         m_sinceScan = ScanInterval; // relu à la prochaine frame
     }

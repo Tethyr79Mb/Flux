@@ -108,11 +108,12 @@ set(JPH_USE_DX12 OFF CACHE BOOL "" FORCE)
 set(JPH_USE_VK OFF CACHE BOOL "" FORCE)
 set(JPH_USE_MTL OFF CACHE BOOL "" FORCE)
 set(JPH_USE_CPU_COMPUTE OFF CACHE BOOL "" FORCE)
-# Nos options de compilation (et le runtime DLL /MD de MSVC, comme msdfgen), pas les siennes ; pas de LTO
-# (mélangé à MinGW, source d'ennuis) ; ses avertissements ne sont pas des erreurs chez nous.
+# Nos options de compilation (et le runtime DLL /MD de MSVC, comme msdfgen), pas les siennes ; ses avertissements ne
+# sont pas des erreurs chez nous. LTO seulement dans le build monolithique (avec le reste du programme) : en DLL, mélangé
+# à MinGW, il était source d'ennuis. Jolt remet sinon à OFF le CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE du projet.
 set(OVERRIDE_CXX_FLAGS OFF CACHE BOOL "" FORCE)
 set(USE_STATIC_MSVC_RUNTIME_LIBRARY OFF CACHE BOOL "" FORCE)
-set(INTERPROCEDURAL_OPTIMIZATION OFF CACHE BOOL "" FORCE)
+set(INTERPROCEDURAL_OPTIMIZATION ${FLUX_MONOLITHIC} CACHE BOOL "" FORCE)
 set(ENABLE_ALL_WARNINGS OFF CACHE BOOL "" FORCE)
 set(FLOATING_POINT_EXCEPTIONS_ENABLED OFF CACHE BOOL "" FORCE)
 # Ses symboles de debug en Release gonfleraient FluxSim.dll pour rien.

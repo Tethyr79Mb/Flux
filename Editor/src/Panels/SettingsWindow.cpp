@@ -106,6 +106,12 @@ namespace FluxEditor {
                 m_ambientOcclusion = static_cast<AmbientOcclusionQuality>(found - AmbientOcclusionQualityKeys.begin());
             }
         }
+        if (const auto contact = json.find("contactShadows"); contact != json.end() && contact->is_string()) {
+            const auto found = std::ranges::find(ContactShadowQualityKeys, contact->get<std::string>());
+            if (found != ContactShadowQualityKeys.end()) {
+                m_contactShadows = static_cast<ContactShadowQuality>(found - ContactShadowQualityKeys.begin());
+            }
+        }
         ApplyGraphics(engine);
     }
 
@@ -125,7 +131,8 @@ namespace FluxEditor {
                         {"cloudQuality", CloudQualityKeys[static_cast<std::size_t>(m_cloudQuality)]},
                         {"vegetationDistance", VegetationDistanceKeys[static_cast<std::size_t>(m_vegetationDistance)]},
                         {"modelDetail", ModelDetailKeys[static_cast<std::size_t>(m_modelDetail)]},
-                        {"ambientOcclusion", AmbientOcclusionQualityKeys[static_cast<std::size_t>(m_ambientOcclusion)]}};
+                        {"ambientOcclusion", AmbientOcclusionQualityKeys[static_cast<std::size_t>(m_ambientOcclusion)]},
+                        {"contactShadows", ContactShadowQualityKeys[static_cast<std::size_t>(m_contactShadows)]}};
         std::ofstream file(FilePath(), std::ios::binary | std::ios::trunc);
         file << json.dump(2);
         if (!file) {
@@ -145,6 +152,7 @@ namespace FluxEditor {
         renderer.SetVegetationDistance(m_vegetationDistance);
         renderer.SetModelDetail(m_modelDetail);
         renderer.SetAmbientOcclusion(m_ambientOcclusion);
+        renderer.SetContactShadows(m_contactShadows);
     }
 
     void SettingsWindow::ApplyStyle(Engine& engine) const {
@@ -168,16 +176,17 @@ namespace FluxEditor {
             VegetationDistance vegetationDistance;
             ModelDetail modelDetail;
             AmbientOcclusionQuality ambientOcclusion;
+            ContactShadowQuality contactShadows;
         };
         constexpr std::array<GraphicsPreset, 4> GraphicsPresets{{
             {"Bas", Upscaling::FsrPerformance, GroundDetail::Low, CloudQuality::Low, VegetationDistance::Low, ModelDetail::Low,
-             AmbientOcclusionQuality::Medium},
+             AmbientOcclusionQuality::Medium, ContactShadowQuality::Medium},
             {"Moyen", Upscaling::FsrBalanced, GroundDetail::Medium, CloudQuality::Medium, VegetationDistance::Medium,
-             ModelDetail::Medium, AmbientOcclusionQuality::Medium},
+             ModelDetail::Medium, AmbientOcclusionQuality::Medium, ContactShadowQuality::Medium},
             {"Élevé", DefaultUpscaling, DefaultGroundDetail, DefaultCloudQuality, DefaultVegetationDistance, DefaultModelDetail,
-             DefaultAmbientOcclusionQuality},
+             DefaultAmbientOcclusionQuality, DefaultContactShadowQuality},
             {"Ultra", Upscaling::FsrNativeAA, GroundDetail::Ultra, CloudQuality::High, VegetationDistance::Ultra, ModelDetail::Ultra,
-             AmbientOcclusionQuality::High},
+             AmbientOcclusionQuality::High, ContactShadowQuality::High},
         }};
 
         struct Category
@@ -244,7 +253,8 @@ namespace FluxEditor {
         for (const GraphicsPreset& preset : GraphicsPresets) {
             bool active = m_upscaling == preset.upscaling && m_groundDetail == preset.groundDetail
                        && m_cloudQuality == preset.cloudQuality && m_vegetationDistance == preset.vegetationDistance
-                       && m_modelDetail == preset.modelDetail && m_ambientOcclusion == preset.ambientOcclusion;
+                       && m_modelDetail == preset.modelDetail && m_ambientOcclusion == preset.ambientOcclusion
+                       && m_contactShadows == preset.contactShadows;
             custom = custom && !active;
             if (&preset != GraphicsPresets.data()) {
                 ui.SameLine();
@@ -256,13 +266,14 @@ namespace FluxEditor {
                 m_vegetationDistance = preset.vegetationDistance;
                 m_modelDetail = preset.modelDetail;
                 m_ambientOcclusion = preset.ambientOcclusion;
+                m_contactShadows = preset.contactShadows;
                 ApplyGraphics(engine);
                 Save();
             }
         }
         ui.HelpText(custom ? "Personnalisé : les réglages ne suivent aucun préréglage."
                            : "Règle d'un coup la mise à l'échelle, le détail du sol et des modèles, les nuages et la "
-                             "végétation, l'occlusion ambiante.");
+                             "végétation, l'occlusion ambiante et les ombres de contact.");
 
         ui.SectionTitle("Affichage");
         bool vsync = renderer.IsVSyncEnabled();
@@ -357,6 +368,28 @@ namespace FluxEditor {
         }
         ui.HelpText("Assombrit la lumière ambiante dans les coins, sous et entre les objets (GTAO). Moyenne calcule un "
                     "pixel sur quatre, pour les petites cartes graphiques. Portée et force : dans le Ciel de la scène.");
+        int contact = static_cast<int>(m_contactShadows);
+        if (ui.Choice("Ombres de contact", contact, ContactShadowQualityLabels)) {
+            m_contactShadows = static_cast<ContactShadowQuality>(contact);
+            renderer.SetContactShadows(m_contactShadows);
+            Save();
+        }
+        ui.HelpText("Ombres fines du soleil là où un objet touche une surface, que les cartes d'ombres ne voient pas. "
+                    "Sans effet avec les ombres en ray tracing. Moyenne cherche deux fois moins loin, pour les petites "
+                    "cartes graphiques. Longueur et épaisseur : dans le Ciel de la scène.");
+        if (renderer.GetTimings().rayTracing) {
+            // Pour comparer, pas enregistrés : le ray tracing reste actif au lancement suivant.
+            bool rayShadows = renderer.IsRayTracingShadows();
+            if (ui.Checkbox("Ombres des objets en rayons", rayShadows)) {
+                renderer.SetRayTracedShadows(rayShadows);
+            }
+            bool rayReflections = renderer.IsRayTracingReflections();
+            if (ui.Checkbox("Reflets en rayons", rayReflections)) {
+                renderer.SetRayTracedReflections(rayReflections);
+            }
+            ui.HelpText("Décochés : cartes d'ombres et sonde de reflets, comme sur une carte graphique sans ray tracing. "
+                        "Non enregistrés.");
+        }
 
         ui.SectionTitle("Effets");
         if (ui.Checkbox("Bloom", m_bloomEnabled)) {
@@ -388,6 +421,7 @@ namespace FluxEditor {
             m_vegetationDistance = DefaultVegetationDistance;
             m_modelDetail = DefaultModelDetail;
             m_ambientOcclusion = DefaultAmbientOcclusionQuality;
+            m_contactShadows = DefaultContactShadowQuality;
             m_bloomEnabled = true;
             m_bloom = Renderer::DefaultBloom;
             ApplyGraphics(engine);

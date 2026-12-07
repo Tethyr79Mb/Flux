@@ -15,17 +15,12 @@
 
 namespace FluxEditor {
     using namespace Flux;
-    using Math::LinearColor;
     using Math::Vector2f;
 
     namespace {
         constexpr std::size_t MaxUndo = 200;
         constexpr std::string_view Extension = ".fluxui";
         const Platform::FileType InterfaceFileType{"Interfaces Flux", ".fluxui"};
-
-        bool Contains(Vector2f min, Vector2f max, Vector2f point) {
-            return point.x >= min.x && point.y >= min.y && point.x < max.x && point.y < max.y;
-        }
     }
 
     std::string InterfaceEditor::OpenInterface::GetName() const {
@@ -50,6 +45,7 @@ namespace FluxEditor {
         for (std::size_t i = 0; i < m_open.size(); ++i) {
             if (m_open[i].path.lexically_normal() == normal) {
                 m_active = static_cast<int>(i);
+                m_opened = true;
                 return {};
             }
         }
@@ -64,6 +60,7 @@ namespace FluxEditor {
         open.committedJson = open.savedJson;
         m_open.push_back(std::move(open));
         m_active = static_cast<int>(m_open.size()) - 1;
+        m_opened = true;
         m_drag = {};
         return {};
     }
@@ -279,92 +276,16 @@ namespace FluxEditor {
         }
     }
 
-    UI::Rect InterfaceEditor::DrawTabs(Engine& engine, const UI::Rect& view) {
-        m_hoveredTab = -1;
-        if (m_open.empty()) {
-            m_active = -1;
-            return view;
-        }
-        UI::Context& ui = engine.GetUi();
-        const UI::Style& style = ui.GetStyle();
-        const Input& input = engine.GetWindow().GetInput();
-        UI::DrawList& list = engine.GetRenderer().GetOverlay();
-        const float barHeight = std::round(style.fontSize + 2.0f * style.framePadding.y + 10.0f);
-        const Vector2f barMax{view.max.x, std::min(view.max.y, view.min.y + barHeight)};
-        const UI::Rect rest{{view.min.x, barMax.y}, view.max};
-        engine.GetRenderer().SetSceneViewport(rest.min, rest.max);
+    std::string InterfaceEditor::GetTabLabel(std::size_t index) const {
+        const OpenInterface& open = m_open[index];
+        return open.GetName() + (open.IsModified() ? " *" : "");
+    }
 
-        list.SetClipRect(view.min, barMax);
-        list.AddRect(view.min, barMax, style.windowBackground);
-        const Vector2f mouse = input.GetMousePosition();
-        const bool mouseFree = !ui.WantsMouse() && Contains(view.min, barMax, mouse);
-        const float iconSize = std::round(style.fontSize);
-        const float closeSize = std::round(style.fontSize * 0.9f);
-
-        // L'onglet de la scène, puis une interface par onglet.
-        std::optional<int> clicked;
-        std::optional<int> closed;
-        float x = view.min.x + 6.0f;
-        for (int tab = -1; tab < static_cast<int>(m_open.size()); ++tab) {
-            const bool scene = tab < 0;
-            const OpenInterface* open = scene ? nullptr : &m_open[static_cast<std::size_t>(tab)];
-            const std::string label = scene ? "Scène" : open->GetName() + (open->IsModified() ? " *" : "");
-            const float textWidth = ui.MeasureText(label).x;
-            const float width = 10.0f + iconSize + 6.0f + textWidth + (scene ? 12.0f : 8.0f + closeSize + 6.0f);
-            const Vector2f min{x, view.min.y + 5.0f};
-            const Vector2f max{x + width, barMax.y};
-            x += width + 3.0f;
-
-            const bool selected = m_active == tab;
-            const bool hovered = mouseFree && Contains(min, max, mouse);
-            const Vector2f closeMin{max.x - 6.0f - closeSize, 0.5f * (min.y + max.y - closeSize)};
-            const Vector2f closeMax = closeMin + Vector2f{closeSize, closeSize};
-            const bool closeHovered = !scene && hovered && Contains(closeMin, closeMax, mouse);
-            if (hovered) {
-                m_hoveredTab = tab;
-                if (input.WasMouseButtonPressed(MouseButton::Left)) {
-                    (closeHovered ? closed : clicked) = tab;
-                } else if (!scene && input.WasMouseButtonPressed(MouseButton::Middle)) {
-                    closed = tab;
-                }
-            }
-
-            // Coins arrondis en haut seulement : la forme déborde sous la barre, découpée.
-            const float radius = std::max(style.frameRounding, 4.0f);
-            if (selected || hovered) {
-                list.SetClipRect(min, max);
-                list.AddRoundedRect(min, max + Vector2f{0.0f, radius}, selected ? style.panelBackground : style.frameHovered,
-                                    radius);
-                if (selected) {
-                    list.AddRoundedRect(min, {max.x, min.y + 2.0f * radius}, style.checkMark, radius);
-                    list.AddRect({min.x, min.y + 2.0f}, {max.x, min.y + 2.0f * radius}, style.panelBackground);
-                }
-                list.SetClipRect(view.min, barMax);
-            }
-            UI::DrawIcon(list, scene ? UI::Icon::Scene : UI::Icon::Window, {min.x + 10.0f, 0.5f * (min.y + max.y - iconSize)},
-                         iconSize);
-            list.AddText({min.x + 10.0f + iconSize + 6.0f, 0.5f * (min.y + max.y - style.fontSize) - 1.0f}, label,
-                         style.fontSize, selected ? style.text : style.textDisabled);
-            if (!scene && (selected || hovered)) {
-                if (closeHovered) {
-                    list.AddRoundedRect(closeMin, closeMax, style.buttonHovered, 3.0f);
-                }
-                const float inset = closeSize * 0.3f;
-                const LinearColor cross = closeHovered ? style.text : style.textDisabled;
-                list.AddLine(closeMin + Vector2f{inset, inset}, closeMax - Vector2f{inset, inset}, cross, 1.5f);
-                list.AddLine({closeMax.x - inset, closeMin.y + inset}, {closeMin.x + inset, closeMax.y - inset}, cross, 1.5f);
-            }
-        }
-        list.ResetClipRect();
-
-        if (clicked) {
-            m_active = *clicked;
+    void InterfaceEditor::ShowTab(int index) {
+        if (index != m_active) {
+            m_active = index;
             m_drag = {};
         }
-        if (closed) {
-            Close(engine, static_cast<std::size_t>(*closed));
-        }
-        return rest;
     }
 
     void InterfaceEditor::Update(Engine& engine, const UI::Rect& view) {

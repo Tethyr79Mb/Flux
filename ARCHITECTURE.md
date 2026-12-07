@@ -68,7 +68,7 @@ travail, voir `CLAUDE.md` ; pour ce qui reste à faire, `Engine/ROADMAP.md` et `
   contre un autre moteur.
 - **Ars Solaris.exe** (cible CMake `Game`) n'a qu'un `main` d'une ligne : `Flux::GameStartup` (`Core/GameStartup.hpp`) lit le projet et les
   réglages du joueur (`GameSettings`, `Reglages.json` à côté de l'exe : fenêtre, plein écran, V-Sync, volume, panneau Moteur), crée
-  le moteur avec, charge GameModule.dll, ouvre la scène de démarrage et lance `Engine::Run` ; à la fermeture, il relit
+  le moteur avec, charge GameModule.dll (ou appelle le jeu lié dans l'exe, build monolithique), ouvre la scène de démarrage et lance `Engine::Run` ; à la fermeture, il relit
   ces réglages sur le moteur et réécrit le fichier (créé dès le premier lancement ; fermer la console arrête aussi la
   boucle proprement, `Platform::CatchConsoleClose`). Comme dans Unreal, le moteur possède la boucle et
   appelle le jeu (même boucle que le mode Jouer de l'éditeur, condition du rechargement à chaud).
@@ -202,7 +202,7 @@ parallèles, prises sous verrou), `VulkanTimestamps` (heures du GPU),
 entre types du RHI et de Vulkan sont toutes dans `VulkanTypes`.
 
 Le graphe de rendu (`Renderer/RenderGraph`) est décrit une fois dans `Renderer::Impl::BuildGraph` : calculs du GPU
-(tuiles, arbres, objets cachés), tables de l'air, nébuleuse du ciel, ombres, G-buffer (modèles opaques, arbres, herbe, sol), litière et décalcomanies posées dessus, occlusion ambiante GTAO, puis leur éclairage en compute, scène HDR (fond du ciel, océan), nuages en demi-résolution (pleine vus d'orbite)
+(tuiles, arbres, objets cachés), tables de l'air, nébuleuse du ciel, ombres, G-buffer (modèles opaques, arbres, herbe, sol), litière et décalcomanies posées dessus, occlusion ambiante GTAO, ombres de contact, puis leur éclairage en compute, scène HDR (fond du ciel, océan), nuages en demi-résolution (pleine vus d'orbite)
 (marche, historique, composition), transparents, masque réactif (en FSR), pyramide de profondeur, anticrénelage ou FSR
 (mouvement complet puis agrandissement), bloom, image finale (scène, grille, interface). Chaque passe
 déclare ce qu'elle lit et écrit : `Compile` refuse une lecture qui précède toute écriture de l'image (sauf ce qui est
@@ -351,6 +351,9 @@ Ordre des passes dans une image (2 images en vol, `RHI::FramesInFlight`) :
    Moyenne), bruit par image moyenné par l'anticrénelage, lissage 5 x 5 aux bords ; l'éclairage l'agrandit en suivant
    la profondeur et n'en assombrit que l'ambiante (ciel, sondes, intérieurs, air, rebond du sol), avec le multi-rebond
    de Jimenez et l'occlusion des reflets de Lagarde. Portée, force et fondu dans le Ciel ; qualité dans les options.
+   Puis les ombres de contact du soleil (`ContactShadowRenderer`, `ContactShadows.slang`, 2026-11-30), sans ombres en
+   rayons : 16 pas (8 en Moyenne) vers le soleil sur 0,3 m dans la profondeur de l'écran ; un pas caché, de moins que
+   l'épaisseur supposée des objets, éteint le soleil du pixel (masque R8 multiplié comme l'ombre des nuages).
    Puis la scène, dans une image HDR (RGBA16Float, lumière linéaire) à la taille de la vue 3D avec sa propre profondeur
    (textures du graphe, lues par `PostRenderer`), reprise après l'éclairage (couleur et profondeur gardées) : fond du ciel puis soleil (`Sun.slang` : disque assombri au bord, halo, rayons en étoile
    ou trait horizontal selon `SunComponent::rays`, bien plus lumineux que le blanc), océans ; puis les nuages (voir plus bas), transparents,
@@ -716,8 +719,11 @@ du sol, de l'océan, des nuages et des arbres (`MeshRenderer` et `shaders/Mesh.s
 - `SceneViewport` : vue 3D, sélection (`Picking`), gizmo, glisser-déposer.
 - `SceneDocument` : fichier ouvert, annuler / refaire (état avant/après par objet), titre de la fenêtre.
 - `Interface/` : éditeur des `.fluxui`.
+- `ViewTabs` : onglets au-dessus de la vue (scène, interfaces, modèles). `ModelViewer` : un modèle par onglet, avec sa
+  propre `Scene` (modèle, sol, ciel de studio `Engine/assets/editeur/Studio.png`) et sa caméra en orbite, dessinée à la
+  place de la scène ouverte (`Engine::SetViewScene` ; une seule scène dessinée par image).
 - `Mcp/` : serveur MCP pour Claude Code (`McpServer` : JSON-RPC sur `Platform::LocalHttpServer`, 127.0.0.1 seulement ;
-  `EditorTools` : les outils de la scène, `InterfaceTools` : ceux des interfaces, appliqués au JSON du document
+  `EditorTools` : les outils de la scène, `ModelTools` : le visualiseur de modèles, `InterfaceTools` : ceux des interfaces, appliqués au JSON du document
   affiché puis relus, un pas d'annulation par appel). Les requêtes sont lues par des fils réseau, les outils tournent sur le fil principal au
   début de l'image (avant les panneaux) ; un outil qui attend (capture d'écran, mesures) est rappelé à chaque image.
   Les modifications passent par `UndoHistory` : l'instantané JSON de l'objet est modifié puis remis comme un Annuler.
@@ -742,6 +748,10 @@ du sol, de l'océan, des nuages et des arbres (`MeshRenderer` et `shaders/Mesh.s
 - CMake + Ninja, préréglages MSVC (`CMakePresets.json`) : Debug, Release, et « Release + débogage » (RelWithDebInfo)
   pour tester vite en gardant les points d'arrêt. Dépendances par FetchContent dans `out/deps/<préréglage>`. Jolt est
   compilé optimisé même en Debug.
+- Build monolithique (`FLUX_MONOLITHIC`, préréglage « Release monolithique (sortie) ») : la version livrée. FluxSim,
+  FluxNet, FluxEngine et les dépendances deviennent statiques, avec LTO ; Ars Solaris.exe lie GameClient et appelle
+  `Game::Register` sans DLL (`GameModule::Link`), ArsSolarisServer est lui aussi un seul exe. Pas d'éditeur dans ce
+  mode. Seule la DLL de FSR (AMD) reste à part. CI : `.github/workflows/monolithique.yml`.
 - `cmake/FluxSources.cmake` trouve les sources tout seul ; `FluxPrecompiled.cmake` les en-têtes précompilés ;
   `FluxResources.cmake` les shaders ; `FluxVersion.cmake` la version affichée (numéro de `project()` + commit Git).
 - Sous Linux, seule FluxSim est compilée (`FLUX_BUILD_ENGINE` à OFF) ; dossiers `Platform/Win32` et `Platform/Linux`

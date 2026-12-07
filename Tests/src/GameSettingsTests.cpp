@@ -18,6 +18,7 @@ bool RunGameSettingsTests() {
     changed.vegetationDistance = VegetationDistance::Ultra;
     changed.modelDetail = ModelDetail::Low;
     changed.ambientOcclusion = AmbientOcclusionQuality::Medium;
+    changed.contactShadows = ContactShadowQuality::Off;
     changed.upscaling = Upscaling::FsrPerformance;
     changed.sharpness = 0.8f;
     changed.fieldOfView = 100.0f;
@@ -33,6 +34,7 @@ bool RunGameSettingsTests() {
     CHECK(reread->vegetationDistance == VegetationDistance::Ultra);
     CHECK(reread->modelDetail == ModelDetail::Low);
     CHECK(reread->ambientOcclusion == AmbientOcclusionQuality::Medium);
+    CHECK(reread->contactShadows == ContactShadowQuality::Off);
     CHECK(reread->upscaling == Upscaling::FsrPerformance && reread->sharpness == 0.8f);
     CHECK(reread->swapchainImages == 2 && reread->fieldOfView == 100.0f);
 

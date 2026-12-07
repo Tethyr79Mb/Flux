@@ -1,0 +1,134 @@
+{
+  "format": "flux.scene",
+  "version": 1,
+  "entities": [
+    {
+      "id": "e075e5c6fa93257c",
+      "name": "Ciel (soleil à 20°)",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "sky": {
+        "sunElevation": 20.0,
+        "sunAzimuth": 135.0,
+        "autoExposure": false,
+        "exposure": 1.7
+      }
+    },
+    {
+      "id": "85ad1e1774bacee1",
+      "name": "Érosion : tuiles (fenêtres recouvrantes)",
+      "transform": {
+        "position": [
+          -2100.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "erosionTest": {
+        "view": "tiles"
+      }
+    },
+    {
+      "id": "358eb7fef17f248a",
+      "name": "Érosion : référence (d'un bloc)",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "erosionTest": {
+        "view": "reference"
+      }
+    },
+    {
+      "id": "273af5910b159ceb",
+      "name": "Érosion : filtre (sans simulation)",
+      "transform": {
+        "position": [
+          2100.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "erosionTest": {
+        "view": "filter"
+      }
+    },
+    {
+      "id": "fcdff429da3e787c",
+      "name": "Érosion : motifs (calculés une fois)",
+      "transform": {
+        "position": [
+          4200.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "erosionTest": {
+        "view": "motifs"
+      }
+    }
+  ]
+}
