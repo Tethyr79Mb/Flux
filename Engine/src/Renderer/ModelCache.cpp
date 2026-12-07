@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <ranges>
 
 namespace Flux {
     namespace {
@@ -296,6 +297,9 @@ namespace Flux {
     std::expected<std::unique_ptr<ModelCache>, std::string> ModelCache::Create(RHI::Device& device) {
         std::unique_ptr<ModelCache> cache(new ModelCache(device));
         cache->m_meshlets = device.HasMeshShaders();
+        // Configuration minimum (sans mesh shaders) : 2 couches au plus, les premières de la liste ; chaque couche coûte
+        // 3 lectures de texture (6 en mélange par la hauteur) par pixel de coque.
+        cache->m_layerLimit = cache->m_meshlets ? MaxMaterialLayers : MaxMaterialLayersMinimum;
         cache->m_rayTracing = device.HasRayTracing();
 
         // Répété (les UV des modèles sortent souvent de [0, 1]), filtré entre les mips, anisotrope : les couches répétées
@@ -550,7 +554,7 @@ namespace Flux {
             mark(dataImages, source.normalImage);
             mark(dataImages, source.occlusionImage);
             mark(dataImages, source.layerMaskImage);
-            for (const ModelMaterialLayer& layer : source.layers) {
+            for (const ModelMaterialLayer& layer : source.layers | std::views::take(m_layerLimit)) {
                 mark(colorImages, layer.colorImage);
                 mark(dataImages, layer.dataImage);
             }
@@ -622,7 +626,7 @@ namespace Flux {
         // Couches des matériaux multicouches, à la suite dans leur table.
         std::uint32_t wantedLayers = 0;
         for (const ModelMaterial& source : data.materials) {
-            wantedLayers += static_cast<std::uint32_t>(std::min(source.layers.size(), MaxMaterialLayers));
+            wantedLayers += static_cast<std::uint32_t>(std::min(source.layers.size(), m_layerLimit));
         }
         const std::optional<std::uint32_t> firstLayer = m_layerSlots.Allocate(wantedLayers);
         if (wantedLayers > 0 && !firstLayer) {
@@ -654,7 +658,7 @@ namespace Flux {
             material.occlusionStrength = images[OcclusionImage] != 0 ? source.occlusionStrength : 0.0f;
             const auto layerStart = static_cast<std::uint32_t>(layers.size());
             if (resources.layerCount > 0) {
-                for (std::size_t l = 0; l < std::min(source.layers.size(), MaxMaterialLayers); ++l) {
+                for (std::size_t l = 0; l < std::min(source.layers.size(), m_layerLimit); ++l) {
                     const ModelMaterialLayer& layer = source.layers[l];
                     const std::uint32_t dataImage = slotFor(dataSlots, layer.dataImage);
                     layers.push_back({{layer.tint.r, layer.tint.g, layer.tint.b, layer.opacity},

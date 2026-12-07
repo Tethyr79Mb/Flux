@@ -151,6 +151,8 @@ namespace Flux {
         // Emplacements du groupe 0, où les tuiles de planète lisent les textures du sol (GroundTextures).
         static constexpr std::uint32_t GroundColorSlot = 5;
         static constexpr std::uint32_t GroundNormalSlot = 6;
+        // Couches gardées par matériau sur la configuration minimum (GTX 1060) ; MaxMaterialLayers sur la recommandée.
+        static constexpr std::size_t MaxMaterialLayersMinimum = 2;
         // Emplacements du groupe 2 (voir shaders/Mesh.slang).
         static constexpr std::uint32_t ImageTableSlot = 0;
         static constexpr std::uint32_t MaterialTableSlot = 1;
@@ -245,6 +247,7 @@ namespace Flux {
 
         RHI::Device& m_device;
         bool m_meshlets = false;
+        std::size_t m_layerLimit = MaxMaterialLayers;
         bool m_rayTracing = false;
         // Dans cet ordre : les groupes sont rendus avant leur layout, et les modèles (qui rendent leurs places aux
         // tables) avant les tables.
