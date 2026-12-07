@@ -1,0 +1,33 @@
+{
+  "variants": [
+    {
+      "model": "Modeles/Arbre/Arbre-automne.glb",
+      "lodModel": "Modeles/Arbre/Arbre-automne-lod1.glb",
+      "farModel": "Modeles/Arbre/Arbre-automne-loin.glb"
+    },
+    {
+      "model": "Modeles/Arbre/Arbre-automne-2.glb",
+      "lodModel": "Modeles/Arbre/Arbre-automne-2-lod1.glb",
+      "farModel": "Modeles/Arbre/Arbre-automne-2-loin.glb"
+    },
+    {
+      "model": "Modeles/Arbre/Arbre-rouge.glb",
+      "lodModel": "Modeles/Arbre/Arbre-rouge-lod1.glb",
+      "farModel": "Modeles/Arbre/Arbre-rouge-loin.glb"
+    },
+    {
+      "model": "Modeles/Arbre/Arbre-rouge-2.glb",
+      "lodModel": "Modeles/Arbre/Arbre-rouge-2-lod1.glb",
+      "farModel": "Modeles/Arbre/Arbre-rouge-2-loin.glb"
+    }
+  ],
+  "minScale": 1.6,
+  "maxScale": 2.6,
+  "maxSlope": 25,
+  "tint": 0.2,
+  "trunkRadius": 0.35,
+  "trunkHeight": 10,
+  "spacing": 20,
+  "canopyColor": [0.09, 0.04, 0.012],
+  "litter": "Modeles/Arbre/Litiere-Feuillu.glb"
+}
