@@ -104,6 +104,7 @@ namespace Flux::Planetology {
         double plainRoughness = 1.0;  // détail fin des plaines
         double reliefRoughness = 1.0; // détail fin des collines et des montagnes
         double gullies = 1.0;         // profondeur des ravines
+        double gullyDetail = 1.5;     // place des ravines fines sur les flancs des grandes
         double erosion = 1.0;         // force de l'érosion (versants lisses, détail sur les crêtes)
         double warp = 1.0;            // déformation (côtes découpées, chaînes tordues)
         CraterShape craters;
@@ -246,6 +247,7 @@ namespace Flux::Planetology {
             double detailPlains, detailHills, detailMountains; // amplitude du détail (fraction du relief)
             double hillWeight;            // part du relief des collines
             double gullyAmplitude;
+            double gullyDetail;           // exposant des masques empilés des ravines (Terrain::Gullies)
             double erosion;               // facteur des forces d'érosion des couches
             double warpLarge, warpSmall;  // radians (à l'échelle des zones)
             std::uint32_t peakChance;     // sur 256
@@ -264,11 +266,11 @@ namespace Flux::Planetology {
         };
         Sample Noise(const Math::Vector3d& p, bool withGradient) const;
         double Fbm(const Math::Vector3d& point, const Math::Vector3d& direction, std::uint32_t layer, std::uint32_t octaves,
-                   double slopeScale) const;
+                   double slopeScale, Math::Vector3d* slopeOut = nullptr) const;
         // Sommets des montagnes autour de `point` : leur hauteur (0 à 1) et sa pente `slope` (par radian, tangente).
         double Peaks(const Math::Vector3d& point, const Math::Vector3d& direction, std::uint32_t octaves, Math::Vector3d& slope) const;
-        // Ravines sur une pente `slope` (m/m, tangente), d'amplitude `amount` (zone de montagne, 0 à 1) : fraction du
-        // relief à ajouter.
+        // Ravines sur une pente `slope` (m/m, tangente), d'amplitude `amount` (montagnes 1, collines HillGullies) :
+        // fraction du relief à ajouter.
         double Gullies(const Math::Vector3d& point, const Math::Vector3d& direction, std::uint32_t octaves,
                        Math::Vector3d slope, double amount) const;
         // Déplacement (radians, tangent à la sphère) du point où se lisent les couches déformées.
@@ -380,8 +382,8 @@ namespace Flux::Planetology {
         std::array<std::uint32_t, 4> wetness{};
         // Terrain::ShapeConstants : (chainStart, chainEnd, hillStart, hillEnd), (detailPlains, detailHills,
         // detailMountains, hillWeight), (gullyAmplitude, erosion, warpLarge, warpSmall), (peakChance, craterChance,
-        // craterGain, tailles de cratères), (craterDepth, craterRim, craterWear, craterComplex).
-        std::array<std::array<float, 4>, 5> shape{};
+        // craterGain, tailles de cratères), (craterDepth, craterRim, craterWear, craterComplex), (gullyDetail, -, -, -).
+        std::array<std::array<float, 4>, 6> shape{};
         // Colonne i (x : a - a_c, y : a + a_c, a = tan(s.π/4)) et ligne i (z : b - b_c, w : b + b_c), décalage i - 2.
         std::array<std::array<float, 4>, Columns> columns{};
         std::array<std::array<std::int32_t, 4>, Octaves> cells{}; // xyz : point du réseau (0 à 255)
@@ -413,7 +415,7 @@ namespace Flux::Planetology {
         std::array<float, Columns * Columns + 3> lakeGround{};
         std::array<float, Columns * Columns + 3> lakeWeight{};
     };
-    static_assert(sizeof(TileGpuInputs) == 96 + 80 + 16 * (TileGpuInputs::Columns + 2 * TileGpuInputs::Octaves) + 512
+    static_assert(sizeof(TileGpuInputs) == 96 + 96 + 16 * (TileGpuInputs::Columns + 2 * TileGpuInputs::Octaves) + 512
                                                + 4 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3) + 20 * TileGpuInputs::RiverWords
                                                + 4 * (TileSide * TileSide + 3)
                                                + 12 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3));

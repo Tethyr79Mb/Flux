@@ -95,6 +95,11 @@ namespace Flux::Planetology {
         // 0,25 et 4, les cellules hors du voisinage 3 x 3 x 3 pèsent moins de 0,2 % (pas de marche visible).
         constexpr double GullyJitter = 0.5;
         constexpr double GullySharpness = 4.0;
+        // D'après Rune Skovbo Johansen (« Fast and Gorgeous Erosion Filter », 2026, depuis son article) : part du sillon
+        // autour de la cible (< 1 : crêtes nettes, les fonds gardent la place des octaves fines) ; amplitude des ravines
+        // des collines (part de celle des montagnes).
+        constexpr double GullyWeight = 0.5;
+        constexpr double HillGullies = 0.5;
         // Part du relief des montagnes et des collines dans leur zone.
         constexpr double MountainWeight = 0.85;
         constexpr double HillWeight = 0.15;
@@ -358,7 +363,7 @@ namespace Flux::Planetology {
         ReliefShape shape{.mountainWidth = planet.mountainWidth, .zoneWidth = planet.zoneWidth, .continentWidth = planet.continentWidth,
                           .mountainShare = planet.mountainShare, .hillShare = planet.hillShare, .hillHeight = planet.hillHeight,
                           .peakDensity = planet.peakDensity, .plainRoughness = planet.plainRoughness,
-                          .reliefRoughness = planet.reliefRoughness, .gullies = planet.gullyDepth, .erosion = planet.erosion,
+                          .reliefRoughness = planet.reliefRoughness, .gullies = planet.gullyDepth, .gullyDetail = planet.gullyDetail, .erosion = planet.erosion,
                           .warp = planet.warp};
         if (craters && craters->density > 0.0f) { // sans cratère, les autres réglages ne changent rien
             shape.craters = {.density = craters->density, .maxRadius = craters->maxRadius, .minRadius = craters->minRadius,
@@ -439,6 +444,7 @@ namespace Flux::Planetology {
                    .detailMountains = DetailMountains * rough,
                    .hillWeight = HillWeight * std::max(shape.hillHeight, 0.0),
                    .gullyAmplitude = GullyAmplitude * std::max(shape.gullies, 0.0),
+                   .gullyDetail = std::clamp(shape.gullyDetail, 0.5, 4.0),
                    .erosion = std::max(shape.erosion, 0.0),
                    .warpLarge = WarpLarge * std::max(shape.warp, 0.0),
                    .warpSmall = WarpSmall * std::max(shape.warp, 0.0),
@@ -544,7 +550,7 @@ namespace Flux::Planetology {
     // 0,5), à la même échelle quel que soit le nombre d'octaves d'une tuile. slopeScale : mètres par unité de la
     // couche, divisés par le rayon (pente réelle de l'érosion).
     double Terrain::Fbm(const Math::Vector3d& point, const Math::Vector3d& direction, std::uint32_t layerIndex,
-                        std::uint32_t octaves, double slopeScale) const {
+                        std::uint32_t octaves, double slopeScale, Math::Vector3d* slopeOut) const {
         const Layer& layer = Layers[layerIndex];
         const double gain = layer.gain;
         const double total = (1.0 - std::pow(gain, static_cast<double>(layer.last - layer.first))) / (1.0 - gain);
@@ -569,6 +575,9 @@ namespace Flux::Planetology {
             amplitude *= gain;
             frequency *= 2.0;
             p *= 2.0;
+        }
+        if (slopeOut) {
+            *slopeOut = slope;
         }
         return sum;
     }
@@ -671,10 +680,14 @@ namespace Flux::Planetology {
 
     double Terrain::Gullies(const Math::Vector3d& point, const Math::Vector3d& direction, std::uint32_t octaves,
                             Math::Vector3d slope, double amount) const {
-        // Bruit d'érosion (méthode de Clay John et Fewes) : dans chaque cellule d'un réseau 3D, des ondes cos le long
-        // de la perpendiculaire à la pente, donc des sillons dans le sens de la pente ; les cellules voisines se
-        // mélangent par un poids gaussien autour d'un point décalé au hasard. Chaque octave suit la pente totale (le
-        // massif et les ravines déjà posées) : les petites ravines partent des grandes, en arbre.
+        // Bruit d'érosion (méthode de Clay John et Fewes, affinée d'après l'article de Rune Skovbo Johansen) : dans
+        // chaque cellule d'un réseau 3D, des ondes cos le long de la perpendiculaire à la pente, donc des sillons dans
+        // le sens de la pente ; les cellules voisines se mélangent par un poids gaussien autour d'un point décalé au
+        // hasard, normalisé en partie seulement (x 2, longueur bornée à 1) : là où les cellules se contredisent, les
+        // sillons s'effacent au lieu de se briser. Chaque octave suit la pente totale (le massif et les ravines déjà
+        // posées) : les petites ravines partent des grandes, en arbre. Fondu : une octave va vers la précédente
+        // (d'abord 0) selon un masque, la pente du massif, puis éteint sur les crêtes et les fonds de l'octave
+        // précédente (pente du sillon nulle) : les ravines fines naissent sur les flancs des grandes, pas en travers.
         const Layer& layer = Layers[GullyField];
         const std::uint32_t last = std::min(layer.last, octaves > m_shift ? octaves - m_shift : 0u);
         const auto& P = m_permutation;
@@ -682,37 +695,50 @@ namespace Flux::Planetology {
         double amplitude = m_shape.gullyAmplitude * amount;
         double frequency = BaseFrequency * std::ldexp(1.0, static_cast<int>(layer.first)) * m_scale;
         Math::Vector3d p = point * frequency + layer.offset;
-        for (std::uint32_t k = layer.first; k < last; ++k) {
-            const double steep = Math::Length(slope);
-            const double fade = std::clamp((steep - GullyStartSlope) / (GullyFullSlope - GullyStartSlope), 0.0, 1.0);
-            if (fade > 0.0) {
-                const Math::Vector3d along = Math::Cross(direction, slope) / steep; // unitaire, tangent, perpendiculaire à la pente
-                const Math::Vector3d nearest{std::floor(p.x + 0.5), std::floor(p.y + 0.5), std::floor(p.z + 0.5)};
-                const Math::Vector3d f = p - nearest;
-                const auto cx = static_cast<std::int64_t>(nearest.x), cy = static_cast<std::int64_t>(nearest.y),
-                           cz = static_cast<std::int64_t>(nearest.z);
-                double value = 0.0, change = 0.0, weights = 0.0;
-                for (int i = -1; i <= 1; ++i) {
-                    for (int j = -1; j <= 1; ++j) {
-                        for (int l = -1; l <= 1; ++l) {
-                            const std::uint32_t h = P[P[P[(cx + i) & 255] + ((cy + j) & 255)] + ((cz + l) & 255)];
-                            const Math::Vector3d jitter{P[h] / 255.0 - 0.5, P[h + 1] / 255.0 - 0.5, P[h + 2] / 255.0 - 0.5};
-                            const Math::Vector3d d = f - Math::Vector3d{double(i), double(j), double(l)} - jitter * GullyJitter;
-                            const double w = std::exp(-GullySharpness * Math::Dot(d, d));
-                            const double phase = 2.0 * std::numbers::pi * Math::Dot(d, along);
-                            value += std::cos(phase) * w;
-                            change -= std::sin(phase) * w;
-                            weights += w;
-                        }
+        const double steep = Math::Length(slope);
+        const double start = std::clamp((steep - GullyStartSlope) / (GullyFullSlope - GullyStartSlope), 0.0, 1.0);
+        double mask = 1.0 - (1.0 - start) * (1.0 - start);
+        double target = 0.0;
+        for (std::uint32_t k = layer.first; k < last; ++k, amplitude *= GullyGain, frequency *= 2.0, p *= 2.0) {
+            const double length = Math::Length(slope);
+            if (mask <= 0.0 || length <= 0.0) {
+                sum += amplitude * target; // masque éteint : l'octave reprend la précédente, sans rien lire
+                continue;
+            }
+            const Math::Vector3d along = Math::Cross(direction, slope) / length; // unitaire, tangent, perpendiculaire à la pente
+            const Math::Vector3d nearest{std::floor(p.x + 0.5), std::floor(p.y + 0.5), std::floor(p.z + 0.5)};
+            const Math::Vector3d f = p - nearest;
+            const auto cx = static_cast<std::int64_t>(nearest.x), cy = static_cast<std::int64_t>(nearest.y),
+                       cz = static_cast<std::int64_t>(nearest.z);
+            double value = 0.0, change = 0.0, weights = 0.0;
+            for (int i = -1; i <= 1; ++i) {
+                for (int j = -1; j <= 1; ++j) {
+                    for (int l = -1; l <= 1; ++l) {
+                        const std::uint32_t h = P[P[P[(cx + i) & 255] + ((cy + j) & 255)] + ((cz + l) & 255)];
+                        const Math::Vector3d jitter{P[h] / 255.0 - 0.5, P[h + 1] / 255.0 - 0.5, P[h + 2] / 255.0 - 0.5};
+                        const Math::Vector3d d = f - Math::Vector3d{double(i), double(j), double(l)} - jitter * GullyJitter;
+                        const double w = std::exp(-GullySharpness * Math::Dot(d, d));
+                        const double phase = 2.0 * std::numbers::pi * Math::Dot(d, along);
+                        value += std::cos(phase) * w;
+                        change -= std::sin(phase) * w;
+                        weights += w;
                     }
                 }
-                sum += amplitude * fade * value / weights;
-                // Pente des ravines (m/m) : dérivée de la phase le long de `along`, cellules par radian / rayon.
-                slope += along * (GullyBranch * m_relief * amplitude * fade * change / weights * 2.0 * std::numbers::pi * frequency / m_radius);
             }
-            amplitude *= GullyGain;
-            frequency *= 2.0;
-            p *= 2.0;
+            value *= 2.0 / weights;
+            change *= 2.0 / weights;
+            const double wave = std::sqrt(value * value + change * change);
+            if (wave > 1.0) {
+                value /= wave;
+                change /= wave;
+            }
+            const double faded = target + (GullyWeight * value - target) * mask;
+            sum += amplitude * faded;
+            // Pente des ravines (m/m) : dérivée de la phase le long de `along`, cellules par radian / rayon.
+            slope += along * (GullyBranch * m_relief * amplitude * mask * GullyWeight * change * 2.0 * std::numbers::pi * frequency / m_radius);
+            target = faded;
+            const double crease = 1.0 - (1.0 - std::abs(change)) * (1.0 - std::abs(change));
+            mask = (1.0 - std::pow(1.0 - mask, m_shape.gullyDetail)) * crease;
         }
         return sum;
     }
@@ -865,16 +891,24 @@ namespace Flux::Planetology {
         }
         // - les reliefs eux-mêmes, calculés seulement où ils comptent (une plaine ne paie pas les sommets), érodés
         //   selon leur vraie pente ;
-        //   les sommets, leurs versants creusés de ravines ;
+        //   les sommets ;
+        //   les collines ;
+        //   les ravines sur les versants des deux (plus faibles sur les collines), selon leur pente totale.
         double peaks = 0.0;
-        double gullies = 0.0;
+        Math::Vector3d slope{}; // m/m
         if (mountainZone > 0.0) {
-            Math::Vector3d slope; // par radian
-            peaks = Peaks(small, direction, octaves, slope);
-            const double weight = MountainWeight * mountainZone * PeakHeight;
-            gullies = Gullies(large, direction, octaves, slope * (toSlope * weight), mountainZone);
+            Math::Vector3d peakSlope; // par radian
+            peaks = Peaks(small, direction, octaves, peakSlope);
+            slope += peakSlope * (toSlope * MountainWeight * mountainZone * PeakHeight);
         }
-        const double hills = hillZone > 0.0 ? Fbm(small, direction, Hills, octaves, toSlope * m_shape.hillWeight * hillZone) : 0.0;
+        double hills = 0.0;
+        if (hillZone > 0.0) {
+            Math::Vector3d hillSlope; // par radian, octaves érodées seulement
+            hills = Fbm(small, direction, Hills, octaves, toSlope * m_shape.hillWeight * hillZone, &hillSlope);
+            slope += hillSlope * (toSlope * m_shape.hillWeight * hillZone);
+        }
+        const double gullyAmount = std::max(mountainZone, HillGullies * hillZone);
+        const double gullies = gullyAmount > 0.0 ? Gullies(large, direction, octaves, slope, gullyAmount) : 0.0;
         // - le détail fin (bosses, rochers), qui baisse moins vite (DetailGain) : faible dans les plaines.
         const double roughness = m_shape.detailPlains + m_shape.detailHills * hillZone + m_shape.detailMountains * mountainZone;
         const double detail = Fbm(direction, direction, Detail, octaves, toSlope * roughness);
@@ -1343,7 +1377,8 @@ namespace Flux::Planetology {
                          {narrow(shape.gullyAmplitude), narrow(shape.erosion), narrow(shape.warpLarge), narrow(shape.warpSmall)},
                          {narrow(shape.peakChance), narrow(shape.craterChance), narrow(shape.craterGain),
                           narrow(terrain.GetCraterOctaves())},
-                         {narrow(shape.craterDepth), narrow(shape.craterRim), narrow(shape.craterWear), narrow(shape.craterComplex)}}};
+                         {narrow(shape.craterDepth), narrow(shape.craterRim), narrow(shape.craterWear), narrow(shape.craterComplex)},
+                         {narrow(shape.gullyDetail), 0.0f, 0.0f, 0.0f}}};
         for (std::uint32_t i = 0; i < TileGpuInputs::Columns; ++i) {
             const double a = tangent(x0 + static_cast<std::int64_t>(i) - 2);
             const double b = tangent(y0 + static_cast<std::int64_t>(i) - 2);

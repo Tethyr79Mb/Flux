@@ -41,7 +41,7 @@ struct TileInputs
     // Réglages de la forme (Terrain::ShapeConstants) : (chainStart, chainEnd, hillStart, hillEnd), (detailPlains,
     // detailHills, detailMountains, hillWeight), (gullyAmplitude, erosion, warpLarge, warpSmall), (peakChance,
     // craterChance, craterGain, tailles de cratères), (craterDepth, craterRim, craterWear, craterComplex).
-    float4 shape[5];
+    float4 shape[6];
     float4 columns[Columns];
     int4 cells[OctaveCount];
     float4 fractions[OctaveCount]; // couches déformées : au point déformé du centre
@@ -128,6 +128,8 @@ static const float GullyGain = 0.5;
 static const float GullyBranch = 1.5;
 static const float GullyJitter = 0.5;
 static const float GullySharpness = 4.0;
+static const float GullyWeight = 0.5;
+static const float HillGullies = 0.5;
 static const float MountainWeight = 0.85;
 static const float CraterRadius = 0.18;
 static const float CraterReach = 2.5;
@@ -353,7 +355,8 @@ uint FirstOctaveIndex(uint layer)
 float3 Tangent(float3 v, float3 direction) { return v - direction * dot(v, direction); }
 
 // Terrain::Fbm : `point` = direction (déformée ou non) - direction du centre de la tuile.
-float Fbm(float3 point, float3 direction, uint layer, uint octaves, float slopeScale)
+// Terrain::Fbm ; slopeOut : pente des octaves érodées (par radian).
+float Fbm(float3 point, float3 direction, uint layer, uint octaves, float slopeScale, out float3 slopeOut)
 {
     const Layer L = Layers[layer];
     const float total = (1.0 - pow(L.gain, float(L.last - L.first))) / (1.0 - L.gain);
@@ -377,7 +380,14 @@ float Fbm(float3 point, float3 direction, uint layer, uint octaves, float slopeS
         sum += amplitude * n.x / (1.0 + L.erosion * tile.shape[2].y * steep * steep);
         amplitude *= L.gain;
     }
+    slopeOut = slope;
     return sum;
+}
+
+float Fbm(float3 point, float3 direction, uint layer, uint octaves, float slopeScale)
+{
+    float3 slope;
+    return Fbm(point, direction, layer, octaves, slopeScale, slope);
 }
 
 float PeakRandom(uint h, uint index) { return float(permutation[h + index]) / 255.0; }
@@ -475,38 +485,53 @@ float Gullies(float3 point, float3 direction, uint octaves, float3 slope, float 
     const uint base = FirstOctaveIndex(8);
     const float relief = tile.axisS.w;
     const float radius = tile.axisN.w;
+    const float detail = tile.shape[5].x;
     float sum = 0.0;
     float amplitude = tile.shape[2].x * amount;
-    for (uint k = L.first; k < last; ++k) {
+    const float start = saturate((length(slope) - GullyStartSlope) / (GullyFullSlope - GullyStartSlope));
+    float mask = 1.0 - (1.0 - start) * (1.0 - start);
+    float target = 0.0;
+    for (uint k = L.first; k < last; ++k, amplitude *= GullyGain) {
         const float steep = length(slope);
-        const float fade = saturate((steep - GullyStartSlope) / (GullyFullSlope - GullyStartSlope));
+        if (mask <= 0.0 || steep <= 0.0) {
+            sum += amplitude * target;
+            continue;
+        }
         const uint o = base + k - L.first;
         const float4 fraction = tile.fractions[o];
-        if (fade > 0.0) {
-            const float3 along = cross(direction, slope) / steep;
-            int3 cell;
-            float3 f;
-            Lattice(o, point, 0.5, cell, f);
-            float value = 0.0, change = 0.0, weights = 0.0;
-            for (int i = -1; i <= 1; ++i) {
-                for (int j = -1; j <= 1; ++j) {
-                    for (int l = -1; l <= 1; ++l) {
-                        const int3 c = (cell + int3(i, j, l)) & 255;
-                        const uint h = permutation[permutation[permutation[c.x] + uint(c.y)] + uint(c.z)];
-                        const float3 jitter = float3(permutation[h], permutation[h + 1], permutation[h + 2]) / 255.0 - 0.5;
-                        const float3 d = f - float3(i, j, l) - jitter * GullyJitter;
-                        const float w = exp(-GullySharpness * dot(d, d));
-                        const float phase = 2.0 * 3.14159265 * dot(d, along);
-                        value += cos(phase) * w;
-                        change -= sin(phase) * w;
-                        weights += w;
-                    }
+        const float3 along = cross(direction, slope) / steep;
+        int3 cell;
+        float3 f;
+        Lattice(o, point, 0.5, cell, f);
+        float value = 0.0, change = 0.0, weights = 0.0;
+        for (int i = -1; i <= 1; ++i) {
+            for (int j = -1; j <= 1; ++j) {
+                for (int l = -1; l <= 1; ++l) {
+                    const int3 c = (cell + int3(i, j, l)) & 255;
+                    const uint h = permutation[permutation[permutation[c.x] + uint(c.y)] + uint(c.z)];
+                    const float3 jitter = float3(permutation[h], permutation[h + 1], permutation[h + 2]) / 255.0 - 0.5;
+                    const float3 d = f - float3(i, j, l) - jitter * GullyJitter;
+                    const float w = exp(-GullySharpness * dot(d, d));
+                    const float phase = 2.0 * 3.14159265 * dot(d, along);
+                    value += cos(phase) * w;
+                    change -= sin(phase) * w;
+                    weights += w;
                 }
             }
-            sum += amplitude * fade * value / weights;
-            slope += along * (GullyBranch * relief * amplitude * fade * change / weights * 2.0 * 3.14159265 * fraction.w / radius);
         }
-        amplitude *= GullyGain;
+        value *= 2.0 / weights;
+        change *= 2.0 / weights;
+        const float wave = sqrt(value * value + change * change);
+        if (wave > 1.0) {
+            value /= wave;
+            change /= wave;
+        }
+        const float faded = target + (GullyWeight * value - target) * mask;
+        sum += amplitude * faded;
+        slope += along * (GullyBranch * relief * amplitude * mask * GullyWeight * change * 2.0 * 3.14159265 * fraction.w / radius);
+        target = faded;
+        const float crease = 1.0 - (1.0 - abs(change)) * (1.0 - abs(change));
+        mask = (1.0 - pow(1.0 - mask, detail)) * crease;
     }
     return sum;
 }
@@ -626,14 +651,21 @@ float Height(float3 delta, uint octaves, out float2 zones)
     const float mountainZone = smoothstep(zone.x, zone.y, chains) * smoothstep(0.0, 0.2, continents);
     zones = float2(hillZone, smoothstep(zone.x - Foothills, zone.y, chains) * smoothstep(0.0, 0.2, continents));
     float peaks = 0.0;
-    float gullies = 0.0;
+    float3 slope = float3(0.0);
     if (mountainZone > 0.0) {
-        float3 slope;
-        peaks = Peaks(small, direction, octaves, slope);
-        gullies = Gullies(large, direction, octaves, slope * (toSlope * MountainWeight * mountainZone * PeakHeight), mountainZone);
+        float3 peakSlope;
+        peaks = Peaks(small, direction, octaves, peakSlope);
+        slope += peakSlope * (toSlope * MountainWeight * mountainZone * PeakHeight);
     }
     const float4 detailShape = tile.shape[1];
-    const float hills = hillZone > 0.0 ? Fbm(small, direction, 4, octaves, toSlope * detailShape.w * hillZone) : 0.0;
+    float hills = 0.0;
+    if (hillZone > 0.0) {
+        float3 hillSlope;
+        hills = Fbm(small, direction, 4, octaves, toSlope * detailShape.w * hillZone, hillSlope);
+        slope += hillSlope * (toSlope * detailShape.w * hillZone);
+    }
+    const float gullyAmount = max(mountainZone, HillGullies * hillZone);
+    const float gullies = gullyAmount > 0.0 ? Gullies(large, direction, octaves, slope, gullyAmount) : 0.0;
     const float roughness = detailShape.x + detailShape.y * hillZone + detailShape.z * mountainZone;
     const float detail = Fbm(delta, direction, 5, octaves, toSlope * roughness);
     const float height = -0.4 + 0.45 * land + 0.15 * continents + MountainWeight * mountainZone * (ChainBase + PeakHeight * peaks)
