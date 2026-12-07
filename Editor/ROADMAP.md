@@ -77,6 +77,11 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
   supprimer, enregistrer sur demande). Tout passe par l'historique ; seul `save_interface` écrit sur le disque.
   À améliorer : capture avec la grille et le gizmo, pas de réglages du rendu (V-Sync, FSR…) ni de relevé de mesures
   de 10 s, rien dans le jeu (Ars Solaris.exe), port réglable seulement par `FLUX_MCP_PORT`.
+- ⬜ Prioritaire : captures avant/après sur le même cadrage, un réglage changé entre les deux.
+- ⬜ Prioritaire : mesure sur 10 s (moyenne, pire image, temps par passe GPU).
+- ⬜ Prioritaire : lire la console et les erreurs de validation Vulkan.
+- ⬜ Recharger les shaders sans relancer l'éditeur.
+- ⬜ Signets de caméra (retrouver un point de vue exact).
 
 ## Prochaines étapes
 
