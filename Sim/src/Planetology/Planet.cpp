@@ -583,8 +583,11 @@ namespace Flux::Planetology {
     }
 
     double Terrain::Peaks(const Math::Vector3d& point, const Math::Vector3d& direction, std::uint32_t octaves,
-                          Math::Vector3d& slope) const {
+                          Math::Vector3d& slope, Math::Vector3d* largeSlope) const {
         slope = {};
+        if (largeSlope) {
+            *largeSlope = {};
+        }
         const Layer& layer = Layers[PeakField];
         // Une tuile trop grossière perd un réseau dont l'écart entre sommets ne tient plus entre ses sommets à elle.
         const std::uint32_t last = std::min(layer.last, octaves > m_shift ? octaves - m_shift : 0u);
@@ -672,6 +675,9 @@ namespace Flux::Planetology {
                         gradient += slopeOf * (height * shapeSlope * weight * frequency);
                     }
                 }
+            }
+            if (largeSlope && k == layer.first) {
+                *largeSlope = gradient / (1.0 + sum);
             }
         }
         slope = gradient / (1.0 + sum);
@@ -901,9 +907,12 @@ namespace Flux::Planetology {
         double peaks = 0.0;
         Math::Vector3d slope{}; // m/m
         if (mountainZone > 0.0) {
-            Math::Vector3d peakSlope; // par radian
-            peaks = Peaks(small, direction, octaves, peakSlope);
-            slope += peakSlope * (toSlope * MountainWeight * mountainZone * PeakHeight);
+            // Les ravines suivent la pente des grands sommets seuls : celle des petits tourne vite d'un point à
+            // l'autre, et les sillons (loin du point de leur cellule) en feraient des murs (pentes de plus de 100 sur
+            // un relief haut pour la largeur des montagnes, sous lesquels les floats du GPU s'écartaient du CPU).
+            Math::Vector3d peakSlope, largeSlope; // par radian
+            peaks = Peaks(small, direction, octaves, peakSlope, &largeSlope);
+            slope += largeSlope * (toSlope * MountainWeight * mountainZone * PeakHeight);
         }
         double hills = 0.0;
         if (hillZone > 0.0) {

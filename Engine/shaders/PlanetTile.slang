@@ -397,8 +397,9 @@ float3 PeakVector(uint h, uint index)
 }
 
 // Terrain::Peaks : hauteur des sommets (0 à 1) et sa pente `slope` (par radian, tangente).
-float Peaks(float3 point, float3 direction, uint octaves, out float3 slope)
+float Peaks(float3 point, float3 direction, uint octaves, out float3 slope, out float3 largeSlope)
 {
+    largeSlope = float3(0.0, 0.0, 0.0);
     const Layer L = Layers[3];
     const uint shift = OctaveShift(ScaleMountain);
     const uint last = min(L.last, octaves > shift ? octaves - shift : 0);
@@ -470,6 +471,7 @@ float Peaks(float3 point, float3 direction, uint octaves, out float3 slope)
                 }
             }
         }
+        if (k == L.first) { largeSlope = gradient / (1.0 + sum); }
         scale *= PeakSecondary;
     }
     slope = gradient / (1.0 + sum);
@@ -655,9 +657,9 @@ float Height(float3 delta, uint octaves, out float2 zones)
     float peaks = 0.0;
     float3 slope = float3(0.0);
     if (mountainZone > 0.0) {
-        float3 peakSlope;
-        peaks = Peaks(small, direction, octaves, peakSlope);
-        slope += peakSlope * (toSlope * MountainWeight * mountainZone * PeakHeight);
+        float3 peakSlope, largeSlope;
+        peaks = Peaks(small, direction, octaves, peakSlope, largeSlope);
+        slope += largeSlope * (toSlope * MountainWeight * mountainZone * PeakHeight);
     }
     const float4 detailShape = tile.shape[1];
     float hills = 0.0;
