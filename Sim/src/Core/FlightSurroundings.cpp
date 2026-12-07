@@ -61,11 +61,37 @@ namespace Flux {
         flight.up = Math::Normalize(offset);
         flight.center = Math::Length(offset);
         const Math::Vector3d direction = rotation.Conjugate().Rotate(flight.up);
-        double ground = terrain->GetHeight(direction, terrain->GetOctaves(terrain->GetMaxLevel()));
-        if (nearest->ocean) {
-            ground = std::max(ground, nearest->seaLevel * 0.01 * nearest->relief);
-        }
+        const int octaves = terrain->GetOctaves(terrain->GetMaxLevel());
+        const double sea = nearest->ocean ? nearest->seaLevel * 0.01 * nearest->relief : -1.0e30;
+        const auto groundAt = [&](const Math::Vector3d& at) { return std::max(terrain->GetHeight(at, octaves), sea); };
+        const double ground = groundAt(direction);
         flight.altitude = Math::Length(offset) - nearest->radius - ground;
+
+        // Nord : l'axe de la planète ramené dans le plan du lieu.
+        const Math::Vector3d pole = rotation.Rotate(Math::Vector3d{0.0, 1.0, 0.0});
+        const Math::Vector3d north = pole - flight.up * Math::Dot(pole, flight.up);
+        flight.north = Math::Length(north) > 1.0e-6 ? Math::Normalize(north) : Math::Vector3d{};
+
+        // Pente : deux hauteurs de plus à quelques mètres (l'empreinte d'un vaisseau), seulement près du sol, où elle
+        // sert ; le plan des trois points donne la normale (repère de la planète, puis monde).
+        flight.groundNormal = flight.up;
+        if (flight.altitude < FlightState::GroundNormalAltitude) {
+            constexpr double Step = 4.0; // m
+            const Math::Vector3d axis = std::abs(direction.y) < 0.9 ? Math::Vector3d{0.0, 1.0, 0.0} : Math::Vector3d{1.0, 0.0, 0.0};
+            const Math::Vector3d east = Math::Normalize(Math::Cross(axis, direction));
+            const Math::Vector3d south = Math::Cross(east, direction);
+            const double angle = Step / static_cast<double>(nearest->radius);
+            const auto surface = [&](const Math::Vector3d& at) {
+                const Math::Vector3d unit = Math::Normalize(at);
+                return unit * (static_cast<double>(nearest->radius) + groundAt(unit));
+            };
+            const Math::Vector3d here = direction * (static_cast<double>(nearest->radius) + ground);
+            const Math::Vector3d normal = Math::Cross(surface(direction + east * angle) - here, surface(direction + south * angle) - here);
+            if (Math::Length(normal) > 0.0) {
+                const Math::Vector3d local = Math::Normalize(normal);
+                flight.groundNormal = rotation.Rotate(Math::Dot(local, direction) < 0.0 ? local * -1.0 : local);
+            }
+        }
         const double height = std::max(nearest->atmosphereHeight, 100.0f);
         const double above = std::max(Math::Length(offset) - nearest->radius, 0.0);
         flight.boundary = std::max(nearest->atmosphere > 0.0f ? above - height : flight.altitude, 0.0);
