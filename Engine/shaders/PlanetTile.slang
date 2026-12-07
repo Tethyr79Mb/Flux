@@ -129,6 +129,7 @@ static const float GullyBranch = 1.5;
 static const float GullyJitter = 0.5;
 static const float GullySharpness = 4.0;
 static const float GullyWeight = 0.5;
+static const float GullyCreaseSoftness = 0.2; // voir Planet.cpp : masque arrondi, pas plié en V
 static const float HillGullies = 0.5;
 static const float MountainWeight = 0.85;
 static const float CraterRadius = 0.18;
@@ -534,7 +535,8 @@ float Gullies(float3 point, float3 direction, uint octaves, float3 slope, float 
         sum += amplitude * faded;
         slope += along * (GullyBranch * relief * amplitude * weight * GullyWeight * change * 2.0 * 3.14159265 * fraction.w / radius);
         target = faded;
-        const float crease = 1.0 - (1.0 - abs(change)) * (1.0 - abs(change));
+        const float soft = sqrt(change * change + GullyCreaseSoftness * GullyCreaseSoftness) - GullyCreaseSoftness;
+        const float crease = 1.0 - (1.0 - soft) * (1.0 - soft);
         mask = (1.0 - pow(1.0 - mask, detail)) * crease;
     }
     return sum;

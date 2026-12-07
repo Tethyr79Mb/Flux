@@ -100,6 +100,8 @@ namespace Flux::Planetology {
         // des collines (part de celle des montagnes).
         constexpr double GullyWeight = 0.5;
         constexpr double HillGullies = 0.5;
+        // Largeur (en |pente du sillon| normalisée) sur laquelle le masque des crêtes s'arrondit au lieu de plier.
+        constexpr double GullyCreaseSoftness = 0.2;
         // Part du relief des montagnes et des collines dans leur zone.
         constexpr double MountainWeight = 0.85;
         constexpr double HillWeight = 0.15;
@@ -747,7 +749,11 @@ namespace Flux::Planetology {
             // Pente des ravines (m/m) : dérivée de la phase le long de `along`, cellules par radian / rayon.
             slope += along * (GullyBranch * m_relief * amplitude * weight * GullyWeight * change * 2.0 * std::numbers::pi * frequency / m_radius);
             target = faded;
-            const double crease = 1.0 - (1.0 - std::abs(change)) * (1.0 - std::abs(change));
+            // |change| adouci : |change| seul plie le masque en V là où le sillon précédent passe par sa crête, et la
+            // somme des octaves suivantes en fait une arête en lame (pentes de 30 à 40 vues sur Sol, que les
+            // triangles des tuiles découpent en dents de scie).
+            const double soft = std::sqrt(change * change + GullyCreaseSoftness * GullyCreaseSoftness) - GullyCreaseSoftness;
+            const double crease = 1.0 - (1.0 - soft) * (1.0 - soft);
             mask = (1.0 - std::pow(1.0 - mask, m_shape.gullyDetail)) * crease;
         }
         return sum;
