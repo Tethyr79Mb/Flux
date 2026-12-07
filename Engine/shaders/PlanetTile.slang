@@ -130,6 +130,7 @@ static const float GullyJitter = 0.5;
 static const float GullySharpness = 4.0;
 static const float GullyWeight = 0.5;
 static const float HillGullies = 0.5;
+static const float PeakRidgeHeight = 0.3;
 static const float MountainWeight = 0.85;
 static const float CraterRadius = 0.18;
 static const float CraterReach = 2.5;
@@ -397,9 +398,11 @@ float3 PeakVector(uint h, uint index)
 }
 
 // Terrain::Peaks : hauteur des sommets (0 à 1) et sa pente `slope` (par radian, tangente).
-float Peaks(float3 point, float3 direction, uint octaves, out float3 slope, out float3 largeSlope)
+float Peaks(float3 point, float3 direction, uint octaves, out float3 slope, out float3 largeSlope, out float largeRidge)
 {
     largeSlope = float3(0.0, 0.0, 0.0);
+    largeRidge = 1.0;
+    float first = 0.0, second = -1.0;
     const Layer L = Layers[3];
     const uint shift = OctaveShift(ScaleMountain);
     const uint last = min(L.last, octaves > shift ? octaves - shift : 0);
@@ -467,11 +470,19 @@ float Peaks(float3 point, float3 direction, uint octaves, out float3 slope, out 
                     const float shapeSlope = PeakShape * lower * (rest * PeakTop - (1.0 + PeakTop * PeakShape * rounded));
                     const float weight = exp(height * shape / PeakBlend);
                     sum += weight - 1.0;
+                    if (k == L.first) {
+                        const float lifted = height * shape;
+                        second = max(second, min(first, lifted));
+                        first = max(first, lifted);
+                    }
                     gradient += slopeOf * (height * shapeSlope * weight * fraction.w);
                 }
             }
         }
-        if (k == L.first) { largeSlope = gradient / (1.0 + sum); }
+        if (k == L.first) {
+            largeSlope = gradient / (1.0 + sum);
+            largeRidge = smoothstep(0.0, PeakRidgeHeight, first - second);
+        }
         scale *= PeakSecondary;
     }
     slope = gradient / (1.0 + sum);
@@ -655,10 +666,11 @@ float Height(float3 delta, uint octaves, out float2 zones)
     const float mountainZone = smoothstep(zone.x, zone.y, chains) * smoothstep(0.0, 0.2, continents);
     zones = float2(hillZone, smoothstep(zone.x - Foothills, zone.y, chains) * smoothstep(0.0, 0.2, continents));
     float peaks = 0.0;
+    float ridge = 1.0;
     float3 slope = float3(0.0);
     if (mountainZone > 0.0) {
         float3 peakSlope, largeSlope;
-        peaks = Peaks(small, direction, octaves, peakSlope, largeSlope);
+        peaks = Peaks(small, direction, octaves, peakSlope, largeSlope, ridge);
         slope += largeSlope * (toSlope * MountainWeight * mountainZone * PeakHeight);
     }
     const float4 detailShape = tile.shape[1];
@@ -668,7 +680,7 @@ float Height(float3 delta, uint octaves, out float2 zones)
         hills = Fbm(small, direction, 4, octaves, toSlope * detailShape.w * hillZone, hillSlope);
         slope += hillSlope * (toSlope * detailShape.w * hillZone);
     }
-    const float gullyAmount = max(mountainZone, HillGullies * hillZone);
+    const float gullyAmount = max(mountainZone, HillGullies * hillZone) * ridge;
     const float gullies = gullyAmount > 0.0 ? Gullies(large, direction, octaves, slope, gullyAmount) : 0.0;
     const float roughness = detailShape.x + detailShape.y * hillZone + detailShape.z * mountainZone;
     const float detail = Fbm(delta, direction, 5, octaves, toSlope * roughness);

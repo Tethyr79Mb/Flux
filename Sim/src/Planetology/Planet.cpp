@@ -100,6 +100,10 @@ namespace Flux::Planetology {
         // des collines (part de celle des montagnes).
         constexpr double GullyWeight = 0.5;
         constexpr double HillGullies = 0.5;
+        // Crête ou col entre deux grands sommets (Terrain::Peaks) : là où leurs hauteurs se valent à moins de
+        // PeakRidgeHeight (part de la hauteur d'un sommet), la pente tourne d'un coup : ravines effacées (sinon crête en
+        // dents de scie).
+        constexpr double PeakRidgeHeight = 0.3;
         // Part du relief des montagnes et des collines dans leur zone.
         constexpr double MountainWeight = 0.85;
         constexpr double HillWeight = 0.15;
@@ -583,11 +587,17 @@ namespace Flux::Planetology {
     }
 
     double Terrain::Peaks(const Math::Vector3d& point, const Math::Vector3d& direction, std::uint32_t octaves,
-                          Math::Vector3d& slope, Math::Vector3d* largeSlope) const {
+                          Math::Vector3d& slope, Math::Vector3d* largeSlope, double* largeRidge) const {
         slope = {};
         if (largeSlope) {
             *largeSlope = {};
         }
+        if (largeRidge) {
+            *largeRidge = 1.0;
+        }
+        // Les deux plus hauts sommets du premier réseau en ce point (hauteur x profil) : leur écart dit si l'on est
+        // sur l'un d'eux ou sur la crête entre les deux.
+        double first = 0.0, second = -1.0;
         const Layer& layer = Layers[PeakField];
         // Une tuile trop grossière perd un réseau dont l'écart entre sommets ne tient plus entre ses sommets à elle.
         const std::uint32_t last = std::min(layer.last, octaves > m_shift ? octaves - m_shift : 0u);
@@ -672,12 +682,22 @@ namespace Flux::Planetology {
                         const double shapeSlope = PeakShape * lower * (rest * PeakTop - (1.0 + PeakTop * PeakShape * rounded));
                         const double weight = std::exp(height * shape / PeakBlend);
                         sum += weight - 1.0;
+                        if (k == layer.first) {
+                            const double lifted = height * shape;
+                            second = std::max(second, std::min(first, lifted));
+                            first = std::max(first, lifted);
+                        }
                         gradient += slopeOf * (height * shapeSlope * weight * frequency);
                     }
                 }
             }
-            if (largeSlope && k == layer.first) {
-                *largeSlope = gradient / (1.0 + sum);
+            if (k == layer.first) {
+                if (largeSlope) {
+                    *largeSlope = gradient / (1.0 + sum);
+                }
+                if (largeRidge) {
+                    *largeRidge = SmoothStep(0.0, PeakRidgeHeight, first - second);
+                }
             }
         }
         slope = gradient / (1.0 + sum);
@@ -905,13 +925,14 @@ namespace Flux::Planetology {
         //   les collines ;
         //   les ravines sur les versants des deux (plus faibles sur les collines), selon leur pente totale.
         double peaks = 0.0;
+        double ridge = 1.0;
         Math::Vector3d slope{}; // m/m
         if (mountainZone > 0.0) {
             // Les ravines suivent la pente des grands sommets seuls : celle des petits tourne vite d'un point à
             // l'autre, et les sillons (loin du point de leur cellule) en feraient des murs (pentes de plus de 100 sur
             // un relief haut pour la largeur des montagnes, sous lesquels les floats du GPU s'écartaient du CPU).
             Math::Vector3d peakSlope, largeSlope; // par radian
-            peaks = Peaks(small, direction, octaves, peakSlope, &largeSlope);
+            peaks = Peaks(small, direction, octaves, peakSlope, &largeSlope, &ridge);
             slope += largeSlope * (toSlope * MountainWeight * mountainZone * PeakHeight);
         }
         double hills = 0.0;
@@ -920,7 +941,7 @@ namespace Flux::Planetology {
             hills = Fbm(small, direction, Hills, octaves, toSlope * m_shape.hillWeight * hillZone, &hillSlope);
             slope += hillSlope * (toSlope * m_shape.hillWeight * hillZone);
         }
-        const double gullyAmount = std::max(mountainZone, HillGullies * hillZone);
+        const double gullyAmount = std::max(mountainZone, HillGullies * hillZone) * ridge;
         const double gullies = gullyAmount > 0.0 ? Gullies(large, direction, octaves, slope, gullyAmount) : 0.0;
         // - le détail fin (bosses, rochers), qui baisse moins vite (DetailGain) : faible dans les plaines.
         const double roughness = m_shape.detailPlains + m_shape.detailHills * hillZone + m_shape.detailMountains * mountainZone;
