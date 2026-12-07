@@ -732,10 +732,14 @@ namespace Flux::Planetology {
                 value /= wave;
                 change /= wave;
             }
-            const double faded = target + (GullyWeight * value - target) * mask;
+            // Pente totale trop faible (un fond ou une crête que les ravines déjà posées aplanissent) : direction mal
+            // définie, qui tournerait d'un point à l'autre (et entre le CPU et le GPU) : l'octave n'y pèse pas.
+            const double steady = std::clamp((length - GullyStartSlope) / (GullyFullSlope - GullyStartSlope), 0.0, 1.0);
+            const double weight = mask * (1.0 - (1.0 - steady) * (1.0 - steady));
+            const double faded = target + (GullyWeight * value - target) * weight;
             sum += amplitude * faded;
             // Pente des ravines (m/m) : dérivée de la phase le long de `along`, cellules par radian / rayon.
-            slope += along * (GullyBranch * m_relief * amplitude * mask * GullyWeight * change * 2.0 * std::numbers::pi * frequency / m_radius);
+            slope += along * (GullyBranch * m_relief * amplitude * weight * GullyWeight * change * 2.0 * std::numbers::pi * frequency / m_radius);
             target = faded;
             const double crease = 1.0 - (1.0 - std::abs(change)) * (1.0 - std::abs(change));
             mask = (1.0 - std::pow(1.0 - mask, m_shape.gullyDetail)) * crease;

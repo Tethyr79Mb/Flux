@@ -526,9 +526,11 @@ float Gullies(float3 point, float3 direction, uint octaves, float3 slope, float 
             value /= wave;
             change /= wave;
         }
-        const float faded = target + (GullyWeight * value - target) * mask;
+        const float steady = saturate((steep - GullyStartSlope) / (GullyFullSlope - GullyStartSlope));
+        const float weight = mask * (1.0 - (1.0 - steady) * (1.0 - steady));
+        const float faded = target + (GullyWeight * value - target) * weight;
         sum += amplitude * faded;
-        slope += along * (GullyBranch * relief * amplitude * mask * GullyWeight * change * 2.0 * 3.14159265 * fraction.w / radius);
+        slope += along * (GullyBranch * relief * amplitude * weight * GullyWeight * change * 2.0 * 3.14159265 * fraction.w / radius);
         target = faded;
         const float crease = 1.0 - (1.0 - abs(change)) * (1.0 - abs(change));
         mask = (1.0 - pow(1.0 - mask, detail)) * crease;
