@@ -266,12 +266,12 @@ namespace Flux::Planetology {
         };
         Sample Noise(const Math::Vector3d& p, bool withGradient) const;
         double Fbm(const Math::Vector3d& point, const Math::Vector3d& direction, std::uint32_t layer, std::uint32_t octaves,
-                   double slopeScale, Math::Vector3d* slopeOut = nullptr) const;
+                   double slopeScale) const;
         // Sommets des montagnes autour de `point` : leur hauteur (0 à 1) et sa pente `slope` (par radian, tangente).
         // largeSlope : la pente des seuls grands sommets (premier réseau), plus lisse : elle oriente les ravines.
         double Peaks(const Math::Vector3d& point, const Math::Vector3d& direction, std::uint32_t octaves, Math::Vector3d& slope,
                      Math::Vector3d* largeSlope = nullptr) const;
-        // Ravines sur une pente `slope` (m/m, tangente), d'amplitude `amount` (montagnes 1, collines HillGullies) :
+        // Ravines sur une pente `slope` (m/m, tangente), d'amplitude `amount` (0 à 1, la zone des montagnes) :
         // fraction du relief à ajouter.
         double Gullies(const Math::Vector3d& point, const Math::Vector3d& direction, std::uint32_t octaves,
                        Math::Vector3d slope, double amount) const;

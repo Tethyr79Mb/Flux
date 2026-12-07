@@ -26,7 +26,7 @@
 namespace Flux::Planetology {
     namespace {
         // Change dès que le calcul change : les cartes en cache d'avant sont alors refaites.
-        constexpr std::uint32_t MethodVersion = 11;
+        constexpr std::uint32_t MethodVersion = 12;
         constexpr std::uint32_t FileMagic = 0x52455846u; // « FXER »
         constexpr double QuarterPi = std::numbers::pi / 4.0;
         // Arrondi des hauteurs de départ (m) : efface l'écart d'exp, pow ou sin d'une bibliothèque à l'autre.

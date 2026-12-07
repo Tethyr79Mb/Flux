@@ -96,10 +96,8 @@ namespace Flux::Planetology {
         constexpr double GullyJitter = 0.5;
         constexpr double GullySharpness = 4.0;
         // D'après Rune Skovbo Johansen (« Fast and Gorgeous Erosion Filter », 2026, depuis son article) : part du sillon
-        // autour de la cible (< 1 : crêtes nettes, les fonds gardent la place des octaves fines) ; amplitude des ravines
-        // des collines (part de celle des montagnes).
+        // autour de la cible (< 1 : crêtes nettes, les fonds gardent la place des octaves fines).
         constexpr double GullyWeight = 0.5;
-        constexpr double HillGullies = 0.5;
         // Largeur (en |pente du sillon| normalisée) sur laquelle le masque des crêtes s'arrondit au lieu de plier.
         constexpr double GullyCreaseSoftness = 0.2;
         // Part du relief des montagnes et des collines dans leur zone.
@@ -552,7 +550,7 @@ namespace Flux::Planetology {
     // 0,5), à la même échelle quel que soit le nombre d'octaves d'une tuile. slopeScale : mètres par unité de la
     // couche, divisés par le rayon (pente réelle de l'érosion).
     double Terrain::Fbm(const Math::Vector3d& point, const Math::Vector3d& direction, std::uint32_t layerIndex,
-                        std::uint32_t octaves, double slopeScale, Math::Vector3d* slopeOut) const {
+                        std::uint32_t octaves, double slopeScale) const {
         const Layer& layer = Layers[layerIndex];
         const double gain = layer.gain;
         const double total = (1.0 - std::pow(gain, static_cast<double>(layer.last - layer.first))) / (1.0 - gain);
@@ -577,9 +575,6 @@ namespace Flux::Planetology {
             amplitude *= gain;
             frequency *= 2.0;
             p *= 2.0;
-        }
-        if (slopeOut) {
-            *slopeOut = slope;
         }
         return sum;
     }
@@ -920,14 +915,10 @@ namespace Flux::Planetology {
             peaks = Peaks(small, direction, octaves, peakSlope, &largeSlope);
             slope += largeSlope * (toSlope * MountainWeight * mountainZone * PeakHeight);
         }
-        double hills = 0.0;
-        if (hillZone > 0.0) {
-            Math::Vector3d hillSlope; // par radian, octaves érodées seulement
-            hills = Fbm(small, direction, Hills, octaves, toSlope * m_shape.hillWeight * hillZone, &hillSlope);
-            slope += hillSlope * (toSlope * m_shape.hillWeight * hillZone);
-        }
-        const double gullyAmount = std::max(mountainZone, HillGullies * hillZone);
-        const double gullies = gullyAmount > 0.0 ? Gullies(large, direction, octaves, slope, gullyAmount) : 0.0;
+        const double hills = hillZone > 0.0 ? Fbm(small, direction, Hills, octaves, toSlope * m_shape.hillWeight * hillZone) : 0.0;
+        // Pas de ravines sur les collines : leur pente tourne sans cesse, les sillons y faisaient des creux en vers
+        // (vus sur Sol).
+        const double gullies = mountainZone > 0.0 ? Gullies(large, direction, octaves, slope, mountainZone) : 0.0;
         // - le détail fin (bosses, rochers), qui baisse moins vite (DetailGain) : faible dans les plaines.
         const double roughness = m_shape.detailPlains + m_shape.detailHills * hillZone + m_shape.detailMountains * mountainZone;
         const double detail = Fbm(direction, direction, Detail, octaves, toSlope * roughness);

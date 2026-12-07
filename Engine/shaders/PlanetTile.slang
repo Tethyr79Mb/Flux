@@ -130,7 +130,6 @@ static const float GullyJitter = 0.5;
 static const float GullySharpness = 4.0;
 static const float GullyWeight = 0.5;
 static const float GullyCreaseSoftness = 0.2; // voir Planet.cpp : masque arrondi, pas plié en V
-static const float HillGullies = 0.5;
 static const float MountainWeight = 0.85;
 static const float CraterRadius = 0.18;
 static const float CraterReach = 2.5;
@@ -356,8 +355,7 @@ uint FirstOctaveIndex(uint layer)
 float3 Tangent(float3 v, float3 direction) { return v - direction * dot(v, direction); }
 
 // Terrain::Fbm : `point` = direction (déformée ou non) - direction du centre de la tuile.
-// Terrain::Fbm ; slopeOut : pente des octaves érodées (par radian).
-float Fbm(float3 point, float3 direction, uint layer, uint octaves, float slopeScale, out float3 slopeOut)
+float Fbm(float3 point, float3 direction, uint layer, uint octaves, float slopeScale)
 {
     const Layer L = Layers[layer];
     const float total = (1.0 - pow(L.gain, float(L.last - L.first))) / (1.0 - L.gain);
@@ -381,14 +379,7 @@ float Fbm(float3 point, float3 direction, uint layer, uint octaves, float slopeS
         sum += amplitude * n.x / (1.0 + L.erosion * tile.shape[2].y * steep * steep);
         amplitude *= L.gain;
     }
-    slopeOut = slope;
     return sum;
-}
-
-float Fbm(float3 point, float3 direction, uint layer, uint octaves, float slopeScale)
-{
-    float3 slope;
-    return Fbm(point, direction, layer, octaves, slopeScale, slope);
 }
 
 float PeakRandom(uint h, uint index) { return float(permutation[h + index]) / 255.0; }
@@ -664,14 +655,8 @@ float Height(float3 delta, uint octaves, out float2 zones)
         slope += largeSlope * (toSlope * MountainWeight * mountainZone * PeakHeight);
     }
     const float4 detailShape = tile.shape[1];
-    float hills = 0.0;
-    if (hillZone > 0.0) {
-        float3 hillSlope;
-        hills = Fbm(small, direction, 4, octaves, toSlope * detailShape.w * hillZone, hillSlope);
-        slope += hillSlope * (toSlope * detailShape.w * hillZone);
-    }
-    const float gullyAmount = max(mountainZone, HillGullies * hillZone);
-    const float gullies = gullyAmount > 0.0 ? Gullies(large, direction, octaves, slope, gullyAmount) : 0.0;
+    const float hills = hillZone > 0.0 ? Fbm(small, direction, 4, octaves, toSlope * detailShape.w * hillZone) : 0.0;
+    const float gullies = mountainZone > 0.0 ? Gullies(large, direction, octaves, slope, mountainZone) : 0.0;
     const float roughness = detailShape.x + detailShape.y * hillZone + detailShape.z * mountainZone;
     const float detail = Fbm(delta, direction, 5, octaves, toSlope * roughness);
     const float height = -0.4 + 0.45 * land + 0.15 * continents + MountainWeight * mountainZone * (ChainBase + PeakHeight * peaks)
