@@ -57,9 +57,11 @@ jobs:
       # dans Visual Studio.
       - uses: mozilla-actions/sccache-action@v0.0.9
 
+      # -DFLUX_SHADER_DEBUG_INFO=OFF : shaders sans -g en Debug, PlanetTile.slang seul y prenait 6 à 11 min.
       - name: Configurer
         run: >
           cmake --preset ${{ matrix.preset }}
+          -DFLUX_SHADER_DEBUG_INFO=OFF
           -DFLUX_COMPILER_CACHE=sccache
           -DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded
           -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
