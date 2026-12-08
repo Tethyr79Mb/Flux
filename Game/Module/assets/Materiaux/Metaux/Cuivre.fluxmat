@@ -1,0 +1,28 @@
+{
+  "format": "flux.material",
+  "version": 1,
+  "surface": "metal",
+  "layers": [
+    {
+      "name": "Cuivre poli",
+      "colorImage": "Materiaux/Couches/Cuivre/couleur.jpg",
+      "normalImage": "Materiaux/Couches/Cuivre/normales.jpg",
+      "roughnessImage": "Materiaux/Couches/Cuivre/rugosite.jpg",
+      "metallicImage": "Materiaux/Couches/Cuivre/metal.jpg",
+      "heightImage": "Materiaux/Couches/Cuivre/hauteur.jpg",
+      "mask": "none",
+      "tint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 1,
+      "roughness": 1,
+      "tiling": 20,
+      "normalScale": 1,
+      "opacity": 1,
+      "sharpness": 4,
+      "heightInfluence": 0.5
+    }
+  ]
+}
