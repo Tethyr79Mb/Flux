@@ -5,6 +5,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <span>
 #include <string>
@@ -30,9 +31,11 @@ namespace FluxEditor {
         static std::span<const std::string_view> GetSurfaceLabels();
 
         void SetMaterialPanel(MaterialPanel* panel) { m_materials = panel; }
-        // Partie d'un modèle (matériau du glTF) qui recevra le prochain matériau cliqué ; montre le panneau.
-        void SetTarget(const std::filesystem::path& model, std::string part);
-        bool IsTarget(const std::filesystem::path& model, std::string_view part) const;
+        // Ce qui recevra le prochain matériau cliqué (une partie d'un modèle ou d'un objet) ; montre le panneau.
+        // id : pour IsTarget ; label : affiché en tête du panneau ; assign : pose le .fluxmat (relatif aux assets).
+        using AssignFunction = std::function<void(Flux::Engine&, const std::string& file)>;
+        void SetTarget(std::string id, std::string label, AssignFunction assign);
+        bool IsTarget(std::string_view id) const;
         void Show();
         void Update(Flux::Engine& engine);
 
@@ -59,15 +62,15 @@ namespace FluxEditor {
         void Scan(Flux::Engine& engine);
         void UpdateThumbnails();
         static Thumbnail MakeThumbnail(std::filesystem::path colorImage, Flux::Math::LinearColor tint, std::filesystem::path target);
-        void Assign(Flux::Engine& engine, const Entry& entry);
 
         MaterialPanel* m_materials = nullptr;
         std::vector<Entry> m_entries;
         std::chrono::steady_clock::time_point m_scanned{};
         std::future<Thumbnail> m_job; // une vignette à la fois, hors du fil de l'image
         std::filesystem::path m_jobPath;
-        std::filesystem::path m_targetModel;
-        std::string m_targetPart;
+        std::string m_targetId; // vide : aucune cible
+        std::string m_targetLabel;
+        AssignFunction m_assign;
         std::string m_search;
         int m_surfaceFilter = -1; // -1 : toutes ; sinon un SurfaceKind
         std::string m_selected;   // relative du dernier cliqué

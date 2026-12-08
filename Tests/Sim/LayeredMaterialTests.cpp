@@ -188,6 +188,29 @@ bool RunLayeredMaterialTests() {
     ApplyLayeredMaterials(third, assets / "Modeles/Test/Test.glb", assets, dependencies);
     CHECK(third.sharedImages.size() == 2 && third.sharedImages[0].key == data.sharedImages[0].key
           && third.sharedImages[1].key != data.sharedImages[1].key);
+
+    // Matériaux de l'objet : texte du composant relu à l'identique, posés par-dessus la liste du modèle.
+    const MaterialList objectList = ParseObjectMaterials("Coque=Materiaux/Cuivre.fluxmat\nmauvaise ligne\nVerre=Materiaux/Verre.fluxmat");
+    CHECK(objectList.size() == 2 && objectList[0].first == "Coque" && objectList[1].second == "Materiaux/Verre.fluxmat");
+    CHECK(ParseObjectMaterials(SerializeObjectMaterials(objectList)) == objectList);
+    CHECK(SerializeObjectMaterials({}).empty() && ParseObjectMaterials("").empty());
+    WriteText(assets / "Materiaux/Cuivre.fluxmat", R"({"layers": [{"name": "Cuivre", "colorImage": "Couches/peinture.png", "tiling": 5}]})");
+    ModelData coppered;
+    coppered.materials.resize(2);
+    coppered.materials[0].name = "Verre";
+    coppered.materials[1].name = "Coque";
+    dependencies.clear();
+    ApplyLayeredMaterials(coppered, assets / "Modeles/Test/Test.glb", assets, dependencies, nullptr, {},
+                          ParseObjectMaterials("Coque=Materiaux/Cuivre.fluxmat"));
+    CHECK(coppered.materials[1].layers.size() == 1 && coppered.materials[1].layers[0].tiling == 5.0f);
+    CHECK(std::ranges::find(dependencies, assets / "Materiaux/Cuivre.fluxmat") != dependencies.end());
+    // Sans liste du modèle, ceux de l'objet seuls.
+    ModelData alone;
+    alone.materials.resize(1);
+    alone.materials[0].name = "Coque";
+    ApplyLayeredMaterials(alone, assets / "Modeles/Test/Autre.glb", assets, dependencies, nullptr, {},
+                          ParseObjectMaterials("Coque=Materiaux/Cuivre.fluxmat"));
+    CHECK(alone.materials[0].layers.size() == 1);
     std::filesystem::remove_all(assets);
     return true;
 }

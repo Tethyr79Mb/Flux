@@ -13,6 +13,7 @@
 #include <Flux/UI/Context.hpp>
 
 #include <algorithm>
+#include <format>
 #include <cstdint>
 #include <optional>
 #include <system_error>
@@ -75,9 +76,11 @@ namespace FluxEditor {
             ui.SetItemTooltip("Vide : le matériau du modèle tel qu'exporté de Blender");
             if (m_library) {
                 ui.SameLine();
-                const bool target = m_library->IsTarget(model, name);
+                const std::string id = "modèle:" + Platform::ToGenericUtf8(model) + "#" + name;
+                const bool target = m_library->IsTarget(id);
                 if (ui.Button(target ? "Bibliothèque *" : "Bibliothèque")) {
-                    m_library->SetTarget(model, name);
+                    m_library->SetTarget(id, std::format("« {} » du modèle {} (tous ses objets)", name, Platform::ToUtf8(model.filename())),
+                                         [model, name](Engine& e, const std::string& file) { Assign(e, model, name, file); });
                 }
                 ui.SetItemTooltip(target ? "Le prochain matériau cliqué dans la bibliothèque va sur cette partie"
                                          : "Choisir le matériau de cette partie dans la bibliothèque");

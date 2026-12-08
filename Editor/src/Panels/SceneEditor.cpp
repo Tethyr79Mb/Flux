@@ -4,6 +4,7 @@
 #include "Document/UndoHistory.hpp"
 #include "Panels/AssetPicker.hpp"
 #include "Panels/FontList.hpp"
+#include "Panels/MaterialLibrary.hpp"
 #include "Panels/MaterialPanel.hpp"
 #include "Panels/ModelMaterials.hpp"
 #include "Panels/ContentBrowser.hpp"
@@ -28,6 +29,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <map>
 #include <numbers>
@@ -667,7 +669,7 @@ namespace FluxEditor {
             ui.BeginDisabled(m_readOnly); // l'en-tête reste repliable
             for (const FieldInfo& field : info.fields) {
                 // Champ hors groupe d'un composant qui en a : dans le premier onglet.
-                if (group < 0 || field.group == group || (field.group < 0 && group == 0)) {
+                if (!field.options.hidden && (group < 0 || field.group == group || (field.group < 0 && group == 0))) {
                     m_modified |= DrawField(engine, info, field, field.access(component));
                 }
             }
@@ -686,7 +688,9 @@ namespace FluxEditor {
         engine.GetUi().PushId(info.key);
         bool changed = false;
         for (const FieldInfo& field : info.fields) {
-            changed |= DrawField(engine, info, field, field.access(component));
+            if (!field.options.hidden) {
+                changed |= DrawField(engine, info, field, field.access(component));
+            }
         }
         engine.GetUi().PopId();
         m_overrides = std::move(overrides);
@@ -808,21 +812,89 @@ namespace FluxEditor {
 
     void SceneEditor::DrawModelMaterials(Engine& engine, Scene& scene, Entity selected) {
         UI::Context& ui = engine.GetUi();
-        const auto* model = scene.TryGet<ModelComponent>(selected);
+        auto* model = scene.TryGet<ModelComponent>(selected);
         const Project* project = engine.GetProject();
         if (!model || model->model.empty() || !project) {
             return;
         }
-        if (!ui.CollapsingHeader("Matériaux du modèle###matériaux", false, UI::Icon::Image)) {
+        const Uuid id = scene.GetId(selected);
+        // Matériau choisi dans la bibliothèque à l'image précédente pour cet objet : posé ici, comme un champ modifié
+        // (Ctrl+Z l'annule).
+        if (m_objectChoice && m_objectChoice->entity == id && !m_readOnly) {
+            MaterialList list = ParseObjectMaterials(model->materials);
+            const auto entry = std::ranges::find(list, m_objectChoice->part, &std::pair<std::string, std::string>::first);
+            if (entry != list.end()) {
+                entry->second = m_objectChoice->file;
+            } else {
+                list.emplace_back(m_objectChoice->part, m_objectChoice->file);
+            }
+            model->materials = SerializeObjectMaterials(list);
+            m_modified = true;
+        }
+        m_objectChoice.reset();
+        const std::vector<std::string> names = engine.GetMaterialNames(selected);
+        if (ui.CollapsingHeader("Matériaux du modèle###matériaux", false, UI::Icon::Image)) {
+            if (names.empty()) {
+                ui.TextDisabled("Modèle pas encore chargé.");
+            } else {
+                m_modelMaterials.Draw(engine, project->assetsDirectory / Platform::PathFromUtf8(model->model), names, m_readOnly,
+                                      m_materials);
+            }
+        }
+        if (!ui.CollapsingHeader("Matériaux de l'objet###matériaux-objet", !model->materials.empty(), UI::Icon::Image)) {
             return;
         }
-        const std::vector<std::string> names = engine.GetMaterialNames(selected);
+        ui.TextDisabled("Pour cet objet seulement, à la place de ceux du modèle (un Manta en cuivre, un autre en "
+                        "aluminium). Vide : le matériau du modèle. Chaque combinaison est chargée à part.");
         if (names.empty()) {
             ui.TextDisabled("Modèle pas encore chargé.");
             return;
         }
-        m_modelMaterials.Draw(engine, project->assetsDirectory / Platform::PathFromUtf8(model->model), names, m_readOnly,
-                              m_materials);
+        MaterialList list = ParseObjectMaterials(model->materials);
+        bool changed = false;
+        ui.BeginDisabled(m_readOnly);
+        for (const std::string& name : names) {
+            ui.PushId(name);
+            const auto entry = std::ranges::find(list, name, &std::pair<std::string, std::string>::first);
+            std::string text = entry != list.end() ? entry->second : std::string();
+            bool browse = false;
+            bool edited = ui.InputTextBrowse(name, text, browse);
+            if (browse) {
+                if (std::optional<std::string> chosen = ChooseAsset(engine, AssetType::Material, text)) {
+                    text = std::move(*chosen);
+                    edited = true;
+                }
+            }
+            ui.SetItemTooltip("Vide : le matériau du modèle (liste du modèle ou Blender)");
+            if (edited && text != (entry != list.end() ? entry->second : std::string())) {
+                if (text.empty()) {
+                    list.erase(entry);
+                } else if (entry != list.end()) {
+                    entry->second = text;
+                } else {
+                    list.emplace_back(name, text);
+                }
+                changed = true;
+            }
+            if (m_library) {
+                ui.SameLine();
+                const std::string target = std::format("objet:{}#{}", id.value, name);
+                const bool chosen = m_library->IsTarget(target);
+                if (ui.Button(chosen ? "Bibliothèque *" : "Bibliothèque")) {
+                    m_library->SetTarget(target, std::format("« {} » de cet objet seulement", name),
+                                         [this, id, name](Engine&, const std::string& file) {
+                                             m_objectChoice = ObjectChoice{id, name, file};
+                                         });
+                }
+                ui.SetItemTooltip("Choisir le matériau de cette partie, pour cet objet, dans la bibliothèque");
+            }
+            ui.PopId();
+        }
+        ui.EndDisabled();
+        if (changed) {
+            model->materials = SerializeObjectMaterials(list);
+            m_modified = true;
+        }
     }
 
     void SceneEditor::ApplyAction(Engine& engine, Scene& scene, Entity selected, UndoHistory& history) {

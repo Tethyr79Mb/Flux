@@ -255,6 +255,35 @@ namespace Flux {
         }
     }
 
+    MaterialList ParseObjectMaterials(std::string_view text) {
+        MaterialList list;
+        while (!text.empty()) {
+            const std::size_t end = text.find('\n');
+            const std::string_view line = text.substr(0, end);
+            text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
+            // Le nom du matériau du glTF peut contenir « = » : le chemin commence après le dernier.
+            const std::size_t equal = line.rfind('=');
+            if (equal != std::string_view::npos && equal > 0 && equal + 1 < line.size()) {
+                list.emplace_back(std::string(line.substr(0, equal)), std::string(line.substr(equal + 1)));
+            }
+        }
+        return list;
+    }
+
+    std::string SerializeObjectMaterials(const MaterialList& list) {
+        std::string text;
+        for (const auto& [name, file] : list) {
+            if (name.empty() || file.empty()) {
+                continue;
+            }
+            if (!text.empty()) {
+                text += '\n';
+            }
+            text += name + '=' + file;
+        }
+        return text;
+    }
+
     std::string_view GetSurfaceKindId(SurfaceKind kind) {
         const auto index = static_cast<std::size_t>(kind);
         return index < SurfaceIds.size() ? SurfaceIds[index] : std::string_view{};
@@ -384,7 +413,7 @@ namespace Flux {
 
     void ApplyLayeredMaterials(ModelData& data, const std::filesystem::path& modelPath, const std::filesystem::path& assetsDirectory,
                                std::vector<std::filesystem::path>& dependencies, const MaterialPreviews* previews,
-                               const SharedImageQuery& isShared) {
+                               const SharedImageQuery& isShared, const MaterialList& overrides) {
         // Texte de l'aperçu de l'éditeur s'il y en a un, sinon le fichier ; false : ni l'un ni l'autre.
         std::string text;
         const auto read = [&](const std::filesystem::path& path) {
@@ -405,17 +434,29 @@ namespace Flux {
         const std::filesystem::path listPath = GetMaterialListPath(modelPath);
         dependencies.push_back(listPath); // suivie même absente : le moteur voit apparaître le fichier
         // Sans dossier des assets (pas de projet), les chemins de la liste ne mènent nulle part.
-        if (assetsDirectory.empty() || !read(listPath)) {
+        if (assetsDirectory.empty()) {
             return;
         }
         const std::string listName = Platform::ToGenericUtf8(listPath.filename());
-        const auto list = ParseMaterialList(text);
-        if (!list) {
-            Log::Warning("{} : {}", listName, list.error());
-            return;
+        MaterialList list;
+        if (read(listPath)) {
+            if (auto parsed = ParseMaterialList(text)) {
+                list = std::move(*parsed);
+            } else {
+                Log::Warning("{} : {}", listName, parsed.error());
+            }
+        }
+        // Matériaux de l'objet : par-dessus ceux du modèle, partie par partie.
+        for (const auto& [name, file] : overrides) {
+            const auto entry = std::ranges::find(list, name, &std::pair<std::string, std::string>::first);
+            if (entry != list.end()) {
+                entry->second = file;
+            } else {
+                list.emplace_back(name, file);
+            }
         }
         ImageReader reader(assetsDirectory, dependencies);
-        for (const auto& [name, file] : *list) {
+        for (const auto& [name, file] : list) {
             const auto target = std::ranges::find(data.materials, name, &ModelMaterial::name);
             if (target == data.materials.end()) {
                 Log::Warning("{} : le modèle n'a pas de matériau « {} »", listName, name);

@@ -1,7 +1,6 @@
 #include "Panels/MaterialLibrary.hpp"
 
 #include "Panels/MaterialPanel.hpp"
-#include "Panels/ModelMaterials.hpp"
 
 #include <Flux/Core/Engine.hpp>
 #include <Flux/Core/Log.hpp>
@@ -51,14 +50,15 @@ namespace FluxEditor {
         return SurfaceLabels;
     }
 
-    void MaterialLibrary::SetTarget(const fs::path& model, std::string part) {
-        m_targetModel = model;
-        m_targetPart = std::move(part);
+    void MaterialLibrary::SetTarget(std::string id, std::string label, AssignFunction assign) {
+        m_targetId = std::move(id);
+        m_targetLabel = std::move(label);
+        m_assign = std::move(assign);
         Show();
     }
 
-    bool MaterialLibrary::IsTarget(const fs::path& model, std::string_view part) const {
-        return m_visible && m_targetPart == part && m_targetModel == model;
+    bool MaterialLibrary::IsTarget(std::string_view id) const {
+        return m_visible && !m_targetId.empty() && m_targetId == id;
     }
 
     void MaterialLibrary::Show() {
@@ -197,14 +197,6 @@ namespace FluxEditor {
         }
     }
 
-    void MaterialLibrary::Assign(Engine& engine, const Entry& entry) {
-        if (m_targetPart.empty()) {
-            return;
-        }
-        ModelMaterials::Assign(engine, m_targetModel, m_targetPart, entry.relative);
-        Log::Info("{} : « {} » -> {}", Platform::ToUtf8(m_targetModel.filename()), m_targetPart, entry.relative);
-    }
-
     void MaterialLibrary::Update(Engine& engine) {
         if (!m_visible) {
             if (m_job.valid()) {
@@ -231,15 +223,16 @@ namespace FluxEditor {
         const float screenWidth = static_cast<float>(engine.GetWindow().GetSize().x);
         ui.SetNextPanelIcon(UI::Icon::Image);
         if (ui.BeginPanel(PanelTitle, {std::max(316.0f, screenWidth - 752.0f), 300.0f}, 420.0f, 0.0f, &open)) {
-            if (m_targetPart.empty()) {
+            if (m_targetId.empty()) {
                 ui.TextDisabled("Pour poser un matériau : « Bibliothèque » à côté d'une partie, dans « Matériaux du "
-                                "modèle » (inspecteur ou visualiseur). Double-clic : ouvrir dans le panneau Matériau.");
+                                "modèle » ou « Matériaux de l'objet » (inspecteur, visualiseur). Double-clic : ouvrir dans "
+                                "le panneau Matériau.");
             } else {
-                ui.Text(std::format("Pose sur « {} » de {}", m_targetPart, Platform::ToUtf8(m_targetModel.filename())));
+                ui.Text("Pose sur " + m_targetLabel);
                 ui.SameLine();
                 if (ui.Button("Terminer")) {
-                    m_targetPart.clear();
-                    m_targetModel.clear();
+                    m_targetId.clear();
+                    m_assign = {};
                 }
                 ui.SetItemTooltip("Un clic sur une vignette ne pose plus rien");
             }
@@ -285,10 +278,12 @@ namespace FluxEditor {
                 const UI::Context::TileResult tile =
                     ui.Tile(entry.name, UI::Icon::Image, specified ? SurfaceLabels[static_cast<std::size_t>(entry.surface)] : std::string_view{},
                             Math::LinearColor::FromSrgb8(70, 96, 140), entry.relative == m_selected, TileWidth, image ? &*image : nullptr);
-                ui.SetItemTooltip(m_targetPart.empty() ? entry.relative : entry.relative + "\nClic : poser sur « " + m_targetPart + " »");
+                ui.SetItemTooltip(m_targetId.empty() ? entry.relative : entry.relative + "\nClic : poser sur " + m_targetLabel);
                 if (tile.clicked) {
                     m_selected = entry.relative;
-                    Assign(engine, entry);
+                    if (!m_targetId.empty() && m_assign) {
+                        m_assign(engine, entry.relative);
+                    }
                 }
                 if (tile.doubleClicked && m_materials) {
                     m_materials->Open(engine, entry.path);

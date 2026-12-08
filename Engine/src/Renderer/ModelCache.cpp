@@ -937,7 +937,8 @@ namespace Flux {
             return;
         }
         GpuModel& model = found->second;
-        const std::string name = Platform::ToUtf8(Platform::PathFromUtf8(result.key).filename());
+        // Variante (matériaux d'un objet) : « chemin?matériaux », le nom reste celui du fichier.
+        const std::string name = Platform::ToUtf8(Platform::PathFromUtf8(std::string_view(result.key).substr(0, result.key.find('?'))).filename());
         model.dependencies = std::move(result.dependencies);
         if (!result.data) {
             model.loading = false;
@@ -1003,21 +1004,39 @@ namespace Flux {
         }
     }
 
-    const GpuModel* ModelCache::Find(const std::filesystem::path& assetsDirectory, std::string_view relativePath) {
+    const GpuModel* ModelCache::Find(const std::filesystem::path& assetsDirectory, std::string_view relativePath,
+                                     std::string_view materials) {
         SetAssetsDirectory(assetsDirectory);
-        if (const auto known = m_known.find(relativePath); known != m_known.end()) {
-            return Refresh(*known->second.key, known->second.path, *known->second.model, false);
+        auto known = m_known.find(relativePath);
+        bool created = false;
+        if (known == m_known.end()) {
+            std::filesystem::path path = assetsDirectory / Platform::PathFromUtf8(relativePath);
+            const auto [found, added] = m_models.try_emplace(Platform::ToGenericUtf8(path.lexically_normal()));
+            created = added;
+            known = m_known.emplace(std::string(relativePath), KnownPath{std::move(path), &found->first, &found->second, {}}).first;
         }
-        std::filesystem::path path = assetsDirectory / Platform::PathFromUtf8(relativePath);
-        auto [found, created] = m_models.try_emplace(Platform::ToGenericUtf8(path.lexically_normal()));
-        GpuModel& model = found->second;
-        const auto known = m_known.emplace(std::string(relativePath), KnownPath{std::move(path), &found->first, &model}).first;
-        return Refresh(found->first, known->second.path, model, created);
+        KnownPath& entry = known->second;
+        if (materials.empty()) {
+            return Refresh(*entry.key, entry.path, *entry.model, created);
+        }
+        // Le modèle de base n'est pas demandé pour une variante : il ne l'est que si un objet le montre tel quel.
+        // Variante pas encore arrivée : le modèle tel quel s'il est là (un matériau changé dans l'inspecteur ne fait
+        // pas disparaître l'objet le temps de la lecture).
+        const auto orBase = [&](const GpuModel* variant) { return variant ? variant : entry.model->loaded ? entry.model : nullptr; };
+        for (const KnownVariant& variant : entry.variants) {
+            if (variant.materials == materials) {
+                return orBase(Refresh(*variant.key, entry.path, *variant.model, false, variant.materials));
+            }
+        }
+        const auto [found, added] = m_models.try_emplace(*entry.key + '?' + std::string(materials));
+        entry.variants.push_back({std::string(materials), &found->first, &found->second});
+        return orBase(Refresh(found->first, entry.path, found->second, added, entry.variants.back().materials));
     }
 
     // Demande le modèle à sa création, puis le redemande si le fichier a changé (vérifié au plus une fois par
     // CheckInterval, et pas pendant une lecture : le changement est vu à la vérification suivante).
-    const GpuModel* ModelCache::Refresh(const std::string& key, const std::filesystem::path& path, GpuModel& model, bool created) {
+    const GpuModel* ModelCache::Refresh(const std::string& key, const std::filesystem::path& path, GpuModel& model, bool created,
+                                        std::string_view materials) {
         const auto now = std::chrono::steady_clock::now();
         if (created || (!model.loading && now - model.checked >= CheckInterval)) {
             model.checked = now;
@@ -1027,7 +1046,7 @@ namespace Flux {
             if (created || (!error && writeTime != model.writeTime)) {
                 model.writeTime = error ? std::filesystem::file_time_type{} : writeTime;
                 model.loading = true;
-                m_loader.Request(key, path, m_knownDirectory, m_previews);
+                m_loader.Request(key, path, m_knownDirectory, m_previews, ParseObjectMaterials(materials));
             }
         }
         return model.loaded ? &model : nullptr;
