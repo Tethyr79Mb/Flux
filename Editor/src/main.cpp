@@ -24,6 +24,7 @@
 #include "Panels/CameraPanel.hpp"
 #include "Panels/ConsolePanel.hpp"
 #include "Panels/ContentBrowser.hpp"
+#include "Panels/MaterialLibrary.hpp"
 #include "Panels/MaterialPanel.hpp"
 #include "Panels/ModelViewer.hpp"
 #include "Panels/VegetationPanel.hpp"
@@ -191,6 +192,7 @@ int main(int argc, char** argv) {
     FluxEditor::InterfaceEditor interfaceEditor;
     FluxEditor::VegetationPanel vegetationPanel;
     FluxEditor::MaterialPanel materialPanel;
+    FluxEditor::MaterialLibrary materialLibrary;
     FluxEditor::ModelViewer modelViewer;
     FluxEditor::ViewTabs viewTabs;
     FluxEditor::ConsolePanel console;
@@ -206,6 +208,9 @@ int main(int argc, char** argv) {
     contentBrowser.SetModelViewer(&modelViewer);
     modelViewer.SetMaterialPanel(&materialPanel);
     sceneEditor.SetMaterialPanel(&materialPanel);
+    materialLibrary.SetMaterialPanel(&materialPanel);
+    modelViewer.SetMaterialLibrary(&materialLibrary);
+    sceneEditor.SetMaterialLibrary(&materialLibrary);
     // Claude (Claude Code sur ce PC) branché sur l'éditeur : mesures, objets de la scène, caméra, captures.
     FluxEditor::EditorToolContext toolContext{.engine = engine, .sceneEditor = sceneEditor, .history = history,
                                               .prefabs = &contentBrowser.GetPrefabs(), .document = &document,
@@ -259,7 +264,7 @@ int main(int argc, char** argv) {
                 ui.EndMenu();
             }
             DrawEditMenu(e, history, sceneEditor, interfaceEditor);
-            layout.DrawWindowMenu(e);
+            layout.DrawWindowMenu(e, materialLibrary);
             if (ui.MenuBarButton("Monde", world.IsOpen(), Flux::UI::Icon::Planet)) {
                 world.Toggle();
             }
@@ -310,6 +315,7 @@ int main(int argc, char** argv) {
             modelViewer.Update(e, view); // après l'éditeur d'interface : il reprend la vue s'il affiche un modèle
             vegetationPanel.Update(e);
             materialPanel.Update(e);
+            materialLibrary.Update(e);
             contentBrowser.Update(e, document, deltaSeconds);
             FluxEditor::DrawCameraPanel(e);
             console.Update(e);

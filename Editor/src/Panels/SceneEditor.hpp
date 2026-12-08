@@ -32,6 +32,7 @@ namespace Flux {
 
 namespace FluxEditor {
     class ContentBrowser;
+    class MaterialLibrary;
     class MaterialPanel;
     class SceneDocument;
     class UndoHistory;
@@ -67,6 +68,7 @@ namespace FluxEditor {
 
         // Panneau où « Modifier » ouvre un matériau du modèle inspecté.
         void SetMaterialPanel(MaterialPanel* panel) { m_materials = panel; }
+        void SetMaterialLibrary(MaterialLibrary* library) { m_modelMaterials.SetLibrary(library); }
 
         // Le personnage sélectionné devient le seul « dirigé par le joueur » (les autres sont décochés, annulable).
         void RequestClaimPlayer() {

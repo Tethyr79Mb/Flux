@@ -1,6 +1,7 @@
 #include "Panels/MaterialPanel.hpp"
 
 #include "Panels/AssetPicker.hpp"
+#include "Panels/MaterialLibrary.hpp"
 
 #include <Flux/Core/Engine.hpp>
 #include <Flux/Platform/Dialogs.hpp>
@@ -49,7 +50,10 @@ namespace FluxEditor {
         layer.metallicImage = folder + "metal.jpg";
         layer.heightImage = folder + "hauteur.jpg";
         layer.settings.tiling = 30.0f;
-        return SerializeLayeredMaterial({{}, {layer}});
+        LayeredMaterial material;
+        material.surface = SurfaceKind::Metal;
+        material.layers.push_back(std::move(layer));
+        return SerializeLayeredMaterial(material);
     }
 
     bool MaterialPanel::Read(const std::string& text) {
@@ -300,6 +304,13 @@ namespace FluxEditor {
         LayeredMaterial& material = m_material;
         ui.TextDisabled("Couches posées dans l'ordre sur le matériau du modèle, chacune par-dessus les précédentes. "
                         "Le matériau se branche sur un modèle dans l'inspecteur de son objet (« Matériaux du modèle »).");
+        int surface = static_cast<int>(material.surface);
+        if (ui.Choice("Surface", surface, MaterialLibrary::GetSurfaceLabels())) {
+            material.surface = static_cast<SurfaceKind>(surface);
+            changed = true;
+        }
+        ui.SetItemTooltip("Sorte de matière au toucher : choisira les sons de pas, les impacts et le frottement "
+                          "(pas encore utilisée par le jeu). Filtre de la bibliothèque.");
         changed |= DrawImage(engine, ui, "Masque", material.maskImage);
         ui.SetItemTooltip("Image dans les UV du modèle, cuite dans Blender : un canal par couche (rouge, vert, bleu, "
                           "alpha). Blanc : couche posée, noir : absente.");
