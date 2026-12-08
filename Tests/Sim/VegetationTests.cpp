@@ -9,6 +9,8 @@
 #include "Planetology/VegetationLibrary.hpp"
 
 #include <cmath>
+#include <fstream>
+#include <iterator>
 #include <filesystem>
 #include <vector>
 
@@ -69,15 +71,22 @@ bool RunVegetationTests() {
     const VegetationComponent vegetation;
     const Planetology::VegetationSet& set = library.Get(assets, vegetation);
     CHECK(set.biomes.size() == 6);
-    CHECK(set.species.size() == 23); // épicéa et pin (deux vivants, un mort), sapin, fougère, souche (deux chacun), feuillu (sept),
-                                     // bois couché (deux troncs, deux tas de branches)
-    // Feuillu : trois verts de poids 2, quatre d'automne de poids 1, soit 60 % de verts.
+    CHECK(set.species.size() == 19); // épicéa et pin (deux vivants, un mort), sapin, fougère, souche (deux chacun), feuillu (trois
+                                     // verts), bois couché (deux troncs, deux tas de branches)
+    // Feuillu : trois verts à parts égales ; ceux d'automne sont dans Feuillu-automne, qu'aucun biome livré n'emploie.
     const auto broadleaf = std::ranges::find(set.species, std::string("Modeles/Arbre/Arbre.glb"),
                                              [](const Planetology::VegetationSet::Species& tree) { return tree.models.model; });
-    CHECK(broadleaf != set.species.end() && set.species.end() - broadleaf >= 7);
-    if (broadleaf != set.species.end() && set.species.end() - broadleaf >= 7) {
-        CHECK(std::abs(broadleaf[0].variantShare - 0.2f) < 1e-5f && std::abs(broadleaf[2].variantShare - 0.6f) < 1e-5f);
-        CHECK(broadleaf[6].variantShare == 1.0f);
+    CHECK(broadleaf != set.species.end() && set.species.end() - broadleaf >= 3);
+    if (broadleaf != set.species.end() && set.species.end() - broadleaf >= 3) {
+        CHECK(std::abs(broadleaf[0].variantShare - 1.0f / 3.0f) < 1e-5f && broadleaf[2].variantShare == 1.0f);
+    }
+    std::ifstream autumnFile(assets / "Vegetation" / "Especes" / "Feuillu-automne.espece.json");
+    auto autumn = Planetology::ParseTreeSpecies(std::string(std::istreambuf_iterator<char>(autumnFile), {}));
+    CHECK(autumn && autumn->variants.size() == 4);
+    if (autumn) {
+        for (const Planetology::TreeSpecies::Variant& variant : autumn->variants) {
+            CHECK(std::filesystem::exists(assets / Platform::PathFromUtf8(variant.model)));
+        }
     }
     // Bois couché : troncs avec leur collision couchée, tas de branches sans collision.
     const std::size_t lying = static_cast<std::size_t>(std::ranges::count_if(set.species, [](const auto& tree) { return tree.lying; }));
@@ -106,10 +115,15 @@ bool RunVegetationTests() {
     CHECK(set.biomes[2].soil[0] < 0.0f && set.biomes[2].soil[1] > 1.0f);
     CHECK(set.biomeSpecies[2][0] >> 8 == 3 && set.biomeSpecies[2][1] >> 8 == 2); // épicéa : deux vivants, un mort
     CHECK(set.biomes[2].color[3] == 200.0f); // taille des bosquets absente du fichier : par défaut
-    // Sous-bois de la montagne : les mêmes variantes que ses arbres (jeunes épicéas et sapins), sans en ajouter.
-    CHECK(set.biomes[2].soil[2] > 0.0f && set.biomes[2].soil[3] < 0.5f);
-    CHECK(set.understorySpecies[2][0] == set.biomeSpecies[2][0] && set.understorySpecies[2][1] == set.biomeSpecies[2][1]);
-    CHECK(set.understoryShares[2][3] == 1.0f);
+    // Sous-bois de la montagne : des fougères seulement (plus de jeunes arbres, Bruno 2026-12-07), des plantes.
+    CHECK(set.biomes[2].soil[2] > 0.0f);
+    CHECK(set.species[set.understorySpecies[2][0] & 255u].plant && set.understoryShares[2][0] == 1.0f);
+    // Aucun jeune arbre dans le sous-bois des biomes livrés : des plantes seulement (en attendant les buissons).
+    for (std::size_t b = 0; b < set.biomes.size(); ++b) {
+        for (std::size_t s = 0; s < 4 && set.biomes[b].soil[2] > 0.0f; ++s) {
+            CHECK(set.species[set.understorySpecies[b][s] & 255u].plant);
+        }
+    }
     CHECK(set.biomes[1].soil[2] == 0.0f); // désert : ni arbres ni sous-bois
     // Relu tel quel tant que rien ne change.
     const std::uint64_t revision = set.revision;

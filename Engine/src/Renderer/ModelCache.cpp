@@ -251,6 +251,8 @@ namespace Flux {
             firstRayPart = other.firstRayPart;
             rayPartCount = std::exchange(other.rayPartCount, 0);
             images = std::move(other.images);
+            sharedImages = std::move(other.sharedImages);
+            other.sharedImages.clear();
         }
         return *this;
     }
@@ -292,6 +294,37 @@ namespace Flux {
         resources.vertexCount = resources.indexCount = resources.imageCount = resources.materialCount = resources.layerCount = 0;
         resources.meshletCount = resources.meshletWordCount = 0;
         resources.images.clear();
+        if (!resources.sharedImages.empty()) {
+            const std::scoped_lock lock(m_sharedMutex);
+            for (const std::string& key : resources.sharedImages) {
+                if (const auto found = m_sharedImages.find(key); found != m_sharedImages.end() && --found->second.users == 0) {
+                    ++m_unusedImages;
+                }
+            }
+            resources.sharedImages.clear();
+        }
+    }
+
+    bool ModelCache::IsImageShared(std::string_view key) const {
+        const std::scoped_lock lock(m_sharedMutex);
+        return m_sharedImages.contains(key);
+    }
+
+    void ModelCache::ReleaseUnusedImages() {
+        // Rien en lecture : aucun fil n'a pu compter sur une de ces images. Plus aucun modèle ne les lit et le GPU a
+        // fini avec eux (Release passe par Retire) : détruites tout de suite.
+        if (m_unusedImages == 0 || GetLoadingCount() != 0) {
+            return;
+        }
+        const std::scoped_lock lock(m_sharedMutex);
+        std::erase_if(m_sharedImages, [this](const auto& entry) {
+            if (entry.second.users != 0) {
+                return false;
+            }
+            m_imageSlots.Free(entry.second.slot, 1);
+            return true;
+        });
+        m_unusedImages = 0;
     }
 
     std::expected<std::unique_ptr<ModelCache>, std::string> ModelCache::Create(RHI::Device& device) {
@@ -559,7 +592,19 @@ namespace Flux {
                 mark(dataImages, layer.dataImage);
             }
         }
-        const auto wanted = static_cast<std::uint32_t>(std::ranges::count(colorImages, true) + std::ranges::count(dataImages, true));
+        // Images communes (couches) : hors des cases du modèle, une texture pour tous les modèles qui les lisent.
+        std::vector<const std::string*> sharedKeys(data.images.size(), nullptr);
+        for (const ModelData::SharedImage& shared : data.sharedImages) {
+            if (shared.image >= 0 && static_cast<std::size_t>(shared.image) < sharedKeys.size()) {
+                sharedKeys[static_cast<std::size_t>(shared.image)] = &shared.key;
+            }
+        }
+        std::uint32_t wanted = 0;
+        for (std::size_t i = 0; i < data.images.size(); ++i) {
+            if (!sharedKeys[i]) {
+                wanted += static_cast<std::uint32_t>(colorImages[i]) + static_cast<std::uint32_t>(dataImages[i]);
+            }
+        }
         const std::optional<std::uint32_t> firstImage = m_imageSlots.Allocate(wanted);
         if (wanted > 0 && !firstImage) {
             Log::Warning("modèle {} : plus de {} images chargées, ses matériaux restent sans image", name, MaxImages);
@@ -571,10 +616,7 @@ namespace Flux {
         std::vector<std::uint32_t> colorSlots(data.images.size(), 0);
         std::vector<std::uint32_t> dataSlots(data.images.size(), 0);
         const std::vector<float> maskedCutoffs = ModelLoader::GetMaskedCutoffs(data);
-        const auto send = [&](std::size_t i, RHI::Format format) -> std::uint32_t {
-            if (resources.imageCount == 0) {
-                return 0;
-            }
+        const auto create = [&](std::size_t i, RHI::Format format) -> std::expected<std::unique_ptr<RHI::Texture>, std::string> {
             const ImageData& pixels = data.images[i];
             const RHI::Extent extent{static_cast<std::uint32_t>(pixels.size.x), static_cast<std::uint32_t>(pixels.size.y)};
             const std::uint64_t offset = i < imageOffsets.size() ? imageOffsets[i] : ModelLoader::NoImage;
@@ -594,6 +636,13 @@ namespace Flux {
             } else {
                 image = m_device.CreateTexture(format, extent, pixels.rgba, true);
             }
+            return image;
+        };
+        const auto send = [&](std::size_t i, RHI::Format format) -> std::uint32_t {
+            if (resources.imageCount == 0) {
+                return 0;
+            }
+            auto image = create(i, format);
             if (!image) {
                 Log::Warning("modèle {} : image {} : {}", name, i, image.error());
                 return 0;
@@ -603,7 +652,52 @@ namespace Flux {
             resources.images.push_back(std::move(*image));
             return slot;
         };
+        // Image commune : celle du GPU si un autre modèle l'a déjà envoyée (les pixels de celui-ci sont alors ignorés,
+        // ou absents : image vide, ApplyLayeredMaterials), sinon envoyée et gardée sous sa clé.
+        const auto share = [&](std::size_t i, RHI::Format format) -> std::uint32_t {
+            const std::string& key = *sharedKeys[i];
+            {
+                const std::scoped_lock lock(m_sharedMutex);
+                if (const auto found = m_sharedImages.find(key); found != m_sharedImages.end()) {
+                    if (found->second.users++ == 0) {
+                        --m_unusedImages;
+                    }
+                    resources.sharedImages.push_back(key);
+                    return found->second.slot;
+                }
+            }
+            if (data.images[i].size.x <= 0 || data.images[i].size.y <= 0) {
+                Log::Warning("modèle {} : image commune absente du GPU, couche sans image", name);
+                return 0;
+            }
+            const std::optional<std::uint32_t> slot = m_imageSlots.Allocate(1);
+            if (!slot) {
+                Log::Warning("modèle {} : plus de {} images chargées, couche sans image", name, MaxImages);
+                return 0;
+            }
+            auto image = create(i, format);
+            if (!image) {
+                Log::Warning("modèle {} : image {} : {}", name, i, image.error());
+                m_imageSlots.Free(*slot, 1);
+                return 0;
+            }
+            m_sceneGroup->SetTableTexture(ImageTableSlot, *slot, **image, *m_sampler);
+            {
+                const std::scoped_lock lock(m_sharedMutex);
+                m_sharedImages.emplace(key, SharedImage{std::move(*image), *slot, 1});
+            }
+            resources.sharedImages.push_back(key);
+            return *slot;
+        };
         for (std::size_t i = 0; i < data.images.size(); ++i) {
+            if (sharedKeys[i]) {
+                if (colorImages[i]) {
+                    colorSlots[i] = share(i, RHI::Format::RGBA8Srgb);
+                } else if (dataImages[i]) {
+                    dataSlots[i] = share(i, RHI::Format::RGBA8Unorm);
+                }
+                continue;
+            }
             if (colorImages[i]) {
                 colorSlots[i] = send(i, RHI::Format::RGBA8Srgb);
             }
@@ -827,6 +921,7 @@ namespace Flux {
         });
 
         m_loader.TakeFinished(m_ready);
+        ReleaseUnusedImages();
         if (m_ready.empty()) {
             return;
         }
