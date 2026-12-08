@@ -113,15 +113,17 @@ namespace Flux::Planetology {
         // Le lit et ses berges restent à RiverCap mailles du tracé, et le tracé à 0,6 longueur de corde au plus de sa
         // corde : un point ne voit que les cours d'eau partis à RiverSearch pas au plus de sa maille.
         constexpr double RiverCap = 0.6;
-        constexpr double RiverMaxWidth = 0.2;  // largeur la plus grande du lit, en mailles
+        constexpr double RiverMaxWidth = 0.35; // largeur la plus grande du lit, en mailles (320 m sur Sol : le Rhône fait 150 à 300 m)
         constexpr double MeanderShare = 0.12;  // écart le plus grand du méandre au milieu d'un pas, en longueur de corde
         constexpr std::uint32_t RiverPieces = ErosionMap::RiverPieces;
         // Surface de l'eau sous le niveau d'un cours d'eau, en profondeur du lit. Le lit a 1,5 m de fond au moins : à 0,5 m,
         // l'eau d'un ruisseau ne se voyait presque pas (Bruno, 2026-12-01).
         constexpr double WaterDrop = 0.2;
-        // Profondeur moyenne du lit (m), quelle que soit sa largeur : à hauteur de taille d'un personnage (Bruno,
-        // 2026-12-01). Le long du cours, gués et trous d'eau : RiverShape.
+        // Profondeur moyenne du lit (m) : à hauteur de taille d'un personnage pour un ruisseau de 20 m (Bruno,
+        // 2026-12-01), plus profond pour un fleuve (2 cm par mètre de plus, ErosionMap::MaxRiverDepth au plus) : un
+        // fleuve large et plat paraissait une nappe posée sur le sol (Bruno, 2026-12-08). Gués et trous d'eau autour.
         constexpr double RiverDepth = 1.5;
+        constexpr double RiverDepthPerWidth = 0.02;
         constexpr double RiverWidthSwing = 0.3; // écart de largeur des gués et trous d'eau (part de la largeur)
         constexpr double RiverDepthSwing = 0.4; // écart de profondeur (part de RiverDepth), à l'opposé de la largeur
 
@@ -1157,9 +1159,10 @@ namespace Flux::Planetology {
             void Apply(double s, double level, RiverPoint& point, double& nearest) const {
                 const double carve = Carve(s);
                 point.depth = std::max(point.depth, carve);
-                // Sable et galets jusqu'un peu au-delà du bord de l'eau (vers half + 0,6 slope) : avant, l'herbe
-                // descendait jusque dans l'eau.
-                point.bed = std::max(point.bed, 1.0 - SmoothStep(0.8 * half, half + 0.9 * slope, s));
+                // Sable plein jusqu'au bord de l'eau (half + 0,63 slope, où Carve passe sous WaterDrop de la profondeur),
+                // puis des galets qui s'effacent jusqu'au haut du talus. Le talus s'élargit avec le lit (0,5 largeur) :
+                // sur un fleuve large, le sable s'arrêtait des dizaines de mètres avant l'eau, l'herbe se voyait dessous.
+                point.bed = std::max(point.bed, 1.0 - SmoothStep(half + 0.65 * slope, half + slope + 2.0, s));
                 point.bank = std::max(point.bank, 1.0 - SmoothStep(half, half + banks, s));
                 const double smooth = std::nearbyint((1.0 - SmoothStep(half + slope, plain, s)) * 255.0) / 255.0;
                 point.smooth = std::max(point.smooth, smooth);
@@ -1526,7 +1529,8 @@ namespace Flux::Planetology {
             const std::uint32_t half = k * 2 < RiverPieces ? 0 : 1;
             const double swing = swings[half] + (swings[half + 1] - swings[half]) * SmoothStep(0.0, 1.0, 2.0 * t - static_cast<double>(half));
             widths[k] = std::clamp((startWidth + (endWidth - startWidth) * t) * (1.0 + RiverWidthSwing * swing), MinRiverWidth, maxWidth);
-            depths[k] = RiverDepth * (1.0 - RiverDepthSwing * swing);
+            const double mean = RiverDepth + RiverDepthPerWidth * std::max(widths[k] - 20.0, 0.0);
+            depths[k] = mean * (1.0 - RiverDepthSwing * swing);
         }
         add(points.data(), widths.data(), depths.data(), levels.data());
     }
