@@ -23,10 +23,10 @@ namespace Flux {
     }
 
     void ModelLoader::Request(std::string key, std::filesystem::path path, std::filesystem::path assetsDirectory,
-                              std::shared_ptr<const MaterialPreviews> previews) {
+                              std::shared_ptr<const MaterialPreviews> previews, MaterialList overrides) {
         {
             const std::scoped_lock lock(m_mutex);
-            m_queue.push_back({std::move(key), std::move(path), std::move(assetsDirectory), std::move(previews)});
+            m_queue.push_back({std::move(key), std::move(path), std::move(assetsDirectory), std::move(previews), std::move(overrides)});
             ++m_pending;
         }
         m_wake.notify_one();
@@ -65,7 +65,7 @@ namespace Flux {
                     result.materialNames.push_back(material.name);
                 }
                 ApplyLayeredMaterials(*result.data, job.path, job.assetsDirectory, result.dependencies, job.previews.get(),
-                                      m_isShared);
+                                      m_isShared, job.overrides);
                 PrepareModel(*result.data);
             }
             Stage(result);
