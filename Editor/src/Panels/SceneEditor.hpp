@@ -12,6 +12,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -68,7 +69,10 @@ namespace FluxEditor {
 
         // Panneau où « Modifier » ouvre un matériau du modèle inspecté.
         void SetMaterialPanel(MaterialPanel* panel) { m_materials = panel; }
-        void SetMaterialLibrary(MaterialLibrary* library) { m_modelMaterials.SetLibrary(library); }
+        void SetMaterialLibrary(MaterialLibrary* library) {
+            m_library = library;
+            m_modelMaterials.SetLibrary(library);
+        }
 
         // Le personnage sélectionné devient le seul « dirigé par le joueur » (les autres sont décochés, annulable).
         void RequestClaimPlayer() {
@@ -123,6 +127,15 @@ namespace FluxEditor {
         Flux::Entity m_inspected = Flux::NullEntity; // entité dont l'inspecteur dessine les champs
         MaterialPanel* m_materials = nullptr;
         ModelMaterials m_modelMaterials; // liste des matériaux du modèle inspecté
+        MaterialLibrary* m_library = nullptr;
+        // Matériau de l'objet choisi dans la bibliothèque (après l'inspecteur), posé à l'image suivante.
+        struct ObjectChoice
+        {
+            Flux::Uuid entity;
+            std::string part;
+            std::string file;
+        };
+        std::optional<ObjectChoice> m_objectChoice;
         // Actions demandées pendant le dessin, appliquées après : on ne détruit rien en parcourant l'arbre.
         Action m_pendingAction = Action::None;
         std::string m_pendingComponent; // clé du composant à ajouter, retirer ou remettre comme dans le prefab

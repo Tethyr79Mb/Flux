@@ -74,6 +74,10 @@ namespace Flux {
     using MaterialList = std::vector<std::pair<std::string, std::string>>;
     FLUX_SIM_API std::expected<MaterialList, std::string> ParseMaterialList(std::string_view text);
     FLUX_SIM_API std::string SerializeMaterialList(const MaterialList& list);
+    // Matériaux propres à un objet (ModelComponent::materials), par-dessus la liste du modèle : une ligne
+    // « matériau du glTF=Materiaux/fichier.fluxmat » par partie. Lignes illisibles ignorées.
+    FLUX_SIM_API MaterialList ParseObjectMaterials(std::string_view text);
+    FLUX_SIM_API std::string SerializeObjectMaterials(const MaterialList& list);
 
     // Textes lus à la place des fichiers (aperçu de l'éditeur, pas encore enregistré), par chemin complet
     // (MaterialPreviewKey).
@@ -89,12 +93,13 @@ namespace Flux {
     // n'a qu'une texture pour tous les modèles), couches et masque dans ModelMaterial. Fichier absent ou illisible : message dans la console, matériau laissé
     // tel quel. `dependencies` reçoit les fichiers lus (et la liste, même absente) : le moteur relit le modèle quand
     // l'un d'eux change. Lent (décodage d'images) : sur le fil de lecture des modèles. previews : liste ou
-    // .fluxmat montrés tels que l'éditeur les règle (nullptr : aucun). isShared : vide, tout est lu.
+    // .fluxmat montrés tels que l'éditeur les règle (nullptr : aucun). isShared : vide, tout est lu. overrides : matériaux de l'objet
+    // (ParseObjectMaterials), posés à la place de ceux de la liste pour les mêmes parties.
     FLUX_SIM_API void ApplyLayeredMaterials(ModelData& data, const std::filesystem::path& modelPath,
                                             const std::filesystem::path& assetsDirectory,
                                             std::vector<std::filesystem::path>& dependencies,
                                             const MaterialPreviews* previews = nullptr,
-                                            const SharedImageQuery& isShared = {});
+                                            const SharedImageQuery& isShared = {}, const MaterialList& overrides = {});
     // Même chose pour un matériau décrit dans le code (banc d'essai de l'érosion), posé sur data.materials[materialIndex]
     // avec un masque déjà calculé (dans les UV du modèle) à la place de son image de masque.
     FLUX_SIM_API void ApplyLayeredMaterial(ModelData& data, std::size_t materialIndex, const LayeredMaterial& material,

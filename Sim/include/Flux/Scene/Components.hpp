@@ -81,6 +81,10 @@ namespace Flux {
     {
         std::string model; // relatif au dossier des assets du projet, avec des « / » (models/Personnage.glb)
         Math::LinearColor tint{1.0f, 1.0f, 1.0f}; // multiplie les couleurs du modèle (blanc : inchangées)
+        // Matériaux propres à cet objet (un Manta en cuivre, un autre en aluminium), par-dessus la liste du modèle :
+        // « matériau du glTF=Materiaux/fichier.fluxmat » par ligne (ParseObjectMaterials). Chaque combinaison est un
+        // modèle à part sur le GPU (géométrie copiée, images des couches partagées). Vide : ceux du modèle.
+        std::string materials;
         // Coché : métal et rugosité ci-dessous pour tout le modèle, à la place de ceux de ses matériaux (couleur,
         // relief et occlusion du fichier gardés).
         bool overrideMaterial = false;

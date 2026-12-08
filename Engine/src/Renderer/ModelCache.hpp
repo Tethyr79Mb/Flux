@@ -215,8 +215,10 @@ namespace Flux {
         // tant qu'il n'est pas arrivé, ou s'il est illisible (message dans la console).
         const GpuModel* Find(const std::filesystem::path& path);
         // Même chose par chemin relatif au dossier des assets, sans allocation une fois le modèle connu : appelée pour
-        // chaque objet à chaque image.
-        const GpuModel* Find(const std::filesystem::path& assetsDirectory, std::string_view relativePath);
+        // chaque objet à chaque image. materials : ceux de l'objet (ModelComponent::materials) ; non vide, une variante
+        // du modèle, lue et envoyée à part (géométrie copiée, images des couches partagées).
+        const GpuModel* Find(const std::filesystem::path& assetsDirectory, std::string_view relativePath,
+                             std::string_view materials = {});
 
         private:
         friend class GpuModelResources;
@@ -240,18 +242,27 @@ namespace Flux {
         bool IsImageShared(std::string_view key) const;
         void ReleaseUnusedImages();
         void Install(ModelLoader::Result& result);
-        const GpuModel* Refresh(const std::string& key, const std::filesystem::path& path, GpuModel& model, bool created);
+        const GpuModel* Refresh(const std::string& key, const std::filesystem::path& path, GpuModel& model, bool created,
+                                std::string_view materials = {});
 
         struct StringHash
         {
             using is_transparent = void;
             std::size_t operator()(std::string_view text) const { return std::hash<std::string_view>{}(text); }
         };
+        // Variante d'un modèle aux matériaux d'un objet ; clé dans m_models : chemin, « ? », materials.
+        struct KnownVariant
+        {
+            std::string materials;
+            const std::string* key;
+            GpuModel* model;
+        };
         struct KnownPath
         {
             std::filesystem::path path; // complet, pour relire le fichier
             const std::string* key;     // et le modèle, dans m_models (les éléments d'un unordered_map ne bougent pas)
             GpuModel* model;
+            std::vector<KnownVariant> variants; // peu nombreuses : parcourues sans table
         };
 
         RHI::Device& m_device;
