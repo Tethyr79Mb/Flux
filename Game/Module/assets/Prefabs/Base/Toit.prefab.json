@@ -1,0 +1,62 @@
+{
+  "format": "flux.prefab",
+  "version": 2,
+  "entities": [
+    {
+      "id": "31258749509b7ad3",
+      "name": "Toit",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/Toit.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh": "Modeles/Base/Toit-collision.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    }
+  ]
+}
