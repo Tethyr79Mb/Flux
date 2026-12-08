@@ -21,6 +21,8 @@ namespace Flux {
 
         constexpr std::string_view MaterialFormat = "flux.material";
         constexpr std::array<std::string_view, 4> Channels{"r", "g", "b", "a"};
+        constexpr std::array<std::string_view, static_cast<std::size_t>(SurfaceKind::Count)> SurfaceIds{
+            "", "metal", "rock", "soil", "sand", "ice", "glass", "concrete", "wood", "plastic", "rubber", "grass", "fabric"};
 
         Result ReadNumber(const Json& object, const char* key, float& value) {
             const auto found = object.find(key);
@@ -253,6 +255,19 @@ namespace Flux {
         }
     }
 
+    std::string_view GetSurfaceKindId(SurfaceKind kind) {
+        const auto index = static_cast<std::size_t>(kind);
+        return index < SurfaceIds.size() ? SurfaceIds[index] : std::string_view{};
+    }
+
+    std::optional<SurfaceKind> FindSurfaceKind(std::string_view id) {
+        const auto found = std::ranges::find(SurfaceIds, id);
+        if (found == SurfaceIds.end()) {
+            return std::nullopt;
+        }
+        return static_cast<SurfaceKind>(found - SurfaceIds.begin());
+    }
+
     std::expected<LayeredMaterial, std::string> ParseLayeredMaterial(std::string_view text) {
         const Json document = Json::parse(text.begin(), text.end(), nullptr, false);
         if (document.is_discarded() || !document.is_object()) {
@@ -261,6 +276,15 @@ namespace Flux {
         LayeredMaterial material;
         if (auto read = ReadText(document, "mask", material.maskImage); !read) {
             return std::unexpected(read.error());
+        }
+        // Surface inconnue (fichier d'une version plus récente) : non précisée, le reste du matériau est gardé.
+        std::string surface;
+        if (auto read = ReadText(document, "surface", surface); read && !surface.empty()) {
+            if (const std::optional<SurfaceKind> kind = FindSurfaceKind(surface)) {
+                material.surface = *kind;
+            } else {
+                Log::Warning("matériau multicouche : surface « {} » inconnue, non précisée", surface);
+            }
         }
         const auto layers = document.find("layers");
         if (layers == document.end() || !layers->is_array()) {
@@ -281,6 +305,9 @@ namespace Flux {
 
     std::string SerializeLayeredMaterial(const LayeredMaterial& material) {
         Json document{{"format", std::string(MaterialFormat)}, {"version", 1}};
+        if (material.surface != SurfaceKind::Unspecified) {
+            document["surface"] = std::string(GetSurfaceKindId(material.surface));
+        }
         if (!material.maskImage.empty()) {
             document["mask"] = material.maskImage;
         }

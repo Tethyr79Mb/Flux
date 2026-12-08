@@ -1,6 +1,7 @@
 #include "Panels/ModelMaterials.hpp"
 
 #include "Panels/AssetPicker.hpp"
+#include "Panels/MaterialLibrary.hpp"
 #include "Panels/MaterialPanel.hpp"
 
 #include <Flux/Core/Engine.hpp>
@@ -72,6 +73,18 @@ namespace FluxEditor {
                 }
             }
             ui.SetItemTooltip("Vide : le matériau du modèle tel qu'exporté de Blender");
+            if (m_library) {
+                ui.SameLine();
+                const bool target = m_library->IsTarget(model, name);
+                if (ui.Button(target ? "Bibliothèque *" : "Bibliothèque")) {
+                    m_library->SetTarget(model, name);
+                }
+                ui.SetItemTooltip(target ? "Le prochain matériau cliqué dans la bibliothèque va sur cette partie"
+                                         : "Choisir le matériau de cette partie dans la bibliothèque");
+                if (target) {
+                    m_checked = {}; // la bibliothèque peut réécrire la liste : relue à la prochaine image
+                }
+            }
             if (edited && text != (entry != m_list.end() ? entry->second : std::string())) {
                 if (text.empty()) {
                     m_list.erase(entry);
@@ -99,6 +112,30 @@ namespace FluxEditor {
         }
         if (opened && materials) {
             materials->Open(engine, project->assetsDirectory / Platform::PathFromUtf8(*opened));
+        }
+    }
+
+    void ModelMaterials::Assign(Engine& engine, const std::filesystem::path& model, const std::string& part, const std::string& file) {
+        const std::filesystem::path listPath = GetMaterialListPath(model);
+        MaterialList list;
+        std::vector<std::uint8_t> bytes;
+        if (Platform::ReadFileBytes(listPath, bytes)) {
+            auto read = ParseMaterialList(std::string(bytes.begin(), bytes.end()));
+            if (!read) {
+                // Ne pas écraser une liste écrite à la main qui ne se lit plus.
+                Platform::ShowError(engine.GetWindow(), "Matériaux du modèle", Platform::ToUtf8(listPath.filename()) + " : " + read.error());
+                return;
+            }
+            list = std::move(*read);
+        }
+        const auto entry = std::ranges::find(list, part, &std::pair<std::string, std::string>::first);
+        if (entry != list.end()) {
+            entry->second = file;
+        } else {
+            list.emplace_back(part, file);
+        }
+        if (auto written = SceneSerializer::WriteFile(listPath, SerializeMaterialList(list)); !written) {
+            Platform::ShowError(engine.GetWindow(), "Matériaux du modèle", written.error());
         }
     }
 }

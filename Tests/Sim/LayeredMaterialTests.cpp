@@ -71,6 +71,18 @@ bool RunLayeredMaterialTests() {
     CHECK(again->layers[0].settings.metallic == 0.0f);
     CHECK(again->layers[0].settings.tint.r == 0.5f);
 
+    // Surface : lue, réécrite, non précisée si absente ou inconnue (le matériau reste lisible).
+    CHECK(material->surface == SurfaceKind::Unspecified);
+    const auto copper = ParseLayeredMaterial(R"({"surface": "metal", "layers": []})");
+    CHECK(copper.has_value() && copper->surface == SurfaceKind::Metal);
+    CHECK(ParseLayeredMaterial(SerializeLayeredMaterial(*copper))->surface == SurfaceKind::Metal);
+    CHECK(SerializeLayeredMaterial(*material).find("surface") == std::string::npos);
+    const auto future = ParseLayeredMaterial(R"({"surface": "lave", "layers": []})");
+    CHECK(future.has_value() && future->surface == SurfaceKind::Unspecified);
+    for (std::size_t i = 1; i < static_cast<std::size_t>(SurfaceKind::Count); ++i) {
+        CHECK(FindSurfaceKind(GetSurfaceKindId(static_cast<SurfaceKind>(i))) == static_cast<SurfaceKind>(i));
+    }
+
     // Refusés : trop de couches, canal inconnu, répétition nulle bornée.
     CHECK(!ParseLayeredMaterial(R"({"layers": [{}, {}, {}, {}, {}]})").has_value());
     CHECK(!ParseLayeredMaterial(R"({"layers": [{"mask": "x"}]})").has_value());

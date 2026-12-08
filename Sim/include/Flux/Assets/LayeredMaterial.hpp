@@ -5,6 +5,7 @@
 #include "Flux/Assets/Model.hpp"
 
 #include <expected>
+#include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <optional>
@@ -34,8 +35,32 @@ namespace Flux {
         ModelMaterialLayer settings;
     };
 
+    // Sorte de surface d'un matériau : choisira les sons de pas, les effets d'impact et le frottement au contact (pas
+    // encore lue par le jeu). Gardée dans le fichier par son identifiant (GetSurfaceKindId), pas par son numéro.
+    enum class SurfaceKind : std::uint8_t {
+        Unspecified,
+        Metal,
+        Rock,
+        Soil,
+        Sand,
+        Ice,
+        Glass,
+        Concrete,
+        Wood,
+        Plastic,
+        Rubber,
+        Grass,
+        Fabric,
+        Count
+    };
+    // « metal », « rock »... ; vide pour Unspecified.
+    FLUX_SIM_API std::string_view GetSurfaceKindId(SurfaceKind kind);
+    // Identifiant inconnu : nullopt.
+    FLUX_SIM_API std::optional<SurfaceKind> FindSurfaceKind(std::string_view id);
+
     struct LayeredMaterial
     {
+        SurfaceKind surface = SurfaceKind::Unspecified;
         std::string maskImage; // rouge, vert, bleu, alpha : un masque par couche, dans les UV du modèle
         std::vector<LayeredMaterialLayer> layers;
     };

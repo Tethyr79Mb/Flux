@@ -1,6 +1,7 @@
 {
   "format": "flux.material",
   "version": 1,
+  "surface": "metal",
   "layers": [
     {
       "name": "Aluminium brossé",

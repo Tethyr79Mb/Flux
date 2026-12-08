@@ -25,6 +25,7 @@ namespace Flux {
 }
 
 namespace FluxEditor {
+    class MaterialLibrary;
     class MaterialPanel;
 
     // Visualiseur de modèles, comme le Static Mesh Editor d'Unreal : un double-clic sur un .glb du Contenu l'ouvre dans
@@ -37,6 +38,7 @@ namespace FluxEditor {
         static bool IsModel(const std::filesystem::path& path); // .glb, .gltf
         // Panneau Matériau, ouvert par « Modifier » d'un matériau du modèle.
         void SetMaterialPanel(MaterialPanel* panel) { m_materials = panel; }
+        void SetMaterialLibrary(MaterialLibrary* library) { m_modelMaterials.SetLibrary(library); }
 
         // Ouvre le modèle dans un onglet (ou affiche son onglet s'il est déjà ouvert) et l'affiche.
         void Open(Flux::Engine& engine, const std::filesystem::path& path);
