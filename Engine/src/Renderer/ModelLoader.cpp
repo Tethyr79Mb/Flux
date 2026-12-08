@@ -15,7 +15,7 @@ namespace Flux {
         constexpr std::uint64_t ImageAlignment = 256;
     }
 
-    ModelLoader::ModelLoader(RHI::Device& device) : m_device(device) {
+    ModelLoader::ModelLoader(RHI::Device& device, SharedImageQuery isShared) : m_device(device), m_isShared(std::move(isShared)) {
         const unsigned count = std::clamp(std::thread::hardware_concurrency() / 2, 1u, MaxThreads);
         for (unsigned i = 0; i < count; ++i) {
             m_threads.emplace_back([this](std::stop_token stop) { Run(stop); });
@@ -64,7 +64,8 @@ namespace Flux {
                 for (const ModelMaterial& material : result.data->materials) {
                     result.materialNames.push_back(material.name);
                 }
-                ApplyLayeredMaterials(*result.data, job.path, job.assetsDirectory, result.dependencies, job.previews.get());
+                ApplyLayeredMaterials(*result.data, job.path, job.assetsDirectory, result.dependencies, job.previews.get(),
+                                      m_isShared);
                 PrepareModel(*result.data);
             }
             Stage(result);

@@ -5,6 +5,7 @@
 #include "Flux/Assets/LayeredMaterial.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -141,6 +142,40 @@ bool RunLayeredMaterialTests() {
     dependencies.clear();
     ApplyLayeredMaterials(previewed, assets / "Modeles/Test/Test.glb", assets, dependencies, &previews);
     CHECK(previewed.materials[0].layers.size() == 1 && previewed.materials[0].layers[0].tiling == 3.0f);
+
+    // Bibliothèque : chaque image de couche porte sa clé, la même pour un autre modèle qui lit le même matériau.
+    CHECK(data.sharedImages.size() == 2);
+    ModelData second;
+    second.materials.resize(1);
+    second.materials[0].name = "Coque";
+    dependencies.clear();
+    std::vector<std::string> asked;
+    ApplyLayeredMaterials(second, assets / "Modeles/Test/Test.glb", assets, dependencies, nullptr, [&](std::string_view key) {
+        asked.emplace_back(key);
+        return true;
+    });
+    CHECK(second.sharedImages.size() == 2);
+    for (const ModelData::SharedImage& shared : second.sharedImages) {
+        CHECK(std::ranges::find(asked, shared.key) != asked.end());
+        CHECK(std::ranges::any_of(data.sharedImages, [&](const ModelData::SharedImage& s) { return s.key == shared.key; }));
+        // Déjà sur le GPU : ni lue ni assemblée.
+        CHECK(second.images[static_cast<std::size_t>(shared.image)].rgba.empty());
+    }
+    // Réglages décidés sur les chemins : peinture sans hauteur, métal avec normales ; images toujours suivies.
+    CHECK(second.materials[0].layers[0].heightInfluence == 0.0f);
+    CHECK(second.materials[0].layers[1].normalScale == 1.0f);
+    CHECK(std::ranges::find(dependencies, assets / "Couches/metal.png") != dependencies.end());
+    // Le masque reste propre au modèle.
+    CHECK(second.materials[0].layerMaskImage >= 0 && !second.images[static_cast<std::size_t>(second.materials[0].layerMaskImage)].rgba.empty());
+    // Fichier modifié : autre clé (autre texture), l'ancienne n'est plus lue.
+    std::filesystem::last_write_time(assets / "Couches/metal.png",
+                                     std::filesystem::last_write_time(assets / "Couches/metal.png") + std::chrono::seconds(10));
+    ModelData third;
+    third.materials.resize(1);
+    third.materials[0].name = "Coque";
+    ApplyLayeredMaterials(third, assets / "Modeles/Test/Test.glb", assets, dependencies);
+    CHECK(third.sharedImages.size() == 2 && third.sharedImages[0].key == data.sharedImages[0].key
+          && third.sharedImages[1].key != data.sharedImages[1].key);
     std::filesystem::remove_all(assets);
     return true;
 }

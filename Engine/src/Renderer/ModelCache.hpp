@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -75,6 +76,8 @@ namespace Flux {
         std::uint32_t firstRayPart = 0;
         std::uint32_t rayPartCount = 0;
         std::vector<std::unique_ptr<RHI::Texture>> images;
+        // Clés des images communes à plusieurs modèles qu'il lit (ModelData::sharedImages), gardées par ModelCache.
+        std::vector<std::string> sharedImages;
 
         private:
         void Release();
@@ -217,7 +220,8 @@ namespace Flux {
 
         private:
         friend class GpuModelResources;
-        explicit ModelCache(RHI::Device& device) : m_device(device), m_loader(device) {}
+        explicit ModelCache(RHI::Device& device)
+            : m_device(device), m_loader(device, [this](std::string_view key) { return IsImageShared(key); }) {}
         // staging, imageOffsets, imageLevels : pixels des images (et mips du feuillage) déjà dans une mémoire d'envoi
         // (ModelLoader::Result), sinon lus dans data.images.
         std::expected<GpuModel, std::string> Upload(const ModelData& data, std::string_view name,
@@ -230,6 +234,11 @@ namespace Flux {
         void CreateBottomLevel(GpuModel& model, std::string_view name);
         void WriteRayModel(GpuModel& model, std::string_view name);
         void Release(GpuModelResources& resources);
+        // Image commune déjà sur le GPU (tout fil). La garder ensuite est l'affaire d'Upload : une image sans modèle
+        // n'est détruite que lorsqu'aucun modèle n'est en lecture (ReleaseUnusedImages), donc pas entre la question du
+        // fil de lecture et l'envoi.
+        bool IsImageShared(std::string_view key) const;
+        void ReleaseUnusedImages();
         void Install(ModelLoader::Result& result);
         const GpuModel* Refresh(const std::string& key, const std::filesystem::path& path, GpuModel& model, bool created);
 
@@ -268,6 +277,17 @@ namespace Flux {
         RangeAllocator m_rayModelSlots;
         RangeAllocator m_rayPartSlots;
         std::vector<GeometryPage> m_pages;
+        // Images communes à plusieurs modèles (couches des matériaux de la bibliothèque), par clé : une texture et une
+        // case de la table des images pour tous. Avant les modèles : ils les rendent en disparaissant.
+        struct SharedImage
+        {
+            std::unique_ptr<RHI::Texture> texture;
+            std::uint32_t slot = 0;
+            std::uint32_t users = 0; // modèles qui la lisent ; 0 : détruite par ReleaseUnusedImages
+        };
+        mutable std::mutex m_sharedMutex; // les fils de lecture demandent les clés (IsImageShared)
+        std::unordered_map<std::string, SharedImage, StringHash, std::equal_to<>> m_sharedImages;
+        std::size_t m_unusedImages = 0; // images à 0 lecteur dans m_sharedImages
         GpuModel m_cube;
         GpuModel m_sphere;
         // Par chemin (UTF-8, normalisé) ; les échecs aussi, pour ne pas relire à chaque image.
