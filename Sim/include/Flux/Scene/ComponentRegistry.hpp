@@ -61,6 +61,7 @@ namespace Flux {
         double max = std::numeric_limits<double>::max();
         int decimals = 3;
         bool alpha = true; // couleur : opacité réglable (4e valeur) ; false pour une lumière
+        bool hidden = false; // enregistré mais pas montré tel quel : l'inspecteur a son propre réglage pour lui
     };
 
     struct EnumOption

@@ -11,6 +11,7 @@ namespace Flux {
 
 namespace FluxEditor {
     class InterfaceEditor;
+    class ModelViewer;
     class McpServer;
     class PlayMode;
     class SceneDocument;
@@ -39,4 +40,6 @@ namespace FluxEditor {
     // Interfaces (.fluxui) dans l'éditeur d'interface : lister, ouvrir, lire, ajouter, régler, déplacer, supprimer
     // (annulable), enregistrer (InterfaceTools.cpp).
     void RegisterInterfaceTools(McpServer& server, EditorToolContext& context, InterfaceEditor& editor);
+    // Visualiseur de modèles : ouvrir un modèle, régler l'éclairage et la caméra de l'aperçu (ModelTools.cpp).
+    void RegisterModelTools(McpServer& server, EditorToolContext& context, ModelViewer& viewer);
 }

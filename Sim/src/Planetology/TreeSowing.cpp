@@ -130,7 +130,7 @@ namespace Flux::Planetology {
                  * Saturate(rocks) * BiomeBand(geology.soil, biome.soil[0], biome.soil[1], 0.05);
         }
 
-        // --- Comme shaders/PlanetTile.slang ---
+        // --- Comme shaders/PlanetTrees.slang ---
 
         std::uint32_t TreeHash(std::uint32_t x) {
             x ^= x >> 16;
@@ -156,7 +156,7 @@ namespace Flux::Planetology {
         }
 
         // Valeur d'un bosquet, de 0 à 1 et uniforme : la même dans toute une cellule de size m, aux bords ondulés.
-        // Comme GroveValue (shaders/PlanetTile.slang).
+        // Comme GroveValue (shaders/PlanetTrees.slang).
         double GroveValue(const Math::Vector3d& flatPoint, double size, std::int32_t salt) {
             const Math::Vector3d p = flatPoint * (1.0 / size);
             const auto warp = [&](double offset) {
@@ -167,7 +167,7 @@ namespace Flux::Planetology {
                                static_cast<std::int32_t>(std::floor(p.z + warp(79.0))));
         }
 
-        // Comme GroveBiome, GroveSpecies et GroveSide (shaders/PlanetTile.slang).
+        // Comme GroveBiome, GroveSpecies et GroveSide (shaders/PlanetTrees.slang).
         std::uint32_t GroveBiome(const Math::Vector3d& flatPoint, double size, const std::array<double, VegetationSet::MaxBiomes>& weights,
                                  std::uint32_t biomeCount) {
             const double pick = GroveValue(flatPoint, size, 0);
@@ -286,7 +286,7 @@ namespace Flux::Planetology {
         const TreeBlocks blocks = GetTreeBlocks(terrain, set);
         WetnessGrid wetness;
         BuildWetnessGrid(terrain, plain, wetness);
-        // La plaine telle que le GPU la reçoit (VegetationRenderer) : rivières (RiverAtSite dans PlanetTile.slang),
+        // La plaine telle que le GPU la reçoit (VegetationRenderer) : rivières (RiverAtSite dans PlanetRelief.slang),
         // surface de l'eau aux sommets (WaterAtSite : pas d'arbre dessous) et sol des arbres (GetTreeGround).
         const auto inputs = std::make_unique<TileGpuInputs>();
         PrepareTileGpu(terrain, plain, *inputs);
@@ -307,7 +307,7 @@ namespace Flux::Planetology {
             return direction * (planetRadius + GetTreeGround(terrain, *inputs, direction, u, v));
         };
         // Une place : sa forêt d'abord (avant le relief, cher), puis le sol et le biome qui y pousse (comme SowSite et
-        // SiteBiome, shaders/PlanetTile.slang).
+        // SiteBiome, shaders/PlanetTrees.slang).
         struct Site
         {
             double u = 0.0, v = 0.0;
@@ -373,8 +373,13 @@ namespace Flux::Planetology {
         // autre côté de bloc peut encore poser le sien).
         const auto plant = [&](const Site& site, std::uint32_t firstVariant, std::uint32_t variants, double scaleFactor,
                                std::uint32_t& state, bool understory) {
-            const auto variant = std::min(static_cast<std::uint32_t>(TreeRandom(state) * variants), variants - 1);
-            const std::uint32_t species = std::min(firstVariant + variant, VegetationSet::MaxSpecies - 1);
+            // Comme Plant (PlanetTrees.slang) : la première variante dont la part cumulée dépasse le tirage.
+            const double pick = TreeRandom(state);
+            std::uint32_t species = std::min(firstVariant, VegetationSet::MaxSpecies - 1);
+            for (std::uint32_t v = 1; v < variants && species + 1 < VegetationSet::MaxSpecies && species < set.species.size()
+                                      && pick >= set.species[species].variantShare; ++v) {
+                ++species;
+            }
             if (species >= set.species.size()) {
                 return true; // le GPU lui donne une taille nulle
             }
@@ -394,8 +399,10 @@ namespace Flux::Planetology {
             const double factor = understory && traits.plant ? 1.0 : scaleFactor;
             const double scale = Lerp(traits.minScale, traits.maxScale, TreeRandom(state)) * factor;
             const Math::Vector3d below = cosine < 0.0 ? -normal : normal;
+            const float angle = static_cast<float>(TreeRandom(state)) * 6.2831853f; // tiré après la taille, comme Plant
             trees.push_back({site.local, static_cast<float>(scale), species, understory,
-                             Math::Vector3f(static_cast<float>(below.x), static_cast<float>(below.y), static_cast<float>(below.z))});
+                             Math::Vector3f(static_cast<float>(below.x), static_cast<float>(below.y), static_cast<float>(below.z)),
+                             angle});
             return true;
         };
         for (std::uint32_t c = 0; c < TreeGrid * TreeGrid; ++c) {

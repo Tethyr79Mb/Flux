@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <ranges>
 
 namespace Flux {
     namespace {
@@ -16,6 +17,25 @@ namespace Flux {
         constexpr std::uint32_t MaxImages = 4096;
         constexpr std::uint32_t MaxMaterials = 4096;
         constexpr std::uint32_t MaxLayers = 4096;
+        // Modèles fixes dans le ray tracing, et leurs pièces (géométries de la structure et primitives) : 16 par modèle
+        // en moyenne. Au-delà, un modèle reste dans les ombres mais ses reflets sont gris.
+        constexpr std::uint32_t MaxRayModels = 4096;
+        constexpr std::uint32_t MaxRayParts = 65536;
+
+        // Doivent correspondre à RayModelData et RayPart dans shaders/Mesh.slang.
+        struct RayModelData
+        {
+            std::array<std::uint32_t, 2> vertices; // adresse du premier sommet du modèle (ModelVertex), basse puis haute
+            std::array<std::uint32_t, 2> indices;  // adresse des indices de sa page
+            std::uint32_t firstGeometry;           // dans la table des pièces : une par géométrie de sa structure
+            std::uint32_t firstPrimitive;          // puis une par primitive, dans l'ordre des indices
+            std::uint32_t primitiveCount;
+            std::uint32_t unused;
+        };
+        static_assert(sizeof(RayModelData) == 32);
+        // Géométrie : x, premier indice dans la page. Primitive : x, premier indice ; y, nombre d'indices ; z, case
+        // du matériau.
+        using RayPart = std::array<std::uint32_t, 4>;
         // Pages de géométrie : de quoi tenir la station et quelques vaisseaux dans une seule (32 + 16 Mo) ; les
         // modèles animés à part (os et poids à côté de chaque sommet). Un modèle plus grand a sa propre page.
         constexpr std::uint32_t PageVertices = 1u << 20;
@@ -87,7 +107,8 @@ namespace Flux {
             std::uint32_t firstLayer;
             std::uint32_t layerCount;
             std::uint32_t maskImage;
-            std::array<std::uint32_t, 3> padding;
+            float parallaxDepth; // 0 : pas de relief creusé (hauteur dans l'alpha de la carte de normales)
+            std::array<std::uint32_t, 2> padding;
         };
         static_assert(sizeof(MaterialData) == 96);
 
@@ -105,7 +126,8 @@ namespace Flux {
             std::uint32_t colorImage; // cases de la table des images (0 : blanche)
             std::uint32_t dataImage;
             std::uint32_t maskChannel; // 0 à 3 ; 4 : partout
-            std::array<std::uint32_t, 3> padding;
+            float rotation;            // radians, 0 : image répétée telle quelle
+            std::array<std::uint32_t, 2> padding;
         };
         static_assert(sizeof(MaterialLayerData) == 64);
 
@@ -225,7 +247,12 @@ namespace Flux {
             meshletCount = std::exchange(other.meshletCount, 0);
             firstMeshletWord = other.firstMeshletWord;
             meshletWordCount = std::exchange(other.meshletWordCount, 0);
+            rayModel = std::exchange(other.rayModel, NoRayModel);
+            firstRayPart = other.firstRayPart;
+            rayPartCount = std::exchange(other.rayPartCount, 0);
             images = std::move(other.images);
+            sharedImages = std::move(other.sharedImages);
+            other.sharedImages.clear();
         }
         return *this;
     }
@@ -258,16 +285,54 @@ namespace Flux {
         m_imageSlots.Free(resources.firstImage, resources.imageCount);
         m_materialSlots.Free(resources.firstMaterial, resources.materialCount);
         m_layerSlots.Free(resources.firstLayer, resources.layerCount);
+        if (resources.rayModel != GpuModelResources::NoRayModel) {
+            m_rayModelSlots.Free(resources.rayModel, 1);
+        }
+        m_rayPartSlots.Free(resources.firstRayPart, resources.rayPartCount);
         page.meshletRanges.Free(resources.firstMeshlet, resources.meshletCount);
         page.meshletDataRanges.Free(resources.firstMeshletWord, resources.meshletWordCount);
         resources.vertexCount = resources.indexCount = resources.imageCount = resources.materialCount = resources.layerCount = 0;
         resources.meshletCount = resources.meshletWordCount = 0;
         resources.images.clear();
+        if (!resources.sharedImages.empty()) {
+            const std::scoped_lock lock(m_sharedMutex);
+            for (const std::string& key : resources.sharedImages) {
+                if (const auto found = m_sharedImages.find(key); found != m_sharedImages.end() && --found->second.users == 0) {
+                    ++m_unusedImages;
+                }
+            }
+            resources.sharedImages.clear();
+        }
+    }
+
+    bool ModelCache::IsImageShared(std::string_view key) const {
+        const std::scoped_lock lock(m_sharedMutex);
+        return m_sharedImages.contains(key);
+    }
+
+    void ModelCache::ReleaseUnusedImages() {
+        // Rien en lecture : aucun fil n'a pu compter sur une de ces images. Plus aucun modèle ne les lit et le GPU a
+        // fini avec eux (Release passe par Retire) : détruites tout de suite.
+        if (m_unusedImages == 0 || GetLoadingCount() != 0) {
+            return;
+        }
+        const std::scoped_lock lock(m_sharedMutex);
+        std::erase_if(m_sharedImages, [this](const auto& entry) {
+            if (entry.second.users != 0) {
+                return false;
+            }
+            m_imageSlots.Free(entry.second.slot, 1);
+            return true;
+        });
+        m_unusedImages = 0;
     }
 
     std::expected<std::unique_ptr<ModelCache>, std::string> ModelCache::Create(RHI::Device& device) {
         std::unique_ptr<ModelCache> cache(new ModelCache(device));
         cache->m_meshlets = device.HasMeshShaders();
+        // Configuration minimum (sans mesh shaders) : 2 couches au plus, les premières de la liste ; chaque couche coûte
+        // 3 lectures de texture (6 en mélange par la hauteur) par pixel de coque.
+        cache->m_layerLimit = cache->m_meshlets ? MaxMaterialLayers : MaxMaterialLayersMinimum;
         cache->m_rayTracing = device.HasRayTracing();
 
         // Répété (les UV des modèles sortent souvent de [0, 1]), filtré entre les mips, anisotrope : les couches répétées
@@ -289,10 +354,14 @@ namespace Flux {
             return std::unexpected(groundLayout.error());
         }
         cache->m_groundLayout = std::move(*groundLayout);
+        // L'éclairage différé (LightingRenderer, en compute) lit les matériaux des points touchés par les reflets.
+        constexpr RHI::ShaderStage pixels = RHI::ShaderStage::Fragment | RHI::ShaderStage::Compute;
         constexpr std::array sceneBindings{
-            RHI::Binding{ImageTableSlot, RHI::BindingType::TextureTable, RHI::ShaderStage::Fragment, MaxImages},
-            RHI::Binding{MaterialTableSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Fragment},
-            RHI::Binding{LayerTableSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Fragment}};
+            RHI::Binding{ImageTableSlot, RHI::BindingType::TextureTable, pixels, MaxImages},
+            RHI::Binding{MaterialTableSlot, RHI::BindingType::StorageBuffer, pixels},
+            RHI::Binding{LayerTableSlot, RHI::BindingType::StorageBuffer, pixels},
+            RHI::Binding{RayModelTableSlot, RHI::BindingType::StorageBuffer, pixels},
+            RHI::Binding{RayPartTableSlot, RHI::BindingType::StorageBuffer, pixels}};
         auto sceneLayout = device.CreateBindGroupLayout({.bindings = sceneBindings, .maxGroups = 1});
         if (!sceneLayout) {
             return std::unexpected(sceneLayout.error());
@@ -333,6 +402,13 @@ namespace Flux {
             return std::unexpected(layerTable.error());
         }
         cache->m_layerTable = std::move(*layerTable);
+        auto rayModelTable = device.CreateBuffer({MaxRayModels * sizeof(RayModelData), RHI::BufferUsage::Storage});
+        auto rayPartTable = device.CreateBuffer({MaxRayParts * sizeof(RayPart), RHI::BufferUsage::Storage});
+        if (!rayModelTable || !rayPartTable) {
+            return std::unexpected(!rayModelTable ? rayModelTable.error() : rayPartTable.error());
+        }
+        cache->m_rayModelTable = std::move(*rayModelTable);
+        cache->m_rayPartTable = std::move(*rayPartTable);
         cache->m_sceneGroup = device.CreateBindGroup(*cache->m_sceneLayout);
         if (!cache->m_sceneGroup) {
             return std::unexpected("allocation du groupe des tables de matériaux");
@@ -340,9 +416,13 @@ namespace Flux {
         cache->m_sceneGroup->SetTableTexture(ImageTableSlot, 0, *cache->m_whiteImage, *cache->m_sampler);
         cache->m_sceneGroup->SetBuffer(MaterialTableSlot, *cache->m_materialTable);
         cache->m_sceneGroup->SetBuffer(LayerTableSlot, *cache->m_layerTable);
+        cache->m_sceneGroup->SetBuffer(RayModelTableSlot, *cache->m_rayModelTable);
+        cache->m_sceneGroup->SetBuffer(RayPartTableSlot, *cache->m_rayPartTable);
         cache->m_imageSlots = RangeAllocator(MaxImages);
         cache->m_materialSlots = RangeAllocator(MaxMaterials);
         cache->m_layerSlots = RangeAllocator(MaxLayers);
+        cache->m_rayModelSlots = RangeAllocator(MaxRayModels);
+        cache->m_rayPartSlots = RangeAllocator(MaxRayParts);
         cache->m_imageSlots.Allocate(1);
         cache->m_materialSlots.Allocate(1);
 
@@ -507,12 +587,24 @@ namespace Flux {
             mark(dataImages, source.normalImage);
             mark(dataImages, source.occlusionImage);
             mark(dataImages, source.layerMaskImage);
-            for (const ModelMaterialLayer& layer : source.layers) {
+            for (const ModelMaterialLayer& layer : source.layers | std::views::take(m_layerLimit)) {
                 mark(colorImages, layer.colorImage);
                 mark(dataImages, layer.dataImage);
             }
         }
-        const auto wanted = static_cast<std::uint32_t>(std::ranges::count(colorImages, true) + std::ranges::count(dataImages, true));
+        // Images communes (couches) : hors des cases du modèle, une texture pour tous les modèles qui les lisent.
+        std::vector<const std::string*> sharedKeys(data.images.size(), nullptr);
+        for (const ModelData::SharedImage& shared : data.sharedImages) {
+            if (shared.image >= 0 && static_cast<std::size_t>(shared.image) < sharedKeys.size()) {
+                sharedKeys[static_cast<std::size_t>(shared.image)] = &shared.key;
+            }
+        }
+        std::uint32_t wanted = 0;
+        for (std::size_t i = 0; i < data.images.size(); ++i) {
+            if (!sharedKeys[i]) {
+                wanted += static_cast<std::uint32_t>(colorImages[i]) + static_cast<std::uint32_t>(dataImages[i]);
+            }
+        }
         const std::optional<std::uint32_t> firstImage = m_imageSlots.Allocate(wanted);
         if (wanted > 0 && !firstImage) {
             Log::Warning("modèle {} : plus de {} images chargées, ses matériaux restent sans image", name, MaxImages);
@@ -524,10 +616,7 @@ namespace Flux {
         std::vector<std::uint32_t> colorSlots(data.images.size(), 0);
         std::vector<std::uint32_t> dataSlots(data.images.size(), 0);
         const std::vector<float> maskedCutoffs = ModelLoader::GetMaskedCutoffs(data);
-        const auto send = [&](std::size_t i, RHI::Format format) -> std::uint32_t {
-            if (resources.imageCount == 0) {
-                return 0;
-            }
+        const auto create = [&](std::size_t i, RHI::Format format) -> std::expected<std::unique_ptr<RHI::Texture>, std::string> {
             const ImageData& pixels = data.images[i];
             const RHI::Extent extent{static_cast<std::uint32_t>(pixels.size.x), static_cast<std::uint32_t>(pixels.size.y)};
             const std::uint64_t offset = i < imageOffsets.size() ? imageOffsets[i] : ModelLoader::NoImage;
@@ -547,6 +636,13 @@ namespace Flux {
             } else {
                 image = m_device.CreateTexture(format, extent, pixels.rgba, true);
             }
+            return image;
+        };
+        const auto send = [&](std::size_t i, RHI::Format format) -> std::uint32_t {
+            if (resources.imageCount == 0) {
+                return 0;
+            }
+            auto image = create(i, format);
             if (!image) {
                 Log::Warning("modèle {} : image {} : {}", name, i, image.error());
                 return 0;
@@ -556,7 +652,52 @@ namespace Flux {
             resources.images.push_back(std::move(*image));
             return slot;
         };
+        // Image commune : celle du GPU si un autre modèle l'a déjà envoyée (les pixels de celui-ci sont alors ignorés,
+        // ou absents : image vide, ApplyLayeredMaterials), sinon envoyée et gardée sous sa clé.
+        const auto share = [&](std::size_t i, RHI::Format format) -> std::uint32_t {
+            const std::string& key = *sharedKeys[i];
+            {
+                const std::scoped_lock lock(m_sharedMutex);
+                if (const auto found = m_sharedImages.find(key); found != m_sharedImages.end()) {
+                    if (found->second.users++ == 0) {
+                        --m_unusedImages;
+                    }
+                    resources.sharedImages.push_back(key);
+                    return found->second.slot;
+                }
+            }
+            if (data.images[i].size.x <= 0 || data.images[i].size.y <= 0) {
+                Log::Warning("modèle {} : image commune absente du GPU, couche sans image", name);
+                return 0;
+            }
+            const std::optional<std::uint32_t> slot = m_imageSlots.Allocate(1);
+            if (!slot) {
+                Log::Warning("modèle {} : plus de {} images chargées, couche sans image", name, MaxImages);
+                return 0;
+            }
+            auto image = create(i, format);
+            if (!image) {
+                Log::Warning("modèle {} : image {} : {}", name, i, image.error());
+                m_imageSlots.Free(*slot, 1);
+                return 0;
+            }
+            m_sceneGroup->SetTableTexture(ImageTableSlot, *slot, **image, *m_sampler);
+            {
+                const std::scoped_lock lock(m_sharedMutex);
+                m_sharedImages.emplace(key, SharedImage{std::move(*image), *slot, 1});
+            }
+            resources.sharedImages.push_back(key);
+            return *slot;
+        };
         for (std::size_t i = 0; i < data.images.size(); ++i) {
+            if (sharedKeys[i]) {
+                if (colorImages[i]) {
+                    colorSlots[i] = share(i, RHI::Format::RGBA8Srgb);
+                } else if (dataImages[i]) {
+                    dataSlots[i] = share(i, RHI::Format::RGBA8Unorm);
+                }
+                continue;
+            }
             if (colorImages[i]) {
                 colorSlots[i] = send(i, RHI::Format::RGBA8Srgb);
             }
@@ -579,7 +720,7 @@ namespace Flux {
         // Couches des matériaux multicouches, à la suite dans leur table.
         std::uint32_t wantedLayers = 0;
         for (const ModelMaterial& source : data.materials) {
-            wantedLayers += static_cast<std::uint32_t>(std::min(source.layers.size(), MaxMaterialLayers));
+            wantedLayers += static_cast<std::uint32_t>(std::min(source.layers.size(), m_layerLimit));
         }
         const std::optional<std::uint32_t> firstLayer = m_layerSlots.Allocate(wantedLayers);
         if (wantedLayers > 0 && !firstLayer) {
@@ -611,7 +752,7 @@ namespace Flux {
             material.occlusionStrength = images[OcclusionImage] != 0 ? source.occlusionStrength : 0.0f;
             const auto layerStart = static_cast<std::uint32_t>(layers.size());
             if (resources.layerCount > 0) {
-                for (std::size_t l = 0; l < std::min(source.layers.size(), MaxMaterialLayers); ++l) {
+                for (std::size_t l = 0; l < std::min(source.layers.size(), m_layerLimit); ++l) {
                     const ModelMaterialLayer& layer = source.layers[l];
                     const std::uint32_t dataImage = slotFor(dataSlots, layer.dataImage);
                     layers.push_back({{layer.tint.r, layer.tint.g, layer.tint.b, layer.opacity},
@@ -624,6 +765,7 @@ namespace Flux {
                                       slotFor(colorSlots, layer.colorImage),
                                       dataImage,
                                       layer.maskChannel >= 0 && layer.maskChannel < 4 ? static_cast<std::uint32_t>(layer.maskChannel) : 4u,
+                                      layer.rotation * 0.0174532925f,
                                       {}});
                 }
             }
@@ -632,7 +774,8 @@ namespace Flux {
                 material.index = resources.firstMaterial + m;
                 table.push_back({material.baseColor, material.emissive, material.metallic, material.roughness, material.normalScale,
                                  material.occlusionStrength, material.alphaCutoff, images, resources.firstLayer + layerStart,
-                                 layerCount, slotFor(dataSlots, source.layerMaskImage), {}});
+                                 layerCount, slotFor(dataSlots, source.layerMaskImage),
+                                 images[NormalImage] != 0 ? source.parallaxDepth : 0.0f, {}});
             }
             model.materials.push_back(material);
         }
@@ -701,6 +844,59 @@ namespace Flux {
             return;
         }
         model.bottomLevel = std::move(*structure);
+        WriteRayModel(model, name);
+    }
+
+    // Pièces du modèle pour les reflets en rayons : ses géométries dans l'ordre de sa structure (CreateBottomLevel), qui
+    // donnent l'indice du triangle touché, puis ses primitives, qui donnent son matériau.
+    void ModelCache::WriteRayModel(GpuModel& model, std::string_view name) {
+        GpuModelResources& resources = model.resources;
+        const GeometryPage& page = m_pages[resources.page];
+        const std::uint64_t vertices = page.vertices->GetDeviceAddress();
+        const std::uint64_t indices = page.indices->GetDeviceAddress();
+        if (vertices == 0 || indices == 0) {
+            return;
+        }
+        std::vector<RayPart> parts;
+        for (const ModelPrimitive& primitive : model.shadowPrimitives) {
+            if (primitive.indexCount > 0) {
+                parts.push_back({primitive.firstIndex, 0, 0, 0});
+            }
+        }
+        const auto geometryCount = static_cast<std::uint32_t>(parts.size());
+        for (const ModelPrimitive& primitive : model.primitives) {
+            const std::uint32_t material = primitive.material < model.materials.size() ? model.materials[primitive.material].index : 0u;
+            parts.push_back({primitive.firstIndex, primitive.indexCount, material, 0});
+        }
+        const std::optional<std::uint32_t> slot = m_rayModelSlots.Allocate(1);
+        const std::optional<std::uint32_t> first = m_rayPartSlots.Allocate(static_cast<std::uint32_t>(parts.size()));
+        if (!slot || !first) {
+            if (slot) {
+                m_rayModelSlots.Free(*slot, 1);
+            }
+            if (first) {
+                m_rayPartSlots.Free(*first, static_cast<std::uint32_t>(parts.size()));
+            }
+            Log::Warning("modèle {} : tables des reflets en rayons pleines, ses reflets restent gris", name);
+            return;
+        }
+        const std::uint64_t firstVertex = vertices + std::uint64_t{resources.firstVertex} * sizeof(ModelVertex);
+        const RayModelData data{{static_cast<std::uint32_t>(firstVertex), static_cast<std::uint32_t>(firstVertex >> 32)},
+                                {static_cast<std::uint32_t>(indices), static_cast<std::uint32_t>(indices >> 32)},
+                                *first,
+                                *first + geometryCount,
+                                static_cast<std::uint32_t>(model.primitives.size()),
+                                0};
+        if (!m_device.WriteBuffer(*m_rayPartTable, std::uint64_t{*first} * sizeof(RayPart), parts.data(),
+                                  parts.size() * sizeof(RayPart), false)
+            || !m_device.WriteBuffer(*m_rayModelTable, std::uint64_t{*slot} * sizeof(RayModelData), &data, sizeof(data), false)) {
+            m_rayModelSlots.Free(*slot, 1);
+            m_rayPartSlots.Free(*first, static_cast<std::uint32_t>(parts.size()));
+            return;
+        }
+        resources.rayModel = *slot;
+        resources.firstRayPart = *first;
+        resources.rayPartCount = static_cast<std::uint32_t>(parts.size());
     }
 
     void ModelCache::Update() {
@@ -725,6 +921,7 @@ namespace Flux {
         });
 
         m_loader.TakeFinished(m_ready);
+        ReleaseUnusedImages();
         if (m_ready.empty()) {
             return;
         }
@@ -740,7 +937,8 @@ namespace Flux {
             return;
         }
         GpuModel& model = found->second;
-        const std::string name = Platform::ToUtf8(Platform::PathFromUtf8(result.key).filename());
+        // Variante (matériaux d'un objet) : « chemin?matériaux », le nom reste celui du fichier.
+        const std::string name = Platform::ToUtf8(Platform::PathFromUtf8(std::string_view(result.key).substr(0, result.key.find('?'))).filename());
         model.dependencies = std::move(result.dependencies);
         if (!result.data) {
             model.loading = false;
@@ -762,6 +960,18 @@ namespace Flux {
         }
         uploaded->materialNames = std::move(result.materialNames);
         m_installing.push_back({&model, std::move(*uploaded), ticket});
+    }
+
+    std::expected<ModelCache::Generated, std::string> ModelCache::UploadGenerated(const ModelData& data,
+                                                                                  std::string_view name) {
+        m_device.BeginAsyncUploads();
+        auto uploaded = Upload(data, name);
+        const std::uint64_t ticket = m_device.EndAsyncUploads();
+        if (!uploaded) {
+            return std::unexpected(uploaded.error());
+        }
+        uploaded->loaded = true;
+        return Generated{std::move(*uploaded), ticket};
     }
 
     const GpuModel* ModelCache::Find(const std::filesystem::path& path) {
@@ -794,21 +1004,39 @@ namespace Flux {
         }
     }
 
-    const GpuModel* ModelCache::Find(const std::filesystem::path& assetsDirectory, std::string_view relativePath) {
+    const GpuModel* ModelCache::Find(const std::filesystem::path& assetsDirectory, std::string_view relativePath,
+                                     std::string_view materials) {
         SetAssetsDirectory(assetsDirectory);
-        if (const auto known = m_known.find(relativePath); known != m_known.end()) {
-            return Refresh(*known->second.key, known->second.path, *known->second.model, false);
+        auto known = m_known.find(relativePath);
+        bool created = false;
+        if (known == m_known.end()) {
+            std::filesystem::path path = assetsDirectory / Platform::PathFromUtf8(relativePath);
+            const auto [found, added] = m_models.try_emplace(Platform::ToGenericUtf8(path.lexically_normal()));
+            created = added;
+            known = m_known.emplace(std::string(relativePath), KnownPath{std::move(path), &found->first, &found->second, {}}).first;
         }
-        std::filesystem::path path = assetsDirectory / Platform::PathFromUtf8(relativePath);
-        auto [found, created] = m_models.try_emplace(Platform::ToGenericUtf8(path.lexically_normal()));
-        GpuModel& model = found->second;
-        const auto known = m_known.emplace(std::string(relativePath), KnownPath{std::move(path), &found->first, &model}).first;
-        return Refresh(found->first, known->second.path, model, created);
+        KnownPath& entry = known->second;
+        if (materials.empty()) {
+            return Refresh(*entry.key, entry.path, *entry.model, created);
+        }
+        // Le modèle de base n'est pas demandé pour une variante : il ne l'est que si un objet le montre tel quel.
+        // Variante pas encore arrivée : le modèle tel quel s'il est là (un matériau changé dans l'inspecteur ne fait
+        // pas disparaître l'objet le temps de la lecture).
+        const auto orBase = [&](const GpuModel* variant) { return variant ? variant : entry.model->loaded ? entry.model : nullptr; };
+        for (const KnownVariant& variant : entry.variants) {
+            if (variant.materials == materials) {
+                return orBase(Refresh(*variant.key, entry.path, *variant.model, false, variant.materials));
+            }
+        }
+        const auto [found, added] = m_models.try_emplace(*entry.key + '?' + std::string(materials));
+        entry.variants.push_back({std::string(materials), &found->first, &found->second});
+        return orBase(Refresh(found->first, entry.path, found->second, added, entry.variants.back().materials));
     }
 
     // Demande le modèle à sa création, puis le redemande si le fichier a changé (vérifié au plus une fois par
     // CheckInterval, et pas pendant une lecture : le changement est vu à la vérification suivante).
-    const GpuModel* ModelCache::Refresh(const std::string& key, const std::filesystem::path& path, GpuModel& model, bool created) {
+    const GpuModel* ModelCache::Refresh(const std::string& key, const std::filesystem::path& path, GpuModel& model, bool created,
+                                        std::string_view materials) {
         const auto now = std::chrono::steady_clock::now();
         if (created || (!model.loading && now - model.checked >= CheckInterval)) {
             model.checked = now;
@@ -818,7 +1046,7 @@ namespace Flux {
             if (created || (!error && writeTime != model.writeTime)) {
                 model.writeTime = error ? std::filesystem::file_time_type{} : writeTime;
                 model.loading = true;
-                m_loader.Request(key, path, m_knownDirectory, m_previews);
+                m_loader.Request(key, path, m_knownDirectory, m_previews, ParseObjectMaterials(materials));
             }
         }
         return model.loaded ? &model : nullptr;

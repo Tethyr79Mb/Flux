@@ -108,7 +108,8 @@ struct FrameData
     uint4 pyramidSize;
     uint4 pyramidOffsets[4];
     // x : 1 pour teinter chaque pixel selon sa carte d'ombre (CascadeDebugTint) ; y : lectures de la pénombre par pixel ;
-    // z : 1 si les modèles fixes opaques sont dans sceneStructure (ombres en rayons) et plus dans les cascades proches
+    // z : 1 si les modèles fixes opaques sont dans sceneStructure (ombres en rayons) et plus dans les cascades proches ;
+    // w : 1 si les surfaces lisses y cherchent leurs reflets (Lighting.slang, TracedReflection)
     uint4 shadowOptions;
     float4 cascadeDepthRanges; // profondeur couverte par chaque cascade proche, en mètres (de 0 à 1 dans sa carte)
     float4 terrainDepthRanges; // xy : celle des deux cascades du relief
@@ -143,8 +144,10 @@ struct DrawData
 {
     float4 world[4];          // relatif à la caméra, par colonnes
     // Matrice des normales par colonnes dans xyz. normal[1].w : premier os du modèle dans jointColumns (bits d'un
-    // entier), modèles animés seulement. Tuiles de planète : normal[0].w, distance où commence le glissement vers la
-    // forme parente ; normal[2].w, 1 / sa longueur (0 : pas de glissement).
+    // entier), modèles animés seulement. normal[0].w : 1 pour la primitive « Sphère » (normale exacte au pixel, voir
+    // ReadMeshMaterial), 0 pour les autres modèles ; normal[2].w : case du modèle dans rayModels (bits d'un entier,
+    // NoRayModel sans). Tuiles de planète : normal[0].w, distance où commence le glissement vers la forme parente ;
+    // normal[2].w, 1 / sa longueur (0 : pas de glissement).
     float4 normal[3];
     // Lumière de contour : couleur x intensité (rgb), finesse (w ; 0 : aucune). Tuiles de planète : xyz, centre de la
     // tuile dans le repère de la planète ; w, indice dans FrameData::planets (bits d'un entier).
@@ -203,7 +206,7 @@ struct MaterialData
     uint firstLayer;
     uint layerCount;
     uint maskImage;
-    uint padding0;
+    float parallaxDepth; // en unités d'UV, hauteur dans l'alpha de la carte de normales ; 0 : pas de relief creusé
     uint padding1;
     uint padding2;
 };
@@ -222,7 +225,7 @@ struct MaterialLayerData
     uint colorImage;      // rgb : couleur (sRGB) ; a : hauteur
     uint dataImage;       // rouge-vert : normale (repère tangent) ; bleu : rugosité ; alpha : métal
     uint maskChannel;     // 0 à 3 ; 4 : partout
-    uint padding0;
+    float rotation;       // radians : rotation maximale tirée par case (LayerNoRepeat) ; 0 : image répétée telle quelle
     uint padding1;
     uint padding2;
 };
@@ -292,10 +295,33 @@ struct MaterialLayerData
 [[vk::binding(1, 2)]] StructuredBuffer<MaterialData> materials;
 [[vk::binding(2, 2)]] StructuredBuffer<MaterialLayerData> materialLayers;
 
+// Doit correspondre à RayModelData dans ModelCache.cpp : un modèle fixe de la structure du ray tracing, de quoi
+// retrouver le triangle qu'un rayon touche (reflets, Lighting.slang). Adresses basse puis haute.
+struct RayModelData
+{
+    uint2 vertices;      // premier sommet du modèle (ModelVertex : position, normale, uv, 8 flottants)
+    uint2 indices;       // indices de sa page (relatifs au premier sommet du modèle)
+    uint firstGeometry;  // dans rayParts : x, premier indice de chaque géométrie de sa structure, dans l'ordre
+    uint firstPrimitive; // puis ses primitives, dans l'ordre des indices : x premier indice, y nombre, z matériau
+    uint primitiveCount;
+    uint unused;
+};
+// Case d'un modèle sans table (DrawData::normal[2].w) : ses reflets sont gris.
+static const uint NoRayModel = 0xFFFFFFFFu;
+[[vk::binding(3, 2)]] StructuredBuffer<RayModelData> rayModels;
+[[vk::binding(4, 2)]] StructuredBuffer<uint4> rayParts;
+
 // Un même appel dessine des matériaux différents : l'indice peut changer d'un pixel voisin à l'autre.
 float4 SampleMaterial(uint image, float2 uv)
 {
     return materialImages[NonUniformResourceIndex(image)].Sample(uv);
+}
+
+// Avec les dérivées données : celles des UV du sommet quand les UV lues sont décalées par pixel (ParallaxUv), sans
+// quoi les sauts du décalage choisiraient de petits niveaux de mip au bord des fissures.
+float4 SampleMaterialGrad(uint image, float2 uv, float2 dx, float2 dy)
+{
+    return materialImages[NonUniformResourceIndex(image)].SampleGrad(uv, dx, dy);
 }
 
 struct VertexInput
@@ -1380,6 +1406,14 @@ float ProbeAt(float3 worldPosition, float3 direction, float3 normal, float mip, 
     return best;
 }
 
+// Reflet de l'environnement du dernier appel d'Ambient, que Lighting.slang remplace par un rayon (TracedReflection) :
+// sa direction, la lumière lue sans la sonde (ciel ou volume intérieur) et avec elle, et leur poids dans la lumière
+// renvoyée (Fresnel et occlusion compris).
+static float3 ambientReflectDirection = float3(0.0, 1.0, 0.0);
+static float3 ambientSkySpecular = float3(0.0);
+static float3 ambientSpecular = float3(0.0);
+static float3 ambientSpecularWeight = float3(0.0);
+
 // specularOcclusion : part des reflets gardée, si elle diffère de `occlusion` (négative : la même ; Lighting.slang la tire
 // de l'occlusion ambiante de l'écran).
 float3 Ambient(Surface s, float3 worldPosition, float occlusion, float inside, float3 interiorLight, float skyScale,
@@ -1394,11 +1428,14 @@ float3 Ambient(Surface s, float3 worldPosition, float occlusion, float inside, f
     const float3 reflectDirection = normalize(lerp(reflected, s.normal, s.roughness * s.roughness));
     const float mip = s.roughness * f.environment.z;
     float3 specularLight = lerp(environmentMap.SampleLevel(reflectDirection, mip).rgb * sky, interiorLight, inside);
+    ambientSkySpecular = specularLight;
+    ambientReflectDirection = reflectDirection;
     // Dans une sonde, ce qu'elle a vu remplace le ciel et le volume intérieur : la pièce et ses objets, éclairés.
     float3 probeSpecular;
     float3 probeDiffuse;
     const float probe = ProbeAt(worldPosition, reflectDirection, s.normal, mip, probeSpecular, probeDiffuse);
     specularLight = lerp(specularLight, probeSpecular, probe);
+    ambientSpecular = specularLight;
     diffuseLight = lerp(diffuseLight, probeDiffuse, probe);
     const float nv = saturate(dot(s.normal, s.toEye));
     const float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
@@ -1407,7 +1444,8 @@ float3 Ambient(Surface s, float3 worldPosition, float occlusion, float inside, f
     const float a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
     const float2 scaleBias = float2(-1.04, 1.04) * a004 + r.zw;
     const float3 specular = s.f0 * scaleBias.x + scaleBias.y;
-    return s.diffuse * diffuseLight * occlusion + specular * specularLight * (specularOcclusion < 0.0 ? occlusion : specularOcclusion);
+    ambientSpecularWeight = specular * (specularOcclusion < 0.0 ? occlusion : specularOcclusion);
+    return s.diffuse * diffuseLight * occlusion + specularLight * ambientSpecularWeight;
 }
 
 // Lumière renvoyée vers l'œil par les lumières de la scène (ponctuelles et spots) : leur intensité (l'éclairement à
@@ -1469,9 +1507,10 @@ bool CotangentFrame(float3 normal, float3 worldPosition, float2 uv, out float3 t
     return true;
 }
 
-float3 PerturbNormal(MaterialData material, float3 normal, float3 worldPosition, float2 uv)
+// uv : celles du sommet, qui donnent le repère et les dérivées ; sampleUv : où lire la carte (relief creusé).
+float3 PerturbNormal(MaterialData material, float3 normal, float3 worldPosition, float2 uv, float2 sampleUv)
 {
-    float3 mapped = SampleMaterial(material.normalImage, uv).xyz * 2.0 - 1.0;
+    float3 mapped = SampleMaterialGrad(material.normalImage, sampleUv, ddx(uv), ddy(uv)).xyz * 2.0 - 1.0;
     mapped.xy *= material.normalScale;
     float3 tangent;
     float3 bitangent;
@@ -1479,6 +1518,101 @@ float3 PerturbNormal(MaterialData material, float3 normal, float3 worldPosition,
         return normal;
     }
     return normalize(tangent * mapped.x + bitangent * mapped.y + normal * mapped.z);
+}
+
+// Relief creusé (parallax occlusion mapping) : le rayon de l'œil descend par pas dans la hauteur (alpha de la carte
+// de normales, clair : en relief) jusqu'à toucher le fond ; les images sont ensuite lues à ce point. Les fissures de
+// l'écorce se creusent et se cachent l'une l'autre de biais, sans un triangle de plus ; le contour reste lisse.
+// Effacé entre ParallaxFadeStart et ParallaxFadeEnd (m) : au-delà, un pixel couvre déjà plusieurs fissures.
+static const float ParallaxFadeStart = 15.0;
+static const float ParallaxFadeEnd = 25.0;
+
+float2 ParallaxUv(MaterialData material, float3 normal, float3 worldPosition, float2 uv)
+{
+    // Repère et dérivées pris avant toute branche par pixel : les lectures de la boucle passent par SampleGrad.
+    float3 tangent;
+    float3 bitangent;
+    const bool framed = CotangentFrame(normal, worldPosition, uv, tangent, bitangent);
+    const float2 dx = ddx(uv);
+    const float2 dy = ddy(uv);
+    const float range = length(worldPosition);
+    const float depth = material.parallaxDepth * saturate((ParallaxFadeEnd - range) / (ParallaxFadeEnd - ParallaxFadeStart));
+    if (!framed || depth <= 0.0) {
+        return uv;
+    }
+    // Vers l'œil dans le repère de la carte (bitangente vers le haut de l'image : v des UV décroît).
+    const float3 toEye = -worldPosition / max(range, 1.0e-4);
+    const float3 local = float3(dot(toEye, tangent), dot(toEye, bitangent), dot(toEye, normal));
+    const float facing = max(local.z, 0.25); // de biais, le décalage reste borné
+    const float2 shift = local.xy / facing * depth;
+    const float2 stride = float2(-shift.x, shift.y);
+    // Plus de pas de biais, où le rayon traverse plus de relief.
+    const int steps = int(lerp(16.0, 6.0, saturate(local.z)));
+    const float layer = 1.0 / float(steps);
+    float rayDepth = 0.0;
+    float2 at = uv;
+    float surfaceDepth = 1.0 - SampleMaterialGrad(material.normalImage, at, dx, dy).a;
+    if (surfaceDepth <= 0.0) {
+        return uv; // au sommet du relief : rien ne cache ce point
+    }
+    float gapBefore = surfaceDepth; // > 0 tant que le rayon est au-dessus de la surface
+    for (int i = 0; i < steps && rayDepth < surfaceDepth; ++i) {
+        gapBefore = surfaceDepth - rayDepth;
+        at += stride * layer;
+        rayDepth += layer;
+        surfaceDepth = 1.0 - SampleMaterialGrad(material.normalImage, at, dx, dy).a;
+    }
+    // Entre les deux derniers pas, là où le rayon croise la surface (interpolation linéaire) ; sans croisement (pas
+    // épuisés), le dernier point.
+    const float gapAfter = surfaceDepth - rayDepth;
+    const float back = gapAfter < 0.0 ? gapAfter / (gapAfter - gapBefore) : 0.0;
+    return at - stride * layer * back;
+}
+
+// Une couche lue sans répétition visible, comme les matières du sol des planètes (SampleGroundNoRepeat) : pavage en
+// triangles fondus, à chaque sommet l'image tournée (jusqu'à layer.rotation) et décalée au hasard ; le plus faible des
+// trois poids est retiré des autres, d'où une ou deux lectures le plus souvent. Normale ramenée dans le repère des UV
+// (rotation inverse) puis rangée comme dans l'image (rouge-vert entre 0 et 1).
+void LayerNoRepeat(out float4 color, out float4 data, MaterialLayerData layer, float2 uv, float2 gx, float2 gy, uint seed)
+{
+    const float bf = uv.y / GroundTriangleHeight;
+    const float af = uv.x / GroundTriangleSide - 0.5 * bf;
+    const int2 base = int2(floor(float2(af, bf)));
+    const float2 f = float2(af, bf) - float2(base);
+    const bool upper = f.x + f.y > 1.0;
+    const int2 v0 = base + (upper ? int2(1, 1) : int2(0, 0));
+    const int2 v1 = base + (upper ? int2(0, 1) : int2(1, 0));
+    const int2 v2 = base + (upper ? int2(1, 0) : int2(0, 1));
+    float3 w = upper ? float3(f.x + f.y - 1.0, 1.0 - f.x, 1.0 - f.y) : float3(1.0 - f.x - f.y, f.x, f.y);
+    w = pow(max(w, 0.0), GroundBlendSharpness);
+    w = max(w - min(w.x, min(w.y, w.z)), 0.0) + 1.0e-6;
+    w /= w.x + w.y + w.z;
+    color = float4(0.0);
+    data = float4(0.0);
+    float kept = 0.0;
+    [unroll]
+    for (int i = 0; i < 3; ++i) {
+        if (w[i] > GroundMinimumWeight) {
+            const int2 v = i == 0 ? v0 : i == 1 ? v1 : v2;
+            const uint variant = uint(v.x) * 0x9e3779b1U ^ GroundHash(uint(v.y) + 101u + seed * 0x632be5abU);
+            const float2 random = GroundRandom(variant * 0x68e31da4U + 17u);
+            const float angle = (random.x * 2.0 - 1.0) * layer.rotation;
+            const float c = cos(angle);
+            const float s = sin(angle);
+            const float2x2 rotation = float2x2(c, -s, s, c);
+            const float2 at = mul(rotation, uv) + GroundRandom(variant * 0xb5297a4dU + 71u);
+            const float2 rgx = mul(rotation, gx);
+            const float2 rgy = mul(rotation, gy);
+            const float4 c4 = materialImages[NonUniformResourceIndex(layer.colorImage)].SampleGrad(at, rgx, rgy);
+            float4 d4 = materialImages[NonUniformResourceIndex(layer.dataImage)].SampleGrad(at, rgx, rgy);
+            d4.rg = mul(d4.rg * 2.0 - 1.0, rotation) * 0.5 + 0.5; // transposée : rotation inverse
+            color += c4 * w[i];
+            data += d4 * w[i];
+            kept += w[i];
+        }
+    }
+    color /= kept;
+    data /= kept;
 }
 
 // Matière d'une surface pendant le mélange des couches.
@@ -1511,8 +1645,15 @@ LayeredSurface ApplyMaterialLayers(MaterialData material, float2 uv, LayeredSurf
             continue;
         }
         const float2 layerUv = uv * layer.tiling;
-        const float4 color = materialImages[NonUniformResourceIndex(layer.colorImage)].SampleGrad(layerUv, dx * layer.tiling,
-                                                                                                  dy * layer.tiling);
+        float4 color;
+        float4 data;
+        if (layer.rotation > 0.0) {
+            LayerNoRepeat(color, data, layer, layerUv, dx * layer.tiling, dy * layer.tiling, material.firstLayer + i);
+        } else {
+            color = materialImages[NonUniformResourceIndex(layer.colorImage)].SampleGrad(layerUv, dx * layer.tiling, dy * layer.tiling);
+            // Sans image de données : la blanche, lue comme rugosité et métal pleins ; normalScale vaut alors 0.
+            data = materialImages[NonUniformResourceIndex(layer.dataImage)].SampleGrad(layerUv, dx * layer.tiling, dy * layer.tiling);
+        }
         float weight = layer.tint.a;
         if (masked) {
             weight *= saturate((coverage + (color.a - 0.5) * layer.heightInfluence - 0.5) * layer.sharpness + 0.5);
@@ -1520,9 +1661,6 @@ LayeredSurface ApplyMaterialLayers(MaterialData material, float2 uv, LayeredSurf
         if (weight <= 0.0) {
             continue;
         }
-        // Sans image de données : la blanche, lue comme rugosité et métal pleins ; normalScale vaut alors 0.
-        const float4 data = materialImages[NonUniformResourceIndex(layer.dataImage)].SampleGrad(layerUv, dx * layer.tiling,
-                                                                                                dy * layer.tiling);
         const float2 slope = (data.rg * 2.0 - 1.0) * layer.normalScale;
         const float3 detail = float3(slope, sqrt(saturate(1.0 - dot(slope, slope))));
         s.color = lerp(s.color, color.rgb * layer.tint.rgb, weight);
@@ -2788,21 +2926,41 @@ MeshMaterial ReadMeshMaterial(VertexOutput input, bool frontFacing, bool alphaTe
     const DrawData draw = draws[input.draw];
     const MaterialData material = materials[input.material];
     MeshMaterial m;
-    const float4 materialColor = SampleMaterial(material.baseColorImage, input.uv) * material.color;
+    float3 normal = input.normal;
+    if (draw.normal[0].w > 0.0) {
+        // Primitive « Sphère » : la normale de la vraie sphère (ou de l'ellipsoïde étiré), pas celle des sommets
+        // interpolée sur chaque triangle, dont les cassures se voient en facettes dans un reflet miroir. Point dans la
+        // sphère de base u = M⁻¹ d = Nᵀ d (N = M⁻ᵀ, la matrice des normales), puis sa normale N u.
+        const float3 d = input.worldPosition - draw.world[3].xyz;
+        const float3 u = float3(dot(draw.normal[0].xyz, d), dot(draw.normal[1].xyz, d), dot(draw.normal[2].xyz, d));
+        normal = draw.normal[0].xyz * u.x + draw.normal[1].xyz * u.y + draw.normal[2].xyz * u.z;
+    }
+    const float3 faceNormal = normalize(normal) * (frontFacing ? 1.0 : -1.0);
+    float2 uv = input.uv;
+    if (material.parallaxDepth > 0.0) { // le même pour toute la primitive
+        uv = ParallaxUv(material, faceNormal, input.worldPosition, input.uv);
+    }
+    const float2 uvDx = ddx(input.uv);
+    const float2 uvDy = ddy(input.uv);
+    const float4 materialColor = SampleMaterialGrad(material.baseColorImage, uv, uvDx, uvDy) * material.color;
     const float4 entityTint = draw.tint * float4(tint, 1.0);
     m.base = materialColor * entityTint;
-    if (alphaTest && (m.base.a < material.alphaCutoff || (lodFade && LodFadeHidden(draw.surface.z, input.position.xy)))) {
+    // Pas de fondu dans une sonde : elle ne dessine qu'un niveau (MeshRenderer::ProbeLod). Ni pour un transparent :
+    // seul le niveau qui arrive est dessiné (MeshRenderer, m_transparent), le tramer y faisait des trous, le verre
+    // clignotait à chaque changement de niveau.
+    const bool fading = lodFade && !probeCapture && params.transparent == 0;
+    if (alphaTest && (m.base.a < material.alphaCutoff || (fading && LodFadeHidden(draw.surface.z, input.position.xy)))) {
         discard;
     }
     // Face arrière d'un matériau double face : éclairée comme vue de son côté.
-    m.geometryNormal = normalize(input.normal) * (frontFacing ? 1.0 : -1.0);
+    m.geometryNormal = faceNormal;
     m.normal = m.geometryNormal;
-    const float4 metallicRoughness = SampleMaterial(material.metallicRoughnessImage, input.uv);
+    const float4 metallicRoughness = SampleMaterialGrad(material.metallicRoughnessImage, uv, uvDx, uvDy);
     float metallic = material.metallic * metallicRoughness.b;
     float roughness = material.roughness * metallicRoughness.g;
     if (material.layerCount == 0u) { // le même pour toute la primitive
         if (material.normalScale != 0.0) {
-            m.normal = PerturbNormal(material, m.geometryNormal, input.worldPosition, input.uv);
+            m.normal = PerturbNormal(material, m.geometryNormal, input.worldPosition, input.uv, uv);
         }
     } else {
         LayeredSurface s;
@@ -2810,13 +2968,13 @@ MeshMaterial ReadMeshMaterial(VertexOutput input, bool frontFacing, bool alphaTe
         s.metallic = metallic;
         s.roughness = roughness;
         s.detail = float3(0.0, 0.0, 1.0);
-        s = ApplyMaterialLayers(material, input.uv, s);
+        s = ApplyMaterialLayers(material, uv, s);
         m.base.rgb = s.color * entityTint.rgb;
         metallic = s.metallic;
         roughness = s.roughness;
         float3 mapped = float3(0.0, 0.0, 1.0);
         if (material.normalScale != 0.0) {
-            mapped = SampleMaterial(material.normalImage, input.uv).xyz * 2.0 - 1.0;
+            mapped = SampleMaterialGrad(material.normalImage, uv, uvDx, uvDy).xyz * 2.0 - 1.0;
             mapped.xy *= material.normalScale;
         }
         // Relief des couches sur celui du modèle (mélange « whiteout » : pentes ajoutées).
@@ -2831,7 +2989,7 @@ MeshMaterial ReadMeshMaterial(VertexOutput input, bool frontFacing, bool alphaTe
     const bool fixed = draw.emissive.w != 0.0;
     m.metallic = saturate(fixed ? draw.surface.x : metallic * draw.surface.x);
     m.roughness = saturate(fixed ? draw.surface.y : roughness * draw.surface.y);
-    m.occlusion = 1.0 + material.occlusionStrength * (SampleMaterial(material.occlusionImage, input.uv).r - 1.0);
+    m.occlusion = 1.0 + material.occlusionStrength * (SampleMaterialGrad(material.occlusionImage, uv, uvDx, uvDy).r - 1.0);
     return m;
 }
 

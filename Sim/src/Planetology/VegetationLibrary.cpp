@@ -170,10 +170,19 @@ namespace Flux::Planetology {
                             continue;
                         }
                         first = placed.emplace(share.species, static_cast<std::uint32_t>(set.species.size())).first;
+                        // Tous les poids nuls : parts égales plutôt qu'aucun arbre.
+                        float total = 0.0f;
                         for (const TreeSpecies::Variant& variant : species.variants) {
+                            total += variant.weight;
+                        }
+                        float cumulated = 0.0f;
+                        for (std::size_t v = 0; v < species.variants.size(); ++v) {
+                            const TreeSpecies::Variant& variant = species.variants[v];
+                            cumulated += total > 0.0f ? variant.weight / total : 1.0f / static_cast<float>(species.variants.size());
+                            const float variantShare = v + 1 == species.variants.size() ? 1.0f : cumulated;
                             set.species.push_back({variant, species.minScale, species.maxScale, species.maxSlope, species.tint,
-                                                   species.trunkRadius, species.trunkHeight, species.spacing,
-                                                   species.litter, species.plant});
+                                                   variant.collision ? species.trunkRadius : 0.0f, species.trunkHeight,
+                                                   species.spacing, species.litter, species.plant, species.lying, variantShare});
                         }
                     }
                     shares.entries[used] = first->second | (static_cast<std::uint32_t>(species.variants.size()) << 8);

@@ -4,7 +4,7 @@
 // computeFinalize donne à chaque espèce sa part de sa liste et l'écrit dans ses commandes (une par primitive de son
 // modèle), puis computeScatter y range les arbres, espèce par espèce, pour vertexTree.
 // Les arbres eux-mêmes (place, haut, taille, espèce, angle) ont été semés une fois par computeTrees
-// (shaders/PlanetTile.slang).
+// (shaders/PlanetTrees.slang).
 // Un arbre caché derrière ce que voyait l'image précédente (relief, autres arbres, objets : pyramide de profondeur
 // d'OcclusionCulling) n'entre dans aucune liste de la caméra ; ses ombres restent (cascades, et carte des forêts par la
 // liste des arbres hors du champ), il peut en jeter une dans le champ.
@@ -13,8 +13,8 @@
 
 static const uint ListCount = 8;     // VegetationRenderer::ListCount
 static const float ImpostorFadeShare = 0.3;  // VegetationRenderer::ImpostorFadeShare
-static const uint MaxSpecies = 16;   // VegetationRenderer::MaxSpecies
-static const uint MaxCommands = 256; // VegetationRenderer::MaxCommands
+static const uint MaxSpecies = 32;   // VegetationRenderer::MaxSpecies
+static const uint MaxCommands = 1024; // VegetationRenderer::MaxCommands
 static const uint SpeciesLists = ListCount * MaxSpecies;
 static const uint TreesPerCell = 2 * 64 * 64; // VegetationRenderer::TreesPerPlain
 static const uint GroupSize = 256;
@@ -96,17 +96,17 @@ float4 Align(float3 up)
     return normalize(float4(up.z, 0.0, -up.x, 1.0 + up.y));
 }
 
-// w de la rotation d'un arbre (instances, staged) : un float de 1 à 2 dont la mantisse (23 bits) porte l'espèce (4 bits),
-// la teinte (5 bits, de -0,5 à 0,5) et la normale du sol dans le repère de l'arbre (x et z, 7 bits chacun, de -0,75 à
+// w de la rotation d'un arbre (instances, staged) : un float de 0,5 à 2 dont les 23 bits de la mantisse et le dernier de
+// l'exposant (126 ou 127) portent l'espèce (5 bits, du bit 19 au bit 23), la teinte (5 bits, de -0,5 à 0,5) et la normale du sol dans le repère de l'arbre (x et z, 7 bits chacun, de -0,75 à
 // 0,75 : pentes jusqu'à 48°). Jamais un NaN ni un nombre dénormalisé. Lu par TreeTint et TreeGround (Mesh.slang).
 float PackTree(uint species, float tint, float3 ground)
 {
     const uint t = uint(saturate(tint + 0.5) * 31.0 + 0.5);
     const uint2 g = uint2(saturate(ground.xz / 1.5 + 0.5) * 127.0 + 0.5);
-    return asfloat(0x3F800000u | (min(species, 15u) << 19) | (t << 14) | (g.x << 7) | g.y);
+    return asfloat(0x3F000000u | (min(species, 31u) << 19) | (t << 14) | (g.x << 7) | g.y);
 }
 
-uint TreeSpecies(float packed) { return (asuint(packed) >> 19) & 15u; }
+uint TreeSpecies(float packed) { return (asuint(packed) >> 19) & 31u; }
 
 // La sphère touche le champ de la caméra (comme ViewCone dans MeshRenderer.cpp).
 bool InView(float3 center, float radius)
@@ -234,13 +234,13 @@ void computeCull(uint thread : SV_GroupIndex, uint3 group : SV_GroupID)
         const float4 placed = trees[at + 0];
         const float4 up = trees[at + 1];
         const float3 position = cell.origin.xyz + Rotate(planet, placed.xyz);
-        // Espèce, + 16 pour le sous-bois (computeTrees), qui s'arrête plus près ; une plante, à la fin des modèles
+        // Espèce, + MaxSpecies pour le sous-bois (computeTrees), qui s'arrête plus près ; une plante, à la fin des modèles
         // simplifiés (pas d'imposteur).
         const uint packed = uint(up.w / 8.0);
-        const uint species = min(packed & 15u, MaxSpecies - 1);
+        const uint species = min(packed % MaxSpecies, MaxSpecies - 1);
         const float angle = 0.5 * (up.w - float(packed) * 8.0);
         const bool plant = ((frame.counts.z >> species) & 1u) != 0u;
-        const float end = plant ? distances.y : packed >= 16u ? frame.forest.z : distances.z;
+        const float end = plant ? distances.y : packed >= MaxSpecies ? frame.forest.z : distances.z;
         const float4 sphere = frame.spheres[species];
         const float tint = (Random(placed.xyz + 0.37) - 0.5) * frame.tints[species / 4][species % 4] * 2.0;
         // Haut de l'arbre : radial (le semis garde la normale du sol à sa place).
@@ -319,7 +319,7 @@ void computeCull(uint thread : SV_GroupIndex, uint3 group : SV_GroupID)
 groupshared uint speciesOffsets[SpeciesLists];
 
 [shader("compute")]
-[numthreads(MaxCommands, 1, 1)]
+[numthreads(GroupSize, 1, 1)]
 void computeFinalize(uint thread : SV_GroupIndex)
 {
     // Part de chaque espèce dans sa liste : après les espèces d'avant.
@@ -333,10 +333,11 @@ void computeFinalize(uint thread : SV_GroupIndex)
         commands[Cursors + thread] = offset;
     }
     GroupMemoryBarrierWithGroupSync();
-    if (thread < frame.counts.x) {
-        const uint speciesList = frame.commandLists[thread / 4][thread % 4];
-        commands[thread * 5 + 1] = commands[SpeciesCounters + speciesList];
-        commands[thread * 5 + 4] = FirstInstance(speciesList / MaxSpecies) + speciesOffsets[speciesList];
+    // Plus de commandes que de fils (MaxCommands) : chaque fil en prend une sur GroupSize.
+    for (uint command = thread; command < frame.counts.x; command += GroupSize) {
+        const uint speciesList = frame.commandLists[command / 4][command % 4];
+        commands[command * 5 + 1] = commands[SpeciesCounters + speciesList];
+        commands[command * 5 + 4] = FirstInstance(speciesList / MaxSpecies) + speciesOffsets[speciesList];
     }
     if (thread < ListCount) {
         stats[thread] = commands[ListCounters + thread];

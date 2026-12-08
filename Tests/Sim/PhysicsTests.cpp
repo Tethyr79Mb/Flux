@@ -1381,9 +1381,86 @@ namespace {
     }
 }
 
+namespace {
+    // Tronc couché (TreeSpecies::lying, bois mort) : la capsule (10 m de long, 0,5 m de rayon) est à plat sur le sol,
+    // le long de l'axe x du modèle.
+    bool RunPlanetLogTests() {
+        const std::filesystem::path assets = std::filesystem::temp_directory_path() / "FluxLogTests";
+        std::filesystem::create_directories(assets / "Vegetation");
+        std::ofstream(assets / "Vegetation" / "Foret.biome.json")
+            << R"({"cover": 1, "density": 0.03, "species": [{"species": "Vegetation/Tronc.espece.json", "share": 1}]})";
+        std::ofstream(assets / "Vegetation" / "Tronc.espece.json")
+            << R"({"variants": [{"model": "a.glb"}], "minScale": 1, "maxScale": 1, "maxSlope": 3, "trunkRadius": 0.5,
+                  "trunkHeight": 10, "lying": true})";
+
+        Scene scene;
+        const Entity planet = scene.CreateEntity("Planète");
+        const PlanetComponent& planetComponent = scene.Add<PlanetComponent>(planet);
+        VegetationComponent& vegetation = scene.Add<VegetationComponent>(planet);
+        vegetation = VegetationComponent{};
+        vegetation.biome1 = "Vegetation/Foret.biome.json";
+        vegetation.biome2 = vegetation.biome3 = vegetation.biome4 = vegetation.biome5 = vegetation.biome6 = "";
+        const Planetology::Terrain terrain(planetComponent);
+        Planetology::VegetationLibrary library;
+        const Planetology::VegetationSet& set = library.Get(assets, vegetation);
+        CHECK(set.species.size() == 1 && set.species[0].lying);
+
+        const std::uint32_t level = Planetology::GetPlainLevel(terrain);
+        std::vector<Planetology::SownTree> trees;
+        std::optional<Planetology::SownTree> lonely;
+        for (int i = 0; i < 64 && !lonely; ++i) {
+            const double a = i * 2.399963;
+            const double y = 0.9 - 1.8 * (i + 0.5) / 64.0;
+            const double r = std::sqrt(1.0 - y * y);
+            const Planetology::TileKey plain = Planetology::FindTile(Math::Vector3d{r * std::cos(a), y, r * std::sin(a)}, level);
+            Planetology::SowPlain(terrain, Planetology::GetSowSettings(terrain, planetComponent), set, plain, trees);
+            for (const Planetology::SownTree& tree : trees) {
+                const bool alone = std::ranges::none_of(trees, [&](const Planetology::SownTree& other) {
+                    return &other != &tree && Math::Length(other.position - tree.position) < 14.0;
+                });
+                if (alone) {
+                    lonely = tree;
+                    break;
+                }
+            }
+        }
+        CHECK(lonely.has_value());
+        const Math::Vector3d up = Math::Normalize(lonely->position);
+        const Math::Vector3d east = Math::Normalize(Math::Cross(up, Math::Vector3d{0.0, 1.0, 0.0}));
+        const Math::Vector3d north = Math::Cross(east, up);
+
+        const Entity ship = scene.CreateEntity("Vaisseau");
+        scene.Get<TransformComponent>(ship).position = lonely->position + up * 30.0;
+        scene.Add<ShipComponent>(ship);
+        PhysicsWorld world;
+        world.SetAssetsDirectory(assets);
+        world.Prepare(scene);
+        CHECK(world.GetGroundTreeCount() > 0);
+        // Tirs vers le bas, de 3 m au-dessus, sur un cercle de 3 m autour de son milieu : seuls ceux au-dessus du tronc
+        // (deux arcs de 19° environ, le long de son axe) l'atteignent, à 2 m ; les autres vont au sol, vers 3 m.
+        int onLog = 0;
+        float nearest = 100.0f, farthest = 0.0f;
+        for (int k = 0; k < 64; ++k) {
+            const double a = 2.0 * std::numbers::pi * k / 64.0;
+            Math::WorldPosition from{};
+            from += lonely->position + up * 3.0 + (east * std::cos(a) + north * std::sin(a)) * 3.0;
+            const auto hit = world.CastRay(scene, from, Math::Vector3f(up * -6.0));
+            CHECK(hit && hit->entity == planet);
+            const float distance = hit->fraction * 6.0f;
+            nearest = std::min(nearest, distance);
+            farthest = std::max(farthest, distance);
+            onLog += distance < 2.5f ? 1 : 0;
+        }
+        CHECK(std::abs(nearest - 2.0f) < 0.15f && farthest > 2.7f);
+        CHECK(onLog >= 4 && onLog <= 10);
+        std::filesystem::remove_all(assets);
+        return true;
+    }
+}
+
 bool RunPhysicsTests() {
     return RunFallTests() && RunDegenerateTests() && RunCharacterTests() && RunSlopeTests() && RunTwoCharactersTests() && RunShipTests()
         && RunBoardingTests() && RunCameraTests() && RunSeatTests() && RunSeatSitTests() && RunSeatBoardingTests() && RunMeshTests()
         && RunShipCollisionTests() && RunShipFallTests() && RunShipRestingTests() && RunPlanetSurfaceTests() && RunPlanetRampTests()
-        && RunFarPlanetTests() && RunPlanetTreeTests() && RunWorldTests() && RunCarriedOutsideGravityTests();
+        && RunFarPlanetTests() && RunPlanetTreeTests() && RunPlanetLogTests() && RunWorldTests() && RunCarriedOutsideGravityTests();
 }

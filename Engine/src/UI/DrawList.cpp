@@ -181,6 +181,28 @@ namespace Flux::UI {
         PushVertices(FontTexture, triangle);
     }
 
+    void DrawList::AddArc(Math::Vector2f center, float radius, float from, float to, Math::LinearColor color, float thickness) {
+        const float span = to - from;
+        if (span == 0.0f || radius <= 0.0f || thickness <= 0.0f) {
+            return;
+        }
+        const int segments = std::clamp(static_cast<int>(std::ceil(std::abs(span) * radius / 4.0f)), 2, 256);
+        const float inner = std::max(0.0f, radius - thickness * 0.5f);
+        const float outer = radius + thickness * 0.5f;
+        Math::Vector2f previousInner = center + Math::Vector2f{std::cos(from), std::sin(from)} * inner;
+        Math::Vector2f previousOuter = center + Math::Vector2f{std::cos(from), std::sin(from)} * outer;
+        for (int i = 1; i <= segments; ++i) {
+            const float angle = from + span * static_cast<float>(i) / static_cast<float>(segments);
+            const Math::Vector2f direction{std::cos(angle), std::sin(angle)};
+            const Math::Vector2f nextInner = center + direction * inner;
+            const Math::Vector2f nextOuter = center + direction * outer;
+            AddTriangle(previousInner, previousOuter, nextOuter, color);
+            AddTriangle(previousInner, nextOuter, nextInner, color);
+            previousInner = nextInner;
+            previousOuter = nextOuter;
+        }
+    }
+
     void DrawList::AddLine(Math::Vector2f a, Math::Vector2f b, Math::LinearColor color, float thickness) {
         if (m_clipping) {
             // Découpe du segment (Liang-Barsky) au rectangle réduit de la demi-épaisseur : ses deux triangles

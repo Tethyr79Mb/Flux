@@ -13,3 +13,6 @@ Game/Module/assets/scenes/*.avant-*
 
 # Captures F12 de l'éditeur (à côté du .fluxproject)
 Game/Module/Captures/
+
+# Vignettes de la bibliothèque de matériaux (refaites par l'éditeur, à côté du .fluxproject)
+Game/Module/Cache/

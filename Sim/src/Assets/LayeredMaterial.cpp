@@ -12,6 +12,7 @@
 #include <format>
 #include <map>
 #include <optional>
+#include <set>
 
 namespace Flux {
     namespace {
@@ -20,6 +21,8 @@ namespace Flux {
 
         constexpr std::string_view MaterialFormat = "flux.material";
         constexpr std::array<std::string_view, 4> Channels{"r", "g", "b", "a"};
+        constexpr std::array<std::string_view, static_cast<std::size_t>(SurfaceKind::Count)> SurfaceIds{
+            "", "metal", "rock", "soil", "sand", "ice", "glass", "concrete", "wood", "plastic", "rubber", "grass", "fabric"};
 
         Result ReadNumber(const Json& object, const char* key, float& value) {
             const auto found = object.find(key);
@@ -70,7 +73,8 @@ namespace Flux {
             for (const auto& [key, value] : {std::pair{"metallic", &s.metallic}, std::pair{"roughness", &s.roughness},
                                              std::pair{"tiling", &s.tiling}, std::pair{"normalScale", &s.normalScale},
                                              std::pair{"opacity", &s.opacity}, std::pair{"sharpness", &s.sharpness},
-                                             std::pair{"heightInfluence", &s.heightInfluence}}) {
+                                             std::pair{"heightInfluence", &s.heightInfluence},
+                                             std::pair{"rotation", &s.rotation}}) {
                 if (auto read = ReadNumber(object, key, *value); !read) {
                     return read;
                 }
@@ -96,6 +100,7 @@ namespace Flux {
             s.opacity = std::clamp(s.opacity, 0.0f, 1.0f);
             s.metallic = std::clamp(s.metallic, 0.0f, 1.0f);
             s.roughness = std::clamp(s.roughness, 0.0f, 1.0f);
+            s.rotation = std::clamp(s.rotation, 0.0f, 180.0f);
             return {};
         }
 
@@ -105,14 +110,41 @@ namespace Flux {
             ImageReader(const std::filesystem::path& assets, std::vector<std::filesystem::path>& dependencies)
                 : m_assets(assets), m_dependencies(dependencies) {}
 
+            // Suivie (le modèle est relu quand elle change), même si elle n'est pas lue.
+            std::filesystem::path Track(const std::string& relative) {
+                std::filesystem::path path = m_assets / Platform::PathFromUtf8(relative);
+                if (m_tracked.insert(relative).second) {
+                    m_dependencies.push_back(path);
+                }
+                return path;
+            }
+
+            // Clé d'une image assemblée à partir de ces fichiers : chemins et dates, pour qu'un fichier modifié donne
+            // une autre texture. Vide si aucun fichier.
+            std::string Key(char kind, std::initializer_list<const std::string*> relatives, bool flipped) {
+                std::string key;
+                for (const std::string* relative : relatives) {
+                    if (relative->empty()) {
+                        key += '|';
+                        continue;
+                    }
+                    std::error_code error;
+                    const auto time = std::filesystem::last_write_time(Track(*relative), error);
+                    key += std::format("|{}@{}", *relative, error ? 0 : time.time_since_epoch().count());
+                }
+                if (key.find_first_not_of('|') == std::string::npos) {
+                    return {};
+                }
+                return std::format("{}{}{}{}", kind, flipped ? "!" : "", Platform::ToGenericUtf8(m_assets), key);
+            }
+
             const ImageData* Read(const std::string& relative) {
                 if (relative.empty()) {
                     return nullptr;
                 }
                 auto [found, created] = m_images.try_emplace(relative);
                 if (created) {
-                    const std::filesystem::path path = m_assets / Platform::PathFromUtf8(relative);
-                    m_dependencies.push_back(path);
+                    const std::filesystem::path path = Track(relative);
                     auto image = LoadImageFile(path);
                     if (image) {
                         found->second = std::move(*image);
@@ -127,6 +159,7 @@ namespace Flux {
             const std::filesystem::path& m_assets;
             std::vector<std::filesystem::path>& m_dependencies;
             std::map<std::string, std::optional<ImageData>> m_images;
+            std::set<std::string> m_tracked;
         };
 
         // Canal `channel` du pixel (x, y) d'une image de taille `size`, lu au plus proche dans `image` (tailles
@@ -143,19 +176,34 @@ namespace Flux {
 
         // Assemble les images d'une couche en deux (couleur et hauteur ; normale, rugosité, métal) : deux lectures par
         // pixel au GPU au lieu de cinq.
-        void PackLayer(const LayeredMaterialLayer& source, ImageReader& reader, ModelData& data, ModelMaterialLayer& layer) {
-            const ImageData* color = reader.Read(source.colorImage);
-            const ImageData* height = reader.Read(source.heightImage);
-            const ImageData* normal = reader.Read(source.normalImage);
-            const ImageData* roughness = reader.Read(source.roughnessImage);
-            const ImageData* metallic = reader.Read(source.metallicImage);
-            if (!height) {
+        // Une image dont le moteur a déjà la clé (isShared) n'est ni lue ni assemblée : une image vide la remplace, et
+        // les réglages qui dépendent des images (relief, normales) se décident sur les chemins.
+        void PackLayer(const LayeredMaterialLayer& source, ImageReader& reader, ModelData& data, ModelMaterialLayer& layer,
+                       const SharedImageQuery& isShared) {
+            std::string colorKey = reader.Key('c', {&source.colorImage, &source.heightImage}, false);
+            std::string dataKey =
+                reader.Key('d', {&source.normalImage, &source.roughnessImage, &source.metallicImage}, source.normalDirectX);
+            const bool colorKnown = !colorKey.empty() && isShared && isShared(colorKey);
+            const bool dataKnown = !dataKey.empty() && isShared && isShared(dataKey);
+            const auto read = [&](bool known, const std::string& relative) { return known ? nullptr : reader.Read(relative); };
+            const ImageData* color = read(colorKnown, source.colorImage);
+            const ImageData* height = read(colorKnown, source.heightImage);
+            const ImageData* normal = read(dataKnown, source.normalImage);
+            const ImageData* roughness = read(dataKnown, source.roughnessImage);
+            const ImageData* metallic = read(dataKnown, source.metallicImage);
+            if (colorKnown ? source.heightImage.empty() : !height) {
                 layer.heightInfluence = 0.0f; // pas de relief connu : le bord ne suit que le masque
             }
-            const auto build = [&](const ImageData* first, const ImageData* second, auto texel) -> int {
+            const auto build = [&](bool known, std::string& key, const ImageData* first, const ImageData* second, auto texel) -> int {
                 const ImageData* reference = first ? first : second;
-                if (!reference) {
+                if (!known && !reference) {
                     return -1;
+                }
+                const auto index = static_cast<int>(data.images.size());
+                data.sharedImages.push_back({index, std::move(key)});
+                if (known) {
+                    data.images.emplace_back();
+                    return index;
                 }
                 ImageData packed;
                 packed.size = reference->size;
@@ -167,26 +215,86 @@ namespace Flux {
                     }
                 }
                 data.images.push_back(std::move(packed));
-                return static_cast<int>(data.images.size()) - 1;
+                return index;
             };
-            layer.colorImage = build(color, height, [&](Math::Vector2i size, int x, int y, std::uint8_t* out) {
+            layer.colorImage = build(colorKnown, colorKey, color, height, [&](Math::Vector2i size, int x, int y, std::uint8_t* out) {
                 for (int c = 0; c < 3; ++c) {
                     out[c] = Fetch(color, size, x, y, c, 255);
                 }
                 out[3] = Fetch(height, size, x, y, 0, 128);
             });
             const ImageData* dataReference = normal ? normal : roughness ? roughness : metallic;
-            layer.dataImage = build(dataReference, nullptr, [&](Math::Vector2i size, int x, int y, std::uint8_t* out) {
+            layer.dataImage = build(dataKnown, dataKey, dataReference, nullptr, [&](Math::Vector2i size, int x, int y, std::uint8_t* out) {
                 out[0] = Fetch(normal, size, x, y, 0, 128);
                 const std::uint8_t green = Fetch(normal, size, x, y, 1, 128);
                 out[1] = source.normalDirectX && normal ? static_cast<std::uint8_t>(255 - green) : green;
                 out[2] = Fetch(roughness, size, x, y, 0, 255);
                 out[3] = Fetch(metallic, size, x, y, 0, 255);
             });
-            if (!normal) {
+            if (dataKnown ? source.normalImage.empty() : !normal) {
                 layer.normalScale = 0.0f; // image de données sans relief (rugosité ou métal seuls) : normale plate
             }
         }
+
+        // Couches de `material` assemblées et posées sur `target` (un matériau de data), avec leur masque.
+        void ApplyLayers(ModelData& data, ModelMaterial& target, const LayeredMaterial& material, ImageReader& reader,
+                         std::optional<ImageData> mask, const SharedImageQuery& isShared) {
+            std::vector<ModelMaterialLayer> layers;
+            for (const LayeredMaterialLayer& source : material.layers) {
+                ModelMaterialLayer layer = source.settings;
+                PackLayer(source, reader, data, layer, isShared);
+                layers.push_back(layer);
+            }
+            // target peut pointer dans data.materials : rien n'y a été ajouté (PackLayer n'ajoute que des images).
+            target.layers = std::move(layers);
+            target.layerMaskImage = -1;
+            if (mask) {
+                data.images.push_back(std::move(*mask));
+                target.layerMaskImage = static_cast<int>(data.images.size()) - 1;
+            }
+        }
+    }
+
+    MaterialList ParseObjectMaterials(std::string_view text) {
+        MaterialList list;
+        while (!text.empty()) {
+            const std::size_t end = text.find('\n');
+            const std::string_view line = text.substr(0, end);
+            text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
+            // Le nom du matériau du glTF peut contenir « = » : le chemin commence après le dernier.
+            const std::size_t equal = line.rfind('=');
+            if (equal != std::string_view::npos && equal > 0 && equal + 1 < line.size()) {
+                list.emplace_back(std::string(line.substr(0, equal)), std::string(line.substr(equal + 1)));
+            }
+        }
+        return list;
+    }
+
+    std::string SerializeObjectMaterials(const MaterialList& list) {
+        std::string text;
+        for (const auto& [name, file] : list) {
+            if (name.empty() || file.empty()) {
+                continue;
+            }
+            if (!text.empty()) {
+                text += '\n';
+            }
+            text += name + '=' + file;
+        }
+        return text;
+    }
+
+    std::string_view GetSurfaceKindId(SurfaceKind kind) {
+        const auto index = static_cast<std::size_t>(kind);
+        return index < SurfaceIds.size() ? SurfaceIds[index] : std::string_view{};
+    }
+
+    std::optional<SurfaceKind> FindSurfaceKind(std::string_view id) {
+        const auto found = std::ranges::find(SurfaceIds, id);
+        if (found == SurfaceIds.end()) {
+            return std::nullopt;
+        }
+        return static_cast<SurfaceKind>(found - SurfaceIds.begin());
     }
 
     std::expected<LayeredMaterial, std::string> ParseLayeredMaterial(std::string_view text) {
@@ -197,6 +305,15 @@ namespace Flux {
         LayeredMaterial material;
         if (auto read = ReadText(document, "mask", material.maskImage); !read) {
             return std::unexpected(read.error());
+        }
+        // Surface inconnue (fichier d'une version plus récente) : non précisée, le reste du matériau est gardé.
+        std::string surface;
+        if (auto read = ReadText(document, "surface", surface); read && !surface.empty()) {
+            if (const std::optional<SurfaceKind> kind = FindSurfaceKind(surface)) {
+                material.surface = *kind;
+            } else {
+                Log::Warning("matériau multicouche : surface « {} » inconnue, non précisée", surface);
+            }
         }
         const auto layers = document.find("layers");
         if (layers == document.end() || !layers->is_array()) {
@@ -217,6 +334,9 @@ namespace Flux {
 
     std::string SerializeLayeredMaterial(const LayeredMaterial& material) {
         Json document{{"format", std::string(MaterialFormat)}, {"version", 1}};
+        if (material.surface != SurfaceKind::Unspecified) {
+            document["surface"] = std::string(GetSurfaceKindId(material.surface));
+        }
         if (!material.maskImage.empty()) {
             document["mask"] = material.maskImage;
         }
@@ -244,6 +364,9 @@ namespace Flux {
             object["opacity"] = s.opacity;
             object["sharpness"] = s.sharpness;
             object["heightInfluence"] = s.heightInfluence;
+            if (s.rotation > 0.0f) {
+                object["rotation"] = s.rotation;
+            }
             layers.push_back(std::move(object));
         }
         document["layers"] = std::move(layers);
@@ -289,7 +412,8 @@ namespace Flux {
     }
 
     void ApplyLayeredMaterials(ModelData& data, const std::filesystem::path& modelPath, const std::filesystem::path& assetsDirectory,
-                               std::vector<std::filesystem::path>& dependencies, const MaterialPreviews* previews) {
+                               std::vector<std::filesystem::path>& dependencies, const MaterialPreviews* previews,
+                               const SharedImageQuery& isShared, const MaterialList& overrides) {
         // Texte de l'aperçu de l'éditeur s'il y en a un, sinon le fichier ; false : ni l'un ni l'autre.
         std::string text;
         const auto read = [&](const std::filesystem::path& path) {
@@ -310,17 +434,29 @@ namespace Flux {
         const std::filesystem::path listPath = GetMaterialListPath(modelPath);
         dependencies.push_back(listPath); // suivie même absente : le moteur voit apparaître le fichier
         // Sans dossier des assets (pas de projet), les chemins de la liste ne mènent nulle part.
-        if (assetsDirectory.empty() || !read(listPath)) {
+        if (assetsDirectory.empty()) {
             return;
         }
         const std::string listName = Platform::ToGenericUtf8(listPath.filename());
-        const auto list = ParseMaterialList(text);
-        if (!list) {
-            Log::Warning("{} : {}", listName, list.error());
-            return;
+        MaterialList list;
+        if (read(listPath)) {
+            if (auto parsed = ParseMaterialList(text)) {
+                list = std::move(*parsed);
+            } else {
+                Log::Warning("{} : {}", listName, parsed.error());
+            }
+        }
+        // Matériaux de l'objet : par-dessus ceux du modèle, partie par partie.
+        for (const auto& [name, file] : overrides) {
+            const auto entry = std::ranges::find(list, name, &std::pair<std::string, std::string>::first);
+            if (entry != list.end()) {
+                entry->second = file;
+            } else {
+                list.emplace_back(name, file);
+            }
         }
         ImageReader reader(assetsDirectory, dependencies);
-        for (const auto& [name, file] : *list) {
+        for (const auto& [name, file] : list) {
             const auto target = std::ranges::find(data.materials, name, &ModelMaterial::name);
             if (target == data.materials.end()) {
                 Log::Warning("{} : le modèle n'a pas de matériau « {} »", listName, name);
@@ -337,19 +473,18 @@ namespace Flux {
                 Log::Warning("{} : {}", file, material.error());
                 continue;
             }
-            target->layers.clear();
-            for (const LayeredMaterialLayer& source : material->layers) {
-                ModelMaterialLayer layer = source.settings;
-                PackLayer(source, reader, data, layer);
-                target->layers.push_back(layer);
-            }
-            target->layerMaskImage = -1;
-            if (const ImageData* mask = reader.Read(material->maskImage)) {
-                data.images.push_back(*mask);
-                target->layerMaskImage = static_cast<int>(data.images.size()) - 1;
-            } else if (std::ranges::any_of(target->layers, [](const ModelMaterialLayer& l) { return l.maskChannel >= 0; })) {
+            const ImageData* mask = reader.Read(material->maskImage);
+            ApplyLayers(data, *target, *material, reader, mask ? std::optional<ImageData>(*mask) : std::nullopt, isShared);
+            if (!mask && std::ranges::any_of(target->layers, [](const ModelMaterialLayer& l) { return l.maskChannel >= 0; })) {
                 Log::Warning("{} : couches masquées sans masque lisible : posées partout", file);
             }
         }
+    }
+
+    void ApplyLayeredMaterial(ModelData& data, std::size_t materialIndex, const LayeredMaterial& material,
+                              const std::filesystem::path& assetsDirectory, std::optional<ImageData> mask) {
+        std::vector<std::filesystem::path> dependencies;
+        ImageReader reader(assetsDirectory, dependencies);
+        ApplyLayers(data, data.materials[materialIndex], material, reader, std::move(mask), {});
     }
 }

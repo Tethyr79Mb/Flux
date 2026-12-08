@@ -26,7 +26,7 @@ namespace Flux::Planetology {
     // Arbres d'une planète (VegetationComponent), entièrement sur le GPU.
     // Semis : la surface est découpée en plaines, les tuiles de PlanetRenderer d'un niveau fixe (GetPlainLevel, bord
     // d'environ 200 à 400 m). Chaque plaine en vue est semée une fois par le GPU (computeTrees dans
-    // shaders/PlanetTile.slang) : 64 x 64 places, chacune gardée ou non selon le hasard de sa place (toujours le même),
+    // shaders/PlanetTrees.slang) : 64 x 64 places, chacune gardée ou non selon le hasard de sa place (toujours le même),
     // les biomes (VegetationLibrary : zone du relief, altitude, climat, forêts), la pente, sur le relief le plus fin ;
     // le biome tire aussi l'espèce de l'arbre. Ses arbres restent en mémoire vidéo (MaxPlains plaines) tant qu'elle sert.
     // Chaque image : les arbres des plaines en vue sont triés par le GPU (shaders/Vegetation.slang) en listes : arbre
@@ -42,7 +42,7 @@ namespace Flux::Planetology {
     // Exporté pour les tests (Tests/src/PlanetGpuTests.cpp).
     class FLUX_API VegetationRenderer {
         public:
-        // Doivent correspondre à shaders/PlanetTile.slang et shaders/Vegetation.slang.
+        // Doivent correspondre à shaders/PlanetTrees.slang et shaders/Vegetation.slang.
         static constexpr std::uint32_t TreeGrid = Planetology::TreeGrid;
         // Places d'une plaine : celles des arbres, puis celles du sous-bois (VegetationBiome::understory).
         static constexpr std::uint32_t TreesPerPlain = 2 * TreeGrid * TreeGrid;
@@ -60,8 +60,10 @@ namespace Flux::Planetology {
         // Temps (s) que met une plaine semée en vue à faire apparaître tous ses arbres.
         static constexpr float FadeTime = 0.5f;
         static constexpr std::uint32_t MaxSpecies = VegetationSet::MaxSpecies;
-        // Une par primitive de chaque espèce de chaque liste (13 pour une espèce à deux primitives).
-        static constexpr std::uint32_t MaxCommands = 256;
+        // Une par primitive de chaque espèce de chaque liste (13 pour une espèce à deux primitives). Un modèle de plus de
+        // 32 m est coupé en blocs de ModelClusterSize (un conifère de 42 m : 5 ou 6 primitives) : à 256, les 15
+        // variantes du jeu dépassaient, et la dernière liste d'ombres (cascade 60-200 m) restait vide.
+        static constexpr std::uint32_t MaxCommands = 1024;
         // Listes d'arbres de l'image.
         // ForestShadow : arbres hors du champ au-delà des cascades proches dont l'ombre peut y tomber (imposteurs
         // seulement, carte des forêts au loin).
@@ -178,7 +180,7 @@ namespace Flux::Planetology {
             Math::Vector3f position; // relative au point de référence de la tuile de sa plaine
             float scale;
             Math::Vector3f ground;   // normale du sol sous lui, repère de la planète (le haut se déduit de la position)
-            // (espèce (VegetationSet::species) + 16 pour le sous-bois) x 8 + angle autour du haut (radians)
+            // (espèce (VegetationSet::species) + MaxSpecies pour le sous-bois) x 8 + angle autour du haut (radians)
             float speciesAngle;
         };
         // Relit les arbres d'une plaine semée (mémoire Readback, le GPU passé) ; false si elle ne l'est pas.
@@ -187,7 +189,7 @@ namespace Flux::Planetology {
         private:
         explicit VegetationRenderer(RHI::Device& device) : m_device(device) {}
 
-        // Doit correspondre à TreeJob dans shaders/PlanetTile.slang.
+        // Doit correspondre à TreeJob dans shaders/PlanetTrees.slang.
         struct TreeJob
         {
             std::array<std::uint32_t, 4> cell;
@@ -195,7 +197,7 @@ namespace Flux::Planetology {
             std::array<float, 4> shape;
             std::array<float, 4> climate;
         };
-        // Doit correspondre à SowVegetation dans shaders/PlanetTile.slang.
+        // Doit correspondre à SowVegetation dans shaders/PlanetTrees.slang.
         struct SowVegetation
         {
             std::array<BiomeGpu, VegetationSet::MaxBiomes> biomes;
@@ -206,6 +208,7 @@ namespace Flux::Planetology {
             std::array<std::array<std::uint32_t, 4>, VegetationSet::MaxBiomes / 4> blocks;
             std::array<std::array<std::uint32_t, 4>, VegetationSet::MaxBiomes> understorySpecies;
             std::array<std::array<float, 4>, VegetationSet::MaxBiomes> understoryShares;
+            std::array<std::array<float, 4>, MaxSpecies / 4> variantShares;
         };
         // Doit correspondre à CullCell dans shaders/Vegetation.slang.
         struct CullCell
@@ -316,6 +319,7 @@ namespace Flux::Planetology {
         std::array<std::vector<Draw>, ListCount> m_lists;
         std::vector<LitterDraw> m_litter;
         std::vector<RHI::DrawIndexedCommand> m_commands;
+        bool m_commandsFull = false; // MaxCommands atteint une fois (prévenu dans le journal)
         std::vector<CullCell> m_cells;
         std::vector<TreeJob> m_jobs;
         TileGpuInputs m_inputs; // 15 Ko : pas sur la pile

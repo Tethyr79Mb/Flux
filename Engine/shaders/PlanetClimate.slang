@@ -1,5 +1,5 @@
 // Climat, forêts et biomes des planètes, partagés par le sol (shaders/Mesh.slang, fragmentPlanet) et les arbres
-// (shaders/PlanetTile.slang, computeTrees) : les arbres poussent selon les biomes, et au-delà des arbres le sol prend
+// (shaders/PlanetTrees.slang, computeTrees) : les arbres poussent selon les biomes, et au-delà des arbres le sol prend
 // la couleur des forêts aux mêmes endroits.
 
 // Bruit de valeur 3D (de 0 à 1), lisse : hachage des coins entiers, interpolés.
@@ -95,7 +95,7 @@ float ForestMask(float noise, float cover, float2 blur = float2(0.0))
 }
 
 // Humidité du relief (Planetology/ReliefWetness.hpp) : de -1 (crête) à 1 (fond de vallon), calculée par tuile
-// (shaders/PlanetTile.slang) et rangée dans chaque sommet. Ce qu'elle ajoute à l'humidité du climat et à la part
+// (shaders/PlanetRelief.slang) et rangée dans chaque sommet. Ce qu'elle ajoute à l'humidité du climat et à la part
 // couverte de forêts d'un biome.
 static const float ReliefHumidity = 0.25;
 static const float ReliefForest = 0.3;

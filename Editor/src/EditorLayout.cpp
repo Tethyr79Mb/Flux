@@ -1,5 +1,7 @@
 #include "EditorLayout.hpp"
 
+#include "Panels/MaterialLibrary.hpp"
+
 #include <Flux/Core/Engine.hpp>
 #include <Flux/Core/Log.hpp>
 #include <Flux/Platform/Input.hpp>
@@ -35,9 +37,13 @@ namespace FluxEditor {
         }
     }
 
-    void EditorLayout::DrawWindowMenu(Engine& engine) {
+    void EditorLayout::DrawWindowMenu(Engine& engine, MaterialLibrary& materials) {
         UI::Context& ui = engine.GetUi();
         if (ui.BeginMenu("Fenêtre")) {
+            if (ui.MenuItem("Bibliothèque de matériaux", {}, true, UI::Icon::Image)) {
+                materials.Show();
+            }
+            ui.Separator();
             if (ui.MenuItem("Vue seule en plein écran", "F11")) {
                 SetViewOnly(engine, true);
             }

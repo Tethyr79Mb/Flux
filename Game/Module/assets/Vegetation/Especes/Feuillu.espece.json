@@ -4,6 +4,16 @@
       "model": "Modeles/Arbre/Arbre.glb",
       "lodModel": "Modeles/Arbre/Arbre-lod1.glb",
       "farModel": "Modeles/Arbre/Arbre-loin.glb"
+    },
+    {
+      "model": "Modeles/Arbre/Arbre-2.glb",
+      "lodModel": "Modeles/Arbre/Arbre-2-lod1.glb",
+      "farModel": "Modeles/Arbre/Arbre-2-loin.glb"
+    },
+    {
+      "model": "Modeles/Arbre/Arbre-3.glb",
+      "lodModel": "Modeles/Arbre/Arbre-3-lod1.glb",
+      "farModel": "Modeles/Arbre/Arbre-3-loin.glb"
     }
   ],
   "minScale": 1.6,

@@ -1,0 +1,57 @@
+{
+  "format": "flux.material",
+  "version": 1,
+  "surface": "metal",
+  "mask": "Modeles/Raie/usure.png",
+  "layers": [
+    {
+      "name": "Aluminium brossé",
+      "colorImage": "Materiaux/Couches/Aluminium-brosse/couleur.jpg",
+      "normalImage": "Materiaux/Couches/Aluminium-brosse/normales.jpg",
+      "roughnessImage": "Materiaux/Couches/Aluminium-brosse/rugosite.jpg",
+      "metallicImage": "Materiaux/Couches/Aluminium-brosse/metal.jpg",
+      "heightImage": "Materiaux/Couches/Aluminium-brosse/hauteur.jpg",
+      "mask": "none",
+      "tint": [2.4, 2.4, 2.45],
+      "metallic": 1,
+      "roughness": 1,
+      "tiling": 30,
+      "normalScale": 1,
+      "opacity": 1,
+      "sharpness": 4,
+      "heightInfluence": 0.5
+    },
+    {
+      "name": "Métal usé (arêtes)",
+      "colorImage": "Materiaux/Couches/Metal-use/couleur.jpg",
+      "normalImage": "Materiaux/Couches/Metal-use/normales.jpg",
+      "roughnessImage": "Materiaux/Couches/Metal-use/rugosite.jpg",
+      "metallicImage": "Materiaux/Couches/Metal-use/metal.jpg",
+      "heightImage": "Materiaux/Couches/Metal-use/hauteur.jpg",
+      "mask": "r",
+      "tint": [1, 1, 1],
+      "metallic": 1,
+      "roughness": 1,
+      "tiling": 30,
+      "normalScale": 1,
+      "opacity": 1,
+      "sharpness": 4,
+      "heightInfluence": 0.5
+    },
+    {
+      "name": "Saleté (creux)",
+      "colorImage": "Materiaux/Couches/Salete/couleur.jpg",
+      "normalImage": "Materiaux/Couches/Salete/normales.jpg",
+      "heightImage": "Materiaux/Couches/Salete/couleur.jpg",
+      "mask": "g",
+      "tint": [0.6, 0.5, 0.4],
+      "metallic": 0,
+      "roughness": 0.85,
+      "tiling": 10,
+      "normalScale": 0.5,
+      "opacity": 1,
+      "sharpness": 4,
+      "heightInfluence": 0.5
+    }
+  ]
+}

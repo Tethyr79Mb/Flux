@@ -2,6 +2,6 @@
   "format": "flux.materials",
   "version": 1,
   "materials": {
-    "Coque": "Materiaux/Aluminium.fluxmat"
+    "Coque": "Materiaux/Raie-coque.fluxmat"
   }
 }

@@ -117,6 +117,8 @@ namespace Flux {
                    {.speed = 0.01, .min = 0.0, .max = 5.0, .decimals = 2})
             .Field("gullyDepth", "Ravines", &PlanetComponent::gullyDepth,
                    {.speed = 0.01, .min = 0.0, .max = 4.0, .decimals = 2})
+            .Field("gullyDetail", "Ravines : détail", &PlanetComponent::gullyDetail,
+                   {.speed = 0.01, .min = 0.5, .max = 4.0, .decimals = 2})
             .Field("erosion", "Érosion", &PlanetComponent::erosion, {.speed = 0.01, .min = 0.0, .max = 5.0, .decimals = 2})
             .Field("warp", "Déformation", &PlanetComponent::warp, {.speed = 0.01, .min = 0.0, .max = 4.0, .decimals = 2})
             .Field("seed", "Graine", &PlanetComponent::seed, {.speed = 0.1, .min = 0.0, .max = 1.0e6, .decimals = 0})
@@ -226,6 +228,69 @@ namespace Flux {
                    {.speed = 0.5, .min = 1.0, .max = 1000.0, .decimals = 0})
             .Field("lakeShare", "Part des lacs (% des terres)", &ErosionComponent::lakeShare,
                    {.speed = 0.1, .min = 0.0, .max = 100.0, .decimals = 1});
+        registry.Register<ErosionTestComponent>("erosionTest", "Érosion par tuile (essai)")
+            .Enum("view", "Vue", &ErosionTestComponent::view,
+                  {{"raw", "Relief de départ", Planetology::TileErosionView::Raw},
+                   {"coarse", "Carte grossière", Planetology::TileErosionView::Coarse},
+                   {"tiles", "Tuiles", Planetology::TileErosionView::Tiles},
+                   {"reference", "Référence (d'un bloc)", Planetology::TileErosionView::Reference},
+                   {"filter", "Filtre (sans simulation)", Planetology::TileErosionView::Filter},
+                   {"motifs", "Motifs (calculés une fois)", Planetology::TileErosionView::Motifs}})
+            .Enum("seam", "Raccords", &ErosionTestComponent::seam,
+                  {{"overlap", "Fenêtres recouvrantes", Planetology::TileSeam::Overlap},
+                   {"coarse", "Bords ramenés au grossier", Planetology::TileSeam::Coarse}})
+            .Field("showTiles", "Montrer les tuiles", &ErosionTestComponent::showTiles)
+            .Field("seed", "Graine", &ErosionTestComponent::seed, {.speed = 0.1, .min = 0.0, .max = 1.0e6, .decimals = 0})
+            .Field("tiles", "Tuiles par côté", &ErosionTestComponent::tiles, {.speed = 0.05, .min = 1.0, .max = 16.0, .decimals = 0})
+            .Field("tileCells", "Mailles par tuile", &ErosionTestComponent::tileCells,
+                   {.speed = 0.5, .min = 16.0, .max = 512.0, .decimals = 0})
+            .Field("cellSize", "Maille (m)", &ErosionTestComponent::cellSize, {.speed = 0.01, .min = 0.25, .max = 64.0, .decimals = 2})
+            .Field("height", "Relief : hauteur (m)", &ErosionTestComponent::height,
+                   {.speed = 1.0, .min = 0.0, .max = 10000.0, .decimals = 0})
+            .Field("scale", "Relief : longueur d'onde (m)", &ErosionTestComponent::scale,
+                   {.speed = 5.0, .min = 10.0, .max = 100000.0, .decimals = 0})
+            .Field("ridges", "Relief : crêtes vives", &ErosionTestComponent::ridges, {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})
+            .Field("octaves", "Relief : octaves", &ErosionTestComponent::octaves, {.speed = 0.05, .min = 1.0, .max = 16.0, .decimals = 0})
+            .Field("coarseCell", "Grossier : maille (m)", &ErosionTestComponent::coarseCell,
+                   {.speed = 0.5, .min = 1.0, .max = 1000.0, .decimals = 0})
+            .Field("coarseDrops", "Grossier : gouttes par maille", &ErosionTestComponent::coarseDrops,
+                   {.speed = 0.01, .min = 0.0, .max = 50.0, .decimals = 2})
+            .Field("drops", "Gouttes par maille", &ErosionTestComponent::drops, {.speed = 0.01, .min = 0.0, .max = 20.0, .decimals = 2})
+            .Field("life", "Vie d'une goutte (pas)", &ErosionTestComponent::life, {.speed = 0.5, .min = 1.0, .max = 1024.0, .decimals = 0})
+            .Field("inertia", "Inertie", &ErosionTestComponent::inertia, {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})
+            .Field("capacity", "Capacité", &ErosionTestComponent::capacity, {.speed = 0.01, .min = 0.0, .max = 50.0, .decimals = 2})
+            .Field("erosion", "Creusement", &ErosionTestComponent::erosion, {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})
+            .Field("deposition", "Dépôt", &ErosionTestComponent::deposition, {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})
+            .Field("evaporation", "Évaporation", &ErosionTestComponent::evaporation,
+                   {.speed = 0.001, .min = 0.0, .max = 1.0, .decimals = 3})
+            .Field("radius", "Rayon du creusement (mailles)", &ErosionTestComponent::radius,
+                   {.speed = 0.01, .min = 0.5, .max = 8.0, .decimals = 2})
+            .Field("overlap", "Recouvrement des fenêtres", &ErosionTestComponent::overlap,
+                   {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})
+            .Field("filterDepth", "Filtre : profondeur (m)", &ErosionTestComponent::filterDepth,
+                   {.speed = 0.1, .min = 0.0, .max = 200.0, .decimals = 1})
+            .Field("filterSpacing", "Filtre : écart des ravines (m)", &ErosionTestComponent::filterSpacing,
+                   {.speed = 0.5, .min = 1.0, .max = 2000.0, .decimals = 0})
+            .Field("filterOctaves", "Filtre : octaves", &ErosionTestComponent::filterOctaves,
+                   {.speed = 0.05, .min = 0.0, .max = 8.0, .decimals = 0})
+            .Field("motifs", "Motifs : nombre", &ErosionTestComponent::motifs, {.speed = 0.05, .min = 1.0, .max = 16.0, .decimals = 0})
+            .Field("motifCells", "Motifs : mailles par côté", &ErosionTestComponent::motifCells,
+                   {.speed = 0.5, .min = 16.0, .max = 1024.0, .decimals = 0})
+            .Field("motifSlope", "Motifs : pente érodée", &ErosionTestComponent::motifSlope,
+                   {.speed = 0.01, .min = 0.05, .max = 2.0, .decimals = 2})
+            .Field("motifDrops", "Motifs : gouttes par maille", &ErosionTestComponent::motifDrops,
+                   {.speed = 0.01, .min = 0.0, .max = 20.0, .decimals = 2})
+            .Field("motifStrength", "Motifs : creusement", &ErosionTestComponent::motifStrength,
+                   {.speed = 0.01, .min = 0.0, .max = 5.0, .decimals = 2})
+            .Field("textured", "Herbe et roche", &ErosionTestComponent::textured)
+            .Field("rockAngle", "Roche à partir de (°)", &ErosionTestComponent::rockAngle,
+                   {.speed = 0.2, .min = 0.0, .max = 90.0, .decimals = 1})
+            .Field("rockBlend", "Fondu herbe / roche (°)", &ErosionTestComponent::rockBlend,
+                   {.speed = 0.1, .min = 0.0, .max = 45.0, .decimals = 1})
+            .Field("textureSize", "Taille des textures (m)", &ErosionTestComponent::textureSize,
+                   {.speed = 0.05, .min = 0.25, .max = 100.0, .decimals = 2})
+            .Field("color", "Couleur (sans textures)", &ErosionTestComponent::color, {.alpha = false})
+            .Field("roughness", "Rugosité", &ErosionTestComponent::roughness, {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2});
         registry.Register<CloudsComponent>("clouds", "Nuages")
             .Field("altitude", "Altitude (m)", &CloudsComponent::altitude,
                    {.speed = 10.0, .min = 0.0, .max = 1.0e6, .decimals = 0})

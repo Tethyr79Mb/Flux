@@ -5,6 +5,7 @@
 #include "Flux/Assets/LayeredMaterial.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -38,7 +39,7 @@ bool RunLayeredMaterialTests() {
         "layers": [
             { "name": "Peinture", "colorImage": "Couches/peinture.png", "tint": [0.5, 0.25, 1.0], "tiling": 8 },
             { "name": "Métal nu", "mask": "g", "normalImage": "Couches/metal-normales.png", "metallicImage": "Couches/metal.png",
-              "normalDirectX": true, "sharpness": 8, "heightInfluence": 0.75 }
+              "normalDirectX": true, "sharpness": 8, "heightInfluence": 0.75, "rotation": 90 }
         ]
     })";
     const auto material = ParseLayeredMaterial(Text);
@@ -65,8 +66,22 @@ bool RunLayeredMaterialTests() {
     CHECK(again->layers[1].normalDirectX);
     CHECK(again->layers[1].settings.maskChannel == 1);
     CHECK(again->layers[1].settings.heightInfluence == 0.75f);
+    CHECK(again->layers[1].settings.rotation == 90.0f);
+    CHECK(again->layers[0].settings.rotation == 0.0f);
     CHECK(again->layers[0].settings.metallic == 0.0f);
     CHECK(again->layers[0].settings.tint.r == 0.5f);
+
+    // Surface : lue, réécrite, non précisée si absente ou inconnue (le matériau reste lisible).
+    CHECK(material->surface == SurfaceKind::Unspecified);
+    const auto copper = ParseLayeredMaterial(R"({"surface": "metal", "layers": []})");
+    CHECK(copper.has_value() && copper->surface == SurfaceKind::Metal);
+    CHECK(ParseLayeredMaterial(SerializeLayeredMaterial(*copper))->surface == SurfaceKind::Metal);
+    CHECK(SerializeLayeredMaterial(*material).find("surface") == std::string::npos);
+    const auto future = ParseLayeredMaterial(R"({"surface": "lave", "layers": []})");
+    CHECK(future.has_value() && future->surface == SurfaceKind::Unspecified);
+    for (std::size_t i = 1; i < static_cast<std::size_t>(SurfaceKind::Count); ++i) {
+        CHECK(FindSurfaceKind(GetSurfaceKindId(static_cast<SurfaceKind>(i))) == static_cast<SurfaceKind>(i));
+    }
 
     // Refusés : trop de couches, canal inconnu, répétition nulle bornée.
     CHECK(!ParseLayeredMaterial(R"({"layers": [{}, {}, {}, {}, {}]})").has_value());
@@ -139,6 +154,63 @@ bool RunLayeredMaterialTests() {
     dependencies.clear();
     ApplyLayeredMaterials(previewed, assets / "Modeles/Test/Test.glb", assets, dependencies, &previews);
     CHECK(previewed.materials[0].layers.size() == 1 && previewed.materials[0].layers[0].tiling == 3.0f);
+
+    // Bibliothèque : chaque image de couche porte sa clé, la même pour un autre modèle qui lit le même matériau.
+    CHECK(data.sharedImages.size() == 2);
+    ModelData second;
+    second.materials.resize(1);
+    second.materials[0].name = "Coque";
+    dependencies.clear();
+    std::vector<std::string> asked;
+    ApplyLayeredMaterials(second, assets / "Modeles/Test/Test.glb", assets, dependencies, nullptr, [&](std::string_view key) {
+        asked.emplace_back(key);
+        return true;
+    });
+    CHECK(second.sharedImages.size() == 2);
+    for (const ModelData::SharedImage& shared : second.sharedImages) {
+        CHECK(std::ranges::find(asked, shared.key) != asked.end());
+        CHECK(std::ranges::any_of(data.sharedImages, [&](const ModelData::SharedImage& s) { return s.key == shared.key; }));
+        // Déjà sur le GPU : ni lue ni assemblée.
+        CHECK(second.images[static_cast<std::size_t>(shared.image)].rgba.empty());
+    }
+    // Réglages décidés sur les chemins : peinture sans hauteur, métal avec normales ; images toujours suivies.
+    CHECK(second.materials[0].layers[0].heightInfluence == 0.0f);
+    CHECK(second.materials[0].layers[1].normalScale == 1.0f);
+    CHECK(std::ranges::find(dependencies, assets / "Couches/metal.png") != dependencies.end());
+    // Le masque reste propre au modèle.
+    CHECK(second.materials[0].layerMaskImage >= 0 && !second.images[static_cast<std::size_t>(second.materials[0].layerMaskImage)].rgba.empty());
+    // Fichier modifié : autre clé (autre texture), l'ancienne n'est plus lue.
+    std::filesystem::last_write_time(assets / "Couches/metal.png",
+                                     std::filesystem::last_write_time(assets / "Couches/metal.png") + std::chrono::seconds(10));
+    ModelData third;
+    third.materials.resize(1);
+    third.materials[0].name = "Coque";
+    ApplyLayeredMaterials(third, assets / "Modeles/Test/Test.glb", assets, dependencies);
+    CHECK(third.sharedImages.size() == 2 && third.sharedImages[0].key == data.sharedImages[0].key
+          && third.sharedImages[1].key != data.sharedImages[1].key);
+
+    // Matériaux de l'objet : texte du composant relu à l'identique, posés par-dessus la liste du modèle.
+    const MaterialList objectList = ParseObjectMaterials("Coque=Materiaux/Cuivre.fluxmat\nmauvaise ligne\nVerre=Materiaux/Verre.fluxmat");
+    CHECK(objectList.size() == 2 && objectList[0].first == "Coque" && objectList[1].second == "Materiaux/Verre.fluxmat");
+    CHECK(ParseObjectMaterials(SerializeObjectMaterials(objectList)) == objectList);
+    CHECK(SerializeObjectMaterials({}).empty() && ParseObjectMaterials("").empty());
+    WriteText(assets / "Materiaux/Cuivre.fluxmat", R"({"layers": [{"name": "Cuivre", "colorImage": "Couches/peinture.png", "tiling": 5}]})");
+    ModelData coppered;
+    coppered.materials.resize(2);
+    coppered.materials[0].name = "Verre";
+    coppered.materials[1].name = "Coque";
+    dependencies.clear();
+    ApplyLayeredMaterials(coppered, assets / "Modeles/Test/Test.glb", assets, dependencies, nullptr, {},
+                          ParseObjectMaterials("Coque=Materiaux/Cuivre.fluxmat"));
+    CHECK(coppered.materials[1].layers.size() == 1 && coppered.materials[1].layers[0].tiling == 5.0f);
+    CHECK(std::ranges::find(dependencies, assets / "Materiaux/Cuivre.fluxmat") != dependencies.end());
+    // Sans liste du modèle, ceux de l'objet seuls.
+    ModelData alone;
+    alone.materials.resize(1);
+    alone.materials[0].name = "Coque";
+    ApplyLayeredMaterials(alone, assets / "Modeles/Test/Autre.glb", assets, dependencies, nullptr, {},
+                          ParseObjectMaterials("Coque=Materiaux/Cuivre.fluxmat"));
+    CHECK(alone.materials[0].layers.size() == 1);
     std::filesystem::remove_all(assets);
     return true;
 }

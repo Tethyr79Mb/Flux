@@ -1,4 +1,4 @@
-// Points d'entrée de GameModule.dll, seul fichier de la DLL : le code du jeu est dans la bibliothèque GameLogic
+// Points d'entrée de GameModule.dll, seul fichier de la DLL : le code du jeu est dans la bibliothèque GameClient
 // (Game/Module/src), que FluxTests lie aussi pour tester le jeu.
 #include "Game.hpp"
 

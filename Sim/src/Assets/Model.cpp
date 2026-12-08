@@ -26,6 +26,7 @@
 #endif
 #include <cgltf.h>
 #include <meshoptimizer.h>
+#include <nlohmann/json.hpp>
 #if defined(_MSC_VER)
 #pragma warning(pop)
 #endif
@@ -249,6 +250,19 @@ namespace Flux {
                 return imageSlots[index];
             }
 
+            // Profondeur du relief creusé (ModelMaterial::parallaxDepth) : « parallaxDepth » des extras, bornée ; 0 sans.
+            static float ParallaxDepth(const cgltf_extras& extras) {
+                if (extras.data == nullptr) {
+                    return 0.0f;
+                }
+                const nlohmann::json json = nlohmann::json::parse(extras.data, nullptr, false);
+                const auto found = json.is_object() ? json.find("parallaxDepth") : json.end();
+                if (found == json.end() || !found->is_number()) {
+                    return 0.0f;
+                }
+                return std::clamp(found->get<float>(), 0.0f, 0.25f);
+            }
+
             void LoadMaterials() {
                 for (std::size_t i = 0; i < gltf.materials_count; ++i) {
                     const cgltf_material& source = gltf.materials[i];
@@ -294,6 +308,9 @@ namespace Flux {
                         }
                         material.normalImage = load(source.normal_texture.texture);
                         material.normalScale = source.normal_texture.scale;
+                        if (material.normalImage >= 0) {
+                            material.parallaxDepth = ParallaxDepth(source.extras);
+                        }
                         material.occlusionImage = load(source.occlusion_texture.texture);
                         material.occlusionStrength = std::clamp(source.occlusion_texture.scale, 0.0f, 1.0f);
                     }
@@ -865,7 +882,7 @@ namespace Flux {
         // Tout sauf le nom : deux matériaux égaux se dessinent pareil.
         auto MaterialKey(const ModelMaterial& m) {
             return std::tie(m.baseColor, m.baseColorImage, m.emissive, m.emissiveImage, m.metallic, m.roughness,
-                            m.metallicRoughnessImage, m.normalImage, m.normalScale, m.occlusionImage, m.occlusionStrength,
+                            m.metallicRoughnessImage, m.normalImage, m.normalScale, m.parallaxDepth, m.occlusionImage, m.occlusionStrength,
                             m.alphaCutoff, m.doubleSided, m.blend, m.layers, m.layerMaskImage);
         }
 

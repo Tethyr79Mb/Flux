@@ -16,6 +16,8 @@
 namespace Flux {
     GameStartup::GameStartup(std::filesystem::path moduleFile) : m_moduleFile(std::move(moduleFile)) {}
 
+    GameStartup::GameStartup(GameEntryPoints linkedGame) : m_linkedGame(linkedGame) {}
+
     int GameStartup::Run() {
         Platform::UseUtf8Console();
         // Console fermée : la boucle s'arrête et les réglages sont enregistrés comme avec la croix de la fenêtre. Le
@@ -74,7 +76,9 @@ namespace Flux {
         int result = 0;
         {
             // Détruit avant le moteur : le jeu se désenregistre d'un moteur encore entier.
-            auto game = GameModule::Load(directory / m_moduleFile, GameModule::LoadMode::Direct);
+            auto game = m_linkedGame.registerGame
+                ? std::expected<GameModule, std::string>(GameModule::Link(m_linkedGame))
+                : GameModule::Load(directory / m_moduleFile, GameModule::LoadMode::Direct);
             if (!game) {
                 Log::Error("Module de jeu : {}", game.error());
                 return 1;

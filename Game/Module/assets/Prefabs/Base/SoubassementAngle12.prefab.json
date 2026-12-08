@@ -1,0 +1,40 @@
+{
+  "format": "flux.prefab",
+  "version": 2,
+  "entities": [
+    {
+      "id": "b2190b0ffe4b1bf0",
+      "name": "SoubassementAngle12",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/SoubassementAngle12.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      }
+    }
+  ]
+}

@@ -65,6 +65,23 @@ namespace Flux::Planetology {
             return result.IsValid() ? result.Get() : nullptr;
         }
 
+        // Axe x du modèle d'un arbre dont le haut est up (repère de la planète), tourné de angle autour de lui : Align
+        // puis la rotation autour de y de computeCull (shaders/Vegetation.slang).
+        Math::Vector3d LyingAxis(const Math::Vector3d& up, float angle) {
+            // Align : le quaternion qui amène +y sur up ; xyz, w.
+            double qx = up.z, qy = 0.0, qz = -up.x, qw = 1.0 + up.y;
+            if (up.y < -0.9999) {
+                qx = 1.0, qz = 0.0, qw = 0.0;
+            }
+            const double length = std::sqrt(qx * qx + qz * qz + qw * qw);
+            qx /= length, qz /= length, qw /= length;
+            // x tourné de angle autour de y, puis par Align (v' = v + 2w (q x v) + 2 q x (q x v)).
+            const Math::Vector3d v{std::cos(static_cast<double>(angle)), 0.0, -std::sin(static_cast<double>(angle))};
+            const Math::Vector3d q{qx, qy, qz};
+            const Math::Vector3d t = Math::Cross(q, v) * 2.0;
+            return Math::Normalize(v + t * qw + Math::Cross(q, t));
+        }
+
         // Troncs des arbres d'une plaine (SowPlain), relatifs à `center` (repère de la planète) : une capsule chacun,
         // du pied jusqu'à sa hauteur, droite (vers le haut de la planète). nullptr sans arbre.
         JPH::RefConst<JPH::Shape> BuildTrees(const Terrain& terrain, const SowSettings& sow, const VegetationSet& set, TileKey key,
@@ -82,6 +99,23 @@ namespace Flux::Planetology {
                     continue;
                 }
                 const Math::Vector3d up = Math::Normalize(tree.position);
+                if (species.lying) {
+                    // Tronc couché : l'axe x du modèle tourné comme computeCull (shaders/Vegetation.slang) : haut sur le
+                    // radial, puis angle autour de lui ; descendu sur la pente le long du haut, comme TreePosition
+                    // (shaders/Mesh.slang) plaque le bas du modèle.
+                    const Math::Vector3d ground = Math::Normalize(Math::Vector3d(tree.ground.x, tree.ground.y, tree.ground.z));
+                    const Math::Vector3d along = LyingAxis(up, tree.angle);
+                    const double rise = Math::Dot(up, ground);
+                    const Math::Vector3d axis = Math::Normalize(along - up * (Math::Dot(along, ground) / std::max(rise, 0.25)));
+                    const Math::Vector3d middle = tree.position + ground * static_cast<double>(radius) - center;
+                    const JPH::Quat rotation = JPH::Quat::sFromTo(JPH::Vec3::sAxisY(), JPH::Vec3(static_cast<float>(axis.x),
+                                                                                              static_cast<float>(axis.y),
+                                                                                              static_cast<float>(axis.z)));
+                    compound.AddShape(JPH::Vec3(static_cast<float>(middle.x), static_cast<float>(middle.y), static_cast<float>(middle.z)),
+                                      rotation, new JPH::CapsuleShape(0.5f * height - radius, radius));
+                    ++count;
+                    continue;
+                }
                 const Math::Vector3d middle = tree.position + up * (0.5 * height) - center;
                 // Rotation qui amène +y (l'axe des capsules de Jolt) sur le haut, comme Align dans shaders/Vegetation.slang.
                 const JPH::Quat rotation = up.y < -0.9999 ? JPH::Quat(1.0f, 0.0f, 0.0f, 0.0f)

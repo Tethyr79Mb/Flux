@@ -292,6 +292,7 @@ namespace Flux {
         }
         renderer->m_planets = std::move(*planets);
         renderer->m_rivers = std::make_unique<Planetology::RiverRenderer>(device);
+        renderer->m_erosionTests = std::make_unique<Planetology::ErosionTestRenderer>(*renderer->m_models);
         auto vegetation = Planetology::VegetationRenderer::Create(device);
         if (!vegetation) {
             return std::unexpected(vegetation.error());
@@ -1120,7 +1121,11 @@ namespace Flux {
                 m_probeList.push_back({transform, probe, static_cast<float>(Math::Length(transform.position))});
             }
             EntityDraw draw{.transform = &transform};
-            if (const auto* renderer = scene.TryGet<MeshRendererComponent>(transform.entity)) {
+            if (const auto* test = scene.TryGet<ErosionTestComponent>(transform.entity)) {
+                draw.model = m_erosionTests->Find(transform.entity, *test, assetsDirectory);
+                draw.automaticLod = false; // pas de niveaux simplifiés : les ravines resteraient de près
+                draw.tint = {1.0f, 1.0f, 1.0f, 1.0f};
+            } else if (const auto* renderer = scene.TryGet<MeshRendererComponent>(transform.entity)) {
                 draw.model = renderer->mesh == MeshType::Sphere ? &m_models->GetSphere() : &m_models->GetCube();
                 draw.tint = renderer->color;
                 const float luminance = Photometry::FromNits(std::max(renderer->luminance, 0.0f));
@@ -1129,7 +1134,7 @@ namespace Flux {
                 draw.roughness = std::clamp(renderer->roughness, 0.0f, 1.0f);
             } else if (const auto* component = scene.TryGet<ModelComponent>(transform.entity);
                        component && component->visible && !component->model.empty() && !assetsDirectory.empty()) {
-                draw.model = m_models->Find(assetsDirectory, component->model);
+                draw.model = m_models->Find(assetsDirectory, component->model, component->materials);
                 if (!component->farModel.empty()) {
                     draw.farModel = m_models->Find(assetsDirectory, component->farModel);
                     draw.farDistance = component->farDistance;
@@ -1139,6 +1144,7 @@ namespace Flux {
                 }
                 draw.automaticLod = component->automaticLod;
                 draw.lodBias = component->lodBias;
+                draw.forcedLod = component->forcedLod;
                 draw.tint = component->tint;
                 if (component->overrideMaterial) {
                     draw.materialOverride = true;
@@ -1158,6 +1164,7 @@ namespace Flux {
             }
             m_entityDraws.push_back(draw);
         }
+        m_erosionTests->EndFrame();
 
         // Sondes de reflets : les plus proches de la caméra, et celle à capturer à cette image (ses objets voisins sont
         // gardés par ComputeEntity, même hors du champ).
@@ -1225,13 +1232,16 @@ namespace Flux {
         // Ray tracing : toutes les entités gardées, en vue ou non (une hors du champ peut faire de l'ombre dedans).
         // Une entité teintée transparente laisse passer la lumière : pas de rayon arrêté par elle.
         m_rayShadowsActive = false;
+        m_rayReflectionsActive = false;
         if (m_rayTracing) {
             m_rayTracing->Begin();
             for (std::uint32_t d = 0; d < m_draws.size(); ++d) {
                 m_draws[d].traced = m_draws[d].tint.a >= 1.0f && m_draws[d].fade >= 0.0f
                                  && m_rayTracing->Add(*m_draws[d].model, m_drawData[d].world, d);
             }
-            m_rayShadowsActive = m_rayTracing->End(frameIndex) && m_rayTracedShadows;
+            const bool built = m_rayTracing->End(frameIndex);
+            m_rayShadowsActive = built && m_rayTracedShadows;
+            m_rayReflectionsActive = built && m_rayTracedReflections;
         }
         m_prepareTimes.entities = since(start) - groundMilliseconds;
         // Tuiles manquantes des planètes (calculées au début de l'image suivante, dessinées à partir d'elle).
@@ -1314,6 +1324,11 @@ namespace Flux {
         draw.fade = 0.0f;
         const std::uint32_t count = draw.automaticLod ? model.GetLodCount() : 1u;
         LodState& state = m_lodStates[entity];
+        if (draw.forcedLod >= 0) { // visualiseur de modèles : ce niveau, sans fondu
+            draw.lod = std::min(static_cast<std::uint32_t>(draw.forcedLod), model.GetLodCount() - 1);
+            state = {&model, m_preparedFrame, draw.lod, draw.lod};
+            return;
+        }
         if (count <= 1) {
             state = {&model, m_preparedFrame};
             return;
@@ -1326,6 +1341,10 @@ namespace Flux {
             ++target;
         }
         if (state.model != &model || state.frame + 1 != m_preparedFrame || state.level >= count) {
+            state = {&model, m_preparedFrame, target, target};
+        } else if (target < state.level && !fits(state.level, LodSnapPixels)) {
+            // Bien trop grossier pour sa distance (caméra arrivée vite ou déplacée d'un coup) : le niveau juste tout
+            // de suite, sans attendre ni fondre, plutôt que des facettes visibles pendant le fondu.
             state = {&model, m_preparedFrame, target, target};
         } else {
             if (target > state.level) {
@@ -1365,6 +1384,22 @@ namespace Flux {
         return level;
     }
 
+    std::uint32_t MeshRenderer::ProbeLod(const MeshDraw& draw, const Math::Vector3f& capture) const {
+        const GpuModel& model = *draw.model;
+        if (!draw.automaticLod) {
+            return 0;
+        }
+        // Comme SelectLod, écart d'au plus un pixel, mais dans une face de la sonde (90°) : Size / 2 pixels pour un
+        // mètre à un mètre.
+        const float distance = std::max(Math::Length(draw.center - capture) - draw.radius, 1.0e-3f);
+        const float pixels = 0.5f * static_cast<float>(ReflectionProbes::Size) * draw.scale / distance;
+        std::uint32_t level = 0;
+        while (level < model.lods.size() && model.lods[level].error * pixels <= 1.0f) {
+            ++level;
+        }
+        return level;
+    }
+
     std::pair<Math::Vector3f, float> MeshRenderer::SphereOf(const RelativeTransform& transform, const Math::Box3f& box) {
         const Math::Vector3f center = box.GetCenter();
         const Math::Vector3f half = box.GetSize() * 0.5f;
@@ -1392,7 +1427,12 @@ namespace Flux {
         // Ni en vue ni dans une ombre : rien à dessiner, ni pose à calculer (personnage loin derrière la caméra).
         const std::optional<Math::Vector3f> capture = m_probes->GetCapture();
         const bool captured = capture && Math::Length(relativeCenter - *capture) < ReflectionProbes::CaptureRange + radius;
-        if (!draw.inView && !captured && !CastsAnyShadow(relativeCenter, radius)) {
+        // Reflets en rayons : un objet hors du champ (derrière la caméra, sur le côté) se voit dans un miroir. Gardé
+        // dans la structure jusqu'à RayReflectionRange ; sinon il apparaissait et disparaissait en tournant la caméra.
+        // Pas les animés : ils ne sont pas encore dans les rayons, et leur pose coûte.
+        const bool reflected = m_rayTracing && m_rayTracedReflections && !draw.model->IsAnimated()
+                            && Math::Length(relativeCenter) - radius < RayReflectionRange;
+        if (!draw.inView && !captured && !reflected && !CastsAnyShadow(relativeCenter, radius)) {
             return;
         }
         draw.kept = true;
@@ -1428,9 +1468,13 @@ namespace Flux {
         const Math::Matrix4f previous = moved ? m_previousWorld[index] : Math::Matrix4f::Translation(temporal.cameraDelta) * world;
         m_previousWorld[index] = world;
         m_previousFrame[index] = m_preparedFrame;
-        // normal[1][3] : premier os, posé ensuite avec la pose (sur un seul fil).
+        // normal[0][3] : primitive « Sphère », normale exacte au pixel (Mesh.slang). normal[1][3] : premier os, posé
+        // ensuite avec la pose (sur un seul fil). normal[2][3] : case du modèle dans la table des reflets en rayons
+        // (bits d'un entier, GpuModelResources::rayModel).
+        const float sphere = draw.model == &m_models->GetSphere() ? 1.0f : 0.0f;
+        const float rayModel = std::bit_cast<float>(draw.model->resources.rayModel);
         draw.data = {world,
-                     {{{x.x, x.y, x.z, 0.0f}, {y.x, y.y, y.z, 0.0f}, {z.x, z.y, z.z, 0.0f}}},
+                     {{{x.x, x.y, x.z, sphere}, {y.x, y.y, y.z, 0.0f}, {z.x, z.y, z.z, rayModel}}},
                      rim, {}, previous,
                      {draw.tint.r, draw.tint.g, draw.tint.b, draw.tint.a},
                      {draw.emissive.r, draw.emissive.g, draw.emissive.b, draw.materialOverride ? 1.0f : 0.0f},
@@ -1445,6 +1489,7 @@ namespace Flux {
     // caméra, et ce que les shaders de l'eau en lisent (FrameData::waveOrigin et suivants).
     void MeshRenderer::PrepareWaves() {
         m_wavePlanetIndex = -1;
+        m_wavesSeen = false;
         m_waveFrame = {};
         m_waveFrame[0][3] = -1.0f;
         const WaveCandidate& wave = m_waveCandidate;
@@ -1462,6 +1507,7 @@ namespace Flux {
             return;
         }
         m_wavePlanetIndex = wave.index;
+        m_wavesSeen = wave.seen;
         // Crêtes à 4 écarts types (bien plus haut que la hauteur significative), poussées sur le côté par les crêtes pointues.
         m_waveMargin = 4.0f * m_waves->GetHeightDeviation() * (1.0f + wave.settings.choppiness);
         // L'ancrage relatif à la caméra, calculé en double : quelques mètres sous elle au lieu de milliers de km.
@@ -1636,6 +1682,9 @@ namespace Flux {
         }
         // Ce que les vagues soulèvent au-dessus de la mer : celles de l'image d'avant (une seule mer en a).
         const float waveMargin = transform.entity == m_wavePlanet ? m_waveMargin : 0.0f;
+        // Une tuile de mer dans le champ, à moins de WaveNormalRange : seule portée où les shaders lisent les vagues
+        // simulées (le déplacement s'arrête avant, à WaveDisplacementRange).
+        bool seaSeen = false;
         for (const Planetology::PlanetRenderer::Tile& tile : m_planetTiles) {
             const Math::Vector3f center(tile.center);
             // Centre de la tuile dans le repère de la planète : où fragmentPlanet lit l'altitude et le bruit.
@@ -1652,6 +1701,7 @@ namespace Flux {
             const bool lake = added && tile.lake > 0.0f;
             const float above = std::max(sea ? static_cast<float>(seaRadius - tile.lowest) + waveMargin : 0.0f, lake ? tile.lake : 0.0f);
             const bool water = (sea || lake) && view.Contains(sphere, tile.radius + above);
+            seaSeen = seaSeen || (sea && water && !tile.shadowOnly && Math::Length(sphere) - tile.radius - above < WaveNormalRange);
             // Herbe : sur les tuiles à sa portée jusqu'à GrassMaxTileEdge, glissement vers leur parente compris (le pied
             // des brins le suit, ReadGrassPosition) ; un quart de tuile avec les mesh shaders (taskGrass ne garde que ses
             // carrés), la tuile entière seulement par les sommets. Une tuile plus grossière encore à portée (ses filles
@@ -1674,6 +1724,10 @@ namespace Flux {
                                    // que 0,5 m, trop peu pour des strates de 1 m (StrataCoordinate).
                                    static_cast<float>(Math::Length(tile.local) - static_cast<double>(planet.radius))},
                                   {}, {}, {}, {}});
+        }
+        // Mer retenue pour les vagues : celle-ci, si une autre plus proche ne la remplace pas ensuite.
+        if (ocean && m_waveCandidate.entity == transform.entity) {
+            m_waveCandidate.seen = seaSeen;
         }
         // Eau des rivières : un ruban autour de la caméra, posé comme une tuile (point de référence relatif à la
         // caméra calculé en double, sans glissement).
@@ -1992,7 +2046,8 @@ namespace Flux {
                 m_boundStructure[frameIndex] = structure;
             }
         }
-        frame.shadowOptions = {m_showShadowCascades ? 1u : 0u, m_shadowTaps, m_rayShadowsActive ? 1u : 0u, 0u};
+        frame.shadowOptions = {m_showShadowCascades ? 1u : 0u, m_shadowTaps, m_rayShadowsActive ? 1u : 0u,
+                               m_rayReflectionsActive ? 1u : 0u};
         frame.lightCount = {static_cast<std::uint32_t>(m_lightData.size()), static_cast<std::uint32_t>(m_interiors.size()),
                             static_cast<std::uint32_t>(m_planetData.size()), temporal.noiseFrame};
         std::ranges::copy(m_ground.GetMaxAngles(), frame.groundRotations.begin());
@@ -2558,16 +2613,18 @@ namespace Flux {
             AddBatches(false, false); // le test ne vaut que pour la vue de la caméra
         }
         // Capture d'une sonde de reflets : les opaques autour d'elle, entiers (ni blocs écartés ni test des cachés, qui
-        // valent pour la caméra). Les transparents n'y sont pas.
+        // valent pour la caméra), au niveau de détail vu de la sonde (ProbeLod) et sans fondu : la capture reste
+        // jusqu'à la suivante, alors que celui de la caméra change en approchant. Les transparents n'y sont pas.
         passStarts[ProbeModelPass] = m_modelBatches.size();
         if (const std::optional<Math::Vector3f> capture = m_probes->GetCapture()) {
             for (std::uint32_t d = 0; d < m_draws.size(); ++d) {
                 const MeshDraw& draw = m_draws[d];
-                if (!draw.visible || Math::Length(draw.center - *capture) >= ReflectionProbes::CaptureRange + draw.radius) {
+                if (!draw.visible || draw.fade < 0.0f
+                    || Math::Length(draw.center - *capture) >= ReflectionProbes::CaptureRange + draw.radius) {
                     continue;
                 }
                 const Pipelines& pipelines = GetPipelines(draw);
-                for (const ModelPrimitive& primitive : draw.model->GetPrimitives(draw.lod)) {
+                for (const ModelPrimitive& primitive : draw.model->GetPrimitives(ProbeLod(draw, *capture))) {
                     const GpuMaterial& material = draw.model->materials[primitive.material];
                     if (!IsTransparent(draw, material) && primitive.indexCount > 0) {
                         m_batchEntries.push_back({material.doubleSided ? pipelines.probeDoubleSided.get() : pipelines.probe.get(),

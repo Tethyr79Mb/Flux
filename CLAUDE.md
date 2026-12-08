@@ -43,7 +43,8 @@ Vue technique d'ensemble : `ARCHITECTURE.md` ; planètes et relief : `PLANETOLOG
   dépendance CMake manquante.
 - La CI GitHub compile Debug + Release sur chaque PR : avec MSVC tout le projet, FluxSimTests et FluxTests
   (`.github/workflows/msvc.yml`) ; avec GCC 14 sous Linux FluxSim, FluxSimTests et le
-  serveur (`linux.yml`).
+  serveur (`linux.yml`). Le build monolithique (`FLUX_MONOLITHIC`, préréglage `msvc-monolithic`, sans éditeur) est
+  compilé par `monolithique.yml` sur les PR qui touchent au build et sur master.
 - Juger les performances en Release seulement, jamais en Debug.
 
 ## Choix d'architecture (décidés, ne pas remettre en cause sans le demander)
@@ -65,11 +66,11 @@ Vue technique d'ensemble : `ARCHITECTURE.md` ; planètes et relief : `PLANETOLOG
 ## Règles à respecter
 - Changer la disposition d'un composant ou une fonction de l'API du jeu : incrémenter `GameModuleApiVersion`
   (`Sim/include/Flux/Core/ApiVersion.hpp`), une seule fois par PR.
-- Relief des planètes en deux exemplaires : `Terrain::GetHeight` (C++) et `Height` dans `shaders/PlanetTile.slang`.
+- Relief des planètes en deux exemplaires : `Terrain::GetHeight` (C++) et `Height` dans `shaders/PlanetRelief.slang`.
   Toute modification va dans les deux ; `PlanetGpuTests` vérifie qu'ils restent égaux.
 - Courbe de tons AgX en deux exemplaires : `shaders/ToneCurve.slang` et `ToneCurve.cpp` (couleur de fond des scènes
   sans ciel). Toute modification va dans les deux.
-- Semis des arbres en deux exemplaires : `SowPlace` (`shaders/PlanetTile.slang`, avec le climat et les biomes de
+- Semis des arbres en deux exemplaires : `SowPlace` (`shaders/PlanetTrees.slang`, avec le climat et les biomes de
   `shaders/PlanetClimate.slang`) et `Planetology::SowPlain` (`TreeSowing.cpp`, collision) ; `VegetationGpuTests` les
   compare.
 - Performances : pas d'allocation ni de copie par image dans le code chaud ; dire dans la PR ce qui coûte (appels de

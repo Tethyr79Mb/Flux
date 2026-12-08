@@ -25,6 +25,21 @@ else()
     set(FLUX_BUILD_ENGINE OFF)
 endif()
 
+# Build monolithique (décision de Bruno du 2026-11-08, préréglage « Release monolithique ») : FluxSim, FluxNet,
+# FluxEngine et le jeu liés en statique avec LTO, un seul exe pour le client (Ars Solaris.exe) et un pour le serveur.
+# C'est la version livrée. Sans éditeur : il recharge la DLL du jeu à chaud, ce qui n'a de sens qu'en développement,
+# où les DLL restent la règle (OFF par défaut).
+option(FLUX_MONOLITHIC "Un seul exe par programme, lié en statique avec LTO (sortie du jeu), sans éditeur" OFF)
+if(FLUX_MONOLITHIC)
+    set(FLUX_LIBRARY_TYPE STATIC)
+    # Avant les dépendances : Jolt, FreeType, GameNetworkingSockets… sont optimisés avec le reste à l'édition de liens.
+    # Pas en Debug, où l'optimisation n'a pas lieu d'être.
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELEASE ON)
+    set(CMAKE_INTERPROCEDURAL_OPTIMIZATION_RELWITHDEBINFO ON)
+else()
+    set(FLUX_LIBRARY_TYPE SHARED)
+endif()
+
 if(MSVC)
     # Sources en UTF-8 (accents des chaînes et des commentaires) : sans ça, MSVC les lit dans la page de code de Windows.
     # /Zc:__cplusplus : __cplusplus donne la vraie version du standard (MSVC reste sinon à 199711L).
@@ -86,7 +101,7 @@ if(FLUX_BUILD_ENGINE)
     add_subdirectory(Engine)
 endif()
 add_subdirectory(Game) # sous Linux, la simulation du jeu (GameSim) et le serveur seulement
-if(FLUX_BUILD_ENGINE)
+if(FLUX_BUILD_ENGINE AND NOT FLUX_MONOLITHIC)
     add_subdirectory(Editor)
 endif()
 

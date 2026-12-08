@@ -4,7 +4,7 @@
 # - GameClient (Module/src) : ce que voit et touche le joueur (touches, affichages, interfaces, objets de l'éditeur).
 # ArsSolarisServer (Server/src), le serveur sans rendu, ne lie que GameSim et FluxNet.
 # GameModule.dll (chargée par l'éditeur et par Ars Solaris.exe) n'a que ses points d'entrée (Module/Dll) ; FluxTests
-# lie GameClient pour tester le jeu.
+# lie GameClient pour tester le jeu. Build monolithique (FLUX_MONOLITHIC) : Ars Solaris.exe lie GameClient lui-même.
 add_library(GameSim STATIC)
 flux_add_sources(GameSim Sim/src)
 target_include_directories(GameSim PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Sim/src)
@@ -48,13 +48,16 @@ target_link_libraries(GameClient PUBLIC GameSim Flux::Engine Flux::Net)
 target_link_libraries(GameClient PRIVATE nlohmann_json::nlohmann_json) # JSON : Joueur.json (nom, serveur)
 flux_set_warnings(GameClient)
 
-add_library(GameModule SHARED)
-flux_add_sources(GameModule Module/Dll)
-set_target_properties(GameModule PROPERTIES PREFIX "")
-target_link_libraries(GameModule PRIVATE GameClient)
-flux_set_warnings(GameModule)
+# Build monolithique : pas de GameModule.dll, le jeu est lié dans Ars Solaris.exe (voir plus bas).
+if(NOT FLUX_MONOLITHIC)
+    add_library(GameModule SHARED)
+    flux_add_sources(GameModule Module/Dll)
+    set_target_properties(GameModule PROPERTIES PREFIX "")
+    target_link_libraries(GameModule PRIVATE GameClient)
+    flux_set_warnings(GameModule)
 
-add_dependencies(GameModule GameAssets GameProject)
+    add_dependencies(GameModule GameAssets GameProject)
+endif()
 
 # Client : l'exe du jeu, sans éditeur (« Ars Solaris.exe »). Le nom Launcher est réservé au futur lanceur
 # (mises à jour, paramètres de lancement), qui démarrera cet exe. La cible CMake reste Game ; le fichier porte le nom
@@ -62,7 +65,13 @@ add_dependencies(GameModule GameAssets GameProject)
 add_executable(Game)
 set_target_properties(Game PROPERTIES OUTPUT_NAME "Ars Solaris")
 flux_add_sources(Game Client/src)
-target_link_libraries(Game PRIVATE Flux::Engine)
-target_compile_definitions(Game PRIVATE FLUX_GAME_MODULE_FILE="$<TARGET_FILE_NAME:GameModule>")
-add_dependencies(Game GameModule)
+if(FLUX_MONOLITHIC)
+    target_link_libraries(Game PRIVATE GameClient)
+    target_compile_definitions(Game PRIVATE FLUX_MONOLITHIC=1)
+    add_dependencies(Game GameAssets GameProject)
+else()
+    target_link_libraries(Game PRIVATE Flux::Engine)
+    target_compile_definitions(Game PRIVATE FLUX_GAME_MODULE_FILE="$<TARGET_FILE_NAME:GameModule>")
+    add_dependencies(Game GameModule)
+endif()
 flux_set_warnings(Game)

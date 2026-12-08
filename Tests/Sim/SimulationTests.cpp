@@ -231,7 +231,48 @@ namespace {
     }
 }
 
+namespace {
+    // Infos de vol (HUD) : nord vers le pôle de la planète, normale du sol mesurée seulement près du sol.
+    bool FlightStateNorthAndGround() {
+        Simulation simulation;
+        Scene& scene = simulation.GetScene();
+        const Entity planet = scene.CreateEntity("Planète");
+        PlanetComponent& component = scene.Add<PlanetComponent>(planet);
+        component.radius = 100000.0f;
+        component.relief = 0.0f; // sol lisse : la normale est la verticale
+        component.ocean = false;
+        const Entity ship = scene.CreateEntity("Vaisseau");
+        scene.Get<TransformComponent>(ship).position = {100050.0, 0.0, 0.0}; // à l'équateur, 50 m au-dessus du sol
+        FlightState flight = simulation.GetFlightState(ship);
+        CHECK(flight.nearPlanet && std::abs(flight.altitude - 50.0) < 1.0e-3);
+        CHECK(std::abs(flight.north.y - 1.0) < 1.0e-9 && std::abs(flight.north.x) < 1.0e-9);
+        CHECK(Math::Dot(flight.groundNormal, flight.up) > 1.0 - 1.0e-6);
+        scene.Get<TransformComponent>(ship).position = {0.0, 100050.0, 0.0}; // sur le pôle : pas de nord
+        flight = simulation.GetFlightState(ship);
+        CHECK(Math::Length(flight.north) == 0.0);
+
+        // Avec du relief : une normale unitaire, tournée vers le haut, qui n'est plus tout à fait la verticale.
+        component.relief = 3000.0f;
+        double tilt = 0.0;
+        for (int i = 0; i < 8; ++i) {
+            const double angle = 0.3 * i;
+            const Math::Vector3d direction{std::cos(angle), 0.0, std::sin(angle)};
+            scene.Get<TransformComponent>(ship).position = direction * 104000.0;
+            flight = simulation.GetFlightState(ship);
+            if (flight.altitude >= FlightState::GroundNormalAltitude) {
+                // Trop haut : la position est ramenée juste au-dessus du sol.
+                scene.Get<TransformComponent>(ship).position = direction * (104000.0 - flight.altitude + 20.0);
+                flight = simulation.GetFlightState(ship);
+            }
+            CHECK(std::abs(Math::Length(flight.groundNormal) - 1.0) < 1.0e-6 && Math::Dot(flight.groundNormal, flight.up) > 0.5);
+            tilt = std::max(tilt, 1.0 - Math::Dot(flight.groundNormal, flight.up));
+        }
+        CHECK(tilt > 1.0e-5);
+        return true;
+    }
+}
+
 bool RunSimulationTests() {
-    return StagesInOrder() && ProjectilesMoveAndAreForgotten() && InteractionTakenOnce() && TwoPlayers()
+    return FlightStateNorthAndGround() && StagesInOrder() && ProjectilesMoveAndAreForgotten() && InteractionTakenOnce() && TwoPlayers()
         && CommandBytes() && ReplicatedCharactersAnimate() && ActionsKeepTheirBits();
 }
