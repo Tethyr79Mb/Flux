@@ -2191,9 +2191,12 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
     const float bankStart = rockStart + lerp(0.05, 0.14, soil);
     cover.foot = smoothstep(bankStart, bankStart - 0.04, slope) * (1.0 - cover.beach) * 0.9;
     cover.horizon = saturate((bankStart - slope) / max(bankStart - rockStart, 0.01));
-    // Lit des rivières : du sable, des bancs de gravier par taches de 5 à 15 m (la terre caillouteuse des talus, dessus).
-    // La roche des pentes raides reste.
-    const float gravel = riverBed * smoothstep(0.45, 0.6, PlanetNoise(local * (1.0 / 9.0) + 17.0) + macro * 0.3) * saturate(2.0 - distance / 3000.0);
+    // Lit des rivières : du sable, des bancs de gravier par taches de 5 à 15 m (la terre caillouteuse des talus, dessus)
+    // et une bande de galets au bord de l'eau (riverBed de 0,1 à 0,5 : le haut du talus, ErosionMap RiverProfile). La
+    // roche des pentes raides reste.
+    const float shore = smoothstep(0.05, 0.2, riverBed) * (1.0 - smoothstep(0.45, 0.7, riverBed));
+    const float gravel = max(riverBed * smoothstep(0.45, 0.6, PlanetNoise(local * (1.0 / 9.0) + 17.0) + macro * 0.3), shore)
+                       * saturate(2.0 - distance / 3000.0);
     cover.beach = max(cover.beach, riverBed * (1.0 - cover.rock));
     cover.foot = max(cover.foot, gravel * (1.0 - cover.rock));
     cover.horizon = lerp(cover.horizon, 1.0, gravel);
@@ -2485,6 +2488,13 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
         surface.f0 = lerp(surface.f0, float3(0.01), meadowShare);
         surface.roughness = lerp(surface.roughness, 1.0, meadowShare);
     }
+    // Bord de l'eau mouillé : plus sombre et plus lisse sur quelques mètres de part et d'autre de la ligne d'eau des
+    // rivières (riverBed de 0,1 à 0,8, ErosionMap RiverProfile) et sur 1,5 m au-dessus de la mer (water.w : son rayon).
+    const float aboveSea = planet.water.w > 0.0 ? length(local) - planet.water.w : 1.0e6;
+    const float soaked = max(smoothstep(0.1, 0.3, input.riverBed) * (1.0 - smoothstep(0.6, 0.8, input.riverBed)),
+                             1.0 - smoothstep(0.3, 1.5, aboveSea));
+    surface.diffuse *= 1.0 - 0.35 * soaked;
+    surface.roughness = lerp(surface.roughness, 0.45, soaked);
     // Forêts au loin : la cime des arbres de la moitié de leur portée, où elle comble les trous entre les imposteurs, à
     // la portée, où ils s'arrêtent, et au-delà. Mêmes limites que computeTrees : pente, plage, neige, roche.
     if (planet.forest.y > 0.0 && input.forest > 0.0) {
@@ -2749,6 +2759,12 @@ OceanOutput fragmentOcean(OceanVertexOutput input)
             normal = normalize(draw.normal[0].xyz * n.x + draw.normal[1].xyz * n.y + draw.normal[2].xyz * n.z);
         }
     }
+    // Bord de l'eau (mer, lacs, rivières) : une frange d'écume là où il reste moins de 30 cm d'eau, coupée par un bruit
+    // qui glisse avec le temps ; sans elle, l'eau s'effaçait vers le bord (transparente à fond nul) sans limite visible.
+    const float fringe = (1.0 - smoothstep(0.05, 0.3, depth))
+                       * smoothstep(0.35, 0.6, PlanetNoise(local * (1.0 / 1.7) + float3(time * 0.15, 0.0, -time * 0.11)) + 0.25)
+                       * saturate(1.5 - distance / 400.0);
+    foam = max(foam, 0.8 * fringe);
     Surface surface;
     surface.normal = normal;
     surface.toEye = normalize(-v.worldPosition);

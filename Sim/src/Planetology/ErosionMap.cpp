@@ -113,12 +113,19 @@ namespace Flux::Planetology {
         // Le lit et ses berges restent à RiverCap mailles du tracé, et le tracé à 0,6 longueur de corde au plus de sa
         // corde : un point ne voit que les cours d'eau partis à RiverSearch pas au plus de sa maille.
         constexpr double RiverCap = 0.6;
-        constexpr double RiverMaxWidth = 0.2;  // largeur la plus grande du lit, en mailles
+        constexpr double RiverMaxWidth = 0.35; // largeur la plus grande du lit, en mailles (320 m sur Sol : le Rhône fait 150 à 300 m)
         constexpr double MeanderShare = 0.12;  // écart le plus grand du méandre au milieu d'un pas, en longueur de corde
         constexpr std::uint32_t RiverPieces = ErosionMap::RiverPieces;
         // Surface de l'eau sous le niveau d'un cours d'eau, en profondeur du lit. Le lit a 1,5 m de fond au moins : à 0,5 m,
         // l'eau d'un ruisseau ne se voyait presque pas (Bruno, 2026-12-01).
         constexpr double WaterDrop = 0.2;
+        // Profondeur moyenne du lit (m) : à hauteur de taille d'un personnage pour un ruisseau de 20 m (Bruno,
+        // 2026-12-01), plus profond pour un fleuve (2 cm par mètre de plus, ErosionMap::MaxRiverDepth au plus) : un
+        // fleuve large et plat paraissait une nappe posée sur le sol (Bruno, 2026-12-08). Gués et trous d'eau autour.
+        constexpr double RiverDepth = 1.5;
+        constexpr double RiverDepthPerWidth = 0.02;
+        constexpr double RiverWidthSwing = 0.3; // écart de largeur des gués et trous d'eau (part de la largeur)
+        constexpr double RiverDepthSwing = 0.4; // écart de profondeur (part de RiverDepth), à l'opposé de la largeur
 
         std::uint16_t FlowCode(float flow) { return static_cast<std::uint16_t>(std::bit_cast<std::uint32_t>(flow) >> 16); }
 
@@ -1124,15 +1131,16 @@ namespace Flux::Planetology {
     }
 
     namespace {
-        // Profil d'un lit de cette largeur (m) : creusement, lit, berges à la distance s (m) du tracé. extent : où il
-        // s'arrête (au plus cap, croît avec la largeur).
+        // Profil d'un lit de cette largeur et de cette profondeur (m) : creusement, lit, berges à la distance s (m) du
+        // tracé. extent : où il s'arrête (au plus cap, croît avec la largeur). Talus doux (6 fois la profondeur, 8 m au
+        // moins) : on descend à pied dans l'eau.
         struct RiverProfile
         {
             double half = 0.0, depth = 0.0, slope = 0.0, banks = 0.0, reach = 0.0, plain = 0.0;
 
-            RiverProfile(double width, double cap)
-                : half(0.5 * width), depth(std::clamp(1.0 + 0.05 * width, 1.5, ErosionMap::MaxRiverDepth)),
-                  slope(std::min(std::max({4.0 * depth, 0.5 * width, 5.0}), cap - half)),
+            RiverProfile(double width, double bedDepth, double cap)
+                : half(0.5 * width), depth(std::clamp(bedDepth, 0.5, ErosionMap::MaxRiverDepth)),
+                  slope(std::min(std::max({6.0 * depth, 0.5 * width, 8.0}), cap - half)),
                   banks(std::min(3.0 * width + 20.0, cap - half)), reach(std::max(cap, half + slope + 1.0)),
                   plain(std::min(reach, half + slope + 6.0 * half + 60.0)) {}
             // Jusqu'où le cours d'eau touche le sol : RiverCap mailles. La plaine (RiverPoint::smooth) et les flancs de
@@ -1151,7 +1159,10 @@ namespace Flux::Planetology {
             void Apply(double s, double level, RiverPoint& point, double& nearest) const {
                 const double carve = Carve(s);
                 point.depth = std::max(point.depth, carve);
-                point.bed = std::max(point.bed, 1.0 - SmoothStep(0.8 * half, half + 0.5 * slope, s));
+                // Sable plein jusqu'au bord de l'eau (half + 0,63 slope, où Carve passe sous WaterDrop de la profondeur),
+                // puis des galets qui s'effacent jusqu'au haut du talus. Le talus s'élargit avec le lit (0,5 largeur) :
+                // sur un fleuve large, le sable s'arrêtait des dizaines de mètres avant l'eau, l'herbe se voyait dessous.
+                point.bed = std::max(point.bed, 1.0 - SmoothStep(half + 0.65 * slope, half + slope + 2.0, s));
                 point.bank = std::max(point.bank, 1.0 - SmoothStep(half, half + banks, s));
                 const double smooth = std::nearbyint((1.0 - SmoothStep(half + slope, plain, s)) * 255.0) / 255.0;
                 point.smooth = std::max(point.smooth, smooth);
@@ -1185,8 +1196,8 @@ namespace Flux::Planetology {
             Math::Vector3d chord;
             double chordInverse = 0.0;
             double reach = 0.0; // écart du tracé à la corde, plus ce que touche le lit
-            double startWidth = 0.0;
-            double endWidth = 0.0;
+            std::array<double, RiverPieces + 1> widths{}; // largeur du lit à chaque point (m)
+            std::array<double, RiverPieces + 1> depths{}; // profondeur du lit à chaque point (m)
             std::array<double, RiverPieces + 1> levels{}; // niveau de l'eau à chaque point (m)
             double extent = 0.0; // m
 
@@ -1232,7 +1243,6 @@ namespace Flux::Planetology {
         const double radius = settings.radius;
         const double cellMeters = radius * (std::numbers::pi / 2.0) / size; // m entre deux points (projection équi-angle)
         const double cap = RiverCap * cellMeters;
-        const double maxWidth = std::max(MinRiverWidth, std::min(settings.width, RiverMaxWidth * cellMeters));
         // Sphère des points demandés : seuls les tracés qui l'approchent sont lus pour chacun (rien n'est perdu).
         Math::Vector3d center{};
         for (const Math::Vector3d& d : directions) {
@@ -1276,7 +1286,7 @@ namespace Flux::Planetology {
                 cell.i = i0;
                 cell.j = j0;
                 cell.curves.clear();
-                BuildRiverCurves(face, i0, j0, settings, [&](const Math::Vector3d* points, double startWidth, double endWidth,
+                BuildRiverCurves(face, i0, j0, settings, [&](const Math::Vector3d* points, const double* widths, const double* depths,
                                                              const double* levels) {
                     RiverCurve curve;
                     std::copy(points, points + RiverPieces + 1, curve.points.begin());
@@ -1288,10 +1298,10 @@ namespace Flux::Planetology {
                     curve.chord = points[RiverPieces] - points[0];
                     const double chord2 = Math::Dot(curve.chord, curve.chord);
                     curve.chordInverse = chord2 > 0.0 ? 1.0 / chord2 : 0.0;
-                    curve.startWidth = std::min(startWidth, maxWidth);
-                    curve.endWidth = std::min(endWidth, maxWidth);
+                    std::copy(widths, widths + RiverPieces + 1, curve.widths.begin());
+                    std::copy(depths, depths + RiverPieces + 1, curve.depths.begin());
                     std::copy(levels, levels + RiverPieces + 1, curve.levels.begin());
-                    curve.extent = RiverProfile(std::max(curve.startWidth, curve.endWidth), cap).Extent();
+                    curve.extent = RiverProfile(*std::max_element(widths, widths + RiverPieces + 1), *std::max_element(depths, depths + RiverPieces + 1), cap).Extent();
                     // La distance à la corde est convexe : un morceau s'en écarte au plus à l'un de ses bouts.
                     for (const Math::Vector3d& p : curve.points) {
                         curve.reach = std::max(curve.reach, curve.ChordDistance(p));
@@ -1318,7 +1328,8 @@ namespace Flux::Planetology {
                     continue;
                 }
                 double nearest2 = std::numeric_limits<double>::max();
-                double nearestT = 0.0;
+                double nearestWidth = 0.0;
+                double nearestDepth = 0.0;
                 double nearestLevel = 0.0;
                 for (std::uint32_t p = 0; p < RiverPieces; ++p) {
                     const Math::Vector3d from = q - curve->points[p];
@@ -1327,13 +1338,14 @@ namespace Flux::Planetology {
                     const double distance2 = Math::Dot(gap, gap);
                     if (distance2 < nearest2) {
                         nearest2 = distance2;
-                        nearestT = (static_cast<double>(p) + f) / RiverPieces;
+                        nearestWidth = curve->widths[p] + (curve->widths[p + 1] - curve->widths[p]) * f;
+                        nearestDepth = curve->depths[p] + (curve->depths[p + 1] - curve->depths[p]) * f;
                         nearestLevel = curve->levels[p] + (curve->levels[p + 1] - curve->levels[p]) * f;
                     }
                 }
                 const double s = std::sqrt(nearest2) * radius;
                 if (s < curve->extent) {
-                    RiverProfile(curve->startWidth + (curve->endWidth - curve->startWidth) * nearestT, cap).Apply(s, nearestLevel, point, nearest);
+                    RiverProfile(nearestWidth, nearestDepth, cap).Apply(s, nearestLevel, point, nearest);
                 }
             }
             // Les flancs d'une vallée plus basse (ceiling) ne coupent pas les berges d'une rivière plus haute (bound).
@@ -1351,7 +1363,6 @@ namespace Flux::Planetology {
         const double radius = settings.radius;
         const double cellMeters = radius * (std::numbers::pi / 2.0) / size;
         const double cap = RiverCap * cellMeters;
-        const double maxWidth = std::max(MinRiverWidth, std::min(settings.width, RiverMaxWidth * cellMeters));
         const auto minFlow = static_cast<float>(settings.minFlow);
         // Points à portée, de voisin en voisin (coutures comprises) : un tracé part de chacun vers son receveur.
         std::uint32_t face = 0;
@@ -1387,7 +1398,7 @@ namespace Flux::Planetology {
             if (m_flow[node] < minFlow || m_direction[node] == Outlet) {
                 continue;
             }
-            AddRiverCurve(node, settings, [&](const Math::Vector3d* points, double startWidth, double endWidth, const double* levels) {
+            AddRiverCurve(node, settings, [&](const Math::Vector3d* points, const double* widths, const double* depths, const double* levels) {
                 bool near = false;
                 for (std::uint32_t k = 0; k <= RiverPieces && !near; ++k) {
                     const Math::Vector3d gap = points[k] - direction;
@@ -1398,8 +1409,7 @@ namespace Flux::Planetology {
                 }
                 const auto first = static_cast<std::uint32_t>(out.positions.size());
                 for (std::uint32_t k = 0; k <= RiverPieces; ++k) {
-                    const double t = static_cast<double>(k) / RiverPieces;
-                    const RiverProfile profile(std::min(startWidth, maxWidth) + (std::min(endWidth, maxWidth) - std::min(startWidth, maxWidth)) * t, cap);
+                    const RiverProfile profile(widths[k], depths[k], cap);
                     const Math::Vector3d along = points[std::min(k + 1, RiverPieces)] - points[k > 0 ? k - 1 : 0];
                     const Math::Vector3d up = Math::Normalize(points[k]);
                     const Math::Vector3d side = Math::Normalize(Math::Cross(along, up));
@@ -1428,7 +1438,7 @@ namespace Flux::Planetology {
     }
 
     void ErosionMap::BuildRiverCurves(std::uint32_t face, std::uint32_t i0, std::uint32_t j0, const RiverSettings& settings,
-                                      const std::function<void(const Math::Vector3d*, double, double, const double*)>& add) const {
+                                      const std::function<void(const Math::Vector3d*, const double*, const double*, const double*)>& add) const {
         // Points d'où part un cours d'eau à RiverSearch pas au plus d'un coin de la maille : la grille de la face loin
         // de son bord, sinon de voisin en voisin (coutures comprises).
         const std::uint32_t n = m_resolution;
@@ -1481,10 +1491,15 @@ namespace Flux::Planetology {
     }
 
     void ErosionMap::AddRiverCurve(std::uint32_t node, const RiverSettings& settings,
-                                   const std::function<void(const Math::Vector3d*, double, double, const double*)>& add) const {
+                                   const std::function<void(const Math::Vector3d*, const double*, const double*, const double*)>& add) const {
+        // Largeur selon la racine du débit, de minWidth (les ruisseaux) à width (les fleuves), au plus RiverMaxWidth
+        // maille : le lit et ses berges restent à RiverCap mailles du tracé.
+        const double cellMeters = settings.radius * (std::numbers::pi / 2.0) / static_cast<double>(m_resolution);
+        const double maxWidth = std::max(MinRiverWidth, std::min(settings.width, RiverMaxWidth * cellMeters));
+        const double minWidth = std::clamp(settings.minWidth, MinRiverWidth, maxWidth);
         const auto widthOf = [&](double flow) {
             const double share = settings.fullFlow > 0.0 ? std::min(flow / settings.fullFlow, 1.0) : 1.0;
-            return std::max(settings.width * std::sqrt(share), MinRiverWidth);
+            return std::clamp(settings.width * std::sqrt(share), minWidth, maxWidth);
         };
         const std::uint32_t down = GetReceiver(node);
         std::array<Math::Vector3d, RiverPieces + 1> points;
@@ -1500,9 +1515,24 @@ namespace Flux::Planetology {
                             : levels[0] + (levels[RiverPieces] - levels[0]) * (static_cast<double>(k) / RiverPieces);
         }
         // Largeur : celle du point, qui rejoint celle de l'aval sur le cours principal (un affluent garde la
-        // sienne jusqu'au confluent).
+        // sienne jusqu'au confluent). Gués et trous d'eau : un tirage par point de la carte et un au milieu du pas,
+        // lissés entre eux (de 230 m en 230 m environ sur Sol) ; plus large, moins profond. Les deux bouts sont
+        // tirés du numéro de leur point : le pas suivant repart du même gué.
         const double startWidth = widthOf(m_flow[node]);
-        add(points.data(), startWidth, MainDonor(down) == node ? widthOf(m_flow[down]) : startWidth, levels.data());
+        const double endWidth = MainDonor(down) == node ? widthOf(m_flow[down]) : startWidth;
+        const std::array<double, 3> swings{2.0 * NodeRandom(node ^ 0x5bd1e995u) - 1.0, 2.0 * NodeRandom(node * 9u + 0x27d4eb2du) - 1.0,
+                                           2.0 * NodeRandom(down ^ 0x5bd1e995u) - 1.0};
+        std::array<double, RiverPieces + 1> widths;
+        std::array<double, RiverPieces + 1> depths;
+        for (std::uint32_t k = 0; k <= RiverPieces; ++k) {
+            const double t = static_cast<double>(k) / RiverPieces;
+            const std::uint32_t half = k * 2 < RiverPieces ? 0 : 1;
+            const double swing = swings[half] + (swings[half + 1] - swings[half]) * SmoothStep(0.0, 1.0, 2.0 * t - static_cast<double>(half));
+            widths[k] = std::clamp((startWidth + (endWidth - startWidth) * t) * (1.0 + RiverWidthSwing * swing), MinRiverWidth, maxWidth);
+            const double mean = RiverDepth + RiverDepthPerWidth * std::max(widths[k] - 20.0, 0.0);
+            depths[k] = mean * (1.0 - RiverDepthSwing * swing);
+        }
+        add(points.data(), widths.data(), depths.data(), levels.data());
     }
 
     std::uint32_t ErosionMap::MainDonor(std::uint32_t node) const {
