@@ -102,7 +102,7 @@ namespace Flux {
             std::array<float, 4> cameraRight;
             std::array<float, 4> cameraUp;
             std::array<std::uint32_t, 4> lightCount; // x : lumières ; y : volumes intérieurs ; z : planètes ; w : TemporalView::noiseFrame
-            std::array<float, 8> groundRotations; // GroundTextures::GetMaxAngles, une par GroundLayer
+            std::array<float, 8> groundRotations; // GroundTextures::GetMaxAngles, une par GroundLayer ; [6] : fondu des échelles
             std::array<InteriorData, MaxInteriors> interiors;
             std::array<Planetology::PlanetGpu, MaxPlanets> planets;
             Planetology::AtmosphereGpu atmosphere;
@@ -1623,6 +1623,13 @@ namespace Flux {
                 m_planetData[index].strata = {std::min(planet.strata, 1.0f), std::max(planet.strataThickness, 0.2f),
                                               std::max(planet.strataFolds, 0.0f), 0.0f};
             }
+            // Textures du sol à plusieurs échelles : la plus petite en puissance de 2 (de 1 à 8 m), pour que ses
+            // quatre tailles (x1 à x64) divisent GroundPeriod un nombre pair de fois (pavage sans couture entre tuiles).
+            const float groundScale = std::exp2(std::round(std::log2(std::clamp(planet.groundScale, 1.0f, 8.0f))));
+            const float scaleDistance = std::clamp(planet.groundScaleDistance, 5.0f, 500.0f);
+            m_planetData[index].ground = {groundScale, scaleDistance,
+                                          std::max(planet.groundAverageDistance, 2.0f * scaleDistance),
+                                          std::clamp(planet.groundMacroTint, 0.0f, 2.0f)};
             // Lumière de contour sur les corps sans air seulement : une atmosphère dessine déjà son halo vu de l'espace
             // (ciel et air du sol, diffusion multiple), un contour ajouté le doublait et brillait aussi côté nuit.
             // Effacée sous 5 % du rayon : au sol, presque tout le terrain est vu de biais et la prenait en plein.
@@ -2051,6 +2058,9 @@ namespace Flux {
         frame.lightCount = {static_cast<std::uint32_t>(m_lightData.size()), static_cast<std::uint32_t>(m_interiors.size()),
                             static_cast<std::uint32_t>(m_planetData.size()), temporal.noiseFrame};
         std::ranges::copy(m_ground.GetMaxAngles(), frame.groundRotations.begin());
+        // Part de chaque échelle des textures du sol où elle passe en fondu à la suivante (deux lectures) : moitié
+        // en configuration recommandée, un quart sans mesh shaders (repli GTX 1060), transitions plus courtes.
+        frame.groundRotations[6] = m_device.HasMeshShaders() ? 0.5f : 0.25f;
         std::ranges::copy(m_planetData, frame.planets.begin());
         frame.atmosphere = sky.atmosphere;
         if (m_planetMesh || m_modelMesh.opaque) {
