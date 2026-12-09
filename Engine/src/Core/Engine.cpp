@@ -377,6 +377,7 @@ namespace Flux {
         // Temps du CPU de l'image précédente pour le relevé (négatif : pas mesuré, jeu arrêté).
         double updateMilliseconds = -1.0;
         double gameMilliseconds = -1.0;
+        int gameSteps = -1;
         // FLUX_MESURES=secondes : un relevé dès la fin du chargement (essais automatiques, sans clic).
         double automaticMeasure = 0.0;
         if (const std::optional<std::string> seconds = Platform::ReadEnvironment("FLUX_MESURES")) {
@@ -429,7 +430,7 @@ namespace Flux {
                              {updateMilliseconds, gameMilliseconds, render.prepare, render.prepareSky, render.prepareEntities,
                               render.prepareGround, render.prepareTrees, render.prepareUploads, render.record,
                               render.waitGpu, render.waitImage + render.present},
-                             render)) {
+                             render, gameSteps)) {
                 const Math::Vector2i view = m_window->GetSize();
                 const MeasureRecorder::Context context{
                     .device = m_renderer->GetDeviceName(),
@@ -463,6 +464,7 @@ namespace Flux {
                 }
             }
             gameMilliseconds = -1.0;
+            gameSteps = -1;
 
             // Interfaces du jeu : la souris qu'elles ont retenue à l'image précédente n'ira pas au jeu dans celle-ci.
             ++m_frame;
@@ -521,6 +523,7 @@ namespace Flux {
                 }
                 m_interpolation->Apply(GetScene(), m_simulation.GetClock().GetAlpha());
                 stats.AddSteps(steps);
+                gameSteps = steps;
                 if (!running) {
                     m_stepInput->ClearEdges(); // une touche de la pause ne part pas à la reprise
                 }

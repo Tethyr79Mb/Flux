@@ -53,8 +53,9 @@ namespace Flux {
         void Start(double seconds);
         bool IsRecording() const { return m_recording; }
         double GetRemainingSeconds() const { return m_recording ? std::max(m_duration - m_elapsed, 0.0) : 0.0; }
-        // Une image : sa durée (ms) et ses mesures. Retourne true quand la durée demandée est atteinte (Write).
-        bool Add(double frameMilliseconds, const std::array<double, CpuCount>& cpu, const RenderTimings& render);
+        // Une image : sa durée (ms), ses mesures et ses pas de simulation (négatif : jeu arrêté). Retourne true quand la
+        // durée demandée est atteinte (Write).
+        bool Add(double frameMilliseconds, const std::array<double, CpuCount>& cpu, const RenderTimings& render, int steps);
         // Écrit le relevé dans `directory` (créé au besoin) et arrête l'enregistrement : chemin du fichier.
         std::expected<std::filesystem::path, std::string> Write(const std::filesystem::path& directory, const Context& context);
 
@@ -69,7 +70,21 @@ namespace Flux {
             int count = 0;
             void Add(double value);
         };
+        // Une des images les plus longues, avec sa répartition : ce qui a coûté pendant un à-coup, qu'une moyenne
+        // noierait.
+        struct Spike
+        {
+            double at = 0.0; // secondes depuis le début du relevé
+            double frame = 0.0;
+            std::array<double, CpuCount> cpu{};
+            int steps = -1;
+            std::uint32_t computedTiles = 0;
+            std::uint32_t sownPlains = 0;
+        };
+        static constexpr std::size_t SpikeCount = 12;
+        static constexpr std::size_t StepSlots = 6; // 0 à 4 pas, puis « 5 et plus »
         Stat& GpuStat(std::size_t index, const RenderPassTiming& pass);
+        void KeepSpike(const Spike& spike);
         void Reset();
 
         bool m_recording = false;
@@ -82,5 +97,12 @@ namespace Flux {
         std::vector<Stat> m_gpu; // passes et étapes, dans l'ordre de l'image
         static constexpr std::size_t CounterCount = 22;
         std::array<Stat, CounterCount> m_counters;
+        std::array<Spike, SpikeCount> m_spikes{}; // triées de la plus longue à la plus courte
+        std::size_t m_spikeCount = 0;
+        // Images selon leur nombre de pas de simulation : 0 ou 2 pas répétés à cadence stable trahissent un rythme
+        // irrégulier que l'interpolation doit rattraper.
+        std::array<int, StepSlots> m_steps{};
+        // Écart moyen d'une image à la suivante : une cadence qui hésite sans pic se voit ici.
+        double m_jitterSum = 0.0;
     };
 }
