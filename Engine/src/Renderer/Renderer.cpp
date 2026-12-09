@@ -345,7 +345,7 @@ namespace Flux {
             }
             frameBegun = true;
             prepareStart = Clock::now();
-            timings.prepareSky = timings.prepareEntities = timings.prepareGround = timings.prepareTrees = timings.prepareUploads = 0.0;
+            timings.prepareSky = timings.prepareEntities = timings.prepareGround = timings.prepareGroundVisit = timings.prepareGroundTiles = timings.prepareTrees = timings.prepareUploads = 0.0;
             ReadTimings();
             return true;
         }
@@ -517,6 +517,8 @@ namespace Flux {
             const MeshRenderer::PrepareTimes& parts = meshes->GetPrepareTimes();
             timings.prepareEntities = parts.entities;
             timings.prepareGround = parts.ground;
+            timings.prepareGroundVisit = parts.groundVisit;
+            timings.prepareGroundTiles = parts.groundTiles;
             timings.prepareTrees = parts.trees;
             timings.prepareUploads = parts.uploads;
             if (!meshes->HasClouds() || !temporal.continuous) {

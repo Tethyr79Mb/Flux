@@ -1022,6 +1022,7 @@ namespace Flux {
         };
         const Clock::time_point start = Clock::now();
         double groundMilliseconds = 0.0;
+        m_prepareTimes.groundVisit = 0.0;
         m_models->Update();
         m_lodSeconds = std::chrono::duration<double>(start - m_start).count();
         m_lodPixelsPerMeter = m_viewHeight / (2.0f * std::tan(0.5f * camera.verticalFov)) / GetModelDetailPixels(m_modelDetail);
@@ -1249,6 +1250,7 @@ namespace Flux {
         m_planets->EndFrame(frameIndex, m_jobs);
         m_computedTiles += m_planets->GetScheduledTileCount();
         m_prepareTimes.ground = groundMilliseconds + since(partStart);
+        m_prepareTimes.groundTiles = m_planets->GetWriteMilliseconds();
         partStart = Clock::now();
         PrepareVegetation(camera, aspect, assetsDirectory, frameIndex);
         m_prepareTimes.trees = since(partStart);
@@ -1568,10 +1570,12 @@ namespace Flux {
         };
         // Portée de la planète (réglage artistique) multipliée par la distance choisie par le joueur.
         const float rangeScale = GetVegetationDistanceScale(m_vegetationDistance);
+        const auto visitStart = std::chrono::steady_clock::now();
         m_planets->Collect(transform.entity, planet, craters, erosion, transform.position, transform.rotation,
                            [&view](const Math::Vector3f& center, float radius) { return view.Contains(center, radius); },
                            m_planetTiles, trees ? &m_plains : nullptr, trees ? Planetology::VegetationRenderer::GetPlainLevel(*known) : 0u,
                            trees ? static_cast<double>(vegetation->range * rangeScale) : 0.0, &castsShadow, &shadowSpacing);
+        m_prepareTimes.groundVisit += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - visitStart).count();
         bool grass = false;
         if (const Planetology::Terrain* terrain = m_planets->FindTerrain(transform.entity); trees && terrain == known) {
             m_vegetationComponent = vegetation;

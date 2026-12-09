@@ -21,7 +21,7 @@ namespace Flux {
         public:
         // Temps du CPU d'une image (ms, négatif : inconnu), dans l'ordre du panneau.
         enum Cpu : std::size_t {
-            Update, Game, Prepare, PrepareSky, PrepareEntities, PrepareGround, PrepareTrees, PrepareUploads, Record,
+            Update, Game, Prepare, PrepareSky, PrepareEntities, PrepareGround, PrepareGroundVisit, PrepareGroundTiles, PrepareTrees, PrepareUploads, Record,
             WaitGpu, WaitImage, CpuCount
         };
 

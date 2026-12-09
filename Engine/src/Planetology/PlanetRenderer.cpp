@@ -544,7 +544,9 @@ namespace Flux::Planetology {
             }
         }
         // Avant d'oublier les planètes disparues : leurs tuiles déjà choisies lisent encore leur forme.
+        const auto writeStart = std::chrono::steady_clock::now();
         m_compute->WriteInputs(frameIndex, jobs);
+        m_writeMilliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - writeStart).count();
 
         // Planètes disparues de la scène (ou plus dessinées) : leurs tuiles sont libérées.
         for (auto it = m_planets.begin(); it != m_planets.end();) {

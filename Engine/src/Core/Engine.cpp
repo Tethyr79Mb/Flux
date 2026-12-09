@@ -428,7 +428,7 @@ namespace Flux {
             }
             if (measures.Add(frameMilliseconds,
                              {updateMilliseconds, gameMilliseconds, render.prepare, render.prepareSky, render.prepareEntities,
-                              render.prepareGround, render.prepareTrees, render.prepareUploads, render.record,
+                              render.prepareGround, render.prepareGroundVisit, render.prepareGroundTiles, render.prepareTrees, render.prepareUploads, render.record,
                               render.waitGpu, render.waitImage + render.present},
                              render, gameSteps)) {
                 const Math::Vector2i view = m_window->GetSize();

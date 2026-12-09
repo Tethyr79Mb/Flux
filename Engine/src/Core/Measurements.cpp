@@ -11,7 +11,7 @@
 namespace Flux {
     namespace {
         constexpr std::array<const char*, MeasureRecorder::CpuCount> CpuNames{
-            "CPU mise à jour", "  dont jeu", "CPU préparation du rendu", "  dont ciel", "  dont entités", "  dont sol",
+            "CPU mise à jour", "  dont jeu", "CPU préparation du rendu", "  dont ciel", "  dont entités", "  dont sol", "    parcours des tuiles", "    données des tuiles",
             "  dont arbres", "  dont envois", "CPU commandes", "Attente du GPU", "Attente de l'écran"};
 
         std::tm LocalTime() {
@@ -198,7 +198,7 @@ namespace Flux {
 
         // Les images les plus longues une à une : la colonne qui grossit désigne la cause.
         text += std::format("{:<10}{:>9}{:>6}", "Pires (s)", "ms", "pas");
-        constexpr std::array<const char*, CpuCount> SpikeColumns{"màj", "jeu", "prép", "ciel", "entit", "sol", "arbres",
+        constexpr std::array<const char*, CpuCount> SpikeColumns{"màj", "jeu", "prép", "ciel", "entit", "sol", "parc", "donn", "arbres",
                                                                  "envois", "cmds", "attGPU", "attÉcr"};
         for (const char* column : SpikeColumns) {
             text += std::format("{:>8}", column);
