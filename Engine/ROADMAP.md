@@ -292,6 +292,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   au-dessus : plus de nappes sur les forêts, mais des rives plates par endroits) ; couleur de l'eau de la mer ; calcul encore long sur les grandes planètes (32 s la première fois pour 1 000 km de rayon, dont 3 s pour les lacs, sur
   4 cœurs à 2 GHz, le remplissage des creux reste sur un seul fil) ; lits seulement sur les tuiles aux sommets à
   64 m au plus (rien vu de loin ; 0,1 ms par tuile au plus, au lieu de 0,7 ms sur les grossières).
+- ⬜ Érosion, rivières et lacs lus par le GPU (demande de Bruno du 2026-12-09) : carte en textures et tracés des rivières en buffer, lus par `PlanetTile.slang` ; plus rien par tuile sur le CPU (aujourd'hui `PrepareTileGpu`, 6 ms au pire par image en vol rapide, PR #409). La carte reste calculée sur le CPU au chargement, la collision aussi ; `PlanetGpuTests` compare les deux.
 - 🔨 Érosion à la demande par tuile (expérience, 2026-12-05) : chaque tuile fine érode seule sa fenêtre par gouttes,
   depuis la graine (déterministe, rien de stocké), sur le relief grossier ; raccords par fenêtres qui se recouvrent
   (`TileErosion`, scène `Rendu/Erosion`, composant « Érosion par tuile (essai) », à comparer à une érosion d'un bloc et à
