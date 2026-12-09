@@ -202,6 +202,7 @@ namespace Flux {
         constexpr float GrassVertexDensity = 0.25f;
         constexpr float GrassVertexRange = 0.6f;
         constexpr float GrassFullDistance = 20.0f; // m, Grass.slang
+        constexpr float GrassFadeShare = 0.15f; // Grass.slang
         // Plus grande tuile qui porte de l'herbe : 10 m entre sommets au plus. Les tuiles de 80 m au plus d'avant
         // s'arrêtaient vers 50 m de la caméra, bien avant la portée de 150 m ; une tuile grossière à portée pendant le
         // chargement reste bornée (GrassMaxPatchArea et GrassMaxPatchBlades dans GrassMesh.slang, clusters ici).
@@ -2332,7 +2333,7 @@ namespace Flux {
             }
             const float distance = std::max(draw.distance, 1.0e-3f);
             const float keep = std::min(std::pow(GrassFullDistance / distance, 1.5f), 1.0f)
-                             * std::clamp((m_grass.range - distance) / (0.4f * m_grass.range), 0.0f, 1.0f);
+                             * std::clamp((m_grass.range - distance) / (GrassFadeShare * m_grass.range), 0.0f, 1.0f);
             const float blades = std::ceil(draw.edge * draw.edge * m_grass.density) * std::min(keep * 1.25f, 1.0f); // GrassKept
             const auto clusters = std::min(static_cast<std::uint32_t>(std::ceil(blades / GrassClusterBlades)), (1u << GrassInstanceShift) - 1u);
             if (clusters == 0) {

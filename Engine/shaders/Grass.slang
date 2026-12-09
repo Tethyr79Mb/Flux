@@ -33,6 +33,8 @@ static const uint GrassVertexShift = 9;    // MeshRenderer::GrassVertexShift
 static const uint GrassInstanceShift = 12; // MeshRenderer::GrassInstanceShift
 // Jusqu'à cette part de la portée, tous les brins ; au-delà, leur part baisse comme 1 / distance.
 static const float GrassNearBoost = 3.0;
+static const float GrassFadeShare = 0.15; // dernière part de la portée où les brins rapetissent (MeshRenderer.cpp)
+static const float GrassMaxWiden = 8.0;
 static const float GrassFullDistance = 20.0; // m : tous les brins jusque-là (MeshRenderer.cpp)
 // Chemin des sommets : brins de 2 segments, 32 par instance (MeshRenderer::GrassClusterBlades).
 static const uint GrassClusterBlades = 32;
@@ -145,15 +147,26 @@ float GrassArea(uint firstVertex, uint2 origin, uint size)
     return 0.5 * length(cross(p2 - p0, p3 - p1));
 }
 
-// Part des brins gardés à cette distance de la caméra (au-delà de 1 de près) : tous jusqu'à GrassFullDistance, puis en distance^-1,5 (des brins
-// plus larges couvrent autant de sol : le coût croît comme la racine de la portée, pas comme sa surface), et plus aucun
-// à la portée, en rapetissant depuis 60 % de celle-ci : pas de limite nette.
+// Part des brins gardés à cette distance de la caméra (au-delà de 1 de près) : tous jusqu'à GrassFullDistance, puis en
+// distance^-1,5 (des brins plus larges couvrent autant de sol, GrassWiden : le coût croît comme la racine de la portée,
+// pas comme sa surface), et plus aucun à la portée, en rapetissant sur ses derniers GrassFadeShare : pas de limite
+// nette. Un fondu dès 60 % de la portée effaçait toute l'herbe vue d'altitude (à 110 m, tout le sol est à plus de 60 %
+// d'une portée de 200 m).
 float GrassKeep(float distance)
 {
     const float range = GrassRange();
     // De près, sous les yeux quand on regarde le sol : trois fois plus de brins (peu de surface, peu de coût).
     const float near = lerp(GrassNearBoost, 1.0, smoothstep(2.0, 10.0, distance));
-    return min(pow(GrassFullDistance / max(distance, 1.0e-3), 1.5), 1.0) * near * smoothstep(range, 0.6 * range, distance);
+    return min(pow(GrassFullDistance / max(distance, 1.0e-3), 1.5), 1.0) * near
+         * smoothstep(range, (1.0 - GrassFadeShare) * range, distance);
+}
+
+// Élargissement des brins gardés pour une part `keep` : 1/keep garde le sol couvert comme de près (1/sqrt(keep), l'ancien,
+// n'en couvrait plus qu'un quart à 110 m : des brins sous le pixel, de la couleur du pré, qu'on ne voyait plus), plafonné
+// à GrassMaxWiden pour ne pas finir en rubans plus larges que hauts.
+float GrassWiden(float keep)
+{
+    return min(1.0 / clamp(keep, 0.02, 1.0), GrassMaxWiden);
 }
 
 // Part des rangs dessinés pour une part gardée `keep` : un peu plus, ceux qui rapetissent avant de partir.
@@ -357,7 +370,7 @@ GrassBlade MakeGrassBlade(uint draw, uint firstVertex, uint seed, uint index, fl
     blade.tip = blade.root + tipDirection * stem;
     blade.bend = blade.root + growUp * (stem * 0.8);
     // Plus larges quand il en reste peu (au loin : le sol reste couvert), plus fins quand ils rapetissent.
-    const float width = GrassWidth() * lerp(0.7, 1.3, r0.x) * sqrt(grow) / sqrt(clamp(keep, 0.02, 1.0));
+    const float width = GrassWidth() * lerp(0.7, 1.3, r0.x) * sqrt(grow) * GrassWiden(keep);
     blade.side = side * (0.5 * width);
     if (flower) {
         const uint kind = min(uint(flowerPatch.y * float(GrassFlowerColors)), GrassFlowerColors - 1);
