@@ -509,7 +509,7 @@ namespace Flux::Planetology {
         }
     }
 
-    void PlanetRenderer::EndFrame(std::uint32_t frameIndex) {
+    void PlanetRenderer::EndFrame(std::uint32_t frameIndex, JobSystem* jobs) {
         // Tuiles demandées : les plus grossières d'abord (elles débloquent les suivantes), puis les plus proches, autant
         // que le GPU en calcule par image.
         struct Pending
@@ -543,6 +543,8 @@ namespace Flux::Planetology {
                 ++m_scheduledTiles;
             }
         }
+        // Avant d'oublier les planètes disparues : leurs tuiles déjà choisies lisent encore leur forme.
+        m_compute->WriteInputs(frameIndex, jobs);
 
         // Planètes disparues de la scène (ou plus dessinées) : leurs tuiles sont libérées.
         for (auto it = m_planets.begin(); it != m_planets.end();) {

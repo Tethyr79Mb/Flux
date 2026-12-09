@@ -127,9 +127,9 @@ namespace Flux::Planetology {
             const auto state = m_planets.find(entity);
             return state != m_planets.end() ? state->second.terrain.get() : nullptr;
         }
-        // Fin de la préparation : choisit les tuiles demandées à calculer, oublie les planètes disparues et les
-        // tuiles inutilisées en trop.
-        void EndFrame(std::uint32_t frameIndex);
+        // Fin de la préparation : choisit les tuiles demandées à calculer (leurs données préparées sur les fils de
+        // `jobs`, nullptr : sur ce fil), oublie les planètes disparues et les tuiles inutilisées en trop.
+        void EndFrame(std::uint32_t frameIndex, JobSystem* jobs = nullptr);
         // Calcule les tuiles choisies par EndFrame, hors d'une passe et avant les dessins.
         void Compute(RHI::CommandList& commands, std::uint32_t frameIndex) { m_compute->Record(commands, frameIndex); }
 

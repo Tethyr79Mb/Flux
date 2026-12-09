@@ -1246,7 +1246,7 @@ namespace Flux {
         m_prepareTimes.entities = since(start) - groundMilliseconds;
         // Tuiles manquantes des planètes (calculées au début de l'image suivante, dessinées à partir d'elle).
         Clock::time_point partStart = Clock::now();
-        m_planets->EndFrame(frameIndex);
+        m_planets->EndFrame(frameIndex, m_jobs);
         m_computedTiles += m_planets->GetScheduledTileCount();
         m_prepareTimes.ground = groundMilliseconds + since(partStart);
         partStart = Clock::now();
