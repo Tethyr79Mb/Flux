@@ -320,6 +320,16 @@ namespace Flux {
         float strata = 1.0f;
         float strataThickness = 2.5f;
         float strataFolds = 60.0f;
+        // Textures du sol à plusieurs échelles (pour que la descente ne montre aucun saut) : chaque image est plaquée
+        // à 4 tailles, groundScale puis x4, x16 et x64 (m, puissance de 2 de 1 à 8) ; la plus petite jusqu'à
+        // groundScaleDistance (m), chaque suivante à une distance 4 fois plus grande, en fondu. Au-delà de
+        // groundAverageDistance (m), la couleur moyenne de chaque matière (moins de lectures). groundMacroTint : force
+        // des variations de teinte sur des centaines de mètres et des kilomètres (0 : clarté seule), les mêmes à
+        // toute altitude, pour un sol varié vu de haut.
+        float groundScale = 4.0f;
+        float groundScaleDistance = 40.0f;
+        float groundAverageDistance = 8000.0f;
+        float groundMacroTint = 1.0f;
         float temperature = 20.0f;      // °C à l'équateur, au niveau zéro
         float poleTemperature = -30.0f; // °C aux pôles
         float humidity = 0.5f;          // 0 : planète désertique, 1 : très humide

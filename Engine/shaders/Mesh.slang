@@ -54,6 +54,7 @@ struct PlanetData
     float4 beach;             // x : altitude du niveau de la mer (m) ; y : hauteur de la plage au-dessus (m) ; z : 1 sans zones ; w : couleurs de la roche-mère (0 à 1)
     float4 rim;               // rgb : couleur x intensité de la lumière de contour ; w : finesse (0 : aucune)
     float4 strata;            // strates de la roche : x force (0 : aucune), y épaisseur d'un banc (m), z hauteur des plis (m)
+    float4 ground;            // textures du sol : x plus petite échelle (m), y sa distance (m), z début de la couleur moyenne (m), w teinte macro
     float4 clouds;            // xyz : centre de la planète relatif à la caméra ; w : rayon de la couche de nuages (0 : aucune)
     float4 cloudRotation;     // rotation de la planète (quaternion xyzw)
     float4 cloudShape;        // x : couverture ; y : opacité ; z : 1 / taille des formations (1/m) ; w : angle de dérive
@@ -98,6 +99,7 @@ struct FrameData
     uint4 lightCount;
     // Rotation maximale de l'image de chaque matière du sol (radians, GroundRock et suivantes : [0].xyzw puis [1].xy) :
     // pi, tournée au hasard ; moins, toutes dans à peu près le même sens (rides du sable). Voir GroundTextures.hpp.
+    // [1].z : part de chaque échelle du sol fondue avec la suivante (SampleGroundScales).
     float4 groundRotations[2];
     InteriorData interiors[MaxInteriors];
     PlanetData planets[MaxPlanets];
@@ -1895,12 +1897,12 @@ static const uint GroundSand = 3;
 static const uint GroundSnow = 4;
 static const uint GroundMoon = 5; // sol des planètes sans zones (lunes) : régolithe, ou la roche sans son image
 static const uint GroundLayers = 6;
-// Côté d'une image sur le sol (m), de près et de loin (la répétition se voit moins). GroundPeriod (1024 m) en est un
-// multiple.
-static const float GroundNearScale = 4.0;
-static const float GroundFarScale = 32.0;
+// Le sol lit chaque image à quatre tailles, PlanetData::ground.x puis x4, x16 et x64 (m), de près à loin : la
+// répétition se voit moins et l'image garde à peu près la même taille à l'écran pendant une descente. GroundPeriod
+// (1024 m) en est un multiple pair (voir GroundTriangleSide).
+static const uint GroundScaleCount = 4;
 static const float GroundPeriod = 1024.0; // même valeur que MeshRenderer::GroundPeriod (C++)
-// Contre la répétition de l'image (un quadrillage visible tous les GroundNearScale mètres) : pavage en triangles
+// Contre la répétition de l'image (un quadrillage visible à chaque image) : pavage en triangles
 // presque équilatéraux (« hex tiling », Mikkelsen 2022), chaque sommet lit l'image décalée et tournée au hasard, et
 // chaque point mêle les trois sommets de son triangle, poids durcis (le plus proche l'emporte vite). Pas de carrés :
 // les zones forment des hexagones aux bords fondus. Triangles de côté GroundTriangleSide images, hauteur 1/2 : choisi
@@ -2042,13 +2044,7 @@ GroundSample SampleGround(uint layer, float3 p, float3 dpdx, float3 dpdy, float3
     return result;
 }
 
-// La matière à deux échelles, fondues entre 60 et 150 m de la caméra, puis sa couleur moyenne (plus petit mip, sol
-// lisse) au-delà de GroundAverageEnd : de haut, les cellules du pavage, chacune avec son propre tirage de l'image,
-// dessinaient un motif régulier de points sombres. Les taches (macro) gardent le sol varié ; moins de lectures au loin.
-static const float GroundAverageStart = 600.0;
-static const float GroundAverageEnd = 2000.0;
-
-// Couleur moyenne d'une matière (plus petit mip), lue seulement là où elle sert (au-delà de GroundAverageStart).
+// Couleur moyenne d'une matière (plus petit mip), lue seulement là où elle sert (au loin, voir SampleGroundScales).
 GroundSample GroundAverage(uint layer, float3 n)
 {
     GroundSample average;
@@ -2060,27 +2056,58 @@ GroundSample GroundAverage(uint layer, float3 n)
     return average;
 }
 
-GroundSample SampleGroundScales(uint layer, float3 p, float3 dpdx, float3 dpdy, float3 n, float3 blend, float distance)
+GroundSample LerpGround(GroundSample a, GroundSample b, float t)
 {
-    const float faded = smoothstep(GroundAverageStart, GroundAverageEnd, distance);
+    a.color = lerp(a.color, b.color, t);
+    a.normal = lerp(a.normal, b.normal, t);
+    a.occlusionRoughness = lerp(a.occlusionRoughness, b.occlusionRoughness, t);
+    return a;
+}
+
+// La matière à l'échelle de sa distance (GroundScaleCount tailles, x4 de l'une à l'autre) : la plus petite jusqu'à
+// ground.y, chaque suivante à une distance 4 fois plus grande. Chaque échelle passe à la suivante en fondu sur la
+// dernière part de sa plage (groundRotations[1].z, en distance logarithmique) : deux lectures là seulement, et jamais
+// de saut (l'ancien passage de 4 à 32 m se voyait en anneau autour du vaisseau qui descend). Au-delà de ground.z,
+// la couleur moyenne (plus petit mip) : de très haut, les cellules du pavage dessinaient un motif régulier de points
+// sombres ; les taches (macro, GroundMacroTint) gardent le sol varié.
+GroundSample SampleGroundScales(PlanetData planet, uint layer, float3 p, float3 dpdx, float3 dpdy, float3 n, float3 blend,
+                                float distance)
+{
+    const float averageEnd = planet.ground.z;
+    const float faded = smoothstep(0.4 * averageEnd, averageEnd, distance);
     if (faded >= 1.0) {
         return GroundAverage(layer, n);
     }
-    const float far = smoothstep(60.0, 150.0, distance);
-    GroundSample result = SampleGround(layer, p, dpdx, dpdy, n, blend, far < 1.0 ? GroundNearScale : GroundFarScale);
-    if (far > 0.0 && far < 1.0) {
-        const GroundSample other = SampleGround(layer, p, dpdx, dpdy, n, blend, GroundFarScale);
-        result.color = lerp(result.color, other.color, far);
-        result.normal = lerp(result.normal, other.normal, far);
-        result.occlusionRoughness = lerp(result.occlusionRoughness, other.occlusionRoughness, far);
+    // Rang continu de l'échelle (log en base 4 de la distance), décalé pour que le fondu de la plus petite commence à
+    // ground.y.
+    const float band = frame[0].groundRotations[1].z;
+    const float rank = clamp(0.5 * log2(max(distance, 1.0e-3) / planet.ground.y) + 1.0 - band, 0.0,
+                             float(GroundScaleCount - 1));
+    const float lower = floor(rank);
+    const float next = lower < float(GroundScaleCount - 1) ? smoothstep(1.0 - band, 1.0, rank - lower) : 0.0;
+    const float scale = planet.ground.x * exp2(2.0 * lower);
+    GroundSample result = SampleGround(layer, p, dpdx, dpdy, n, blend, next < 1.0 ? scale : scale * 4.0);
+    if (next > 0.0 && next < 1.0) {
+        result = LerpGround(result, SampleGround(layer, p, dpdx, dpdy, n, blend, scale * 4.0), next);
     }
     if (faded > 0.0) {
-        const GroundSample average = GroundAverage(layer, n);
-        result.color = lerp(result.color, average.color, faded);
-        result.normal = lerp(result.normal, average.normal, faded);
-        result.occlusionRoughness = lerp(result.occlusionRoughness, average.occlusionRoughness, faded);
+        result = LerpGround(result, GroundAverage(layer, n), faded);
     }
     return result;
+}
+
+// Variations de teinte du sol (PlanetData::ground.w) à deux échelles, les taches de 400 m (cover.macro) et des
+// régions de 3 km : plus chaud et sec d'un côté, plus frais et vert de l'autre, à clarté presque égale. Les mêmes à
+// toute distance et sur les brins d'herbe (Grass.slang) : vu de haut, le sol reste varié sans dépendre des images, et
+// rien ne change en descendant. Effacées au-delà de 40 à 80 km comme macro (le bruit scintillerait).
+float3 GroundMacroTint(PlanetData planet, float3 local, float macro, float distance)
+{
+    if (planet.ground.w <= 0.0) {
+        return float3(1.0);
+    }
+    const float region = (PlanetNoise(local * (1.0 / 2953.0) + 29.0) - 0.5) * saturate(2.0 - distance / 40000.0);
+    const float warm = region * 0.8 + macro * 0.5; // de -0,5 à 0,5 environ
+    return max(1.0 + float3(0.14, 0.03, -0.16) * (warm * planet.ground.w), 0.0);
 }
 
 // Teinte de la texture d'une matière (PlanetComponent::rockTint et suivantes, à la place des couleurs unies),
@@ -2419,7 +2446,7 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
             // La première toujours : trois matières à égalité ne laissent rien aux deux premières.
             const float weight = k == 0 ? max(firstWeight - third, 1.0e-3) : secondWeight - third;
             if (k == 0 || weight > GroundMinimumWeight) {
-                GroundSample sample = SampleGroundScales(layer, p, dpdx, dpdy, localNormal, blend, distance);
+                GroundSample sample = SampleGroundScales(planet, layer, p, dpdx, dpdy, localNormal, blend, distance);
                 if (planet.beach.z > 0.0) {
                     // Sans zones (une lune) : l'image de roche en gris, la teinte seule donne la couleur (une image
                     // brune ne se corrige pas en la multipliant).
@@ -2488,6 +2515,7 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
         surface.f0 = lerp(surface.f0, float3(0.01), meadowShare);
         surface.roughness = lerp(surface.roughness, 1.0, meadowShare);
     }
+    surface.diffuse *= GroundMacroTint(planet, local, macro, distance);
     // Bord de l'eau mouillé : plus sombre et plus lisse sur quelques mètres de part et d'autre de la ligne d'eau des
     // rivières (riverBed de 0,1 à 0,8, ErosionMap RiverProfile) et sur 1,5 m au-dessus de la mer (water.w : son rayon).
     const float aboveSea = planet.water.w > 0.0 ? length(local) - planet.water.w : 1.0e6;

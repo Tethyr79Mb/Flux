@@ -144,6 +144,14 @@ namespace Flux {
                    {.speed = 0.05, .min = 0.2, .max = 50.0, .decimals = 2})
             .Field("strataFolds", "Plis des strates (m)", &PlanetComponent::strataFolds,
                    {.speed = 1.0, .min = 0.0, .max = 2000.0, .decimals = 0})
+            .Field("groundScale", "Taille de la plus petite image (m)", &PlanetComponent::groundScale,
+                   {.speed = 0.1, .min = 1.0, .max = 8.0, .decimals = 1})
+            .Field("groundScaleDistance", "Plus petite image jusqu'à (m)", &PlanetComponent::groundScaleDistance,
+                   {.speed = 1.0, .min = 5.0, .max = 500.0, .decimals = 0})
+            .Field("groundAverageDistance", "Couleur moyenne au-delà de (m)", &PlanetComponent::groundAverageDistance,
+                   {.speed = 50.0, .min = 1000.0, .max = 50000.0, .decimals = 0})
+            .Field("groundMacroTint", "Variations de teinte du sol", &PlanetComponent::groundMacroTint,
+                   {.speed = 0.01, .min = 0.0, .max = 2.0, .decimals = 2})
             .Group("climate", "Climat")
             .Field("temperature", "Température à l'équateur (°C)", &PlanetComponent::temperature,
                    {.speed = 0.5, .min = -200.0, .max = 200.0, .decimals = 1})
