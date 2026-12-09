@@ -1208,8 +1208,8 @@ namespace Flux::Planetology {
                 return Math::Length(from - chord * f);
             }
         };
-        // Tracés qui peuvent toucher une maille, gardés pour la suivante : les points voisins (une tuile, la collision
-        // autour du joueur) tombent presque tous dans la même maille.
+        // Tracés qui peuvent toucher une maille, gardés pour les suivantes : les points voisins (une tuile, la collision
+        // autour du joueur) tombent presque tous dans les mêmes mailles.
         struct RiverCell
         {
             const ErosionMap* map = nullptr;
@@ -1217,8 +1217,14 @@ namespace Flux::Planetology {
             RiverSettings settings;
             std::uint32_t face = 0, i = 0, j = 0;
             std::vector<RiverCurve> curves;
-            std::vector<const RiverCurve*> near; // ceux qui approchent les points de l'appel en cours
+            std::vector<const RiverCurve*> near; // ceux qui approchent les points de l'appel `nearCall`
+            std::uint64_t nearCall = 0;
         };
+        // Mailles gardées par fil d'un appel à l'autre : toutes celles d'une tuile (une tuile de plusieurs kilomètres en
+        // traverse des dizaines, rangée après rangée), et celles des tuiles voisines qui suivent. Au-delà, vidées au
+        // début d'un appel. Quatre seulement faisaient refaire les tracés d'une maille à chaque rangée de la tuile :
+        // jusqu'à 40 ms pour les tuiles d'une image en vol rapide.
+        constexpr std::size_t MaxRiverCells = 256;
     }
 
     RiverPoint ErosionMap::GetRiver(const Math::Vector3d& direction, const RiverSettings& settings) const {
@@ -1253,10 +1259,14 @@ namespace Flux::Planetology {
         for (const Math::Vector3d& d : directions) {
             bound = std::max(bound, Math::Length(d - center));
         }
-        // Quatre mailles gardées : une tuile à cheval sur deux les visite tour à tour à chaque rangée.
-        thread_local std::array<RiverCell, 4> cells;
-        thread_local std::uint32_t nextCell = 0;
-        std::array<bool, 4> nearReady{};
+        thread_local std::vector<RiverCell> cells; // les cellCount premières servent (les autres gardent leur mémoire)
+        thread_local std::size_t cellCount = 0;
+        thread_local std::uint64_t call = 0;
+        ++call;
+        if (cellCount > MaxRiverCells) {
+            cellCount = 0;
+        }
+        std::size_t last = 0; // maille du point précédent : presque toujours celle du suivant
         for (std::size_t k = 0; k < directions.size(); ++k) {
             const Math::Vector3d& q = directions[k];
             std::uint32_t face = gridFace;
@@ -1270,14 +1280,22 @@ namespace Flux::Planetology {
             if (m_nearFlow[Canonical(face, i0, j0)] < FlowCode(minFlow)) {
                 continue; // aucun cours d'eau assez gros à RiverReach pas
             }
-            std::uint32_t slot = 0;
-            while (slot < cells.size() && !(cells[slot].map == this && cells[slot].key == m_key && cells[slot].face == face
-                                             && cells[slot].i == i0 && cells[slot].j == j0 && cells[slot].settings == settings)) {
-                ++slot;
+            const auto matches = [&](const RiverCell& cell) {
+                return cell.map == this && cell.key == m_key && cell.face == face && cell.i == i0 && cell.j == j0
+                    && cell.settings == settings;
+            };
+            std::size_t slot = last;
+            if (slot >= cellCount || !matches(cells[slot])) {
+                slot = 0;
+                while (slot < cellCount && !matches(cells[slot])) {
+                    ++slot;
+                }
             }
-            if (slot == cells.size()) {
-                slot = nextCell;
-                nextCell = (nextCell + 1) % cells.size();
+            if (slot == cellCount) {
+                if (cellCount == cells.size()) {
+                    cells.emplace_back();
+                }
+                ++cellCount;
                 RiverCell& cell = cells[slot];
                 cell.map = this;
                 cell.key = m_key;
@@ -1309,17 +1327,18 @@ namespace Flux::Planetology {
                     curve.reach += curve.extent / radius;
                     cell.curves.push_back(curve);
                 });
-                nearReady[slot] = false;
+                cell.nearCall = 0;
             }
+            last = slot;
             RiverCell& cell = cells[slot];
-            if (!nearReady[slot]) {
+            if (cell.nearCall != call) {
                 cell.near.clear();
                 for (const RiverCurve& curve : cell.curves) {
                     if (curve.ChordDistance(center) < curve.reach + bound) {
                         cell.near.push_back(&curve);
                     }
                 }
-                nearReady[slot] = true;
+                cell.nearCall = call;
             }
             RiverPoint& point = out[k];
             double nearest = std::numeric_limits<double>::max();
