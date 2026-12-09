@@ -248,9 +248,11 @@ TableOutput airTableFragment(float4 position : SV_Position)
     return output;
 }
 
-// Effacement des étoiles par l'air éclairé, d'après sa clarté à l'écran : un ciel au gris moyen (0,18) n'en laisse
-// que 1 %, un ciel 20 fois plus sombre (crépuscule) les trois quarts.
-static const float StarDaylightFade = 25.0;
+// Effacement du fond par l'air éclairé, d'après sa clarté à l'écran : un ciel au gris moyen (0,18) n'en laisse
+// qu'un dix-millième, un ciel 20 fois plus sombre (crépuscule) plus de la moitié. À 25 (1 % au gris moyen), les
+// étoiles les plus claires, avec leur plancher à l'écran (1,5), restaient visibles en plein jour dans un bleu assombri
+// par l'exposition auto.
+static const float StarDaylightFade = 50.0;
 
 [shader("fragment")]
 float4 fragmentMain(VertexOutput input) : SV_Target
