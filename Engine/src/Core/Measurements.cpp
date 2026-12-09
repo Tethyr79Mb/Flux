@@ -188,8 +188,7 @@ namespace Flux {
         // À-coup : une image deux fois plus longue que la médiane, assez pour qu'un mouvement saute à l'œil.
         const double median = Quantile(sorted, 0.5);
         const auto spikes = std::ranges::count_if(m_frames, [median](double frame) { return frame > 2.0 * median; });
-        text += std::format("À-coups (plus de 2 fois la médiane) : {}, écart moyen d'une image à la suivante {:.3f} ms
-",
+        text += std::format("À-coups (plus de 2 fois la médiane) : {}, écart moyen d'une image à la suivante {:.3f} ms\n",
                             spikes, m_frames.size() > 1 ? m_jitterSum / static_cast<double>(m_frames.size() - 1) : 0.0);
         text += "Images par nombre de pas de simulation :";
         for (std::size_t i = 0; i < StepSlots; ++i) {
