@@ -58,6 +58,8 @@ namespace Flux {
         double prepareSky = 0.0;
         double prepareEntities = 0.0;
         double prepareGround = 0.0;
+        double prepareGroundVisit = 0.0; // dans prepareGround : parcours des tuiles
+        double prepareGroundTiles = 0.0; // dans prepareGround : données des tuiles demandées (érosion, rivières, lacs)
         double prepareTrees = 0.0;
         double prepareUploads = 0.0;
         double record = 0.0;   // CPU : enregistrement des commandes de dessin et soumission

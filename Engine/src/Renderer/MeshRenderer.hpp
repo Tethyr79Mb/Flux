@@ -167,6 +167,8 @@ namespace Flux {
         {
             double entities = 0.0; // positions, champ, matrices, lumières (sans les planètes)
             double ground = 0.0;   // planètes : parcours des tuiles, tuiles demandées
+            double groundVisit = 0.0; // dont parcours des tuiles (et des plaines d'arbres)
+            double groundTiles = 0.0; // dont données des tuiles demandées (érosion, rivières, lacs)
             double trees = 0.0;    // plaines d'arbres
             double uploads = 0.0;  // envois au GPU, lots, tri des transparents
         };
