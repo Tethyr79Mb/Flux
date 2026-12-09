@@ -80,7 +80,8 @@ bool RunErosionTests() {
         fewer.lakeShare = 1.0;
         const ErosionMap some = ErosionMap::Build(terrain, fewer, 4);
         std::printf("  lacs : %.2f %% des terres sans limite, %.2f %% avec 1 %%\n", lakeShare(all), lakeShare(some));
-        CHECK(lakeShare(all) > 2.0 && lakeShare(some) <= 1.0 && lakeShare(some) > 0.0);
+        // Les lacs remplissent maintenant leur part au point près : 0,01 % de marge pour la surface lue sur 16 bits.
+        CHECK(lakeShare(all) > 2.0 && lakeShare(some) <= 1.01 && lakeShare(some) > 0.0);
         CHECK(SameMap(some, ErosionMap::Build(terrain, fewer, 1)));
     }
     const std::uint32_t count = one.GetNodeCount();

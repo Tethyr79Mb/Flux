@@ -26,7 +26,7 @@
 namespace Flux::Planetology {
     namespace {
         // Change dès que le calcul change : les cartes en cache d'avant sont alors refaites.
-        constexpr std::uint32_t MethodVersion = 12;
+        constexpr std::uint32_t MethodVersion = 13;
         constexpr std::uint32_t FileMagic = 0x52455846u; // « FXER »
         constexpr double QuarterPi = std::numbers::pi / 4.0;
         // Arrondi des hauteurs de départ (m) : efface l'écart d'exp, pow ou sin d'une bibliothèque à l'autre.
@@ -488,99 +488,104 @@ namespace Flux::Planetology {
             }
         };
 
+        // Les chemins de l'eau sur le relief du moment (étapes 1 à 4) : surface, receveurs, ordre, débit.
+        const auto route = [&]() {
+            // 1. Surface de l'eau ; un lac en garde une pente infime (FlatStep).
+            flood(FlatStep, true);
+
+            // 2. Receveur : le voisin à la plus forte pente vers le bas de la surface de l'eau (8 directions, écart
+            // nominal des mailles), puis la vraie distance jusqu'à lui.
+            ParallelRange(count, threads, [&](std::uint32_t begin, std::uint32_t end) {
+                for (std::uint32_t node = begin; node < end; ++node) {
+                    if (fixed[node] || !active[node]) {
+                        receiver[node] = active[node] ? receiver[node] : node;
+                        distance[node] = 1.0f;
+                        continue;
+                    }
+                    std::uint32_t neighbors[8];
+                    neighborsOf(node, neighbors);
+                    std::uint32_t best = receiver[node];
+                    double bestSlope = -1.0;
+                    for (int d = 0; d < 8; ++d) {
+                        const std::uint32_t other = neighbors[d];
+                        if (other == NoNode || !(filled[other] < filled[node])) {
+                            continue;
+                        }
+                        const double drop = (filled[node] - filled[other]) * (d == 1 || d == 3 || d == 4 || d == 6 ? 1.0 : std::numbers::sqrt2 * 0.5);
+                        if (drop > bestSlope || (drop == bestSlope && other < best)) {
+                            bestSlope = drop;
+                            best = other;
+                        }
+                    }
+                    receiver[node] = best;
+                    distance[node] = static_cast<float>(terrain.GetRadius() * Math::Length(map.GetNodeDirection(node) - map.GetNodeDirection(best)));
+                }
+            });
+
+            // 3. Ordre de l'aval vers l'amont (Braun et Willett 2013) : chaque maille après son receveur.
+            std::fill(donorStart.begin(), donorStart.end(), 0u);
+            for (std::uint32_t node = 0; node < count; ++node) {
+                if (receiver[node] != node) {
+                    ++donorStart[receiver[node] + 1];
+                }
+            }
+            for (std::uint32_t node = 0; node < count; ++node) {
+                donorStart[node + 1] += donorStart[node];
+            }
+            {
+                std::vector<std::uint32_t>& cursor = stack; // emprunté le temps de ranger les donneurs
+                std::copy(donorStart.begin(), donorStart.end() - 1, cursor.begin());
+                for (std::uint32_t node = 0; node < count; ++node) {
+                    if (receiver[node] != node) {
+                        donors[cursor[receiver[node]]++] = node;
+                    }
+                }
+            }
+            // Un bassin après l'autre (d'une sortie vers tout son amont), chacun d'un seul tenant dans stack. Les
+            // petits (une maille de mer) sont groupés en lots de BasinBatch points au moins : moins de partage.
+            size = 0;
+            basins.clear();
+            std::uint32_t batch = 0;
+            for (std::uint32_t outlet = 0; outlet < count; ++outlet) {
+                if (!active[outlet] || receiver[outlet] != outlet) {
+                    continue;
+                }
+                const std::uint32_t begin = size;
+                stack[size++] = outlet;
+                for (std::uint32_t k = begin; k < size; ++k) {
+                    const std::uint32_t node = stack[k];
+                    for (std::uint32_t d = donorStart[node]; d < donorStart[node + 1]; ++d) {
+                        stack[size++] = donors[d];
+                    }
+                }
+                if (size - batch >= BasinBatch) {
+                    basins.emplace_back(batch, size);
+                    batch = size;
+                }
+            }
+            if (batch < size) {
+                basins.emplace_back(batch, size);
+            }
+            std::ranges::stable_sort(basins, std::greater{}, [](const auto& basin) { return basin.second - basin.first; });
+
+            // 4. Débit : chaque maille reçoit la pluie de tout son amont.
+            std::fill(flow.begin(), flow.end(), static_cast<float>(rain));
+            ParallelBasins(basins, size, threads, [&](std::uint32_t begin, std::uint32_t end) {
+                for (std::uint32_t k = end; k-- > begin;) {
+                    const std::uint32_t node = stack[k];
+                    if (receiver[node] != node) {
+                        flow[receiver[node]] += flow[node];
+                    }
+                }
+            });
+        };
+
         const std::uint32_t passes = std::max(settings.iterations, 1u);
         for (std::uint32_t pass = 0; pass < passes; ++pass) {
             // Les chemins de l'eau (étapes 1 à 4, l'essentiel du coût) ne sont refaits que toutes les RouteEvery
             // passes : entre deux, le creusement suit l'arbre précédent, toujours valable (sans boucle).
             if (pass % RouteEvery == 0) {
-                // 1. Surface de l'eau ; un lac en garde une pente infime (FlatStep).
-                flood(FlatStep, true);
-
-                // 2. Receveur : le voisin à la plus forte pente vers le bas de la surface de l'eau (8 directions, écart
-                // nominal des mailles), puis la vraie distance jusqu'à lui.
-                ParallelRange(count, threads, [&](std::uint32_t begin, std::uint32_t end) {
-                    for (std::uint32_t node = begin; node < end; ++node) {
-                        if (fixed[node] || !active[node]) {
-                            receiver[node] = active[node] ? receiver[node] : node;
-                            distance[node] = 1.0f;
-                            continue;
-                        }
-                        std::uint32_t neighbors[8];
-                        neighborsOf(node, neighbors);
-                        std::uint32_t best = receiver[node];
-                        double bestSlope = -1.0;
-                        for (int d = 0; d < 8; ++d) {
-                            const std::uint32_t other = neighbors[d];
-                            if (other == NoNode || !(filled[other] < filled[node])) {
-                                continue;
-                            }
-                            const double drop = (filled[node] - filled[other]) * (d == 1 || d == 3 || d == 4 || d == 6 ? 1.0 : std::numbers::sqrt2 * 0.5);
-                            if (drop > bestSlope || (drop == bestSlope && other < best)) {
-                                bestSlope = drop;
-                                best = other;
-                            }
-                        }
-                        receiver[node] = best;
-                        distance[node] = static_cast<float>(terrain.GetRadius() * Math::Length(map.GetNodeDirection(node) - map.GetNodeDirection(best)));
-                    }
-                });
-
-                // 3. Ordre de l'aval vers l'amont (Braun et Willett 2013) : chaque maille après son receveur.
-                std::fill(donorStart.begin(), donorStart.end(), 0u);
-                for (std::uint32_t node = 0; node < count; ++node) {
-                    if (receiver[node] != node) {
-                        ++donorStart[receiver[node] + 1];
-                    }
-                }
-                for (std::uint32_t node = 0; node < count; ++node) {
-                    donorStart[node + 1] += donorStart[node];
-                }
-                {
-                    std::vector<std::uint32_t>& cursor = stack; // emprunté le temps de ranger les donneurs
-                    std::copy(donorStart.begin(), donorStart.end() - 1, cursor.begin());
-                    for (std::uint32_t node = 0; node < count; ++node) {
-                        if (receiver[node] != node) {
-                            donors[cursor[receiver[node]]++] = node;
-                        }
-                    }
-                }
-                // Un bassin après l'autre (d'une sortie vers tout son amont), chacun d'un seul tenant dans stack. Les
-                // petits (une maille de mer) sont groupés en lots de BasinBatch points au moins : moins de partage.
-                size = 0;
-                basins.clear();
-                std::uint32_t batch = 0;
-                for (std::uint32_t outlet = 0; outlet < count; ++outlet) {
-                    if (!active[outlet] || receiver[outlet] != outlet) {
-                        continue;
-                    }
-                    const std::uint32_t begin = size;
-                    stack[size++] = outlet;
-                    for (std::uint32_t k = begin; k < size; ++k) {
-                        const std::uint32_t node = stack[k];
-                        for (std::uint32_t d = donorStart[node]; d < donorStart[node + 1]; ++d) {
-                            stack[size++] = donors[d];
-                        }
-                    }
-                    if (size - batch >= BasinBatch) {
-                        basins.emplace_back(batch, size);
-                        batch = size;
-                    }
-                }
-                if (batch < size) {
-                    basins.emplace_back(batch, size);
-                }
-                std::ranges::stable_sort(basins, std::greater{}, [](const auto& basin) { return basin.second - basin.first; });
-
-                // 4. Débit : chaque maille reçoit la pluie de tout son amont.
-                std::fill(flow.begin(), flow.end(), static_cast<float>(rain));
-                ParallelBasins(basins, size, threads, [&](std::uint32_t begin, std::uint32_t end) {
-                    for (std::uint32_t k = end; k-- > begin;) {
-                        const std::uint32_t node = stack[k];
-                        if (receiver[node] != node) {
-                            flow[receiver[node]] += flow[node];
-                        }
-                    }
-                });
+                route();
             }
 
             // 5. Creusement implicite (loi de puissance du courant, m = 1/2, n = 1), de l'aval vers l'amont : la maille
@@ -633,13 +638,17 @@ namespace Flux::Planetology {
 
         // 6 bis. Percement des creux (Lindsay 2016, « hybride ») : le bruit du relief fait des cuvettes partout, que des
         // millions d'années d'érosion auraient vidées ; remplies, elles noyaient 12 % des terres de Sol, montagnes
-        // comprises. Les plus grandes restent des lacs, jusqu'à lakeShare % des terres ; les autres sont comblées
-        // jusqu'à BreachDepth sous leur seuil (là où l'érosion les a creusées : jamais au-dessus du départ), puis leur
-        // seuil est entaillé le long du chemin de l'eau : de l'amont vers l'aval, aucun point plus haut que celui d'où
-        // vient l'eau (un lac gardé compte pour sa surface).
+        // comprises. Le cours d'eau qui sort d'un creux use son seuil : chaque creux est percé jusqu'à BreachDepth sous
+        // son seuil, le long du chemin de l'eau, de l'amont vers l'aval (aucun point plus haut que celui d'où vient
+        // l'eau). Un creux moins profond se vide : le cours d'eau le traverse au fond de sa cuvette. Une rivière
+        // (débit de riverArea) use tout : un creux qu'elle traverse se vide toujours, par une gorge (pas de lac posé sur
+        // son trajet, où il semblait déborder d'elle). Au-delà, les plus grands restent des lacs (jusqu'à lakeShare %
+        // des terres, surface abaissée de BreachDepth) ; les autres sont comblés jusqu'à leur seuil percé (là où
+        // l'érosion les a creusés : jamais au-dessus du départ).
         std::vector<std::uint8_t> keep(count, 0);
         if (settings.lakeShare < 100.0) {
-            constexpr double BreachDepth = 15.0;
+            constexpr double BreachDepth = 150.0;
+            route(); // chemins du relief final : ceux de la dernière passe ne sortent pas forcément par le seuil d'aujourd'hui
             flood(0.0, false);
             const double minCells = std::max(settings.lakeArea, 0.0) * 1.0e6 / (cellSize * cellSize);
             std::uint32_t land = 0;
@@ -651,7 +660,11 @@ namespace Flux::Planetology {
             {
                 std::uint32_t begin = 0, end = 0;
                 double deepest = 0.0;
+                std::uint32_t wet = 0; // points encore sous l'eau, seuil percé
+                float inflow = 0.0f;   // débit qui le traverse
             };
+            const double riverCells = settings.riverArea > 0.0 ? settings.riverArea * 1.0e6 / (cellSize * cellSize)
+                                                               : std::numeric_limits<double>::infinity();
             std::vector<Hollow> hollows;
             std::vector<std::uint32_t> members;
             std::fill(visited.begin(), visited.end(), std::uint8_t{0});
@@ -667,6 +680,8 @@ namespace Flux::Planetology {
                 visited[seed] = 1;
                 for (std::size_t k = hollow.begin; k < members.size(); ++k) {
                     hollow.deepest = std::max(hollow.deepest, filled[members[k]] - height[members[k]]);
+                    hollow.wet += filled[members[k]] - height[members[k]] >= BreachDepth + MinLakeDepth ? 1u : 0u;
+                    hollow.inflow = std::max(hollow.inflow, flow[members[k]]);
                     std::uint32_t neighbors[8];
                     neighborsOf(members[k], neighbors);
                     for (const std::uint32_t other : neighbors) {
@@ -682,14 +697,15 @@ namespace Flux::Planetology {
             std::ranges::stable_sort(hollows, std::greater{}, [](const Hollow& hollow) { return hollow.end - hollow.begin; });
             double budget = std::max(settings.lakeShare, 0.0) * 0.01 * static_cast<double>(land);
             for (const Hollow& hollow : hollows) {
-                const auto cells = static_cast<double>(hollow.end - hollow.begin);
-                const bool lake = cells >= minCells && hollow.deepest >= settings.lakeDepth && cells <= budget;
+                const auto cells = static_cast<double>(hollow.wet);
+                const bool river = hollow.inflow >= riverCells;
+                const bool lake = !river && cells >= minCells && hollow.deepest - BreachDepth >= settings.lakeDepth && cells <= budget;
                 budget -= lake ? cells : 0.0;
                 for (std::uint32_t k = hollow.begin; k < hollow.end; ++k) {
                     const std::uint32_t node = members[k];
                     if (lake) {
                         keep[node] = 1;
-                    } else {
+                    } else if (!river) {
                         height[node] = std::max(height[node], std::min(static_cast<double>(start[node]), filled[node] - BreachDepth));
                     }
                 }
@@ -702,9 +718,12 @@ namespace Flux::Planetology {
                 if (down == node || keep[down] || fixed[down]) {
                     continue;
                 }
-                const double from = keep[node] ? filled[node] : height[node];
+                const double from = keep[node] ? filled[node] - BreachDepth : height[node];
                 height[down] = std::max(std::min(height[down], from), static_cast<double>(start[down]) - deepest);
             }
+            // Les chemins refaits sur les creux vidés : ils traversaient la surface plate de l'eau (des tracés droits),
+            // ils suivent maintenant le fond de la cuvette et la gorge percée.
+            route();
         }
 
         // 7. Lacs : les creux que l'eau remplit jusqu'à leur seuil sur le relief final, à surface plate (les chemins
@@ -717,18 +736,22 @@ namespace Flux::Planetology {
             const double minCells = std::max(settings.lakeArea, 0.0) * 1.0e6 / (cellSize * cellSize);
             std::fill(visited.begin(), visited.end(), std::uint8_t{0});
             std::vector<std::uint32_t> members;
+            std::vector<std::pair<std::uint32_t, std::uint32_t>> found; // dans members
+            const auto under = [&](std::uint32_t node) {
+                return active[node] && !fixed[node] && filled[node] - height[node] >= MinLakeDepth;
+            };
             for (std::uint32_t seed = 0; seed < count; ++seed) {
-                const auto under = [&](std::uint32_t node) {
-                    return active[node] && !fixed[node] && filled[node] - height[node] >= MinLakeDepth;
-                };
                 if (visited[seed] || !under(seed)) {
                     continue;
                 }
-                members.assign(1, seed);
+                const auto begin = static_cast<std::uint32_t>(members.size());
+                members.push_back(seed);
                 visited[seed] = 1;
                 double deepest = 0.0;
-                for (std::size_t k = 0; k < members.size(); ++k) {
+                bool kept = settings.lakeShare >= 100.0;
+                for (std::size_t k = begin; k < members.size(); ++k) {
                     deepest = std::max(deepest, filled[members[k]] - height[members[k]]);
+                    kept = kept || keep[members[k]];
                     std::uint32_t neighbors[8];
                     neighborsOf(members[k], neighbors);
                     for (const std::uint32_t other : neighbors) {
@@ -738,10 +761,34 @@ namespace Flux::Planetology {
                         }
                     }
                 }
-                if (static_cast<double>(members.size()) >= minCells && deepest >= settings.lakeDepth) {
-                    for (const std::uint32_t node : members) {
-                        lake[node] = filled[node];
-                    }
+                // Un creux resté au fond d'une cuvette percée (derrière une bosse de son fond) n'est pas un lac gardé.
+                if (kept && static_cast<double>(members.size() - begin) >= minCells && deepest >= settings.lakeDepth) {
+                    found.emplace_back(begin, static_cast<std::uint32_t>(members.size()));
+                } else {
+                    members.resize(begin);
+                }
+            }
+            // Jamais plus de lakeShare % des terres : un lac percé peut s'étendre au-delà de sa part du fond.
+            std::ranges::stable_sort(found, std::greater{}, [](const auto& range) { return range.second - range.first; });
+            double budget = std::numeric_limits<double>::infinity();
+            if (settings.lakeShare < 100.0) {
+                std::uint32_t land = 0;
+                for (std::uint32_t node = 0; node < count; ++node) {
+                    land += active[node] && !fixed[node] && map.GetCanonical(node) == node ? 1u : 0u;
+                }
+                budget = std::max(settings.lakeShare, 0.0) * 0.01 * static_cast<double>(land);
+            }
+            for (const auto& [begin, end] : found) {
+                double cells = 0.0; // sans les copies des points d'arête
+                for (std::uint32_t k = begin; k < end; ++k) {
+                    cells += map.GetCanonical(members[k]) == members[k] ? 1.0 : 0.0;
+                }
+                if (cells > budget) {
+                    continue;
+                }
+                budget -= cells;
+                for (std::uint32_t k = begin; k < end; ++k) {
+                    lake[members[k]] = filled[members[k]];
                 }
             }
         }

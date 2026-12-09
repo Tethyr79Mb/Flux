@@ -150,8 +150,9 @@ namespace Flux::Planetology {
         const double change = lake.ground - h;
         return h + (std::min(change, 0.0) * LakeStep(depth) + std::max(change, 0.0) * (1.0 - LakeStep(depth * 0.5))) * weight;
     }
-    // Un lac a de l'eau en ce point (dans le lac ou sur sa rive, où le sol remonté la cache).
-    inline bool HasLakeWater(const LakePoint& lake) { return lake.level > -1.0e38 && lake.weight >= 0.5; }
+    // Un lac a de l'eau en ce point (dans le lac ou sur sa rive, où le sol remonté la cache). La part vaut 0,5 tout
+    // juste sur un point de rive : la marge garde la même réponse lue depuis l'une ou l'autre face d'une arête du cube.
+    inline bool HasLakeWater(const LakePoint& lake) { return lake.level > -1.0e38 && lake.weight >= 0.5 - 1.0e-6; }
     // Le plancher d'une rivière (RiverPoint::bound), sauf dans l'eau d'un lac : il y ferait une digue.
     inline double RiverBound(const RiverPoint& river, const LakePoint& lake) {
         return HasLakeWater(lake) ? NoRiverBound : river.bound;
