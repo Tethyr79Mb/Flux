@@ -76,6 +76,9 @@ namespace FluxEditor {
         if (const auto fov = json.find("fieldOfView"); fov != json.end() && fov->is_number()) {
             m_fieldOfView = std::clamp(fov->get<float>(), MinFieldOfView, MaxFieldOfView);
         }
+        if (const auto hud = json.find("hudScale"); hud != json.end() && hud->is_number()) {
+            m_hudScale = std::clamp(hud->get<float>(), MinHudScale, MaxHudScale);
+        }
         if (const auto detail = json.find("groundDetail"); detail != json.end() && detail->is_string()) {
             const auto found = std::ranges::find(GroundDetailKeys, detail->get<std::string>());
             if (found != GroundDetailKeys.end()) {
@@ -127,6 +130,7 @@ namespace FluxEditor {
                         {"upscaling", UpscalingKeys[static_cast<std::size_t>(m_upscaling)]},
                         {"sharpness", m_sharpness},
                         {"fieldOfView", m_fieldOfView},
+                        {"hudScale", m_hudScale},
                         {"groundDetail", GroundDetailKeys[static_cast<std::size_t>(m_groundDetail)]},
                         {"cloudQuality", CloudQualityKeys[static_cast<std::size_t>(m_cloudQuality)]},
                         {"vegetationDistance", VegetationDistanceKeys[static_cast<std::size_t>(m_vegetationDistance)]},
@@ -147,6 +151,7 @@ namespace FluxEditor {
         renderer.SetUpscaling(m_upscaling);
         renderer.SetSharpness(m_sharpness);
         engine.SetFieldOfView(m_fieldOfView);
+        engine.SetHudScale(m_hudScale);
         renderer.SetGroundDetail(m_groundDetail);
         renderer.SetCloudQuality(m_cloudQuality);
         renderer.SetVegetationDistance(m_vegetationDistance);
@@ -298,6 +303,17 @@ namespace FluxEditor {
             Save();
         }
         ui.HelpText("Angle horizontal pour un écran 16:9 ; plus large en ultra-large. La caméra du jeu et celle de l'éditeur.");
+        float hudPercent = m_hudScale * 100.0f;
+        if (ui.DragFloat("Taille du HUD (%)", hudPercent, 0.5f, MinHudScale * 100.0f, MaxHudScale * 100.0f, 0)) {
+            m_hudScale = hudPercent / 100.0f;
+            engine.SetHudScale(m_hudScale);
+            m_hudScaleChanged = true;
+        }
+        if (m_hudScaleChanged && !ui.IsItemActive()) {
+            m_hudScaleChanged = false;
+            Save();
+        }
+        ui.HelpText("Anneau de vol, manche et textes autour du réticule, en mode Jouer et dans le jeu.");
         int upscaling = static_cast<int>(m_upscaling);
         if (ui.Choice("Mise à l'échelle", upscaling, UpscalingLabels)) {
             m_upscaling = static_cast<Upscaling>(upscaling);

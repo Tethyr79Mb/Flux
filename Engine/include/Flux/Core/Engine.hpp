@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Flux/Core/EditorExtensions.hpp"
+#include "Flux/Core/HudScale.hpp"
 #include "Flux/Core/Project.hpp"
 #include "Flux/Core/Simulation.hpp"
 #include "Flux/Core/SimulationClock.hpp"
@@ -86,6 +87,7 @@ namespace Flux {
         Upscaling upscaling = DefaultUpscaling;
         float sharpness = DefaultSharpness;
         float fieldOfView = DefaultFieldOfView; // degrés, voir Engine::SetFieldOfView
+        float hudScale = DefaultHudScale; // voir Engine::SetHudScale
         GroundDetail groundDetail = DefaultGroundDetail;
         CloudQuality cloudQuality = DefaultCloudQuality;
         VegetationDistance vegetationDistance = DefaultVegetationDistance;
@@ -107,6 +109,7 @@ namespace Flux {
     struct HudView {
         Math::Vector2f min;
         Math::Vector2f max;
+        float scale = DefaultHudScale; // Engine::SetHudScale : à multiplier aux tailles des affichages
         Math::Vector2f GetSize() const { return max - min; }
         Math::Vector2f GetCenter() const { return (min + max) * 0.5f; }
     };
@@ -144,6 +147,9 @@ namespace Flux {
         // le prend tout de suite, et le pilote l'élargit un peu en accélérant (PlayerCamera).
         void SetFieldOfView(float degrees);
         float GetFieldOfView() const { return m_fieldOfView; }
+        // Taille du HUD (x la taille d'origine), donnée aux affichages du jeu par HudView::scale.
+        void SetHudScale(float scale);
+        float GetHudScale() const { return m_hudScale; }
         // Le même en angle vertical (radians), celui de Camera::verticalFov hors accélération.
         float GetBaseVerticalFov() const { return m_baseVerticalFov; }
         FlyCameraController& GetCameraController() { return m_cameraController; }
@@ -334,7 +340,7 @@ namespace Flux {
         // la scène dans l'éditeur.
         HudView GetHudView() const;
         // Éditeur, à chaque image du mode Jouer : sa vue de la scène. Le HUD du jeu s'y dessine alors, comme dans le jeu.
-        void SetHudView(Math::Vector2f viewMin, Math::Vector2f viewMax) { m_hudView = HudView{viewMin, viewMax}; }
+        void SetHudView(Math::Vector2f viewMin, Math::Vector2f viewMax) { m_hudView = HudView{viewMin, viewMax, m_hudScale}; }
         // Éditeur (visualiseur de modèles) : scène et caméra dessinées à la place de la scène ouverte, qui continue
         // d'exister sans être dessinée ; nullptr : la scène ouverte. Les deux doivent vivre jusqu'au prochain appel.
         // Une seule scène est dessinée par image : changer de scène vide les tuiles des planètes de l'autre.
@@ -381,6 +387,7 @@ namespace Flux {
         // Provisoire : la caméra et son pilotage iront dans le viewport de l'éditeur.
         Camera m_camera;
         float m_fieldOfView = DefaultFieldOfView;
+        float m_hudScale = DefaultHudScale;
         float m_baseVerticalFov = VerticalFovFromFieldOfView(DefaultFieldOfView);
         FlyCameraController m_cameraController;
         bool m_quitRequested = false;

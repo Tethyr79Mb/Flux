@@ -107,6 +107,7 @@ namespace Flux {
         m_renderer->SetUpscaling(config.upscaling);
         m_renderer->SetSharpness(config.sharpness);
         SetFieldOfView(config.fieldOfView);
+        SetHudScale(config.hudScale);
         m_renderer->SetGroundDetail(config.groundDetail);
         m_renderer->SetCloudQuality(config.cloudQuality);
         m_renderer->SetVegetationDistance(config.vegetationDistance);
@@ -160,6 +161,9 @@ namespace Flux {
         m_interfaceBindings->SetEngineValue("Champ de vision", "Graphismes", {.get = [this] { return static_cast<double>(m_fieldOfView); },
                                              .set = [this](double value) { SetFieldOfView(static_cast<float>(value)); },
                                              .getText = [this] { return std::format("{:.0f}°", m_fieldOfView); }});
+        m_interfaceBindings->SetEngineValue("Taille du HUD", "Graphismes", {.get = [this] { return static_cast<double>(m_hudScale); },
+                                             .set = [this](double value) { SetHudScale(static_cast<float>(value)); },
+                                             .getText = [this] { return std::format("{:.0f} %", m_hudScale * 100.0f); }});
         // Numéro dans GroundDetailLabels (0 Bas à 3 Ultra).
         m_interfaceBindings->SetEngineValue("Détail du sol", "Graphismes",
                                             {.get = [this] { return static_cast<double>(m_renderer->GetGroundDetail()); },
@@ -281,6 +285,13 @@ namespace Flux {
         m_fieldOfView = std::clamp(degrees, MinFieldOfView, MaxFieldOfView);
         m_baseVerticalFov = VerticalFovFromFieldOfView(m_fieldOfView);
         m_camera.verticalFov = m_baseVerticalFov; // en vol, PlayerCamera y ajoute l'élargissement dès l'image suivante
+    }
+
+    void Engine::SetHudScale(float scale) {
+        m_hudScale = std::clamp(scale, MinHudScale, MaxHudScale);
+        if (m_hudView) {
+            m_hudView->scale = m_hudScale;
+        }
     }
 
     void Engine::SampleLocalCommand() {
@@ -928,7 +939,7 @@ namespace Flux {
             return *m_hudView;
         }
         const Math::Vector2i size = m_window->GetSize();
-        return {{}, {static_cast<float>(size.x), static_cast<float>(size.y)}};
+        return {{}, {static_cast<float>(size.x), static_cast<float>(size.y)}, m_hudScale};
     }
 
     Math::Vector2f Engine::GetSteerPointer() const {
