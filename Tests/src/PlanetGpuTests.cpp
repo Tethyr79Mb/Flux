@@ -452,10 +452,13 @@ bool RunPlanetGpuTests() {
         CHECK(std::abs(stats[n].lowest - mesh.lowest) < 2.0 * tolerance + 1.0e-6 * mesh.lowest);
         CHECK(std::abs(stats[n].radius - mesh.radius) < 2.0 * tolerance);
         float lakeTop = 0.0f;
+        double error = 0.0; // écart à la parente, qui règle la découpe (PlanetRenderer::ReliefFactor)
         for (std::uint32_t v = 0; v < Planetology::TileSide * Planetology::TileSide; ++v) {
             lakeTop = std::max(lakeTop, mesh.morph[v].lake);
+            error = std::max(error, static_cast<double>(Math::Length(mesh.morph[v].offset)));
         }
         CHECK(std::abs(stats[n].lake - lakeTop) < tolerance + 1.0e-6 * mesh.lowest);
+        CHECK(std::abs(stats[n].error - error) < 2.0 * tolerance);
         CHECK(CheckMeshlets(**compute, tiles[n], vertices, morph));
     }
     CHECK(riverVertices > 0 && lakeVertices > 0 && riverBeds > 0);

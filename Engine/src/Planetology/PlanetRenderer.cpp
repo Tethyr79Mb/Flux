@@ -27,6 +27,17 @@ namespace Flux::Planetology {
         constexpr double GroundAroundRange = 500.0;
         // Au-delà (m/s), la caméra a sauté (téléportation, autre scène) : pas de vitesse.
         constexpr double MaxCameraSpeed = 100000.0;
+        // Découpe selon le relief : une tuile se coupe à GetSplitDistance x (son écart à la parente / ReliefError x son
+        // bord), borné à [MinReliefFactor, MaxReliefFactor]. Écart moyen mesuré sur une planète comme Sol (600 km,
+        // 3 500 m de relief, montagnes de 60 km) : de 0,1 % du bord sur les plaines à 4 % sur les crêtes ; à 0,69 %, la
+        // moyenne du carré du facteur (le nombre de tuiles) reste celle de la découpe par la distance seule. Les
+        // montagnes prennent jusqu'à 4 fois plus de tuiles, les plaines un tiers.
+        constexpr double ReliefError = 0.0069;
+        constexpr double MinReliefFactor = 0.6;
+        constexpr double MaxReliefFactor = 2.0;
+        // Une enfant se coupe au plus à MorphStart x 2 fois la distance de coupe de sa parente (MorphStart = 0,7) :
+        // elle n'a pas commencé à glisser vers la parente quand ses propres enfants la remplacent (pas de saut).
+        constexpr double MaxChildFactor = 2.0 * MorphStart;
 
         // Distance de `point` au trajet de la caméra, de `from` à `to`.
         double DistanceToPath(const Math::Vector3d& from, const Math::Vector3d& to, const Math::Vector3d& point) {
@@ -75,6 +86,7 @@ namespace Flux::Planetology {
                     node->second.lowest = stats[i].lowest;
                     node->second.highest = stats[i].highest;
                     node->second.lake = stats[i].lake;
+                    node->second.error = stats[i].error;
                     // Un mètre de marge : les mesures sont en float, la sphère passe par quelques points seulement.
                     node->second.bounds = GetTileBounds(*state->terrain, key, node->second.lowest - 1.0, node->second.highest + 1.0);
                     node->second.tight = true;
@@ -102,6 +114,9 @@ namespace Flux::Planetology {
     PlanetRenderer::Node& PlanetRenderer::GetNode(PlanetState& state, TileKey key, const Node* parent) {
         auto [it, created] = state.nodes.try_emplace(key.Pack());
         Node& node = it->second;
+        if (parent) {
+            node.parentFactor = static_cast<float>(ReliefFactor(key.level - 1u, *parent));
+        }
         if (!created && (node.tight || !parent || !parent->measured)) {
             return node;
         }
@@ -235,6 +250,20 @@ namespace Flux::Planetology {
         return visit.inView(Math::Vector3f(relative), static_cast<float>(bounds.radius));
     }
 
+    double PlanetRenderer::ReliefFactor(std::uint32_t level, const Node& node) {
+        // Pas encore mesurée (ou racine, sans parente) : celui de la parente, le relief change peu d'une tuile à
+        // l'enfant qui la couvre.
+        double factor = node.parentFactor;
+        if (node.measured && level > 0 && node.bounds.edge > 0.0) {
+            factor = std::clamp(node.error / (ReliefError * node.bounds.edge), MinReliefFactor, MaxReliefFactor);
+        }
+        return std::min(factor, MaxChildFactor * node.parentFactor);
+    }
+
+    double PlanetRenderer::GetNodeSplit(const Terrain& terrain, TileKey key, const Node& node) const {
+        return GetSplitDistance(terrain, key.level, m_splitFactor) * ReliefFactor(key.level, node);
+    }
+
     void PlanetRenderer::VisitNode(Visit& visit, TileKey key, Node& node) {
         node.lastUsed = m_frame;
         if (IsCulled(visit, node)) {
@@ -250,7 +279,7 @@ namespace Flux::Planetology {
         // le sol autour de la caméra, derrière elle comprise, était calculé à la finesse de l'écran).
         const bool fineEnough = !inView && visit.shadowSpacing
                              && node.bounds.edge / static_cast<double>(TileQuads) <= (*visit.shadowSpacing)(std::max(distance, 0.0));
-        if (key.level < terrain.GetMaxLevel() && distance < GetSplitDistance(terrain, key.level, m_splitFactor) && !fineEnough) {
+        if (key.level < terrain.GetMaxLevel() && distance < GetNodeSplit(terrain, key, node) && !fineEnough) {
             // Les enfants visibles et prêts sont dessinés ; à la place de ceux qui ne le sont pas encore (demandés), le
             // quart de cette tuile qu'ils couvrent. Toute la tuile à leur place : quand la caméra tournait, un enfant
             // qui entrait dans le champ remettait pour une image tout le sol grossier, jusque sous la caméra.
@@ -307,7 +336,7 @@ namespace Flux::Planetology {
     void PlanetRenderer::Prefetch(Visit& visit, TileKey key, Node& node, bool around) {
         const Terrain& terrain = *visit.state.terrain;
         const double distance = DistanceToPath(visit.camera, visit.ahead, node.bounds.center) - node.bounds.radius;
-        if (key.level >= terrain.GetMaxLevel() || distance >= GetSplitDistance(terrain, key.level, m_splitFactor)
+        if (key.level >= terrain.GetMaxLevel() || distance >= GetNodeSplit(terrain, key, node)
             || (around && distance >= GroundAroundRange)) {
             return;
         }
@@ -367,12 +396,13 @@ namespace Flux::Planetology {
                 AddPlains(visit, covered);
             }
         }
-        // Glisse vers la forme parente jusqu'à la distance où la parente reprend la place (une voisine plus grossière
-        // n'est jamais plus proche) : là, son bord est celui de la parente, sans fente.
+        // Glisse vers la forme parente jusqu'à la distance où la parente reprend la place (la sienne, selon son relief) :
+        // là, son bord est celui de la parente. Deux voisines de parentes différentes glissent à des distances un peu
+        // différentes, et une voisine peut avoir deux niveaux de moins : les jupes couvrent ces fentes.
         float morphStart = 1.0e30f;
         float morphScale = 0.0f;
         if (key.level > 0) {
-            const double end = GetSplitDistance(terrain, key.level - 1u, m_splitFactor);
+            const double end = GetSplitDistance(terrain, key.level - 1u, m_splitFactor) * node.parentFactor;
             morphStart = static_cast<float>(MorphStart * end);
             morphScale = static_cast<float>(1.0 / ((1.0 - MorphStart) * end));
         }
