@@ -63,6 +63,7 @@ namespace Flux {
                        .upscaling = settings.upscaling,
                        .sharpness = settings.sharpness,
                        .fieldOfView = settings.fieldOfView,
+                       .hudScale = settings.hudScale,
                        .groundDetail = settings.groundDetail,
                        .cloudQuality = settings.cloudQuality,
                        .vegetationDistance = settings.vegetationDistance,
@@ -122,6 +123,7 @@ namespace Flux {
         settings.upscaling = engine.GetRenderer().GetUpscaling();
         settings.sharpness = engine.GetRenderer().GetSharpness();
         settings.fieldOfView = engine.GetFieldOfView();
+        settings.hudScale = engine.GetHudScale();
         settings.groundDetail = engine.GetRenderer().GetGroundDetail();
         settings.cloudQuality = engine.GetRenderer().GetCloudQuality();
         settings.vegetationDistance = engine.GetRenderer().GetVegetationDistance();

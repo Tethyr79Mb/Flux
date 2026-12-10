@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Flux/Core/HudScale.hpp>
 #include <Flux/Graphics/Camera.hpp>
 #include <Flux/Renderer/Renderer.hpp>
 #include <Flux/UI/Context.hpp>
@@ -51,6 +52,8 @@ namespace FluxEditor {
         float m_sharpness = Flux::DefaultSharpness;
         float m_fieldOfView = Flux::DefaultFieldOfView;
         bool m_fieldOfViewChanged = false;
+        float m_hudScale = Flux::DefaultHudScale;
+        bool m_hudScaleChanged = false; // pas encore enregistré (curseur tenu)
         bool m_sharpnessChanged = false; // pas encore enregistré (curseur tenu)
         Flux::GroundDetail m_groundDetail = Flux::DefaultGroundDetail;
         Flux::CloudQuality m_cloudQuality = Flux::DefaultCloudQuality;

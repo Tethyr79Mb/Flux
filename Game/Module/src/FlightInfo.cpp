@@ -56,10 +56,13 @@ namespace Game {
         // Anneau du HUD autour du réticule (proposition C choisie par Bruno le 2026-12-07) : vitesse sur l'arc de
         // gauche, altitude (ou mode voyage dans l'espace) sur celui de droite, cap au-dessus ; horizon, vecteur vitesse
         // et aide d'atterrissage posés dans le monde. Tailles en part de la hauteur de la vue.
-        constexpr float RingRadius = 0.22f;
-        constexpr float ArcWidth = 0.007f;
-        constexpr float ValueSize = 0.03f;
-        constexpr float LabelSize = 0.016f;
+        // Tailles en fraction de la hauteur de la vue, à Taille du HUD 100 % (HudView::scale). Bruno (2026-12-10) :
+        // l'anneau de 0,22 prenait trop de place au centre.
+        constexpr float RingRadius = 0.15f;
+        constexpr float ArcWidth = 0.005f;
+        constexpr float ValueSize = 0.024f;
+        constexpr float LabelSize = 0.014f;
+        constexpr float StickReach = 0.12f; // bord du cercle du manche, à fond
         constexpr Math::LinearColor HudColor{0.75f, 0.91f, 1.0f, 0.95f};
         constexpr Math::LinearColor TrackColor{0.75f, 0.91f, 1.0f, 0.18f};
         constexpr Math::LinearColor WarningColor{1.0f, 0.71f, 0.28f, 1.0f};
@@ -116,13 +119,13 @@ namespace Game {
 
         void DrawRing(Engine& engine, Scene& scene, Entity ship, const ShipComponent& component, const FlightState& flight) {
             const HudView view = engine.GetHudView();
-            const float height = view.GetSize().y;
+            const float height = view.GetSize().y * view.scale;
             const Math::Vector2f center = view.GetCenter();
             const float radius = RingRadius * height;
             const float width = std::max(2.0f, ArcWidth * height);
             const float valueSize = ValueSize * height;
             const float labelSize = LabelSize * height;
-            const float margin = 0.03f * height;
+            const float margin = 0.025f * height;
             UI::DrawList& list = engine.GetRenderer().GetOverlay();
             const Camera& camera = engine.GetCamera();
             const ScreenProjection projection(camera, view.min, view.max);
@@ -233,8 +236,9 @@ namespace Game {
                 g_label.clear();
                 std::format_to(std::back_inserter(g_label), "{:03d}°", heading);
                 const float top = center.y - radius - width;
-                list.AddTriangle({center.x - 5.0f, top - 9.0f}, {center.x + 5.0f, top - 9.0f}, {center.x, top - 1.0f}, HudColor);
-                AddHudText(list, {center.x, top - 11.0f - labelSize * 1.2f}, g_label, labelSize * 1.15f, HudColor, 0.5f);
+                const float mark = labelSize * 0.45f;
+                list.AddTriangle({center.x - mark * 0.55f, top - mark}, {center.x + mark * 0.55f, top - mark}, {center.x, top - 1.0f}, HudColor);
+                AddHudText(list, {center.x, top - mark * 1.2f - labelSize * 1.2f}, g_label, labelSize * 1.15f, HudColor, 0.5f);
             }
 
             // Aide à l'atterrissage : pente du sol en clair sous l'altitude, et des coins posés sur le sol sous le vaisseau.
@@ -325,7 +329,7 @@ namespace Game {
             // pointeur est loin, plus le vaisseau tourne vite ; ramené au centre, il cesse de tourner. Gardé HUD masqué :
             // il faut le voir pour piloter.
             const Math::Vector2f center = view.GetCenter();
-            const float reach = 0.18f * screen.y; // bord du cercle du manche, à fond
+            const float reach = StickReach * screen.y * view.scale;
             constexpr Math::LinearColor StickColor{0.85f, 0.95f, 1.0f, 0.55f};
             list.AddCircleOutline(center, 0.06f * reach, StickColor, 1.5f);
             const Math::Vector2f pointer = engine.GetSteerPointer();
