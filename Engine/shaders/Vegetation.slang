@@ -10,6 +10,7 @@
 // liste des arbres hors du champ), il peut en jeter une dans le champ.
 
 #include "DepthPyramid.slang"
+#include "WaveAppend.slang"
 
 static const uint ListCount = 8;     // VegetationRenderer::ListCount
 static const float ImpostorFadeShare = 0.3;  // VegetationRenderer::ImpostorFadeShare
@@ -202,13 +203,12 @@ uint Capacity(uint list) { return frame.capacities[list / 4][list % 4]; }
 
 void Append(uint list, uint species, float packed, float3 position, float scale, float4 rotation)
 {
-    uint index;
-    InterlockedAdd(commands[ListCounters + list], 1u, index);
+    const uint index = WaveAppend(commands, ListCounters + list);
     if (index < Capacity(list)) {
         const uint at = (FirstInstance(list) + index) * 2;
         staged[at + 0] = float4(position, scale);
         staged[at + 1] = float4(rotation.xyz * (rotation.w < 0.0 ? -1.0 : 1.0), packed);
-        InterlockedAdd(commands[SpeciesCounters + list * MaxSpecies + species], 1u);
+        WaveAppend(commands, SpeciesCounters + list * MaxSpecies + species);
     }
 }
 
@@ -364,8 +364,7 @@ void computeScatter(uint3 id : SV_DispatchThreadID)
     const float4 placed = staged[index * 2 + 0];
     const float4 rotation = staged[index * 2 + 1];
     const uint species = min(TreeSpecies(rotation.w), MaxSpecies - 1);
-    uint at;
-    InterlockedAdd(commands[Cursors + list * MaxSpecies + species], 1u, at);
+    const uint at = WaveAppend(commands, Cursors + list * MaxSpecies + species);
     const uint target = (FirstInstance(list) + at) * 2;
     instances[target + 0] = placed;
     instances[target + 1] = rotation;
