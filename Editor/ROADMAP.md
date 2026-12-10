@@ -25,7 +25,7 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
   les aides, dans `Captures/` du projet. Limites : capture à la taille de l'écran seulement (une capture haute
   résolution rendue hors écran viendra si besoin) ; un panneau flottant posé sur la vue est capturé hors vue seule.
 - ✅ Version de l'éditeur dans le titre.
-- ✅ Logo FluxEngine : icône du programme et de sa fenêtre (losange seul), écran d'accueil pendant le démarrage, en-tête du README.
+- ✅ Logo FluxEngine : icône du programme et de sa fenêtre (losange seul), écran d'accueil pendant le démarrage (code dans l'éditeur, `Editor/src/Platform`, depuis le 2026-12-10), en-tête du README.
 
 ### Scène
 - ✅ Onglet « Scènes » : scènes en vignettes rangées en dossiers, objets regroupés par type avec icônes, glisser-déposer pour l'ordre et la hiérarchie (l'objet garde sa place dans le monde).

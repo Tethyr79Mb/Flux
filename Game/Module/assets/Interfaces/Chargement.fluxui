@@ -1,0 +1,52 @@
+{
+  "format": "flux.ui",
+  "version": 1,
+  "nextId": 4,
+  "elements": [
+    {
+      "id": 1,
+      "type": "frame",
+      "name": "Fond",
+      "anchor": "stretch",
+      "position": [0.0, 0.0],
+      "size": [0.0, 0.0],
+      "background": [0.012, 0.014, 0.02, 1.0],
+      "border": [0.0, 0.0, 0.0, 0.0],
+      "borderWidth": 0.0,
+      "radius": 0.0,
+      "children": [
+        {
+          "id": 2,
+          "type": "text",
+          "name": "Texte",
+          "anchor": "center",
+          "position": [0.0, -30.0],
+          "size": [600.0, 40.0],
+          "text": "Chargement...",
+          "fontSize": 28.0,
+          "textColor": [0.85, 0.88, 0.95, 1.0],
+          "align": "center",
+          "background": [0.0, 0.0, 0.0, 0.0],
+          "radius": 0.0
+        },
+        {
+          "id": 3,
+          "type": "progressBar",
+          "name": "Avancement",
+          "anchor": "center",
+          "position": [0.0, 10.0],
+          "size": [320.0, 4.0],
+          "background": [1.0, 1.0, 1.0, 0.12],
+          "accent": [0.55, 0.75, 1.0, 1.0],
+          "border": [0.0, 0.0, 0.0, 0.0],
+          "borderWidth": 0.0,
+          "radius": 0.0,
+          "binding": "Avancement du chargement",
+          "value": 0.0,
+          "minimum": 0.0,
+          "maximum": 1.0
+        }
+      ]
+    }
+  ]
+}

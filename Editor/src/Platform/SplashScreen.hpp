@@ -1,14 +1,12 @@
 #pragma once
 
-#include "Flux/Export.hpp"
-
 #include <filesystem>
 #include <memory>
 
-namespace Flux::Platform {
-    // Écran d'accueil : une image seule au milieu de l'écran (sans cadre, au-dessus des autres fenêtres, transparente
-    // là où l'image l'est), le temps que le programme démarre. Fermé par Close ou à sa destruction.
-    class FLUX_API SplashScreen {
+namespace FluxEditor {
+    // Écran d'accueil de l'éditeur : une image seule au milieu de l'écran (sans cadre, au-dessus des autres fenêtres,
+    // transparente là où l'image l'est), le temps que le programme démarre. Fermé par Close ou à sa destruction.
+    class SplashScreen {
         public:
         SplashScreen();
         ~SplashScreen();

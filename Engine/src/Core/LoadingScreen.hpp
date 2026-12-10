@@ -1,7 +1,8 @@
 #pragma once
 
 // Écran de chargement après chaque scène chargée en jeu (EngineConfig::loadingScreen) : la scène reste cachée et le
-// jeu attend tant que le sol des planètes, ses textures, les modèles et les polices ne sont pas prêts.
+// jeu attend tant que le sol des planètes, ses textures, les modèles et les polices ne sont pas prêts. Le moteur ne
+// décide que de l'attente et de l'avancement ; l'apparence est l'interface du projet (Project::loadingInterface).
 
 #include "Flux/Math/Vector2.hpp"
 
@@ -22,8 +23,10 @@ namespace Flux {
         void Begin();
         // Après le rendu : le chargement est fini quand plus rien n'est attendu pendant quelques images.
         void Update(const RenderTimings& render, double deltaSeconds);
-        // Par-dessus la scène : texte et barre d'avancement.
-        void Draw(UI::DrawList& list, const RenderTimings& render, Math::Vector2f screen) const;
+        // Part faite, entre 0 et 1 (valeur liable « Avancement du chargement »).
+        float GetProgress(const RenderTimings& render) const;
+        // Par-dessus la scène : un fond uni qui la cache, sous l'interface du jeu (seul affiché s'il n'en a pas).
+        static void DrawBackground(UI::DrawList& list, Math::Vector2f screen);
         bool IsActive() const { return m_active; }
 
         private:

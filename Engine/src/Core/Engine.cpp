@@ -231,6 +231,9 @@ namespace Flux {
                                              },
                                              .getText = [this] { return std::format("{:.0f} %", m_audio->GetMasterVolume() * 100.0f); }});
         m_interfaceBindings->SetEngineValue("Images par seconde", "Informations", {.get = [this] { return std::round(m_fps); }});
+        // Barre de l'écran de chargement du jeu (Project::loadingInterface), de 0 à 1.
+        m_interfaceBindings->SetEngineValue("Avancement du chargement", "Informations",
+                                            {.get = [this] { return m_loadingScreen->GetProgress(m_renderer->GetTimings()); }});
 
         // Actions du moteur (personnage, vaisseau), puis les touches choisies par le joueur. ZQSD en AZERTY : les
         // touches sont des positions sur le clavier (Key::W est la touche Z en AZERTY).
@@ -588,8 +591,14 @@ namespace Flux {
                                         deltaSeconds, m_loadingScreen->IsActive());
             }
             if (m_loadingScreen->IsActive()) { // par-dessus la scène
-                m_loadingScreen->Draw(m_renderer->GetOverlay(), m_renderer->GetTimings(),
-                                      {static_cast<float>(size.x), static_cast<float>(size.y)});
+                const Math::Vector2f screen{static_cast<float>(size.x), static_cast<float>(size.y)};
+                LoadingScreen::DrawBackground(m_renderer->GetOverlay(), screen);
+                if (const Project* project = GetProject(); project && !project->loadingInterface.empty()) {
+                    // L'apparence est celle du jeu ; seulement pendant le chargement, la conversion du chemin ne coûte
+                    // pas en jeu.
+                    DrawInterfaceFile(NullEntity, Platform::ToGenericUtf8(project->loadingInterface), m_renderer->GetOverlay(),
+                                      {}, screen, false, false);
+                }
             }
             if (m_showDebugOverlay) {
                 DrawEnginePanel(*m_ui, *m_renderer, stats, measures, m_camera, m_freeCamera ? &m_cameraController : nullptr);
