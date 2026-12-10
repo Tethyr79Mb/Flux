@@ -88,6 +88,9 @@ namespace Flux {
 
         // Fils qui calculent les entités pendant Prepare (positions, champ, matrices) ; nul : tout sur le fil appelant.
         void SetJobSystem(JobSystem* jobs) { m_jobs = jobs; }
+        // Fils pour les pics de travail (données des tuiles de planète), même quand SetJobSystem n'en donne pas : la
+        // V-Sync cache le travail régulier d'un fil, pas une image qui prépare 64 tuiles d'un coup.
+        void SetBurstJobSystem(JobSystem* jobs) { m_burstJobs = jobs; }
         void Prepare(const Scene& scene, const Camera& camera, float aspect, Entity hidden, const SkyLighting& sky,
                      const TemporalView& temporal, const std::filesystem::path& assetsDirectory, std::uint32_t frameIndex);
         // Calculs sur le GPU préparés par Prepare, avant toute passe et dans cet ordre : tuiles des planètes, arbres
@@ -753,6 +756,7 @@ namespace Flux {
         std::vector<RelativeTransform> m_relativeTransforms;
         std::vector<EntityDraw> m_entityDraws;
         JobSystem* m_jobs = nullptr;
+        JobSystem* m_burstJobs = nullptr;
         std::vector<MeshDraw> m_draws;
         std::vector<DrawData> m_drawData; // une par entité de m_draws, envoyées au GPU
         // Par indice d'entité : sa matrice world de la dernière image où elle a été préparée, et le numéro de cette

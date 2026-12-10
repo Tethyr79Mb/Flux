@@ -510,6 +510,7 @@ namespace Flux {
                 workers->Run(tracersDone, prepareTracers);
             }
             meshes->SetJobSystem(workers);
+            meshes->SetBurstJobSystem(jobs); // les tuiles de planète, même sans les fils (V-Sync : jusqu'à 21 ms sur un fil)
             // Niveaux de détail comptés en pixels de l'image affichée : FSR y reconstruit les détails, la taille de
             // rendu (1,7 fois plus petite en « Équilibré ») simplifiait les modèles trop près.
             meshes->SetViewHeight(static_cast<float>(frame.scene3d.height));
