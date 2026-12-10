@@ -2091,7 +2091,12 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
     const float rockStart = lerp(RockStart(soil, planet.rocks.y), 0.985, cover.alpine);
     const float outcrops = max(smoothstep(0.15, 0.03, climate.z), cover.alpine)
                          * smoothstep(0.55, 0.7, PlanetNoise(local * (1.0 / 37.0) + 11.0) + macro * 0.3) * saturate(2.0 - distance / 3000.0);
-    const float slope = flatness + macro * 0.08;
+    // Limite déchiquetée de 1 à 12 m : la pente vient des normales des sommets, interpolées sur chaque triangle ; seules,
+    // les limites suivaient le maillage en lignes droites, nettes de près. Le bruit fin déplace le seuil de plus que la
+    // largeur du fondu (langues de roche dans la terre et de terre dans la roche) ; il s'efface avant de scintiller.
+    const float ragged = ((PlanetNoise(local * (1.0 / 11.0) + 41.0) - 0.5) * 0.12 + (PlanetNoise(local * (1.0 / 2.7) + 53.0) - 0.5) * 0.06)
+                       * saturate(2.0 - distance / 400.0);
+    const float slope = flatness + macro * 0.08 + ragged;
     cover.rock = max(smoothstep(rockStart, rockStart - RockWidth, slope), outcrops);
     // Plage : jusqu'à beach.y mètres au-dessus de la mer (qu'il y ait un océan ou non), limite fondue sur un
     // cinquième de sa hauteur et déplacée par les taches de 30 % au plus : elle suit la côte sans faire de bande droite.
