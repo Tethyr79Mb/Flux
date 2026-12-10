@@ -135,7 +135,8 @@ travail, voir `CLAUDE.md` ; pour ce qui reste à faire, `Engine/ROADMAP.md` et `
    Après une scène chargée en jeu, l'écran de chargement recouvre tout et le jeu attend (`Engine::IsLoading`) : la
    scène est quand même rendue, pour que les tuiles des planètes se calculent, jusqu'à ce que le rendu n'attende plus
    ni tuile, ni texture du sol, ni modèle pendant 10 images (`RenderTimings::planetPendingTiles`,
-   `groundTexturesLoading`, `modelsLoading`).
+   `groundTexturesLoading`, `modelsLoading`). Son apparence est l'interface `.fluxui` du jeu (`loadingInterface` du
+   projet), qui lit la valeur « Avancement du chargement ».
 6. Rendu (`Renderer::BeginFrame` qui attend le GPU, `Render` qui prépare et enregistre l'image, `EndFrame` qui la
    présente), puis actions des interfaces, changement de scène et sauvegarde rapide (F8 / F9, `Engine::RunQuickSave`)
    en fin d'image.

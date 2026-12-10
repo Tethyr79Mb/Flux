@@ -431,7 +431,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
 - ✅ Réglages enregistrés pour Ars Solaris.exe (`GameStartup`, `Reglages.json` : fenêtre, plein écran sans bordure (Alt+Entrée, F11), V-Sync, images de la swapchain (2 ou 3), anticrénelage, mise à l'échelle et netteté FSR, champ de vision, volume, panneau Moteur).
 - ✅ Exe du jeu nommé « Ars Solaris.exe » (cible CMake `Game`) : les pilotes comme AMD Adrenalin le reconnaissent comme un jeu.
 - ✅ Écran de chargement : la scène reste cachée et le jeu arrêté tant que le sol des planètes et ses textures ne sont pas prêts (30 s au plus).
-- 🔨 Écran de chargement : attend aussi les modèles de la scène. Reste : image ou interface `.fluxui` au choix.
+- ✅ Écran de chargement : attend aussi les modèles de la scène ; son apparence est une interface `.fluxui` du jeu (`loadingInterface` du projet, valeur liée « Avancement du chargement »), le moteur ne garde que l'attente (2026-12-10).
 - 🔧 Menu Options du jeu (`Interfaces/MenuOptions.fluxui`, entité « Interface à l'écran » des scènes qui en veulent, pas
   d'un écran titre) : plein écran, opaque, HUD et scène 3D non dessinés derrière, Échap l'ouvre et met le jeu en pause ;
   Graphiques, Son, Touches, Reprendre, Quitter. Ouvrable depuis une autre interface (bouton Options d'un menu principal).

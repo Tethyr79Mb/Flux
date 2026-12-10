@@ -1,12 +1,12 @@
-#include "Flux/Platform/SplashScreen.hpp"
+#include "Platform/SplashScreen.hpp"
 
-#include "Flux/Assets/Image.hpp"
+#include <Flux/Assets/Image.hpp>
 
-#include "Platform/Win32/Win32Utf.hpp"
+#include <windows.h>
 
 #include <cstdint>
 
-namespace Flux::Platform {
+namespace FluxEditor {
     namespace {
         constexpr wchar_t SplashClassName[] = L"FluxSplashScreen";
 
@@ -37,7 +37,7 @@ namespace Flux::Platform {
 
     bool SplashScreen::Show(const std::filesystem::path& path) {
         Close();
-        auto image = LoadImageFile(path);
+        auto image = Flux::LoadImageFile(path);
         if (!image || !RegisterSplashClass()) {
             return false;
         }

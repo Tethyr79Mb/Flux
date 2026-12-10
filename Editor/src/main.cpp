@@ -7,7 +7,6 @@
 #include <Flux/Platform/Environment.hpp>
 #include <Flux/Platform/Filesystem.hpp>
 #include <Flux/Platform/Input.hpp>
-#include <Flux/Platform/SplashScreen.hpp>
 #include <Flux/Platform/Window.hpp>
 #include <Flux/Scene/Scene.hpp>
 
@@ -28,6 +27,7 @@
 #include "Panels/MaterialPanel.hpp"
 #include "Panels/ModelViewer.hpp"
 #include "Panels/VegetationPanel.hpp"
+#include "Platform/SplashScreen.hpp"
 #include "Panels/PlacePanel.hpp"
 #include "Panels/SceneEditor.hpp"
 #include "Panels/SceneViewport.hpp"
@@ -174,7 +174,7 @@ namespace {
 int main(int argc, char** argv) {
     Flux::Platform::UseUtf8Console();
     // Logo pendant le démarrage (Vulkan, module du jeu, première scène), fermé avant la première image.
-    Flux::Platform::SplashScreen splash;
+    FluxEditor::SplashScreen splash;
     splash.Show(Flux::Platform::GetExecutableDirectory() / "assets" / "logo" / "FluxEngine.png");
 
     // Déclarés avant le moteur, donc détruits après lui : les fonctions qui les référencent ne leur survivent pas.
