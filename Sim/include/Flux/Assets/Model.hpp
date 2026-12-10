@@ -43,6 +43,9 @@ namespace Flux {
         // saleté s'accroche d'abord à ses grains, l'écaille de peinture suit ses bosses).
         float sharpness = 4.0f;
         float heightInfluence = 0.5f;
+        // Rotation maximale (degrés) de l'image, tirée au hasard par case d'un pavage en triangles fondus : casse la
+        // répétition d'une matière posée sur une grande surface (roche, herbe). 0 : image répétée telle quelle.
+        float rotation = 0.0f;
         int maskChannel = -1; // canal du masque (0 rouge à 3 alpha) ; -1 : partout
 
         bool operator==(const ModelMaterialLayer&) const = default;
@@ -201,6 +204,15 @@ namespace Flux {
         std::vector<ModelPrimitive> primitives;
         std::vector<ModelMaterial> materials; // au moins un
         std::vector<ImageData> images;
+        // Images communes à plusieurs modèles (couches des matériaux multicouches, ApplyLayeredMaterials) : le moteur
+        // n'en garde qu'une texture par clé, quel que soit le nombre de modèles qui la portent. Une image peut rester
+        // vide (0 x 0) quand le moteur avait déjà sa clé : rien à décoder.
+        struct SharedImage
+        {
+            int image = -1; // dans images
+            std::string key;
+        };
+        std::vector<SharedImage> sharedImages;
         Math::Box3f bounds; // boîte englobante des sommets (pose de repos pour un modèle animé)
         std::vector<ModelSkinVertex> skinVertices; // un par sommet si le modèle est animé, sinon vide
         ModelSkeleton skeleton;

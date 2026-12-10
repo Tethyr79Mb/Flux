@@ -56,6 +56,7 @@ namespace Flux::Planetology {
         double minFlow = 0.0;  // débit (mailles drainées, pluie comprise) à partir duquel un cours d'eau a un lit
         double fullFlow = 0.0; // débit où le lit atteint width (sa largeur suit la racine du débit)
         double width = 0.0;    // m, largeur des plus grands fleuves ; 0 : pas de lit
+        double minWidth = 0.0; // m, largeur des plus petites rivières (au plus width)
 
         bool operator==(const RiverSettings&) const = default;
     };
@@ -343,12 +344,12 @@ namespace Flux::Planetology {
         // Tracé du pas d'un cours d'eau de node à son receveur : RiverPieces + 1 points (unités du rayon, pas unitaires).
         void GetRiverPoints(std::uint32_t node, Math::Vector3d* points) const;
         // Tracés des cours d'eau qui peuvent toucher la maille (i0, j0) de la face : RiverPieces + 1 points (unités
-        // du rayon), largeurs au départ et à l'arrivée (m), niveaux de l'eau (GetWaterLevel) aux RiverPieces + 1 points.
+        // du rayon), largeurs et profondeurs du lit (m), niveaux de l'eau (GetWaterLevel) aux RiverPieces + 1 points.
         void BuildRiverCurves(std::uint32_t face, std::uint32_t i0, std::uint32_t j0, const RiverSettings& settings,
-                              const std::function<void(const Math::Vector3d*, double, double, const double*)>& add) const;
+                              const std::function<void(const Math::Vector3d*, const double*, const double*, const double*)>& add) const;
         // Le tracé du pas de node à son receveur, comme BuildRiverCurves le donne.
         void AddRiverCurve(std::uint32_t node, const RiverSettings& settings,
-                           const std::function<void(const Math::Vector3d*, double, double, const double*)>& add) const;
+                           const std::function<void(const Math::Vector3d*, const double*, const double*, const double*)>& add) const;
         // Face et place (u, v de 0 à n) d'une direction.
         void Locate(const Math::Vector3d& direction, std::uint32_t& face, double& u, double& v) const;
         std::uint32_t BorderSlot(std::uint32_t face, std::uint32_t i, std::uint32_t j) const;

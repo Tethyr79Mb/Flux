@@ -11,7 +11,7 @@
 namespace Flux {
     namespace {
         constexpr std::array<const char*, MeasureRecorder::CpuCount> CpuNames{
-            "CPU mise à jour", "  dont jeu", "CPU préparation du rendu", "  dont ciel", "  dont entités", "  dont sol",
+            "CPU mise à jour", "  dont jeu", "CPU préparation du rendu", "  dont ciel", "  dont entités", "  dont sol", "    parcours des tuiles", "    données des tuiles",
             "  dont arbres", "  dont envois", "CPU commandes", "Attente du GPU", "Attente de l'écran"};
 
         std::tm LocalTime() {
@@ -51,6 +51,9 @@ namespace Flux {
     void MeasureRecorder::Reset() {
         m_elapsed = 0.0;
         m_frames.clear();
+        m_spikeCount = 0;
+        m_steps = {};
+        m_jitterSum = 0.0;
         for (std::size_t i = 0; i < CpuCount; ++i) {
             m_cpu[i] = {CpuNames[i]};
         }
@@ -86,9 +89,33 @@ namespace Flux {
         return m_gpu[index];
     }
 
-    bool MeasureRecorder::Add(double frameMilliseconds, const std::array<double, CpuCount>& cpu, const RenderTimings& render) {
+    void MeasureRecorder::KeepSpike(const Spike& spike) {
+        std::size_t place = m_spikeCount;
+        while (place > 0 && m_spikes[place - 1].frame < spike.frame) {
+            --place;
+        }
+        if (place >= SpikeCount) {
+            return;
+        }
+        m_spikeCount = std::min(m_spikeCount + 1, SpikeCount);
+        for (std::size_t i = m_spikeCount - 1; i > place; --i) {
+            m_spikes[i] = m_spikes[i - 1];
+        }
+        m_spikes[place] = spike;
+    }
+
+    bool MeasureRecorder::Add(double frameMilliseconds, const std::array<double, CpuCount>& cpu, const RenderTimings& render,
+                              int steps) {
         if (!m_recording) {
             return false;
+        }
+        if (!m_frames.empty()) {
+            m_jitterSum += std::abs(frameMilliseconds - m_frames.back());
+        }
+        KeepSpike({.at = m_elapsed, .frame = frameMilliseconds, .cpu = cpu, .steps = steps,
+                   .computedTiles = render.planetComputedTiles, .sownPlains = render.sownTreePlains});
+        if (steps >= 0) {
+            ++m_steps[std::min(static_cast<std::size_t>(steps), StepSlots - 1)];
         }
         m_elapsed += frameMilliseconds * 0.001;
         m_frames.push_back(frameMilliseconds);
@@ -158,6 +185,35 @@ namespace Flux {
                             "0,1 % {:.3f}, pire {:.3f}, meilleure {:.3f}\n\n",
                             average, Quantile(sorted, 0.5), Quantile(sorted, 0.99), Quantile(sorted, 0.999), sorted.back(),
                             sorted.front());
+        // À-coup : une image deux fois plus longue que la médiane, assez pour qu'un mouvement saute à l'œil.
+        const double median = Quantile(sorted, 0.5);
+        const auto spikes = std::ranges::count_if(m_frames, [median](double frame) { return frame > 2.0 * median; });
+        text += std::format("À-coups (plus de 2 fois la médiane) : {}, écart moyen d'une image à la suivante {:.3f} ms\n",
+                            spikes, m_frames.size() > 1 ? m_jitterSum / static_cast<double>(m_frames.size() - 1) : 0.0);
+        text += "Images par nombre de pas de simulation :";
+        for (std::size_t i = 0; i < StepSlots; ++i) {
+            text += std::format(" {}{} : {}", i, i + 1 == StepSlots ? "+" : "", m_steps[i]);
+        }
+        text += "\n\n";
+
+        // Les images les plus longues une à une : la colonne qui grossit désigne la cause.
+        text += std::format("{:<10}{:>9}{:>6}", "Pires (s)", "ms", "pas");
+        constexpr std::array<const char*, CpuCount> SpikeColumns{"màj", "jeu", "prép", "ciel", "entit", "sol", "parc", "donn", "arbres",
+                                                                 "envois", "cmds", "attGPU", "attÉcr"};
+        for (const char* column : SpikeColumns) {
+            text += std::format("{:>8}", column);
+        }
+        text += std::format("{:>8}{:>8}\n", "tuiles", "semées");
+        for (std::size_t i = 0; i < m_spikeCount; ++i) {
+            const Spike& spike = m_spikes[i];
+            text += std::format("{:<10.2f}{:>9.2f}{:>6}", spike.at, spike.frame,
+                                spike.steps >= 0 ? std::to_string(spike.steps) : std::string("-"));
+            for (const double value : spike.cpu) {
+                text += value < 0.0 ? std::format("{:>8}", "?") : std::format("{:>8.2f}", value);
+            }
+            text += std::format("{:>8}{:>8}\n", spike.computedTiles, spike.sownPlains);
+        }
+        text += '\n';
 
         const auto table = [&text](std::string_view title, std::span<const Stat> stats, bool integers) {
             text += std::format("{:<34}{:>10}{:>10}{:>10}\n", title, "moyenne", "min", "max");

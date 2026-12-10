@@ -1,5 +1,6 @@
 #include "Planetology/PlanetTileCompute.hpp"
 
+#include "Flux/Core/JobSystem.hpp"
 #include "Flux/Platform/Filesystem.hpp"
 
 namespace Flux::Planetology {
@@ -54,6 +55,7 @@ namespace Flux::Planetology {
             frame.group->SetBuffer(0, *frame.inputs);
             frame.group->SetBuffer(1, *frame.stats);
             frame.tiles.reserve(MaxTilesPerFrame);
+            frame.jobs.reserve(MaxTilesPerFrame);
         }
         return compute;
     }
@@ -115,13 +117,34 @@ namespace Flux::Planetology {
         if (frame.tiles.size() >= MaxTilesPerFrame) {
             return false;
         }
-        PrepareTileGpu(terrain, key, m_inputs);
-        frame.inputs->Write(&m_inputs, sizeof(m_inputs), frame.tiles.size() * sizeof(m_inputs));
+        frame.jobs.push_back({&terrain, key});
         frame.tiles.push_back(tile);
         return true;
     }
 
+    void PlanetTileCompute::WriteInputs(std::uint32_t frameIndex, JobSystem* jobs) {
+        Frame& frame = m_frames[frameIndex];
+        // Les tuiles déjà écrites sont en tête de frame.tiles (Add après un WriteInputs de la même image).
+        const auto first = static_cast<std::uint32_t>(frame.tiles.size() - frame.jobs.size());
+        const auto write = [&frame, first](std::uint32_t begin, std::uint32_t end) {
+            thread_local TileGpuInputs inputs; // 15 Ko : pas sur la pile
+            for (std::uint32_t i = begin; i < end; ++i) {
+                PrepareTileGpu(*frame.jobs[i].terrain, frame.jobs[i].key, inputs);
+                frame.inputs->Write(&inputs, sizeof(inputs), (first + i) * sizeof(inputs));
+            }
+        };
+        const auto count = static_cast<std::uint32_t>(frame.jobs.size());
+        if (jobs) {
+            // Par deux : 64 tuiles au plus, assez de tranches pour occuper tous les fils.
+            jobs->ParallelFor(count, 2, write);
+        } else if (count > 0) {
+            write(0, count);
+        }
+        frame.jobs.clear();
+    }
+
     void PlanetTileCompute::Record(RHI::CommandList& commands, std::uint32_t frameIndex) {
+        WriteInputs(frameIndex, nullptr); // ajoutées sans WriteInputs (tests)
         Frame& frame = m_frames[frameIndex];
         frame.computed = static_cast<std::uint32_t>(frame.tiles.size());
         if (frame.tiles.empty()) {

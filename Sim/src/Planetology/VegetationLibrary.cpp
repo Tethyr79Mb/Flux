@@ -181,8 +181,8 @@ namespace Flux::Planetology {
                             cumulated += total > 0.0f ? variant.weight / total : 1.0f / static_cast<float>(species.variants.size());
                             const float variantShare = v + 1 == species.variants.size() ? 1.0f : cumulated;
                             set.species.push_back({variant, species.minScale, species.maxScale, species.maxSlope, species.tint,
-                                                   species.trunkRadius, species.trunkHeight, species.spacing,
-                                                   species.litter, species.plant, variantShare});
+                                                   variant.collision ? species.trunkRadius : 0.0f, species.trunkHeight,
+                                                   species.spacing, species.litter, species.plant, species.lying, variantShare});
                         }
                     }
                     shares.entries[used] = first->second | (static_cast<std::uint32_t>(species.variants.size()) << 8);

@@ -18,6 +18,7 @@ namespace Flux::Planetology {
         {
             std::string model, lodModel, farModel; // relatifs au dossier des assets
             float weight = 1.0f; // part relative dans l'espèce (poids 2 : deux fois plus d'arbres que poids 1)
+            bool collision = true; // faux : pas de tronc pour cette variante (branches tombées d'une espèce de troncs)
         };
         std::vector<Variant> variants;
         float minScale = 0.7f, maxScale = 1.3f; // x le modèle
@@ -25,6 +26,9 @@ namespace Flux::Planetology {
         float tint = 0.1f;                      // écart de teinte d'un arbre à l'autre (0 : aucun)
         // Tronc pour la collision (capsule droite du pied jusqu'à trunkHeight), en mètres à la taille du modèle.
         float trunkRadius = 0.35f, trunkHeight = 20.0f;
+        // Tronc couché (bois mort au sol) : la capsule, de longueur trunkHeight, est posée sur le sol le long de l'axe x
+        // du modèle, centrée sur son origine, et suit la pente comme le modèle.
+        bool lying = false;
         // Distance voulue entre deux arbres (m) : une place sur k×k de la grille du semis garde un arbre, arrondi à
         // la case la plus proche (environ 6 m, Planetology/TreeSowing).
         float spacing = 12.0f;

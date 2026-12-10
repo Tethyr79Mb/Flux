@@ -35,7 +35,7 @@ namespace Flux::Planetology {
     {
         static constexpr std::uint32_t MaxBiomes = 8;   // shaders/PlanetClimate.slang
         // Variantes d'espèces, arbres et sous-bois ensemble (une espèce des deux étages n'en prend qu'une fois).
-        static constexpr std::uint32_t MaxSpecies = 16; // shaders/PlanetTile.slang, shaders/Vegetation.slang
+        static constexpr std::uint32_t MaxSpecies = 32; // shaders/PlanetTrees.slang, shaders/Vegetation.slang
         static constexpr std::uint32_t MaxSharesPerBiome = VegetationBiome::MaxSpecies;
         struct Species
         {
@@ -45,6 +45,7 @@ namespace Flux::Planetology {
             float spacing = 12.0f;                        // m (TreeSpecies::spacing)
             std::string litter;                           // TreeSpecies::litter
             bool plant = false;                           // TreeSpecies::plant
+            bool lying = false;                           // TreeSpecies::lying
             float variantShare = 1.0f;                    // part cumulée des variantes de l'espèce jusqu'à celle-ci (Variant::weight)
         };
         std::vector<Species> species;

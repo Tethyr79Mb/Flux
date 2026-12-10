@@ -376,7 +376,8 @@ GrassBlade MakeGrassBlade(uint draw, uint firstVertex, uint seed, uint index, fl
     // plages rases un peu plus sèches.
     const float dry = max(pow(r3.x, 6.0) * 0.8, (1.0 - patch) * 0.5);
     blade.tint = GrassDryTint(cover.temperature, cover.macro, dry) * (0.9 + cover.macro * 0.4) * lerp(0.75, 1.15, patch)
-               * lerp(float3(0.85, 1.0, 0.95), float3(1.15, 1.05, 0.8), r3.y) * lerp(0.75, 1.2, r1.y);
+               * lerp(float3(0.85, 1.0, 0.95), float3(1.15, 1.05, 0.8), r3.y) * lerp(0.75, 1.2, r1.y)
+               * GroundMacroTint(planet, local, cover.macro, distance); // comme le sol sous eux
     // Lumière de contour comme le sol (PlanetGBuffer) : sinon le pré s'arrête sur une bande plus claire à sa portée.
     blade.rim = PlanetRim(planet, worldUp, normalize(-blade.root));
     blade.alive = true;

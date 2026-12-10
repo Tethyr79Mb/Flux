@@ -82,6 +82,10 @@ namespace Flux::UI {
         void AddTriangle(Math::Vector2f a, Math::Vector2f b, Math::Vector2f c, Math::LinearColor color);
         // Segment épais (thickness pixels) ; avec un rectangle de découpe, seule sa partie intérieure est dessinée.
         void AddLine(Math::Vector2f a, Math::Vector2f b, Math::LinearColor color, float thickness = 1.0f);
+        // Arc de cercle épais (jauges du HUD), de l'angle from à l'angle to en radians : 0 vers la droite, positif
+        // dans le sens des aiguilles d'une montre (y vers le bas). Triangles sans anticrénelage, un segment tous les
+        // 4 pixels environ ; avec un rectangle de découpe, les morceaux qui en dépassent sont omis (AddTriangle).
+        void AddArc(Math::Vector2f center, float radius, float from, float to, Math::LinearColor color, float thickness = 1.0f);
         // Rectangle aux coins arrondis (radius pixels), bords anticrénelés ; thickness > 0 : contour seul, vers
         // l'intérieur. Découpé au rectangle de découpe comme un rectangle plein.
         void AddRoundedRect(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color, float radius);

@@ -12,6 +12,10 @@
 #include <string>
 #include <vector>
 
+namespace Flux {
+    class JobSystem;
+}
+
 namespace Flux::Planetology {
     // Tuiles des planètes calculées par le GPU (shaders/PlanetTile.slang) : chaque image, les tuiles ajoutées par Add
     // sont calculées par Record, avant les passes de dessin, dans leur case des pages de sommets. Leur sphère
@@ -77,7 +81,11 @@ namespace Flux::Planetology {
         // L'image a déjà MaxTilesPerFrame tuiles : à demander avant de prendre une case pour Add.
         bool IsFrameFull(std::uint32_t frameIndex) const { return m_frames[frameIndex].tiles.size() >= MaxTilesPerFrame; }
         // false si l'image a déjà MaxTilesPerFrame tuiles. La case ne doit plus être lue par le GPU (images en vol).
+        // `terrain` doit vivre jusqu'à WriteInputs (ou Record).
         bool Add(std::uint32_t frameIndex, const Terrain& terrain, TileKey key, std::uint32_t tile);
+        // Données des tuiles ajoutées (érosion, rivières, lacs lus sur le CPU : jusqu'à quelques dixièmes de ms par
+        // tuile) écrites pour le GPU, réparties sur les fils de `jobs` (nullptr : sur ce fil).
+        void WriteInputs(std::uint32_t frameIndex, JobSystem* jobs);
         // Calcule les tuiles ajoutées pour cette image, hors d'une passe ; lisibles par les commandes suivantes.
         void Record(RHI::CommandList& commands, std::uint32_t frameIndex);
 
@@ -97,6 +105,12 @@ namespace Flux::Planetology {
             std::unique_ptr<RHI::Buffer> stats;  // Stats, relu par le CPU
             std::unique_ptr<RHI::BindGroup> group;
             std::vector<std::uint32_t> tiles; // cases ajoutées, pas encore calculées
+            struct Job
+            {
+                const Terrain* terrain;
+                TileKey key;
+            };
+            std::vector<Job> jobs; // tuiles ajoutées dont les données ne sont pas encore écrites (WriteInputs)
             std::uint32_t computed = 0;       // calculées la dernière fois
             std::vector<Stats> readStats;
         };
@@ -109,6 +123,5 @@ namespace Flux::Planetology {
         std::array<Frame, RHI::FramesInFlight> m_frames;
         std::vector<Page> m_pages;
         std::uint32_t m_tileCount = 0; // cases créées
-        TileGpuInputs m_inputs; // 15 Ko : pas sur la pile
     };
 }

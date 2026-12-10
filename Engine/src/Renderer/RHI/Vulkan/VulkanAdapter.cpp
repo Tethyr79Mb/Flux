@@ -124,7 +124,12 @@ namespace Flux::Vk {
             VkPhysicalDeviceRayQueryFeaturesKHR rayQuery{};
             rayQuery.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR;
             rayQuery.rayQuery = VK_TRUE;
-            adapter.m_rayTracing = adapter.m_physicalDevice.enable_extension_features_if_present(address)
+            // Entiers 64 bits : les reflets lisent les sommets du triangle touché par leur adresse (Lighting.slang).
+            // Présents sur tous les GPU qui ont le ray tracing.
+            VkPhysicalDeviceFeatures int64{};
+            int64.shaderInt64 = VK_TRUE;
+            adapter.m_rayTracing = adapter.m_physicalDevice.enable_features_if_present(int64)
+                                && adapter.m_physicalDevice.enable_extension_features_if_present(address)
                                 && adapter.m_physicalDevice.enable_extension_features_if_present(structures)
                                 && adapter.m_physicalDevice.enable_extension_features_if_present(rayQuery)
                                 && adapter.m_physicalDevice.enable_extension_if_present(VK_KHR_DEFERRED_HOST_OPERATIONS_EXTENSION_NAME)

@@ -55,6 +55,7 @@ struct PlanetData
     float4 rim;               // rgb : couleur x intensité de la lumière de contour ; w : finesse (0 : aucune)
     float4 strata;            // strates de la roche : x force (0 : aucune), y épaisseur d'un banc (m), z hauteur des plis (m)
     float4 rocks;             // x : altitude de l'étage rocheux (m) ; y : cosinus de la pente où la roche commence (RockStart)
+    float4 ground;            // textures du sol : x plus petite échelle (m), y sa distance (m), z début de la couleur moyenne (m), w teinte macro
     float4 clouds;            // xyz : centre de la planète relatif à la caméra ; w : rayon de la couche de nuages (0 : aucune)
     float4 cloudRotation;     // rotation de la planète (quaternion xyzw)
     float4 cloudShape;        // x : couverture ; y : opacité ; z : 1 / taille des formations (1/m) ; w : angle de dérive
@@ -99,6 +100,7 @@ struct FrameData
     uint4 lightCount;
     // Rotation maximale de l'image de chaque matière du sol (radians, GroundRock et suivantes : [0].xyzw puis [1].xy) :
     // pi, tournée au hasard ; moins, toutes dans à peu près le même sens (rides du sable). Voir GroundTextures.hpp.
+    // [1].z : part de chaque échelle du sol fondue avec la suivante (SampleGroundScales).
     float4 groundRotations[2];
     InteriorData interiors[MaxInteriors];
     PlanetData planets[MaxPlanets];
@@ -109,7 +111,8 @@ struct FrameData
     uint4 pyramidSize;
     uint4 pyramidOffsets[4];
     // x : 1 pour teinter chaque pixel selon sa carte d'ombre (CascadeDebugTint) ; y : lectures de la pénombre par pixel ;
-    // z : 1 si les modèles fixes opaques sont dans sceneStructure (ombres en rayons) et plus dans les cascades proches
+    // z : 1 si les modèles fixes opaques sont dans sceneStructure (ombres en rayons) et plus dans les cascades proches ;
+    // w : 1 si les surfaces lisses y cherchent leurs reflets (Lighting.slang, TracedReflection)
     uint4 shadowOptions;
     float4 cascadeDepthRanges; // profondeur couverte par chaque cascade proche, en mètres (de 0 à 1 dans sa carte)
     float4 terrainDepthRanges; // xy : celle des deux cascades du relief
@@ -144,8 +147,10 @@ struct DrawData
 {
     float4 world[4];          // relatif à la caméra, par colonnes
     // Matrice des normales par colonnes dans xyz. normal[1].w : premier os du modèle dans jointColumns (bits d'un
-    // entier), modèles animés seulement. Tuiles de planète : normal[0].w, distance où commence le glissement vers la
-    // forme parente ; normal[2].w, 1 / sa longueur (0 : pas de glissement).
+    // entier), modèles animés seulement. normal[0].w : 1 pour la primitive « Sphère » (normale exacte au pixel, voir
+    // ReadMeshMaterial), 0 pour les autres modèles ; normal[2].w : case du modèle dans rayModels (bits d'un entier,
+    // NoRayModel sans). Tuiles de planète : normal[0].w, distance où commence le glissement vers la forme parente ;
+    // normal[2].w, 1 / sa longueur (0 : pas de glissement).
     float4 normal[3];
     // Lumière de contour : couleur x intensité (rgb), finesse (w ; 0 : aucune). Tuiles de planète : xyz, centre de la
     // tuile dans le repère de la planète ; w, indice dans FrameData::planets (bits d'un entier).
@@ -223,7 +228,7 @@ struct MaterialLayerData
     uint colorImage;      // rgb : couleur (sRGB) ; a : hauteur
     uint dataImage;       // rouge-vert : normale (repère tangent) ; bleu : rugosité ; alpha : métal
     uint maskChannel;     // 0 à 3 ; 4 : partout
-    uint padding0;
+    float rotation;       // radians : rotation maximale tirée par case (LayerNoRepeat) ; 0 : image répétée telle quelle
     uint padding1;
     uint padding2;
 };
@@ -292,6 +297,22 @@ struct MaterialLayerData
 [[vk::binding(0, 2)]] Sampler2D materialImages[];
 [[vk::binding(1, 2)]] StructuredBuffer<MaterialData> materials;
 [[vk::binding(2, 2)]] StructuredBuffer<MaterialLayerData> materialLayers;
+
+// Doit correspondre à RayModelData dans ModelCache.cpp : un modèle fixe de la structure du ray tracing, de quoi
+// retrouver le triangle qu'un rayon touche (reflets, Lighting.slang). Adresses basse puis haute.
+struct RayModelData
+{
+    uint2 vertices;      // premier sommet du modèle (ModelVertex : position, normale, uv, 8 flottants)
+    uint2 indices;       // indices de sa page (relatifs au premier sommet du modèle)
+    uint firstGeometry;  // dans rayParts : x, premier indice de chaque géométrie de sa structure, dans l'ordre
+    uint firstPrimitive; // puis ses primitives, dans l'ordre des indices : x premier indice, y nombre, z matériau
+    uint primitiveCount;
+    uint unused;
+};
+// Case d'un modèle sans table (DrawData::normal[2].w) : ses reflets sont gris.
+static const uint NoRayModel = 0xFFFFFFFFu;
+[[vk::binding(3, 2)]] StructuredBuffer<RayModelData> rayModels;
+[[vk::binding(4, 2)]] StructuredBuffer<uint4> rayParts;
 
 // Un même appel dessine des matériaux différents : l'indice peut changer d'un pixel voisin à l'autre.
 float4 SampleMaterial(uint image, float2 uv)
@@ -1388,6 +1409,14 @@ float ProbeAt(float3 worldPosition, float3 direction, float3 normal, float mip, 
     return best;
 }
 
+// Reflet de l'environnement du dernier appel d'Ambient, que Lighting.slang remplace par un rayon (TracedReflection) :
+// sa direction, la lumière lue sans la sonde (ciel ou volume intérieur) et avec elle, et leur poids dans la lumière
+// renvoyée (Fresnel et occlusion compris).
+static float3 ambientReflectDirection = float3(0.0, 1.0, 0.0);
+static float3 ambientSkySpecular = float3(0.0);
+static float3 ambientSpecular = float3(0.0);
+static float3 ambientSpecularWeight = float3(0.0);
+
 // specularOcclusion : part des reflets gardée, si elle diffère de `occlusion` (négative : la même ; Lighting.slang la tire
 // de l'occlusion ambiante de l'écran).
 float3 Ambient(Surface s, float3 worldPosition, float occlusion, float inside, float3 interiorLight, float skyScale,
@@ -1402,11 +1431,14 @@ float3 Ambient(Surface s, float3 worldPosition, float occlusion, float inside, f
     const float3 reflectDirection = normalize(lerp(reflected, s.normal, s.roughness * s.roughness));
     const float mip = s.roughness * f.environment.z;
     float3 specularLight = lerp(environmentMap.SampleLevel(reflectDirection, mip).rgb * sky, interiorLight, inside);
+    ambientSkySpecular = specularLight;
+    ambientReflectDirection = reflectDirection;
     // Dans une sonde, ce qu'elle a vu remplace le ciel et le volume intérieur : la pièce et ses objets, éclairés.
     float3 probeSpecular;
     float3 probeDiffuse;
     const float probe = ProbeAt(worldPosition, reflectDirection, s.normal, mip, probeSpecular, probeDiffuse);
     specularLight = lerp(specularLight, probeSpecular, probe);
+    ambientSpecular = specularLight;
     diffuseLight = lerp(diffuseLight, probeDiffuse, probe);
     const float nv = saturate(dot(s.normal, s.toEye));
     const float4 c0 = float4(-1.0, -0.0275, -0.572, 0.022);
@@ -1415,7 +1447,8 @@ float3 Ambient(Surface s, float3 worldPosition, float occlusion, float inside, f
     const float a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
     const float2 scaleBias = float2(-1.04, 1.04) * a004 + r.zw;
     const float3 specular = s.f0 * scaleBias.x + scaleBias.y;
-    return s.diffuse * diffuseLight * occlusion + specular * specularLight * (specularOcclusion < 0.0 ? occlusion : specularOcclusion);
+    ambientSpecularWeight = specular * (specularOcclusion < 0.0 ? occlusion : specularOcclusion);
+    return s.diffuse * diffuseLight * occlusion + specularLight * ambientSpecularWeight;
 }
 
 // Lumière renvoyée vers l'œil par les lumières de la scène (ponctuelles et spots) : leur intensité (l'éclairement à
@@ -1539,6 +1572,52 @@ float2 ParallaxUv(MaterialData material, float3 normal, float3 worldPosition, fl
     return at - stride * layer * back;
 }
 
+// Une couche lue sans répétition visible, comme les matières du sol des planètes (SampleGroundNoRepeat) : pavage en
+// triangles fondus, à chaque sommet l'image tournée (jusqu'à layer.rotation) et décalée au hasard ; le plus faible des
+// trois poids est retiré des autres, d'où une ou deux lectures le plus souvent. Normale ramenée dans le repère des UV
+// (rotation inverse) puis rangée comme dans l'image (rouge-vert entre 0 et 1).
+void LayerNoRepeat(out float4 color, out float4 data, MaterialLayerData layer, float2 uv, float2 gx, float2 gy, uint seed)
+{
+    const float bf = uv.y / GroundTriangleHeight;
+    const float af = uv.x / GroundTriangleSide - 0.5 * bf;
+    const int2 base = int2(floor(float2(af, bf)));
+    const float2 f = float2(af, bf) - float2(base);
+    const bool upper = f.x + f.y > 1.0;
+    const int2 v0 = base + (upper ? int2(1, 1) : int2(0, 0));
+    const int2 v1 = base + (upper ? int2(0, 1) : int2(1, 0));
+    const int2 v2 = base + (upper ? int2(1, 0) : int2(0, 1));
+    float3 w = upper ? float3(f.x + f.y - 1.0, 1.0 - f.x, 1.0 - f.y) : float3(1.0 - f.x - f.y, f.x, f.y);
+    w = pow(max(w, 0.0), GroundBlendSharpness);
+    w = max(w - min(w.x, min(w.y, w.z)), 0.0) + 1.0e-6;
+    w /= w.x + w.y + w.z;
+    color = float4(0.0);
+    data = float4(0.0);
+    float kept = 0.0;
+    [unroll]
+    for (int i = 0; i < 3; ++i) {
+        if (w[i] > GroundMinimumWeight) {
+            const int2 v = i == 0 ? v0 : i == 1 ? v1 : v2;
+            const uint variant = uint(v.x) * 0x9e3779b1U ^ GroundHash(uint(v.y) + 101u + seed * 0x632be5abU);
+            const float2 random = GroundRandom(variant * 0x68e31da4U + 17u);
+            const float angle = (random.x * 2.0 - 1.0) * layer.rotation;
+            const float c = cos(angle);
+            const float s = sin(angle);
+            const float2x2 rotation = float2x2(c, -s, s, c);
+            const float2 at = mul(rotation, uv) + GroundRandom(variant * 0xb5297a4dU + 71u);
+            const float2 rgx = mul(rotation, gx);
+            const float2 rgy = mul(rotation, gy);
+            const float4 c4 = materialImages[NonUniformResourceIndex(layer.colorImage)].SampleGrad(at, rgx, rgy);
+            float4 d4 = materialImages[NonUniformResourceIndex(layer.dataImage)].SampleGrad(at, rgx, rgy);
+            d4.rg = mul(d4.rg * 2.0 - 1.0, rotation) * 0.5 + 0.5; // transposée : rotation inverse
+            color += c4 * w[i];
+            data += d4 * w[i];
+            kept += w[i];
+        }
+    }
+    color /= kept;
+    data /= kept;
+}
+
 // Matière d'une surface pendant le mélange des couches.
 struct LayeredSurface
 {
@@ -1569,8 +1648,15 @@ LayeredSurface ApplyMaterialLayers(MaterialData material, float2 uv, LayeredSurf
             continue;
         }
         const float2 layerUv = uv * layer.tiling;
-        const float4 color = materialImages[NonUniformResourceIndex(layer.colorImage)].SampleGrad(layerUv, dx * layer.tiling,
-                                                                                                  dy * layer.tiling);
+        float4 color;
+        float4 data;
+        if (layer.rotation > 0.0) {
+            LayerNoRepeat(color, data, layer, layerUv, dx * layer.tiling, dy * layer.tiling, material.firstLayer + i);
+        } else {
+            color = materialImages[NonUniformResourceIndex(layer.colorImage)].SampleGrad(layerUv, dx * layer.tiling, dy * layer.tiling);
+            // Sans image de données : la blanche, lue comme rugosité et métal pleins ; normalScale vaut alors 0.
+            data = materialImages[NonUniformResourceIndex(layer.dataImage)].SampleGrad(layerUv, dx * layer.tiling, dy * layer.tiling);
+        }
         float weight = layer.tint.a;
         if (masked) {
             weight *= saturate((coverage + (color.a - 0.5) * layer.heightInfluence - 0.5) * layer.sharpness + 0.5);
@@ -1578,9 +1664,6 @@ LayeredSurface ApplyMaterialLayers(MaterialData material, float2 uv, LayeredSurf
         if (weight <= 0.0) {
             continue;
         }
-        // Sans image de données : la blanche, lue comme rugosité et métal pleins ; normalScale vaut alors 0.
-        const float4 data = materialImages[NonUniformResourceIndex(layer.dataImage)].SampleGrad(layerUv, dx * layer.tiling,
-                                                                                                dy * layer.tiling);
         const float2 slope = (data.rg * 2.0 - 1.0) * layer.normalScale;
         const float3 detail = float3(slope, sqrt(saturate(1.0 - dot(slope, slope))));
         s.color = lerp(s.color, color.rgb * layer.tint.rgb, weight);
@@ -1815,12 +1898,12 @@ static const uint GroundSand = 3;
 static const uint GroundSnow = 4;
 static const uint GroundMoon = 5; // sol des planètes sans zones (lunes) : régolithe, ou la roche sans son image
 static const uint GroundLayers = 6;
-// Côté d'une image sur le sol (m), de près et de loin (la répétition se voit moins). GroundPeriod (1024 m) en est un
-// multiple.
-static const float GroundNearScale = 4.0;
-static const float GroundFarScale = 32.0;
+// Le sol lit chaque image à quatre tailles, PlanetData::ground.x puis x4, x16 et x64 (m), de près à loin : la
+// répétition se voit moins et l'image garde à peu près la même taille à l'écran pendant une descente. GroundPeriod
+// (1024 m) en est un multiple pair (voir GroundTriangleSide).
+static const uint GroundScaleCount = 4;
 static const float GroundPeriod = 1024.0; // même valeur que MeshRenderer::GroundPeriod (C++)
-// Contre la répétition de l'image (un quadrillage visible tous les GroundNearScale mètres) : pavage en triangles
+// Contre la répétition de l'image (un quadrillage visible à chaque image) : pavage en triangles
 // presque équilatéraux (« hex tiling », Mikkelsen 2022), chaque sommet lit l'image décalée et tournée au hasard, et
 // chaque point mêle les trois sommets de son triangle, poids durcis (le plus proche l'emporte vite). Pas de carrés :
 // les zones forment des hexagones aux bords fondus. Triangles de côté GroundTriangleSide images, hauteur 1/2 : choisi
@@ -1962,13 +2045,7 @@ GroundSample SampleGround(uint layer, float3 p, float3 dpdx, float3 dpdy, float3
     return result;
 }
 
-// La matière à deux échelles, fondues entre 60 et 150 m de la caméra, puis sa couleur moyenne (plus petit mip, sol
-// lisse) au-delà de GroundAverageEnd : de haut, les cellules du pavage, chacune avec son propre tirage de l'image,
-// dessinaient un motif régulier de points sombres. Les taches (macro) gardent le sol varié ; moins de lectures au loin.
-static const float GroundAverageStart = 600.0;
-static const float GroundAverageEnd = 2000.0;
-
-// Couleur moyenne d'une matière (plus petit mip), lue seulement là où elle sert (au-delà de GroundAverageStart).
+// Couleur moyenne d'une matière (plus petit mip), lue seulement là où elle sert (au loin, voir SampleGroundScales).
 GroundSample GroundAverage(uint layer, float3 n)
 {
     GroundSample average;
@@ -1980,27 +2057,58 @@ GroundSample GroundAverage(uint layer, float3 n)
     return average;
 }
 
-GroundSample SampleGroundScales(uint layer, float3 p, float3 dpdx, float3 dpdy, float3 n, float3 blend, float distance)
+GroundSample LerpGround(GroundSample a, GroundSample b, float t)
 {
-    const float faded = smoothstep(GroundAverageStart, GroundAverageEnd, distance);
+    a.color = lerp(a.color, b.color, t);
+    a.normal = lerp(a.normal, b.normal, t);
+    a.occlusionRoughness = lerp(a.occlusionRoughness, b.occlusionRoughness, t);
+    return a;
+}
+
+// La matière à l'échelle de sa distance (GroundScaleCount tailles, x4 de l'une à l'autre) : la plus petite jusqu'à
+// ground.y, chaque suivante à une distance 4 fois plus grande. Chaque échelle passe à la suivante en fondu sur la
+// dernière part de sa plage (groundRotations[1].z, en distance logarithmique) : deux lectures là seulement, et jamais
+// de saut (l'ancien passage de 4 à 32 m se voyait en anneau autour du vaisseau qui descend). Au-delà de ground.z,
+// la couleur moyenne (plus petit mip) : de très haut, les cellules du pavage dessinaient un motif régulier de points
+// sombres ; les taches (macro, GroundMacroTint) gardent le sol varié.
+GroundSample SampleGroundScales(PlanetData planet, uint layer, float3 p, float3 dpdx, float3 dpdy, float3 n, float3 blend,
+                                float distance)
+{
+    const float averageEnd = planet.ground.z;
+    const float faded = smoothstep(0.4 * averageEnd, averageEnd, distance);
     if (faded >= 1.0) {
         return GroundAverage(layer, n);
     }
-    const float far = smoothstep(60.0, 150.0, distance);
-    GroundSample result = SampleGround(layer, p, dpdx, dpdy, n, blend, far < 1.0 ? GroundNearScale : GroundFarScale);
-    if (far > 0.0 && far < 1.0) {
-        const GroundSample other = SampleGround(layer, p, dpdx, dpdy, n, blend, GroundFarScale);
-        result.color = lerp(result.color, other.color, far);
-        result.normal = lerp(result.normal, other.normal, far);
-        result.occlusionRoughness = lerp(result.occlusionRoughness, other.occlusionRoughness, far);
+    // Rang continu de l'échelle (log en base 4 de la distance), décalé pour que le fondu de la plus petite commence à
+    // ground.y.
+    const float band = frame[0].groundRotations[1].z;
+    const float rank = clamp(0.5 * log2(max(distance, 1.0e-3) / planet.ground.y) + 1.0 - band, 0.0,
+                             float(GroundScaleCount - 1));
+    const float lower = floor(rank);
+    const float next = lower < float(GroundScaleCount - 1) ? smoothstep(1.0 - band, 1.0, rank - lower) : 0.0;
+    const float scale = planet.ground.x * exp2(2.0 * lower);
+    GroundSample result = SampleGround(layer, p, dpdx, dpdy, n, blend, next < 1.0 ? scale : scale * 4.0);
+    if (next > 0.0 && next < 1.0) {
+        result = LerpGround(result, SampleGround(layer, p, dpdx, dpdy, n, blend, scale * 4.0), next);
     }
     if (faded > 0.0) {
-        const GroundSample average = GroundAverage(layer, n);
-        result.color = lerp(result.color, average.color, faded);
-        result.normal = lerp(result.normal, average.normal, faded);
-        result.occlusionRoughness = lerp(result.occlusionRoughness, average.occlusionRoughness, faded);
+        result = LerpGround(result, GroundAverage(layer, n), faded);
     }
     return result;
+}
+
+// Variations de teinte du sol (PlanetData::ground.w) à deux échelles, les taches de 400 m (cover.macro) et des
+// régions de 3 km : plus chaud et sec d'un côté, plus frais et vert de l'autre, à clarté presque égale. Les mêmes à
+// toute distance et sur les brins d'herbe (Grass.slang) : vu de haut, le sol reste varié sans dépendre des images, et
+// rien ne change en descendant. Effacées au-delà de 40 à 80 km comme macro (le bruit scintillerait).
+float3 GroundMacroTint(PlanetData planet, float3 local, float macro, float distance)
+{
+    if (planet.ground.w <= 0.0) {
+        return float3(1.0);
+    }
+    const float region = (PlanetNoise(local * (1.0 / 2953.0) + 29.0) - 0.5) * saturate(2.0 - distance / 40000.0);
+    const float warm = region * 0.8 + macro * 0.5; // de -0,5 à 0,5 environ
+    return max(1.0 + float3(0.14, 0.03, -0.16) * (warm * planet.ground.w), 0.0);
 }
 
 // Teinte de la texture d'une matière (PlanetComponent::rockTint et suivantes, à la place des couleurs unies),
@@ -2120,9 +2228,12 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
     const float bankStart = rockStart + lerp(0.05, 0.14, soil);
     cover.foot = smoothstep(bankStart, bankStart - 0.04, slope) * (1.0 - cover.beach) * 0.9;
     cover.horizon = lerp(saturate((bankStart - slope) / max(bankStart - rockStart, 0.01)), 1.0, cover.alpine);
-    // Lit des rivières : du sable, des bancs de gravier par taches de 5 à 15 m (la terre caillouteuse des talus, dessus).
-    // La roche des pentes raides reste.
-    const float gravel = riverBed * smoothstep(0.45, 0.6, PlanetNoise(local * (1.0 / 9.0) + 17.0) + macro * 0.3) * saturate(2.0 - distance / 3000.0);
+    // Lit des rivières : du sable, des bancs de gravier par taches de 5 à 15 m (la terre caillouteuse des talus, dessus)
+    // et une bande de galets au bord de l'eau (riverBed de 0,1 à 0,5 : le haut du talus, ErosionMap RiverProfile). La
+    // roche des pentes raides reste.
+    const float shore = smoothstep(0.05, 0.2, riverBed) * (1.0 - smoothstep(0.45, 0.7, riverBed));
+    const float gravel = max(riverBed * smoothstep(0.45, 0.6, PlanetNoise(local * (1.0 / 9.0) + 17.0) + macro * 0.3), shore)
+                       * saturate(2.0 - distance / 3000.0);
     cover.beach = max(cover.beach, riverBed * (1.0 - cover.rock));
     cover.foot = max(cover.foot, gravel * (1.0 - cover.rock));
     cover.horizon = lerp(cover.horizon, 1.0, gravel);
@@ -2346,7 +2457,7 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
             // La première toujours : trois matières à égalité ne laissent rien aux deux premières.
             const float weight = k == 0 ? max(firstWeight - third, 1.0e-3) : secondWeight - third;
             if (k == 0 || weight > GroundMinimumWeight) {
-                GroundSample sample = SampleGroundScales(layer, p, dpdx, dpdy, localNormal, blend, distance);
+                GroundSample sample = SampleGroundScales(planet, layer, p, dpdx, dpdy, localNormal, blend, distance);
                 if (planet.beach.z > 0.0) {
                     // Sans zones (une lune) : l'image de roche en gris, la teinte seule donne la couleur (une image
                     // brune ne se corrige pas en la multipliant).
@@ -2415,6 +2526,14 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
         surface.f0 = lerp(surface.f0, float3(0.01), meadowShare);
         surface.roughness = lerp(surface.roughness, 1.0, meadowShare);
     }
+    surface.diffuse *= GroundMacroTint(planet, local, macro, distance);
+    // Bord de l'eau mouillé : plus sombre et plus lisse sur quelques mètres de part et d'autre de la ligne d'eau des
+    // rivières (riverBed de 0,1 à 0,8, ErosionMap RiverProfile) et sur 1,5 m au-dessus de la mer (water.w : son rayon).
+    const float aboveSea = planet.water.w > 0.0 ? length(local) - planet.water.w : 1.0e6;
+    const float soaked = max(smoothstep(0.1, 0.3, input.riverBed) * (1.0 - smoothstep(0.6, 0.8, input.riverBed)),
+                             1.0 - smoothstep(0.3, 1.5, aboveSea));
+    surface.diffuse *= 1.0 - 0.35 * soaked;
+    surface.roughness = lerp(surface.roughness, 0.45, soaked);
     // Forêts au loin : la cime des arbres de la moitié de leur portée, où elle comble les trous entre les imposteurs, à
     // la portée, où ils s'arrêtent, et au-delà. Mêmes limites que computeTrees : pente, plage, neige, roche.
     if (planet.forest.y > 0.0 && input.forest > 0.0) {
@@ -2680,6 +2799,12 @@ OceanOutput fragmentOcean(OceanVertexOutput input)
             normal = normalize(draw.normal[0].xyz * n.x + draw.normal[1].xyz * n.y + draw.normal[2].xyz * n.z);
         }
     }
+    // Bord de l'eau (mer, lacs, rivières) : une frange d'écume là où il reste moins de 30 cm d'eau, coupée par un bruit
+    // qui glisse avec le temps ; sans elle, l'eau s'effaçait vers le bord (transparente à fond nul) sans limite visible.
+    const float fringe = (1.0 - smoothstep(0.05, 0.3, depth))
+                       * smoothstep(0.35, 0.6, PlanetNoise(local * (1.0 / 1.7) + float3(time * 0.15, 0.0, -time * 0.11)) + 0.25)
+                       * saturate(1.5 - distance / 400.0);
+    foam = max(foam, 0.8 * fringe);
     Surface surface;
     surface.normal = normal;
     surface.toEye = normalize(-v.worldPosition);
@@ -2841,7 +2966,16 @@ MeshMaterial ReadMeshMaterial(VertexOutput input, bool frontFacing, bool alphaTe
     const DrawData draw = draws[input.draw];
     const MaterialData material = materials[input.material];
     MeshMaterial m;
-    const float3 faceNormal = normalize(input.normal) * (frontFacing ? 1.0 : -1.0);
+    float3 normal = input.normal;
+    if (draw.normal[0].w > 0.0) {
+        // Primitive « Sphère » : la normale de la vraie sphère (ou de l'ellipsoïde étiré), pas celle des sommets
+        // interpolée sur chaque triangle, dont les cassures se voient en facettes dans un reflet miroir. Point dans la
+        // sphère de base u = M⁻¹ d = Nᵀ d (N = M⁻ᵀ, la matrice des normales), puis sa normale N u.
+        const float3 d = input.worldPosition - draw.world[3].xyz;
+        const float3 u = float3(dot(draw.normal[0].xyz, d), dot(draw.normal[1].xyz, d), dot(draw.normal[2].xyz, d));
+        normal = draw.normal[0].xyz * u.x + draw.normal[1].xyz * u.y + draw.normal[2].xyz * u.z;
+    }
+    const float3 faceNormal = normalize(normal) * (frontFacing ? 1.0 : -1.0);
     float2 uv = input.uv;
     if (material.parallaxDepth > 0.0) { // le même pour toute la primitive
         uv = ParallaxUv(material, faceNormal, input.worldPosition, input.uv);
@@ -2851,7 +2985,11 @@ MeshMaterial ReadMeshMaterial(VertexOutput input, bool frontFacing, bool alphaTe
     const float4 materialColor = SampleMaterialGrad(material.baseColorImage, uv, uvDx, uvDy) * material.color;
     const float4 entityTint = draw.tint * float4(tint, 1.0);
     m.base = materialColor * entityTint;
-    if (alphaTest && (m.base.a < material.alphaCutoff || (lodFade && LodFadeHidden(draw.surface.z, input.position.xy)))) {
+    // Pas de fondu dans une sonde : elle ne dessine qu'un niveau (MeshRenderer::ProbeLod). Ni pour un transparent :
+    // seul le niveau qui arrive est dessiné (MeshRenderer, m_transparent), le tramer y faisait des trous, le verre
+    // clignotait à chaque changement de niveau.
+    const bool fading = lodFade && !probeCapture && params.transparent == 0;
+    if (alphaTest && (m.base.a < material.alphaCutoff || (fading && LodFadeHidden(draw.surface.z, input.position.xy)))) {
         discard;
     }
     // Face arrière d'un matériau double face : éclairée comme vue de son côté.

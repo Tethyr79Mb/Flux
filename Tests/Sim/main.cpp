@@ -24,6 +24,7 @@ int main() {
         {"espèces et biomes des arbres", RunVegetationTests},
         {"cratères des planètes", RunCraterTests},
         {"carte d'érosion des planètes", RunErosionTests},
+        {"érosion à la demande par tuile", RunTileErosionTests},
         {"spectre des vagues de l'océan", RunOceanWavesTests},
         {"simulation sans rendu", RunSimulationTests},
         {"jeu simulé (GameSim)", RunGameSimTests},

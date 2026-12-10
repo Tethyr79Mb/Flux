@@ -12,6 +12,7 @@
 #include "Renderer/RayTracingScene.hpp"
 #include "Renderer/ReflectionProbes.hpp"
 #include "Planetology/PlanetRenderer.hpp"
+#include "Planetology/ErosionTestRenderer.hpp"
 #include "Planetology/RiverRenderer.hpp"
 #include "Planetology/VegetationRenderer.hpp"
 #include "Flux/Renderer/RHI/RHI.hpp"
@@ -96,8 +97,9 @@ namespace Flux {
         void CullTrees(RHI::CommandList& commands, std::uint32_t frameIndex);
         void CullHidden(RHI::CommandList& commands, std::uint32_t frameIndex);
         // Vagues de la mer la plus proche de la caméra (OceanWavesGpu), avant la passe principale ; rien à faire à cette
-        // image si HasOceanWaves est faux (aucun océan dans la scène).
-        bool HasOceanWaves() const { return m_wavePlanetIndex >= 0; }
+        // image si HasOceanWaves est faux : aucun océan dans la scène, ou aucune eau de cette mer dans le champ assez
+        // près pour que les shaders lisent les vagues (caméra trop haute, regard loin de la mer).
+        bool HasOceanWaves() const { return m_wavePlanetIndex >= 0 && m_wavesSeen; }
         void SimulateOcean(RHI::CommandList& commands);
         // Après la passe principale (sa profondeur lisible), de taille `size` : de quoi écarter à l'image suivante ce
         // qui sera caché (OcclusionCulling).
@@ -123,6 +125,9 @@ namespace Flux {
         // Ombres des modèles fixes en rayons (avec ray tracing, par défaut) ; sinon dans les cascades, pour comparer.
         void SetRayTracedShadows(bool enabled) { m_rayTracedShadows = enabled; }
         bool IsRayTracingShadows() const { return m_rayTracing && m_rayTracedShadows; }
+        // Reflets des surfaces lisses en rayons (avec ray tracing, par défaut) ; sinon la sonde de reflets ou le ciel.
+        void SetRayTracedReflections(bool enabled) { m_rayTracedReflections = enabled; }
+        bool IsRayTracingReflections() const { return m_rayTracing && m_rayTracedReflections; }
         // Troisième cible de la passe de la scène avec le ray tracing : la lumière directe du soleil des pixels opaques
         // (shaders/MeshRays.slang), que RayShadowRenderer ombre en rayons.
         static constexpr RHI::Format SunFormat = RHI::Format::RGBA16Float;
@@ -162,6 +167,8 @@ namespace Flux {
         {
             double entities = 0.0; // positions, champ, matrices, lumières (sans les planètes)
             double ground = 0.0;   // planètes : parcours des tuiles, tuiles demandées
+            double groundVisit = 0.0; // dont parcours des tuiles (et des plaines d'arbres)
+            double groundTiles = 0.0; // dont données des tuiles demandées (érosion, rivières, lacs)
             double trees = 0.0;    // plaines d'arbres
             double uploads = 0.0;  // envois au GPU, lots, tri des transparents
         };
@@ -309,6 +316,7 @@ namespace Flux {
             float farDistance = 0.0f;
             bool automaticLod = true;  // ModelComponent::automaticLod
             float lodBias = 1.0f;      // ModelComponent::lodBias
+            std::int32_t forcedLod = -1; // ModelComponent::forcedLod
             Math::LinearColor tint;
             Math::LinearColor emissive{0.0f, 0.0f, 0.0f};
             float metallic = 1.0f;
@@ -340,6 +348,10 @@ namespace Flux {
         static constexpr double LodFadeSeconds = 0.3;
         // Vers un niveau plus léger seulement sous cette part de l'écart toléré : pas d'aller-retour à la limite.
         static constexpr float LodHysteresis = 0.75f;
+        // Objets hors du champ gardés dans la structure du ray tracing pour les reflets, jusqu'à cette distance (m).
+        static constexpr float RayReflectionRange = 500.0f;
+        // Au-delà de cet écart (en multiples de l'écart toléré), le niveau trop grossier est remplacé sans fondu.
+        static constexpr float LodSnapPixels = 3.0f;
         // Période (m) des coordonnées des textures du sol : multiple de leurs tailles (GroundScale dans Mesh.slang).
         static constexpr double GroundPeriod = 1024.0;
 
@@ -533,6 +545,8 @@ namespace Flux {
         void ComputeEntity(const Scene& scene, const ViewCone& view, const TemporalView& temporal, Entity hidden, EntityDraw& draw);
         void SelectLod(std::size_t entity, float distance, EntityDraw& draw);
         std::uint32_t ShadowLod(const MeshDraw& draw, std::size_t cascade) const;
+        // Niveau de détail pour la capture de la sonde en `capture` (relatif à la caméra), selon sa distance à elle.
+        std::uint32_t ProbeLod(const MeshDraw& draw, const Math::Vector3f& capture) const;
         const ClusterDraw* FindCluster(const MeshDraw& draw, const ModelPrimitive& primitive) const; // nullptr : un bloc
         std::filesystem::path ShaderPath(std::string_view name) const;
         static const RHI::Pipeline& ShadowPipeline(const Pipelines& pipelines, const GpuMaterial& material);
@@ -567,6 +581,7 @@ namespace Flux {
         // m_tileData (NoRiverData : rien à dessiner).
         static constexpr std::uint32_t NoRiverData = ~0u;
         std::unique_ptr<Planetology::RiverRenderer> m_rivers;
+        std::unique_ptr<Planetology::ErosionTestRenderer> m_erosionTests; // après m_models : détruit avant (lui rend ses places)
         std::uint32_t m_riverData = NoRiverData;
         std::unique_ptr<Planetology::VegetationRenderer> m_vegetation;
         std::unique_ptr<TreeImpostors> m_impostors; // avant m_models dans la destruction : il lui rend ses cases
@@ -594,6 +609,8 @@ namespace Flux {
         // À cette image : la structure haute est construite et les modèles fixes opaques qui y sont (MeshDraw::traced)
         // ne sont plus dessinés dans les cascades proches.
         bool m_rayShadowsActive = false;
+        bool m_rayTracedReflections = true; // choix de SetRayTracedReflections
+        bool m_rayReflectionsActive = false; // à cette image : structure haute construite et reflets en rayons voulus
         std::array<const RHI::AccelerationStructure*, RHI::FramesInFlight> m_boundStructure{}; // liée au groupe de l'image
         RayShadowView m_rayShadowView;
         // Le même sol en mesh shaders (shaders/PlanetMesh.slang), quand le GPU les a : nuls sinon. Le groupe 3 lit les
@@ -661,9 +678,11 @@ namespace Flux {
             double sea = 0.0;      // rayon de la mer (m)
             int index = -1;        // dans m_planetData
             Planetology::OceanWaveSettings settings;
+            bool seen = false;     // une tuile de sa mer est dans le champ à moins de WaveNormalRange
         };
         WaveCandidate m_waveCandidate;
         int m_wavePlanetIndex = -1;               // dans m_planetData, -1 : pas de vagues à cette image
+        bool m_wavesSeen = false;                 // les shaders liront les vagues à cette image (SimulateOcean utile)
         float m_waveMargin = 0.0f;                // m : ce que les vagues soulèvent au plus (sphères des tuiles d'eau)
         double m_waveTime = -1.0;                 // s, à la dernière simulation
         std::array<std::array<float, 4>, 5> m_waveFrame{}; // FrameData::waveOrigin à waveOffsets

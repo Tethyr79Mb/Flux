@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Panels/ModelMaterials.hpp"
+
 #include <Flux/Assets/LayeredMaterial.hpp>
 #include <Flux/Core/Uuid.hpp>
 #include <Flux/Math/Quaternion.hpp>
@@ -10,6 +12,7 @@
 
 #include <chrono>
 #include <filesystem>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -30,6 +33,7 @@ namespace Flux {
 
 namespace FluxEditor {
     class ContentBrowser;
+    class MaterialLibrary;
     class MaterialPanel;
     class SceneDocument;
     class UndoHistory;
@@ -65,6 +69,10 @@ namespace FluxEditor {
 
         // Panneau où « Modifier » ouvre un matériau du modèle inspecté.
         void SetMaterialPanel(MaterialPanel* panel) { m_materials = panel; }
+        void SetMaterialLibrary(MaterialLibrary* library) {
+            m_library = library;
+            m_modelMaterials.SetLibrary(library);
+        }
 
         // Le personnage sélectionné devient le seul « dirigé par le joueur » (les autres sont décochés, annulable).
         void RequestClaimPlayer() {
@@ -118,15 +126,16 @@ namespace FluxEditor {
         bool m_readOnly = false; // mode Jouer : on regarde, on ne modifie pas
         Flux::Entity m_inspected = Flux::NullEntity; // entité dont l'inspecteur dessine les champs
         MaterialPanel* m_materials = nullptr;
-        // Liste des matériaux du modèle inspecté, relue au plus une fois par seconde (pas à chaque image).
-        struct MaterialListCache
+        ModelMaterials m_modelMaterials; // liste des matériaux du modèle inspecté
+        MaterialLibrary* m_library = nullptr;
+        // Matériau de l'objet choisi dans la bibliothèque (après l'inspecteur), posé à l'image suivante.
+        struct ObjectChoice
         {
-            std::filesystem::path path;
-            std::filesystem::file_time_type time{};
-            std::chrono::steady_clock::time_point checked{};
-            Flux::MaterialList list;
+            Flux::Uuid entity;
+            std::string part;
+            std::string file;
         };
-        MaterialListCache m_materialList;
+        std::optional<ObjectChoice> m_objectChoice;
         // Actions demandées pendant le dessin, appliquées après : on ne détruit rien en parcourant l'arbre.
         Action m_pendingAction = Action::None;
         std::string m_pendingComponent; // clé du composant à ajouter, retirer ou remettre comme dans le prefab

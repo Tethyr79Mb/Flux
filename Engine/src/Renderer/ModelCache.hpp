@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <span>
 #include <string>
@@ -68,7 +69,15 @@ namespace Flux {
         std::uint32_t meshletCount = 0;
         std::uint32_t firstMeshletWord = 0; // leurs sommets et triangles (GeometryPage::meshletData)
         std::uint32_t meshletWordCount = 0;
+        // Ray tracing, modèles fixes : sa case de la table des modèles touchés par les rayons (NoRayModel : aucune) et
+        // ses cases de celle de leurs pièces (ModelCache::RayModelTableSlot, RayPartTableSlot).
+        static constexpr std::uint32_t NoRayModel = 0xFFFFFFFFu;
+        std::uint32_t rayModel = NoRayModel;
+        std::uint32_t firstRayPart = 0;
+        std::uint32_t rayPartCount = 0;
         std::vector<std::unique_ptr<RHI::Texture>> images;
+        // Clés des images communes à plusieurs modèles qu'il lit (ModelData::sharedImages), gardées par ModelCache.
+        std::vector<std::string> sharedImages;
 
         private:
         void Release();
@@ -145,10 +154,16 @@ namespace Flux {
         // Emplacements du groupe 0, où les tuiles de planète lisent les textures du sol (GroundTextures).
         static constexpr std::uint32_t GroundColorSlot = 5;
         static constexpr std::uint32_t GroundNormalSlot = 6;
+        // Couches gardées par matériau sur la configuration minimum (GTX 1060) ; MaxMaterialLayers sur la recommandée.
+        static constexpr std::size_t MaxMaterialLayersMinimum = 2;
         // Emplacements du groupe 2 (voir shaders/Mesh.slang).
         static constexpr std::uint32_t ImageTableSlot = 0;
         static constexpr std::uint32_t MaterialTableSlot = 1;
         static constexpr std::uint32_t LayerTableSlot = 2;
+        // Ray tracing (reflets) : de quoi retrouver, au point touché par un rayon, les sommets et le matériau du
+        // triangle (RayModelData et RayPart dans shaders/Mesh.slang).
+        static constexpr std::uint32_t RayModelTableSlot = 3;
+        static constexpr std::uint32_t RayPartTableSlot = 4;
 
         // Groupe 0 : textures du sol des planètes (GroundTextures) ; les modèles n'en lisent rien.
         const RHI::BindGroupLayout& GetGroundLayout() const { return *m_groundLayout; }
@@ -178,6 +193,18 @@ namespace Flux {
         void SetImage(std::uint32_t slot, const RHI::Texture& texture);
         void FreeImages(std::uint32_t first, std::uint32_t count) { m_imageSlots.Free(first, count); }
 
+        // Modèle fait par le moteur (banc d'essai de l'érosion), envoyé par la file de transfert sans retarder les
+        // images : à dessiner une fois GetDevice().IsUploadReady(ticket) vrai ; RetireGenerated le détruit quand le GPU
+        // ne s'en sert plus.
+        struct Generated
+        {
+            GpuModel model;
+            std::uint64_t ticket = 0;
+        };
+        std::expected<Generated, std::string> UploadGenerated(const ModelData& data, std::string_view name);
+        void RetireGenerated(GpuModel model) { Retire(std::move(model)); }
+        RHI::Device& GetDevice() const { return m_device; }
+
         // Dossier des assets du projet, d'où partent les chemins des matériaux multicouches (ApplyLayeredMaterials).
         void SetAssetsDirectory(const std::filesystem::path& directory);
         // Aperçu de l'éditeur : `text` lu à la place du fichier (un .fluxmat ou la liste d'un modèle), vide : le
@@ -188,12 +215,15 @@ namespace Flux {
         // tant qu'il n'est pas arrivé, ou s'il est illisible (message dans la console).
         const GpuModel* Find(const std::filesystem::path& path);
         // Même chose par chemin relatif au dossier des assets, sans allocation une fois le modèle connu : appelée pour
-        // chaque objet à chaque image.
-        const GpuModel* Find(const std::filesystem::path& assetsDirectory, std::string_view relativePath);
+        // chaque objet à chaque image. materials : ceux de l'objet (ModelComponent::materials) ; non vide, une variante
+        // du modèle, lue et envoyée à part (géométrie copiée, images des couches partagées).
+        const GpuModel* Find(const std::filesystem::path& assetsDirectory, std::string_view relativePath,
+                             std::string_view materials = {});
 
         private:
         friend class GpuModelResources;
-        explicit ModelCache(RHI::Device& device) : m_device(device), m_loader(device) {}
+        explicit ModelCache(RHI::Device& device)
+            : m_device(device), m_loader(device, [this](std::string_view key) { return IsImageShared(key); }) {}
         // staging, imageOffsets, imageLevels : pixels des images (et mips du feuillage) déjà dans une mémoire d'envoi
         // (ModelLoader::Result), sinon lus dans data.images.
         std::expected<GpuModel, std::string> Upload(const ModelData& data, std::string_view name,
@@ -204,24 +234,40 @@ namespace Flux {
         void Retire(GpuModel model);
         bool PlaceGeometry(const ModelData& data, GpuModelResources& resources);
         void CreateBottomLevel(GpuModel& model, std::string_view name);
+        void WriteRayModel(GpuModel& model, std::string_view name);
         void Release(GpuModelResources& resources);
+        // Image commune déjà sur le GPU (tout fil). La garder ensuite est l'affaire d'Upload : une image sans modèle
+        // n'est détruite que lorsqu'aucun modèle n'est en lecture (ReleaseUnusedImages), donc pas entre la question du
+        // fil de lecture et l'envoi.
+        bool IsImageShared(std::string_view key) const;
+        void ReleaseUnusedImages();
         void Install(ModelLoader::Result& result);
-        const GpuModel* Refresh(const std::string& key, const std::filesystem::path& path, GpuModel& model, bool created);
+        const GpuModel* Refresh(const std::string& key, const std::filesystem::path& path, GpuModel& model, bool created,
+                                std::string_view materials = {});
 
         struct StringHash
         {
             using is_transparent = void;
             std::size_t operator()(std::string_view text) const { return std::hash<std::string_view>{}(text); }
         };
+        // Variante d'un modèle aux matériaux d'un objet ; clé dans m_models : chemin, « ? », materials.
+        struct KnownVariant
+        {
+            std::string materials;
+            const std::string* key;
+            GpuModel* model;
+        };
         struct KnownPath
         {
             std::filesystem::path path; // complet, pour relire le fichier
             const std::string* key;     // et le modèle, dans m_models (les éléments d'un unordered_map ne bougent pas)
             GpuModel* model;
+            std::vector<KnownVariant> variants; // peu nombreuses : parcourues sans table
         };
 
         RHI::Device& m_device;
         bool m_meshlets = false;
+        std::size_t m_layerLimit = MaxMaterialLayers;
         bool m_rayTracing = false;
         // Dans cet ordre : les groupes sont rendus avant leur layout, et les modèles (qui rendent leurs places aux
         // tables) avant les tables.
@@ -233,11 +279,26 @@ namespace Flux {
         std::unique_ptr<RHI::BindGroup> m_whiteGroup;
         std::unique_ptr<RHI::Buffer> m_materialTable; // MaterialData, une case par matériau
         std::unique_ptr<RHI::Buffer> m_layerTable;    // MaterialLayerData, une case par couche
+        std::unique_ptr<RHI::Buffer> m_rayModelTable; // RayModelData, une case par modèle dans le ray tracing
+        std::unique_ptr<RHI::Buffer> m_rayPartTable;  // RayPart : géométries de sa structure, puis ses primitives
         std::unique_ptr<RHI::BindGroup> m_sceneGroup;
         RangeAllocator m_imageSlots;
         RangeAllocator m_materialSlots;
         RangeAllocator m_layerSlots;
+        RangeAllocator m_rayModelSlots;
+        RangeAllocator m_rayPartSlots;
         std::vector<GeometryPage> m_pages;
+        // Images communes à plusieurs modèles (couches des matériaux de la bibliothèque), par clé : une texture et une
+        // case de la table des images pour tous. Avant les modèles : ils les rendent en disparaissant.
+        struct SharedImage
+        {
+            std::unique_ptr<RHI::Texture> texture;
+            std::uint32_t slot = 0;
+            std::uint32_t users = 0; // modèles qui la lisent ; 0 : détruite par ReleaseUnusedImages
+        };
+        mutable std::mutex m_sharedMutex; // les fils de lecture demandent les clés (IsImageShared)
+        std::unordered_map<std::string, SharedImage, StringHash, std::equal_to<>> m_sharedImages;
+        std::size_t m_unusedImages = 0; // images à 0 lecteur dans m_sharedImages
         GpuModel m_cube;
         GpuModel m_sphere;
         // Par chemin (UTF-8, normalisé) ; les échecs aussi, pour ne pas relire à chaque image.

@@ -5,6 +5,7 @@
 #include "Flux/Math/Quaternion.hpp"
 #include "Flux/Math/Vector3.hpp"
 #include "Flux/Math/WorldPosition.hpp"
+#include "Flux/Planetology/TileErosion.hpp"
 
 #include <entt/entity/entity.hpp>
 
@@ -80,6 +81,10 @@ namespace Flux {
     {
         std::string model; // relatif au dossier des assets du projet, avec des « / » (models/Personnage.glb)
         Math::LinearColor tint{1.0f, 1.0f, 1.0f}; // multiplie les couleurs du modèle (blanc : inchangées)
+        // Matériaux propres à cet objet (un Manta en cuivre, un autre en aluminium), par-dessus la liste du modèle :
+        // « matériau du glTF=Materiaux/fichier.fluxmat » par ligne (ParseObjectMaterials). Chaque combinaison est un
+        // modèle à part sur le GPU (géométrie copiée, images des couches partagées). Vide : ceux du modèle.
+        std::string materials;
         // Coché : métal et rugosité ci-dessous pour tout le modèle, à la place de ceux de ses matériaux (couleur,
         // relief et occlusion du fichier gardés).
         bool overrideMaterial = false;
@@ -95,6 +100,8 @@ namespace Flux {
         // simplifie plus tôt (décor).
         bool automaticLod = true;
         float lodBias = 1.0f;
+        // Éditeur (visualiseur de modèles) : niveau imposé, 0 le modèle complet ; -1 selon la distance. Pas enregistré.
+        std::int32_t forcedLod = -1;
         // Décoché : pas dessiné (arme rangée) ; son squelette et ses animations suivent toujours.
         bool visible = true;
     };
@@ -275,6 +282,7 @@ namespace Flux {
         float plainRoughness = 1.0f;
         float reliefRoughness = 1.0f;
         float gullyDepth = 1.0f;
+        float gullyDetail = 1.5f; // place laissée aux ravines fines sur les flancs des grandes (1 : peu, 3 : beaucoup)
         float erosion = 1.0f;
         float warp = 1.0f;
         std::int32_t seed = 1;
@@ -317,6 +325,16 @@ namespace Flux {
         // 10° et éboulis, ni herbe ni arbres. Les arbres ne poussent pas non plus sur la roche des pentes.
         float rockSlope = 28.0f;
         float rockLine = 45.0f;
+        // Textures du sol à plusieurs échelles (pour que la descente ne montre aucun saut) : chaque image est plaquée
+        // à 4 tailles, groundScale puis x4, x16 et x64 (m, puissance de 2 de 1 à 8) ; la plus petite jusqu'à
+        // groundScaleDistance (m), chaque suivante à une distance 4 fois plus grande, en fondu. Au-delà de
+        // groundAverageDistance (m), la couleur moyenne de chaque matière (moins de lectures). groundMacroTint : force
+        // des variations de teinte sur des centaines de mètres et des kilomètres (0 : clarté seule), les mêmes à
+        // toute altitude, pour un sol varié vu de haut.
+        float groundScale = 4.0f;
+        float groundScaleDistance = 40.0f;
+        float groundAverageDistance = 8000.0f;
+        float groundMacroTint = 1.0f;
         float temperature = 20.0f;      // °C à l'équateur, au niveau zéro
         float poleTemperature = -30.0f; // °C aux pôles
         float humidity = 0.5f;          // 0 : planète désertique, 1 : très humide
@@ -376,10 +394,57 @@ namespace Flux {
         float channelArea = 4.0f;   // mailles drainées à partir desquelles l'eau creuse (en dessous : crêtes intactes)
         float riverArea = 50.0f;    // km² drainés à partir desquels un cours d'eau a son lit (sable, berges, forêts)
         float riverWidth = 60.0f;   // m, largeur du lit des plus grands fleuves (0 : pas de lit)
+        float riverMinWidth = 20.0f; // m, largeur du lit des plus petites rivières (au plus riverWidth)
         bool lakes = true;          // eau dans les creux de la carte que l'eau remplit (couleur de l'eau de Planète)
         float lakeArea = 2.0f;      // km², surface d'un lac au moins
         float lakeDepth = 20.0f;    // m, profondeur d'un lac au moins (les creux moins profonds : la rivière les traverse)
         float lakeShare = 3.0f;     // %, part des terres sous les lacs au plus (les plus grands gardés, les autres percés)
+    };
+
+    // Banc d'essai de l'érosion à la demande par tuile (Planetology/TileErosion.hpp, scène Rendu/Erosion) : une surface
+    // plate de tiles x tiles tuiles, centrée sur l'entité, recalculée en arrière-plan quand un réglage change (la
+    // console donne le temps de calcul). Pas de collision. Les réglages des gouttes sont en mailles : les mêmes à toute
+    // finesse.
+    struct ErosionTestComponent
+    {
+        Planetology::TileErosionView view = Planetology::TileErosionView::Tiles;
+        Planetology::TileSeam seam = Planetology::TileSeam::Overlap;
+        bool showTiles = false; // une tuile sur deux plus sombre (damier)
+        std::int32_t seed = 1;
+        std::int32_t tiles = 8;       // tuiles par côté
+        std::int32_t tileCells = 128; // mailles par côté d'une tuile
+        float cellSize = 2.0f;        // m
+        float height = 800.0f;        // m, amplitude du relief de départ
+        float scale = 1500.0f;        // m, plus grande longueur d'onde
+        float ridges = 0.7f;          // 0 : bosses arrondies, 1 : crêtes vives
+        std::int32_t octaves = 6;
+        float coarseCell = 32.0f;     // m, maille de la carte grossière
+        float coarseDrops = 0.5f;     // gouttes par maille grossière
+        float drops = 0.2f;           // gouttes par maille fine
+        std::int32_t life = 64;       // pas d'une goutte au plus
+        float inertia = 0.1f;
+        float capacity = 2.0f;
+        float erosion = 0.15f;
+        float deposition = 0.1f;
+        float evaporation = 0.02f;
+        float radius = 2.0f;          // mailles
+        float overlap = 0.5f;         // part d'une tuile ajoutée aux fenêtres (bande de fondu des raccords)
+        float filterDepth = 9.0f;     // m
+        float filterSpacing = 48.0f;  // m
+        std::int32_t filterOctaves = 4;
+        std::int32_t motifs = 4;          // motifs d'érosion calculés une fois (vue Motifs)
+        std::int32_t motifCells = 256;    // mailles par côté d'un motif
+        float motifSlope = 0.5f;          // pente du plan érodé
+        float motifDrops = 1.0f;          // gouttes par maille
+        float motifStrength = 1.0f;
+        // Textures du sol des planètes (Textures/Sol) : herbe partout, roche sur les pentes plus raides que rockAngle
+        // (fondu sur rockBlend degrés), répétées tous les textureSize mètres. Sans : couleur unie.
+        bool textured = true;
+        float rockAngle = 32.0f;   // °
+        float rockBlend = 8.0f;    // °
+        float textureSize = 4.0f;  // m
+        Math::LinearColor color{0.30f, 0.27f, 0.24f, 1.0f}; // roche brune claire (sans textures)
+        float roughness = 0.9f;
     };
 
     // Végétation d'une planète (sur l'entité de son PlanetComponent) : des arbres semés par le GPU autour de la caméra,
