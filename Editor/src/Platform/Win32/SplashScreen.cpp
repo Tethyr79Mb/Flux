@@ -16,7 +16,8 @@ namespace FluxEditor {
                 windowClass.cbSize = sizeof(windowClass);
                 windowClass.lpfnWndProc = DefWindowProcW;
                 windowClass.hInstance = GetModuleHandleW(nullptr);
-                windowClass.hCursor = LoadCursorW(nullptr, IDC_APPSTARTING);
+                // IDC_APPSTARTING écrit en large : l'éditeur, lui, ne définit pas UNICODE.
+                windowClass.hCursor = LoadCursorW(nullptr, MAKEINTRESOURCEW(32650));
                 windowClass.lpszClassName = SplashClassName;
                 return RegisterClassExW(&windowClass) != 0;
             }();
