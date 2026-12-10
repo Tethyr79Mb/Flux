@@ -1,6 +1,7 @@
 #include "Panels/MaterialPanel.hpp"
 
 #include "Panels/AssetPicker.hpp"
+#include "Panels/MaterialLibrary.hpp"
 
 #include <Flux/Core/Engine.hpp>
 #include <Flux/Platform/Dialogs.hpp>
@@ -49,7 +50,10 @@ namespace FluxEditor {
         layer.metallicImage = folder + "metal.jpg";
         layer.heightImage = folder + "hauteur.jpg";
         layer.settings.tiling = 30.0f;
-        return SerializeLayeredMaterial({{}, {layer}});
+        LayeredMaterial material;
+        material.surface = SurfaceKind::Metal;
+        material.layers.push_back(std::move(layer));
+        return SerializeLayeredMaterial(material);
     }
 
     bool MaterialPanel::Read(const std::string& text) {
@@ -300,6 +304,13 @@ namespace FluxEditor {
         LayeredMaterial& material = m_material;
         ui.TextDisabled("Couches posées dans l'ordre sur le matériau du modèle, chacune par-dessus les précédentes. "
                         "Le matériau se branche sur un modèle dans l'inspecteur de son objet (« Matériaux du modèle »).");
+        int surface = static_cast<int>(material.surface);
+        if (ui.Choice("Surface", surface, MaterialLibrary::GetSurfaceLabels())) {
+            material.surface = static_cast<SurfaceKind>(surface);
+            changed = true;
+        }
+        ui.SetItemTooltip("Sorte de matière au toucher : choisira les sons de pas, les impacts et le frottement "
+                          "(pas encore utilisée par le jeu). Filtre de la bibliothèque.");
         changed |= DrawImage(engine, ui, "Masque", material.maskImage);
         ui.SetItemTooltip("Image dans les UV du modèle, cuite dans Blender : un canal par couche (rouge, vert, bleu, "
                           "alpha). Blanc : couche posée, noir : absente.");
@@ -342,7 +353,7 @@ namespace FluxEditor {
             changed = true;
         }
         ui.EndDisabled();
-        ui.SetItemTooltip(std::format("{} couches au plus", MaxMaterialLayers));
+        ui.SetItemTooltip(std::format("{} couches au plus ; la configuration minimum (GTX 1060) n'affiche que les 2 premières", MaxMaterialLayers));
         return changed;
     }
 
@@ -385,6 +396,9 @@ namespace FluxEditor {
         changed |= ui.DragFloat("Relief", s.normalScale, 0.01f, 0.0, 4.0, 2);
         ui.SetItemTooltip("Force des normales de la couche (0 : lisse)");
         changed |= ui.DragFloat("Opacité", s.opacity, 0.01f, 0.0, 1.0, 2);
+        changed |= ui.DragFloat("Rotation au hasard (°)", s.rotation, 1.0f, 0.0, 180.0, 0);
+        ui.SetItemTooltip("Image tournée et décalée au hasard par case, cases fondues : plus de répétition visible "
+                          "(grandes surfaces). 0 : image répétée telle quelle");
         ui.BeginDisabled(s.maskChannel < 0);
         changed |= ui.DragFloat("Netteté du bord", s.sharpness, 0.1f, 1.0, 64.0, 1);
         ui.SetItemTooltip("1 : fondu sur tout le masque ; plus : bord franc");

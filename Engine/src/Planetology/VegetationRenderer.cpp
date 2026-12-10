@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <cstring>
 #include <numbers>
 #include <utility>
 
@@ -29,7 +28,7 @@ namespace Flux::Planetology {
         // Relus par le CPU : arbres de chaque liste, puis cachés.
         constexpr std::uint32_t StatCount = VegetationRenderer::ListCount + 1;
 
-        // Emplacements du groupe du semis (shaders/PlanetTile.slang) et du tri (shaders/Vegetation.slang).
+        // Emplacements du groupe du semis (shaders/PlanetTrees.slang) et du tri (shaders/Vegetation.slang).
         constexpr std::uint32_t SowInputsSlot = 0;
         constexpr std::uint32_t SowJobsSlot = 2;
         constexpr std::uint32_t SowTreesSlot = 3;
@@ -313,7 +312,7 @@ namespace Flux::Planetology {
         job.cell = {plain.key.face, plain.key.level, plain.key.x, plain.key.y};
         job.options[0] = slot;
         m_jobs.push_back(job);
-        // Comme site.local dans shaders/PlanetTile.slang (direction du centre x rayon).
+        // Comme site.local dans shaders/PlanetTrees.slang (direction du centre x rayon).
         const std::array<float, 3> local{m_inputs.center[0] * m_inputs.axisN[3], m_inputs.center[1] * m_inputs.axisN[3],
                                          m_inputs.center[2] * m_inputs.axisN[3]};
         return m_stored.emplace(plain.key.Pack(), StoredPlain{slot, m_frame, m_now, local}).first;
@@ -406,6 +405,7 @@ namespace Flux::Planetology {
         // triés mais pas dessinés.
         CullFrame data{};
         m_commands.clear();
+        bool dropped = false; // commandes en trop : les listes suivantes ne sont pas dessinées
         std::uint32_t firstInstance = 0;
         for (std::uint32_t list = 0; list < ListCount; ++list) {
             data.firstInstances[list] = firstInstance;
@@ -417,7 +417,11 @@ namespace Flux::Planetology {
                 if (list == ForestShadow && models[species].impostor == 0) {
                     continue; // ombre au loin : l'imposteur seulement
                 }
-                if ((list == Far || list == ForestShadow) && models[species].impostor != 0 && m_commands.size() < MaxCommands) {
+                if ((list == Far || list == ForestShadow) && models[species].impostor != 0) {
+                    if (m_commands.size() >= MaxCommands) {
+                        dropped = true;
+                        continue;
+                    }
                     // Imposteur : un carré par arbre, sans sommets (vertexImpostor).
                     data.commandLists[m_commands.size()] = list * MaxSpecies + species;
                     m_lists[list].push_back({models[species].near, 0, static_cast<std::uint32_t>(m_commands.size()), models[species].impostor});
@@ -425,7 +429,11 @@ namespace Flux::Planetology {
                     continue;
                 }
                 const GpuModel& model = list == Near ? *models[species].near : list == Far ? *models[species].far : *models[species].middle;
-                for (std::uint32_t p = 0; p < model.primitives.size() && m_commands.size() < MaxCommands; ++p) {
+                for (std::uint32_t p = 0; p < model.primitives.size(); ++p) {
+                    if (m_commands.size() >= MaxCommands) {
+                        dropped = true;
+                        break;
+                    }
                     const ModelPrimitive& primitive = model.primitives[p];
                     data.commandLists[m_commands.size()] = list * MaxSpecies + species;
                     m_lists[list].push_back({&model, p, static_cast<std::uint32_t>(m_commands.size())});
@@ -439,17 +447,27 @@ namespace Flux::Planetology {
         // par computeFinalize).
         for (std::uint32_t species = 0; species < std::min<std::size_t>(models.size(), MaxSpecies); ++species) {
             const GpuModel* litter = models[species].litter;
-            if (!loaded(models[species]) || !litter || litter->primitives.empty() || m_commands.size() >= MaxCommands) {
+            if (!loaded(models[species]) || !litter || litter->primitives.empty()) {
                 continue;
+            }
+            if (m_commands.size() >= MaxCommands) {
+                dropped = true;
+                break;
             }
             const GpuMaterial& material = litter->materials[litter->primitives[0].material];
             data.commandLists[m_commands.size()] = Near * MaxSpecies + species;
             m_litter.push_back({static_cast<std::uint32_t>(m_commands.size()), material.index, 0.5f * litter->bounds.GetSize().x});
             m_commands.push_back({LitterIndices, 0, 0, 0, 0});
         }
-        std::array<std::uint32_t, CounterOffset + CounterCount> words{};
-        std::memcpy(words.data(), m_commands.data(), m_commands.size() * sizeof(RHI::DrawIndexedCommand));
-        frame.commands->Write(words.data(), sizeof(words));
+        // Sinon, seul signe à l'écran : des ombres ou des litières manquantes. Dit une fois dans le journal.
+        if (dropped && !std::exchange(m_commandsFull, true)) {
+            Log::Warning("Arbres : plus de {} appels de dessin (primitives x espèces x listes), les derniers sont sautés",
+                         MaxCommands);
+        }
+        // Les commandes de l'image, puis les compteurs à zéro (les places de commandes inutilisées ne sont pas lues).
+        frame.commands->Write(m_commands.data(), m_commands.size() * sizeof(RHI::DrawIndexedCommand));
+        constexpr std::array<std::uint32_t, CounterCount> zeros{};
+        frame.commands->Write(zeros.data(), sizeof(zeros), CounterOffset * sizeof(std::uint32_t));
 
         const auto vector = [](const Math::Vector3f& v, float w) { return std::array{v.x, v.y, v.z, w}; };
         data.forward = vector(view.forward, view.tanX);

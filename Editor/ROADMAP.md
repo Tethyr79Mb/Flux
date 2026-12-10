@@ -77,6 +77,11 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
   supprimer, enregistrer sur demande). Tout passe par l'historique ; seul `save_interface` écrit sur le disque.
   À améliorer : capture avec la grille et le gizmo, pas de réglages du rendu (V-Sync, FSR…) ni de relevé de mesures
   de 10 s, rien dans le jeu (Ars Solaris.exe), port réglable seulement par `FLUX_MCP_PORT`.
+- ⬜ Prioritaire : captures avant/après sur le même cadrage, un réglage changé entre les deux.
+- ⬜ Prioritaire : mesure sur 10 s (moyenne, pire image, temps par passe GPU).
+- ⬜ Prioritaire : lire la console et les erreurs de validation Vulkan.
+- ⬜ Recharger les shaders sans relancer l'éditeur.
+- ⬜ Signets de caméra (retrouver un point de vue exact).
 
 ## Prochaines étapes
 
@@ -90,6 +95,7 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
 
 ### Contenu
 - ⬜ Aperçu des images et des modèles dans les vignettes.
+- 🔨 Visualiseur de modèles, façon Static Mesh Editor (Bruno, 2026-12-06) : double-clic sur un .glb, onglet au-dessus de la vue avec sa propre scène (sol, ciel de studio ou celui de la scène, soleil réglable), caméra en orbite, panneau « Modèle » (triangles, sommets, taille), un .fluxmat par matériau (comme l'inspecteur, « Modifier » ouvre le panneau Matériau), vues du G-buffer, niveaux de détail (triangles, écart, niveau imposé), modèle de collision voisin à la place du modèle. À faire : vue des masques des couches, collision en fil de fer par-dessus le modèle, puis scène et modèle visibles en même temps (rendu de plusieurs vues ; aujourd'hui la scène n'est pas dessinée pendant l'aperçu et ses tuiles de planète sont libérées).
 - ⬜ Accepter les `.gltf` (pas seulement les `.glb`).
 - ⬜ Annuler un déplacement de fichier qui remet aussi les anciens chemins dans les scènes.
 
@@ -116,6 +122,7 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
 ## Plus tard
 - ⬜ Mise à l'échelle DPI (écrans 125 %, 150 %).
 - 🔧 Éditeur de matériaux (Bruno, 2026-11-18) : matériaux multicouches (`.fluxmat`, voir Engine/ROADMAP.md) créés dans le Contenu (« Nouveau matériau ») et réglés dans le panneau « Matériau » (couches, images, masque, teinte, répétitions, métal, rugosité, relief, bord ; annuler, Ctrl+S) ; branchés sur un matériau du glTF dans l'inspecteur du Modèle 3D (« Matériaux du modèle », liste voisine du modèle). Chaque réglage se voit sur les modèles au relâché, avant l'enregistrement. Limites : le modèle est relu en entier à chaque réglage (environ une seconde pour un vaisseau ; à remplacer par une simple réécriture de la table des couches quand seules les valeurs changent) ; pas d'aperçu sur une sphère ; branchement par modèle (tous ses objets), pas par objet ; un .fluxmat déplacé dans le Contenu n'est pas réécrit dans les listes des modèles ; pas de matériau à une seule couche qui remplace celui du glTF sans masque autrement que par une couche « Partout ».
+- 🔧 Bibliothèque de matériaux (Bruno, 2026-12-08) : panneau (Fenêtre > Bibliothèque de matériaux) des `.fluxmat` de `Materiaux/` en vignettes, rangés par sous-dossier, recherche, filtre par surface ; « Bibliothèque » à côté d'une partie dans « Matériaux du modèle » puis un clic pose le matériau ; double-clic : panneau Matériau. « Matériaux de l'objet » dans l'inspecteur du Modèle 3D : un `.fluxmat` par partie pour cet objet seul (bibliothèque comprise, Ctrl+Z l'annule). Champ « Surface » du matériau (métal, roche, terre, verre… ; pour les pas, impacts et frottement à venir). Limites : vignette = image de couleur de la première couche teinte, à plat (sphère rendue quand le moteur dessinera plusieurs vues) ; gardées dans `Cache/Vignettes` à côté du projet.
 - ⬜ Éditeur de terrain des planètes (réglages en direct avec aperçu).
 - ⬜ Panneau du graphe de génération procédurale (Bruno, 2026-11-25, après celui des missions ; voir `Engine/ROADMAP.md`) : même widget de nœuds, aperçu en direct sur la planète.
 - ⬜ Profileur dans l'éditeur, façon Unreal Insights (Bruno, 2026-11-25) : historique des temps CPU par fil et GPU par passe, image lente choisie et détaillée.

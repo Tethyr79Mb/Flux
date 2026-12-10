@@ -248,9 +248,11 @@ TableOutput airTableFragment(float4 position : SV_Position)
     return output;
 }
 
-// Effacement des étoiles par l'air éclairé, d'après sa clarté à l'écran : un ciel au gris moyen (0,18) n'en laisse
-// que 1 %, un ciel 20 fois plus sombre (crépuscule) les trois quarts.
-static const float StarDaylightFade = 25.0;
+// Effacement du fond par l'air éclairé, d'après sa clarté à l'écran : un ciel au gris moyen (0,18) n'en laisse
+// qu'un dix-millième, un ciel 20 fois plus sombre (crépuscule) plus de la moitié. À 25 (1 % au gris moyen), les
+// étoiles les plus claires, avec leur plancher à l'écran (1,5), restaient visibles en plein jour dans un bleu assombri
+// par l'exposition auto.
+static const float StarDaylightFade = 50.0;
 
 [shader("fragment")]
 float4 fragmentMain(VertexOutput input) : SV_Target
@@ -283,15 +285,13 @@ float4 fragmentMain(VertexOutput input) : SV_Target
             scattered = AtmosphereScatter(s.atmosphere, atmosphereMultiple, direction, distance, s.toSun.xyz, s.sunColor.rgb, 24, 0.5,
                                           transmittance);
         }
-        // Le jour, l'air éclairé (des milliers de cd/m²) noie la nébuleuse (moins d'une) d'elle-même. Les étoiles,
-        // avec leur plancher à l'écran, s'effacent d'après la clarté de l'air À L'ÉCRAN (après la pré-exposition) :
-        // ciel de jour et halo d'une planète éclairée les cachent, la nuit et le noir de l'espace les montrent,
-        // quelle que soit la densité de l'atmosphère.
+        // Les étoiles (avec leur plancher à l'écran), la nébuleuse et la galaxie s'effacent d'après la clarté de l'air
+        // À L'ÉCRAN (après la pré-exposition) : ciel de jour et halo d'une planète éclairée les cachent, la nuit et le
+        // noir de l'espace les montrent, quelle que soit la densité de l'atmosphère.
         const float airOnScreen = dot(scattered, float3(0.2126, 0.7152, 0.0722)) * s.sunColor.w;
         starFade = exp(-airOnScreen * StarDaylightFade);
     }
-    // Sous l'horizon, ou étoiles éteintes à moins d'un millième (la nébuleuse, bien plus faible qu'elles, l'est
-    // davantage) : rien du fond ne se verrait.
+    // Sous l'horizon, ou fond éteint à moins d'un millième : rien ne se verrait.
     const bool showBackground = !air || (distance >= 1.0e30 && starFade > 1.0e-3);
 
     float3 color = float3(0.0);
@@ -309,7 +309,10 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     } else if (showBackground) {
         // Les étoiles ont leur propre éclat (galaxyCenter.w, déjà dans l'unité de lumière, avec un plancher à
         // l'écran : SkyRenderer::Prepare).
-        color = background.SampleLevel(direction, 0.0).rgb * s.noiseOffset.w;
+        // La nébuleuse et la galaxie s'effacent comme les étoiles : entières jusqu'au seuil de showBackground puis
+        // coupées, elles traçaient de jour une ligne nette dans le ciel (l'exposition auto les laisse visibles dans
+        // le bleu), à la hauteur où l'air éclairé franchit ce seuil.
+        color = background.SampleLevel(direction, 0.0).rgb * (s.noiseOffset.w * starFade);
         stars = Stars(direction, pixelAngle, s.options.x, s.galaxyAxis.w, s.galaxyCenter.w);
     }
 

@@ -34,6 +34,9 @@ namespace Flux::Planetology {
         std::array<float, 4> strata{};  // strates de la roche : force (0 : aucune), épaisseur d'un banc, hauteur des plis (m)
         // Roche : altitude de l'étage rocheux (m), cosinus de la pente où elle commence (RockStart dans PlanetClimate.slang).
         std::array<float, 4> rocks{1.0e30f, 0.0f, 0.0f, 0.0f};
+        // Textures du sol (SampleGroundScales) : plus petite échelle (m), distance où elle passe à la suivante (m), début
+        // de la couleur moyenne (m), force des variations de teinte.
+        std::array<float, 4> ground{};
         // Nuages (CloudsComponent) : centre de la planète relatif à la caméra et rayon de leur couche (w, 0 : aucun) ;
         // rotation de la planète (quaternion) ; couverture, opacité, 1 / taille des formations, angle de dérive ; couleur et
         // épaisseur de la couche (w, m).
@@ -46,7 +49,7 @@ namespace Flux::Planetology {
         std::array<float, 4> forest{};
         std::array<BiomeGpu, VegetationSet::MaxBiomes> biomes{};
     };
-    static_assert(sizeof(PlanetGpu) == 272 + 96 * VegetationSet::MaxBiomes);
+    static_assert(sizeof(PlanetGpu) == 288 + 96 * VegetationSet::MaxBiomes);
 
     // Tuiles des planètes (PlanetComponent) : pour chaque image, parcourt l'arbre de tuiles de chaque face et retient
     // celles à dessiner, plus fines près de la caméra (Flux/Planetology/Planet.hpp). Les tuiles manquantes sont calculées
@@ -126,9 +129,11 @@ namespace Flux::Planetology {
             const auto state = m_planets.find(entity);
             return state != m_planets.end() ? state->second.terrain.get() : nullptr;
         }
-        // Fin de la préparation : choisit les tuiles demandées à calculer, oublie les planètes disparues et les
-        // tuiles inutilisées en trop.
-        void EndFrame(std::uint32_t frameIndex);
+        // Fin de la préparation : choisit les tuiles demandées à calculer (leurs données préparées sur les fils de
+        // `jobs`, nullptr : sur ce fil), oublie les planètes disparues et les tuiles inutilisées en trop.
+        void EndFrame(std::uint32_t frameIndex, JobSystem* jobs = nullptr);
+        // Durée (ms) de la préparation des données des tuiles au dernier EndFrame.
+        double GetWriteMilliseconds() const { return m_writeMilliseconds; }
         // Calcule les tuiles choisies par EndFrame, hors d'une passe et avant les dessins.
         void Compute(RHI::CommandList& commands, std::uint32_t frameIndex) { m_compute->Record(commands, frameIndex); }
 
@@ -281,5 +286,6 @@ namespace Flux::Planetology {
         };
         std::array<std::vector<Computed>, RHI::FramesInFlight> m_computed;
         std::uint64_t m_nextOwner = 1;
+        double m_writeMilliseconds = 0.0;
     };
 }

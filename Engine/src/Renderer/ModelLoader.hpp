@@ -44,7 +44,8 @@ namespace Flux {
         static std::vector<float> GetMaskedCutoffs(const ModelData& data);
 
         // device : de quoi créer les mémoires d'envoi, depuis les fils de lecture (doit vivre plus longtemps).
-        explicit ModelLoader(RHI::Device& device);
+        // isShared : images de couches que le GPU a déjà (ApplyLayeredMaterials), appelée depuis les fils.
+        ModelLoader(RHI::Device& device, SharedImageQuery isShared);
         ~ModelLoader() = default; // les fils finissent le fichier en cours, puis s'arrêtent
         ModelLoader(const ModelLoader&) = delete;
         ModelLoader& operator=(const ModelLoader&) = delete;
@@ -52,8 +53,9 @@ namespace Flux {
         // Lire `path` et ses matériaux multicouches (chemins relatifs à `assetsDirectory`) ; `key` revient avec le
         // résultat.
         // previews : aperçus de l'éditeur (ApplyLayeredMaterials), partagés en lecture seule avec le fil.
+        // overrides : matériaux de l'objet (ModelComponent::materials), par-dessus la liste du modèle.
         void Request(std::string key, std::filesystem::path path, std::filesystem::path assetsDirectory,
-                     std::shared_ptr<const MaterialPreviews> previews = nullptr);
+                     std::shared_ptr<const MaterialPreviews> previews = nullptr, MaterialList overrides = {});
         // Ajoute à `results` les fichiers lus depuis le dernier appel ; sans allocation s'il n'y en a pas.
         void TakeFinished(std::vector<Result>& results);
         // Demandés et pas encore rendus par TakeFinished.
@@ -66,6 +68,7 @@ namespace Flux {
             std::filesystem::path path;
             std::filesystem::path assetsDirectory;
             std::shared_ptr<const MaterialPreviews> previews;
+            MaterialList overrides;
         };
 
         void Run(std::stop_token stop);
@@ -73,6 +76,7 @@ namespace Flux {
         void Stage(Result& result);
 
         RHI::Device& m_device;
+        SharedImageQuery m_isShared;
         mutable std::mutex m_mutex;
         std::condition_variable_any m_wake;
         std::deque<Job> m_queue;

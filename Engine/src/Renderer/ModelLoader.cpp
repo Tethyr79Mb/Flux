@@ -15,7 +15,7 @@ namespace Flux {
         constexpr std::uint64_t ImageAlignment = 256;
     }
 
-    ModelLoader::ModelLoader(RHI::Device& device) : m_device(device) {
+    ModelLoader::ModelLoader(RHI::Device& device, SharedImageQuery isShared) : m_device(device), m_isShared(std::move(isShared)) {
         const unsigned count = std::clamp(std::thread::hardware_concurrency() / 2, 1u, MaxThreads);
         for (unsigned i = 0; i < count; ++i) {
             m_threads.emplace_back([this](std::stop_token stop) { Run(stop); });
@@ -23,10 +23,10 @@ namespace Flux {
     }
 
     void ModelLoader::Request(std::string key, std::filesystem::path path, std::filesystem::path assetsDirectory,
-                              std::shared_ptr<const MaterialPreviews> previews) {
+                              std::shared_ptr<const MaterialPreviews> previews, MaterialList overrides) {
         {
             const std::scoped_lock lock(m_mutex);
-            m_queue.push_back({std::move(key), std::move(path), std::move(assetsDirectory), std::move(previews)});
+            m_queue.push_back({std::move(key), std::move(path), std::move(assetsDirectory), std::move(previews), std::move(overrides)});
             ++m_pending;
         }
         m_wake.notify_one();
@@ -64,7 +64,8 @@ namespace Flux {
                 for (const ModelMaterial& material : result.data->materials) {
                     result.materialNames.push_back(material.name);
                 }
-                ApplyLayeredMaterials(*result.data, job.path, job.assetsDirectory, result.dependencies, job.previews.get());
+                ApplyLayeredMaterials(*result.data, job.path, job.assetsDirectory, result.dependencies, job.previews.get(),
+                                      m_isShared, job.overrides);
                 PrepareModel(*result.data);
             }
             Stage(result);

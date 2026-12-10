@@ -11,6 +11,7 @@
 
 #include <cmath>
 #include <functional>
+#include <numbers>
 #include <string>
 
 using namespace Flux;
@@ -864,6 +865,18 @@ namespace {
         CHECK(list.GetVertices()[0].shape.halfSize.x == 0.0f);
         list.AddShadow({0.0f, 0.0f}, {10.0f, 10.0f}, {0.0f, 0.0f, 0.0f, 0.5f}, 2.0f, 8.0f);
         CHECK(list.GetVertices()[6].position.x == -8.0f && list.GetVertices()[6].feather == 16.0f);
+
+        // Arc d'un quart de cercle : de (110, 100) à (100, 110), y vers le bas ; deux triangles par segment.
+        list.Clear();
+        list.AddArc({100.0f, 100.0f}, 10.0f, 0.0f, std::numbers::pi_v<float> * 0.5f, {1.0f, 1.0f, 1.0f, 1.0f}, 2.0f);
+        const std::size_t arcVertices = list.GetVertices().size();
+        CHECK(arcVertices >= 12 && arcVertices % 6 == 0);
+        CHECK(std::abs(list.GetVertices()[0].position.x - 109.0f) < 1e-4f && std::abs(list.GetVertices()[1].position.x - 111.0f) < 1e-4f);
+        CHECK(std::abs(list.GetVertices()[arcVertices - 2].position.y - 111.0f) < 1e-4f);
+        list.Clear();
+        list.SetClipRect({0.0f, 0.0f}, {100.0f, 200.0f});
+        list.AddArc({100.0f, 100.0f}, 10.0f, 0.0f, std::numbers::pi_v<float> * 0.5f, {1.0f, 1.0f, 1.0f, 1.0f}, 2.0f);
+        CHECK(list.GetVertices().empty()); // entièrement à droite de la découpe
         return true;
     }
 

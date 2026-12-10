@@ -7,7 +7,7 @@
 
 namespace Flux::Planetology {
     namespace {
-        // Position du point dans son relief (WetnessAt dans shaders/PlanetTile.slang) : les quatre voisins à
+        // Position du point dans son relief (WetnessAt dans shaders/PlanetRelief.slang) : les quatre voisins à
         // WetnessReach le long de l'axe s de la face et de sa perpendiculaire, dans le plan tangent.
         double WetnessAt(const Terrain& terrain, const Math::Vector3d& d, const Math::Vector3d& axisS, std::uint32_t octaves) {
             const double epsilon = WetnessReach / terrain.GetRadius();

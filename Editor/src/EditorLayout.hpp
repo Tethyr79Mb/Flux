@@ -10,14 +10,16 @@ namespace Flux {
 }
 
 namespace FluxEditor {
+    class MaterialLibrary;
+
     // Disposition des panneaux de l'éditeur : ancrés autour de la vue 3D, retrouvés d'un lancement à l'autre.
     class EditorLayout {
         public:
         // Enregistre la disposition (à côté de FluxEditor.exe), si elle a été chargée.
         void Save(Flux::Engine& engine) const;
 
-        // Menu « Fenêtre » de la barre de menus.
-        void DrawWindowMenu(Flux::Engine& engine);
+        // Menu « Fenêtre » de la barre de menus ; ouvre aussi les panneaux qui n'ont pas d'autre entrée.
+        void DrawWindowMenu(Flux::Engine& engine, MaterialLibrary& materials);
         // Vue seule : la vue 3D occupe tout l'écran, sans panneaux, barres ni aides de l'éditeur (essais, captures).
         // F11 l'ouvre avec le plein écran de la fenêtre et la ferme ; Échap la ferme hors du mode Jouer (en jeu, Échap
         // appartient au jeu). Alt+Entrée ne bascule que le plein écran, panneaux gardés. Au début de la frame.

@@ -9,6 +9,12 @@
       "model": "Modeles/Coniferes/Pin-2.glb",
       "lodModel": "Modeles/Coniferes/Pin-2-lod1.glb",
       "farModel": "Modeles/Coniferes/Pin-2-loin.glb"
+    },
+    {
+      "model": "Modeles/Coniferes/Pin-mort.glb",
+      "lodModel": "Modeles/Coniferes/Pin-mort-lod1.glb",
+      "farModel": "Modeles/Coniferes/Pin-mort-loin.glb",
+      "weight": 0.1
     }
   ],
   "minScale": 1.3,

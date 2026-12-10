@@ -53,6 +53,13 @@ namespace Flux {
         float air = 0.0f;
         double boundary = 0.0; // distance au haut de l'atmosphère, ou à l'altitude sans atmosphère (ShipInput::planetDistance)
         double center = 0.0;   // distance au centre de la planète (ShipInput::planetCenter)
+        // Nord du lieu (unitaire, monde, perpendiculaire à up) : vers le pôle de la planète (son axe y local, fixe
+        // puisque les planètes ne tournent pas) ; nul sur un pôle. Cap du HUD.
+        Math::Vector3d north;
+        // Normale du sol sous le vaisseau (unitaire, monde), mesurée sur quelques mètres sous GroundNormalAltitude ;
+        // au-dessus, égale à up. Pente du sol pour l'aide à l'atterrissage.
+        Math::Vector3d groundNormal;
+        static constexpr double GroundNormalAltitude = 300.0;
     };
 
     // Vol des vaisseaux : pilotage du vaisseau aux commandes et moteurs des autres. La physique (PhysicsWorld) les

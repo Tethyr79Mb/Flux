@@ -58,6 +58,8 @@ namespace Flux {
         double prepareSky = 0.0;
         double prepareEntities = 0.0;
         double prepareGround = 0.0;
+        double prepareGroundVisit = 0.0; // dans prepareGround : parcours des tuiles
+        double prepareGroundTiles = 0.0; // dans prepareGround : données des tuiles demandées (érosion, rivières, lacs)
         double prepareTrees = 0.0;
         double prepareUploads = 0.0;
         double record = 0.0;   // CPU : enregistrement des commandes de dessin et soumission
@@ -223,6 +225,10 @@ namespace Flux {
         // d'ombre, pour comparer. Sans ray tracing, toujours dans les cartes.
         void SetRayTracedShadows(bool enabled);
         bool IsRayTracingShadows() const;
+        // Reflets des surfaces lisses (miroirs, métaux polis) en rayons (GPU avec ray tracing, par défaut) ; false : la
+        // sonde de reflets ou le ciel, comme sans ray tracing.
+        void SetRayTracedReflections(bool enabled);
+        bool IsRayTracingReflections() const;
         // Vue de débogage des ombres en rayons (RayShadowRenderer::SetShowMask) ; sans effet sans ray tracing.
         void SetShowRayShadowMask(bool enabled);
         bool IsShowingRayShadowMask() const;

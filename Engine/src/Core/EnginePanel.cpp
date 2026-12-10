@@ -136,6 +136,10 @@ namespace Flux {
                     if (ui.Checkbox("Ombres des objets en rayons", rays)) {
                         renderer.SetRayTracedShadows(rays);
                     }
+                    bool reflections = renderer.IsRayTracingReflections();
+                    if (ui.Checkbox("Reflets en rayons", reflections)) {
+                        renderer.SetRayTracedReflections(reflections);
+                    }
                 }
                 const float ev100 = ExposureToEv100(render.exposure);
                 ui.LabelText("Exposition", render.sceneLuminance > 0.0f

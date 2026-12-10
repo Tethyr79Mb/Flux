@@ -16,6 +16,7 @@
 #include "Document/PlayMode.hpp"
 #include "Document/SceneDocument.hpp"
 #include "Document/UndoHistory.hpp"
+#include "Document/ViewTabs.hpp"
 #include "EditorLayout.hpp"
 #include "Interface/InterfaceEditor.hpp"
 #include "Mcp/EditorTools.hpp"
@@ -23,7 +24,9 @@
 #include "Panels/CameraPanel.hpp"
 #include "Panels/ConsolePanel.hpp"
 #include "Panels/ContentBrowser.hpp"
+#include "Panels/MaterialLibrary.hpp"
 #include "Panels/MaterialPanel.hpp"
+#include "Panels/ModelViewer.hpp"
 #include "Panels/VegetationPanel.hpp"
 #include "Panels/PlacePanel.hpp"
 #include "Panels/SceneEditor.hpp"
@@ -189,6 +192,9 @@ int main(int argc, char** argv) {
     FluxEditor::InterfaceEditor interfaceEditor;
     FluxEditor::VegetationPanel vegetationPanel;
     FluxEditor::MaterialPanel materialPanel;
+    FluxEditor::MaterialLibrary materialLibrary;
+    FluxEditor::ModelViewer modelViewer;
+    FluxEditor::ViewTabs viewTabs;
     FluxEditor::ConsolePanel console;
     FluxEditor::ViewCapture capture; // F12
     // Pas de panneau « Moteur » (images/s, GPU...) : l'éditeur a son panneau Caméra et Fichier > Paramètres.
@@ -199,7 +205,12 @@ int main(int argc, char** argv) {
     contentBrowser.SetInterfaceEditor(&interfaceEditor);
     contentBrowser.SetVegetationPanel(&vegetationPanel);
     contentBrowser.SetMaterialPanel(&materialPanel);
+    contentBrowser.SetModelViewer(&modelViewer);
+    modelViewer.SetMaterialPanel(&materialPanel);
     sceneEditor.SetMaterialPanel(&materialPanel);
+    materialLibrary.SetMaterialPanel(&materialPanel);
+    modelViewer.SetMaterialLibrary(&materialLibrary);
+    sceneEditor.SetMaterialLibrary(&materialLibrary);
     // Claude (Claude Code sur ce PC) branché sur l'éditeur : mesures, objets de la scène, caméra, captures.
     FluxEditor::EditorToolContext toolContext{.engine = engine, .sceneEditor = sceneEditor, .history = history,
                                               .prefabs = &contentBrowser.GetPrefabs(), .document = &document,
@@ -207,6 +218,7 @@ int main(int argc, char** argv) {
     FluxEditor::McpServer mcp;
     FluxEditor::RegisterEditorTools(mcp, toolContext);
     FluxEditor::RegisterInterfaceTools(mcp, toolContext, interfaceEditor);
+    FluxEditor::RegisterModelTools(mcp, toolContext, modelViewer);
     mcp.Start(McpPort());
     engine.SetEditorUpdate([&](Flux::Engine& e, double deltaSeconds) {
         // Barre de menus d'abord : « Ouvrir » ou « Arrêter » remplacent la scène avant que les panneaux la décrivent.
@@ -217,6 +229,7 @@ int main(int argc, char** argv) {
         const bool viewOnly = layout.IsViewOnly();
         if (playMode.IsPlaying() || viewOnly) {
             interfaceEditor.ShowScene(); // le jeu se joue dans la vue de la scène, et la vue seule la montre
+            modelViewer.ShowScene();
         }
         document.SetLocked(playMode.IsPlaying());
         // Raccourcis des panneaux Végétation et Matériau (Ctrl+Z quand la souris est dessus ; Ctrl+S pour les deux),
@@ -251,7 +264,7 @@ int main(int argc, char** argv) {
                 ui.EndMenu();
             }
             DrawEditMenu(e, history, sceneEditor, interfaceEditor);
-            layout.DrawWindowMenu(e);
+            layout.DrawWindowMenu(e, materialLibrary);
             if (ui.MenuBarButton("Monde", world.IsOpen(), Flux::UI::Icon::Planet)) {
                 world.Toggle();
             }
@@ -284,22 +297,25 @@ int main(int argc, char** argv) {
             toolContext.view = view;
             viewport.Update(e, sceneEditor, view, true);
             interfaceEditor.Update(e, view); // vue de la scène affichée (ShowScene) : elle n'y dessine rien
+            modelViewer.Update(e, view);
             capture.Update(e, view);
         } else {
-            // Onglets au-dessus de la vue : la scène, ou une interface ouverte (qui remplace alors la vue 3D).
-            const Flux::UI::Rect view = interfaceEditor.DrawTabs(e, layout.Update(e));
+            // Onglets au-dessus de la vue : la scène, une interface ou un modèle ouverts (qui remplacent alors la scène).
+            const Flux::UI::Rect view = viewTabs.Draw(e, layout.Update(e), interfaceEditor, modelViewer);
             toolContext.view = view;
-            const bool editingInterface = interfaceEditor.IsActive();
-            if (!editingInterface) {
+            const bool sceneShown = !interfaceEditor.IsActive() && !modelViewer.IsActive();
+            if (sceneShown) {
                 placePanel.Update(e, sceneEditor, history, view, contentBrowser.GetPrefabs(), viewport.IsDroppingToGround()); // « Placer » pose dans la vue 3D
             }
             sceneEditor.Update(e, history, document, contentBrowser);
-            if (!editingInterface) {
+            if (sceneShown) {
                 viewport.Update(e, sceneEditor, view, capture.IsCapturingFrame()); // après l'inspecteur : le gizmo suit ses modifications
             }
             interfaceEditor.Update(e, view);
+            modelViewer.Update(e, view); // après l'éditeur d'interface : il reprend la vue s'il affiche un modèle
             vegetationPanel.Update(e);
             materialPanel.Update(e);
+            materialLibrary.Update(e);
             contentBrowser.Update(e, document, deltaSeconds);
             FluxEditor::DrawCameraPanel(e);
             console.Update(e);

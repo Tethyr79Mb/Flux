@@ -1,4 +1,4 @@
-// Arbres semés par le GPU (computeTrees dans shaders/PlanetTile.slang) : posés sur le relief de la référence du CPU
+// Arbres semés par le GPU (computeTrees dans shaders/PlanetTrees.slang) : posés sur le relief de la référence du CPU
 // (Terrain::GetHeight au détail le plus fin), droits, aux mêmes places d'une fois à l'autre, absents là où la pente
 // les refuse, chacun d'une espèce de son biome (zones du relief, parts des espèces). Ignorés (réussis) sans GPU
 // Vulkan 1.3, sauf avec FLUX_TESTS_GPU=1 (la CI, sur lavapipe). Le semis refait par le CPU pour la collision
@@ -65,13 +65,13 @@ namespace {
         ++set.revision;
     }
 
-    // Espèce d'un arbre semé, et s'il est du sous-bois (espèce + 16).
+    // Espèce d'un arbre semé, et s'il est du sous-bois (espèce + MaxSpecies).
     std::uint32_t SpeciesOf(const VegetationRenderer::Tree& tree) {
-        return static_cast<std::uint32_t>(tree.speciesAngle / 8.0f) & 15u;
+        return static_cast<std::uint32_t>(tree.speciesAngle / 8.0f) % VegetationRenderer::MaxSpecies;
     }
 
     bool IsUnderstory(const VegetationRenderer::Tree& tree) {
-        return static_cast<std::uint32_t>(tree.speciesAngle / 8.0f) >= 16u;
+        return static_cast<std::uint32_t>(tree.speciesAngle / 8.0f) >= VegetationRenderer::MaxSpecies;
     }
 
     // Planète neuve à chaque semis : le renderer partagé oublie les plaines semées avant (autre relief, autres biomes).

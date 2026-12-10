@@ -458,7 +458,7 @@ namespace FluxEditor {
         bool changed = false;
         TreeSpecies& species = m_species;
         if (ui.CollapsingHeader("Variantes")) {
-            ui.TextDisabled("Chaque arbre prend une variante au hasard, selon son poids. Une planète en montre 16 au plus, tous "
+            ui.TextDisabled("Chaque arbre prend une variante au hasard, selon son poids. Une planète en montre 32 au plus, tous "
                             "biomes réunis.");
             float totalWeight = 0.0f;
             for (const TreeSpecies::Variant& variant : species.variants) {
@@ -476,6 +476,8 @@ namespace FluxEditor {
                 ui.SetItemTooltip(std::format("Part des arbres de l'espèce : {:.0f} %. Poids 2 : deux fois plus que poids 1.",
                                               totalWeight > 0.0f ? 100.0f * variant.weight / totalWeight
                                                                  : 100.0f / static_cast<float>(species.variants.size())));
+                changed |= ui.Checkbox("Collision", variant.collision);
+                ui.SetItemTooltip("Décoché : cette variante n'a pas de tronc (branches tombées parmi des troncs couchés)");
                 ui.BeginDisabled(species.variants.size() == 1);
                 if (ui.Button("Retirer la variante")) {
                     removed = v;
@@ -523,7 +525,11 @@ namespace FluxEditor {
             changed |= ui.DragFloat("Rayon du tronc (m)", species.trunkRadius, 0.01f, 0.0, 10.0, 2);
             ui.SetItemTooltip("À la taille du modèle (0 : pas de collision)");
             changed |= ui.DragFloat("Hauteur du tronc (m)", species.trunkHeight, 0.1f, 0.0, 200.0, 1);
-            ui.SetItemTooltip("Du pied jusqu'où le tronc arrête un vaisseau ou un personnage, à la taille du modèle");
+            ui.SetItemTooltip("Du pied jusqu'où le tronc arrête un vaisseau ou un personnage, à la taille du modèle ; "
+                              "longueur du tronc s'il est couché");
+            changed |= ui.Checkbox("Tronc couché", species.lying);
+            ui.SetItemTooltip("Bois mort au sol : le tronc est posé à plat le long de l'axe x du modèle, centré sur son "
+                              "origine, et suit la pente");
         }
         return changed;
     }
