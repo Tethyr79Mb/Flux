@@ -1319,8 +1319,8 @@ namespace Flux {
 
     // Niveau de détail de l'entité : le plus léger dont l'écart au modèle complet reste sous l'écart toléré à l'écran
     // (ModelDetail), vu de `distance` (au bord de sa sphère). Un changement de niveau passe par un fondu de
-    // LodFadeSeconds ; un autre ne commence qu'à la fin du précédent, sauf vers un niveau plus fin (sans fondu). Sur un fil de travail : n'écrit que la case de
-    // l'entité.
+    // LodFadeSeconds ; un autre ne commence qu'à la fin du précédent, sauf vers un niveau plus fin (sans fondu). Sur un
+    // fil de travail : n'écrit que la case de l'entité.
     void MeshRenderer::SelectLod(std::size_t entity, float distance, EntityDraw& draw) {
         const GpuModel& model = *draw.model;
         draw.lod = 0;
@@ -1366,7 +1366,7 @@ namespace Flux {
                 // Plus fin pendant un fondu (caméra qui arrive vite) : tout de suite, sans fondu. Attendre la fin du
                 // fondu, puis en refaire un, gardait 0,6 s un niveau trop grossier : facettes des sphères.
                 state.previous = state.level = target;
-            } else if (fading && !fits(state.previous, LodSnapPixels)) {
+            } else if (fading && state.previous > state.level && !fits(state.previous, LodSnapPixels)) {
                 state.previous = state.level; // le niveau qui part est devenu bien trop grossier : retiré
             }
             state.frame = m_preparedFrame;
