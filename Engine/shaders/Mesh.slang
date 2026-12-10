@@ -54,6 +54,7 @@ struct PlanetData
     float4 beach;             // x : altitude du niveau de la mer (m) ; y : hauteur de la plage au-dessus (m) ; z : 1 sans zones ; w : couleurs de la roche-mère (0 à 1)
     float4 rim;               // rgb : couleur x intensité de la lumière de contour ; w : finesse (0 : aucune)
     float4 strata;            // strates de la roche : x force (0 : aucune), y épaisseur d'un banc (m), z hauteur des plis (m)
+    float4 rocks;             // x : altitude de l'étage rocheux (m) ; y : cosinus de la pente où la roche commence (RockStart)
     float4 ground;            // textures du sol : x plus petite échelle (m), y sa distance (m), z début de la couleur moyenne (m), w teinte macro
     float4 clouds;            // xyz : centre de la planète relatif à la caméra ; w : rayon de la couche de nuages (0 : aucune)
     float4 cloudRotation;     // rotation de la planète (quaternion xyzw)
@@ -2175,6 +2176,7 @@ struct GroundCover
     float foot;        // terre nue des talus, entre l'herbe et la roche
     float horizon;     // où dans le talus (0 : sous l'herbe, humus ; 1 : contre la roche, cailloux) : SoilHorizonTint
     float snow;
+    float alpine;      // étage rocheux (PlanetData::rocks.x), 0 à 1
 };
 
 GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, float altitude, float3 climate, float riverBed, float distance)
@@ -2187,17 +2189,25 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
                 + (PlanetNoise(local * (1.0 / 23.0)) - 0.5) * 0.2 * saturate(2.0 - distance / 2500.0);
     const float macro = cover.macro;
 
-    // Roche dans les pentes : dès 28° là où la terre est mince (crêtes, calcaire), seulement passé 45° sous une terre
-    // épaisse (elle tient sur les pentes moyennes) ; par affleurements de 10 à 40 m là où il n'y en a presque plus.
+    // Roche dans les pentes, à partir de PlanetComponent::rockSlope (RockStart : plus tôt sous une terre mince) ; par
+    // affleurements de 10 à 40 m là où il n'y a presque plus de terre.
+    const float relief = max(planet.shape.y, 1.0);
     const float soil = saturate(climate.z);
-    const float rockStart = lerp(0.88, 0.7, soil);
-    const float outcrops = smoothstep(0.15, 0.03, climate.z) * smoothstep(0.55, 0.7, PlanetNoise(local * (1.0 / 37.0) + 11.0) + macro * 0.3)
-                         * saturate(2.0 - distance / 3000.0);
-    const float slope = flatness + macro * 0.08;
-    cover.rock = max(smoothstep(rockStart, rockStart - 0.1, slope), outcrops);
+    // Étage rocheux, au-dessus de rockLine (limite déplacée par les taches, fondue sur 8 % du relief) : plus d'herbe,
+    // la roche dès 10° de pente, des éboulis (la terre caillouteuse des talus) sur le reste.
+    cover.alpine = smoothstep(planet.rocks.x, planet.rocks.x + 0.08 * relief, altitude + macro * 0.1 * relief);
+    const float rockStart = lerp(RockStart(soil, planet.rocks.y), 0.985, cover.alpine);
+    const float outcrops = max(smoothstep(0.15, 0.03, climate.z), cover.alpine)
+                         * smoothstep(0.55, 0.7, PlanetNoise(local * (1.0 / 37.0) + 11.0) + macro * 0.3) * saturate(2.0 - distance / 3000.0);
+    // Limite déchiquetée de 1 à 12 m : la pente vient des normales des sommets, interpolées sur chaque triangle ; seules,
+    // les limites suivaient le maillage en lignes droites, nettes de près. Le bruit fin déplace le seuil de plus que la
+    // largeur du fondu (langues de roche dans la terre et de terre dans la roche) ; il s'efface avant de scintiller.
+    const float ragged = ((PlanetNoise(local * (1.0 / 11.0) + 41.0) - 0.5) * 0.12 + (PlanetNoise(local * (1.0 / 2.7) + 53.0) - 0.5) * 0.06)
+                       * saturate(2.0 - distance / 400.0);
+    const float slope = flatness + macro * 0.08 + ragged;
+    cover.rock = max(smoothstep(rockStart, rockStart - RockWidth, slope), outcrops);
     // Plage : jusqu'à beach.y mètres au-dessus de la mer (qu'il y ait un océan ou non), limite fondue sur un
     // cinquième de sa hauteur et déplacée par les taches de 30 % au plus : elle suit la côte sans faire de bande droite.
-    const float relief = max(planet.shape.y, 1.0);
     const float beachHeight = max(planet.beach.y, 0.0);
     const float beachTop = planet.beach.x + beachHeight;
     const float beachBlur = min(max(0.2 * beachHeight, 0.3), 0.0015 * relief);
@@ -2209,7 +2219,7 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
 
     // Biomes : terre nue entre désert et prairie ; sable là où il fait chaud et sec ; herbe là où c'est humide, avec
     // des taches de terre ; l'herbe jaunit dans le froid (toundra) ; neige quand il gèle, comme au-dessus de snowLevel.
-    cover.grassy = smoothstep(0.38, 0.55, humidity);
+    cover.grassy = smoothstep(0.38, 0.55, humidity) * (1.0 - cover.alpine);
     cover.desert = smoothstep(0.3, 0.15, humidity) * smoothstep(8.0, 18.0, cover.temperature);
     cover.patches = smoothstep(0.55, 0.68, PlanetNoise(local * (1.0 / 31.0) + 3.0) + macro * 0.3) * 0.85
                   * saturate(2.0 - distance / 4000.0);
@@ -2217,7 +2227,7 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
     // cosinus de pente, 8 à 15°). L'herbe s'arrête à son bord haut ; on y lit les horizons du sol en descendant la pente.
     const float bankStart = rockStart + lerp(0.05, 0.14, soil);
     cover.foot = smoothstep(bankStart, bankStart - 0.04, slope) * (1.0 - cover.beach) * 0.9;
-    cover.horizon = saturate((bankStart - slope) / max(bankStart - rockStart, 0.01));
+    cover.horizon = lerp(saturate((bankStart - slope) / max(bankStart - rockStart, 0.01)), 1.0, cover.alpine);
     // Lit des rivières : du sable, des bancs de gravier par taches de 5 à 15 m (la terre caillouteuse des talus, dessus)
     // et une bande de galets au bord de l'eau (riverBed de 0,1 à 0,5 : le haut du talus, ErosionMap RiverProfile). La
     // roche des pentes raides reste.
@@ -2241,6 +2251,7 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
         cover.foot = 0.0;
         cover.horizon = 0.0;
         cover.snow = 0.0;
+        cover.alpine = 0.0;
     }
     return cover;
 }
@@ -2526,7 +2537,8 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
     // Forêts au loin : la cime des arbres de la moitié de leur portée, où elle comble les trous entre les imposteurs, à
     // la portée, où ils s'arrêtent, et au-delà. Mêmes limites que computeTrees : pente, plage, neige, roche.
     if (planet.forest.y > 0.0 && input.forest > 0.0) {
-        const float treeLine = planet.shape.z - 0.1 * relief;
+        // Comme le semis (TreeJob::shape.z) : sous la neige et sous l'étage rocheux.
+        const float treeLine = min(planet.shape.z - 0.1 * relief, planet.rocks.x);
         const float canopy = input.forest * smoothstep(planet.forest.w, planet.forest.w * 2.0, distance)
                            * smoothstep(planet.forest.z - 0.03, planet.forest.z + 0.03, flatness)
                            * smoothstep(treeLine, treeLine - 0.02 * relief, altitude) * (1.0 - beach) * (1.0 - snow) * (1.0 - rock);

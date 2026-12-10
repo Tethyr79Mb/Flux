@@ -354,8 +354,12 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   préférence pour chaque roche-mère et profondeur de la terre, dans le panneau Végétation (pinède sur grès et granit,
   plaine et marais sur sol épais). Strates de la roche (couches, 2026-11-22) : bancs, groupes et formations selon
   l'altitude plissée et la roche-mère, réglables dans l'inspecteur (force, épaisseur, plis) ; talus de terre entre
-  l'herbe et la roche (humus, terre, altérite), roche seulement dans les fortes pentes sous une terre épaisse. À venir :
-  litière sous les forêts, rivières.
+  l'herbe et la roche (humus, terre, altérite), roche seulement dans les fortes pentes sous une terre épaisse. Roche
+  des montagnes (2026-12-06) : roche à nu dès « Roche à partir de » (28° par défaut, plus tôt sur les crêtes), étage
+  rocheux au-dessus de « Étage rocheux à partir de » (roche dès 10° et éboulis, ni herbe ni arbres) ; pas d'arbre sur la
+  roche des pentes (semis GPU et CPU) ; limite découpée par un bruit de 1 à 12 m ; image « Rock Face 03 » (Poly
+  Haven, CC0, désaturée : la roche-mère donne la couleur ; sa hauteur `roche-hauteur.jpg` gardée pour le relief de
+  près). À venir : litière sous les forêts, détail de la roche de près.
   À améliorer : pas de sécheresse au cœur des continents ni d'ombre de
   pluie derrière les montagnes ; espacement arrondi à la case du semis (environ 6 m), et quelques arbres d'espèces
   différentes encore proches au bord d'un biome ; semis du CPU (collision) 20 % plus long ; humidité du relief

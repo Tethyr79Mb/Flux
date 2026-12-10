@@ -162,6 +162,17 @@ float SoilDepth(float wet, float3 lithology)
     return saturate(0.55 + 0.45 * wet - 0.2 * lithology.y - 0.1 * lithology.z + 0.1 * basalt);
 }
 
+// Cosinus de la pente où la roche commence (PlanetComponent::rockSlope, en cosinus : rockCosine, pour une terre moyenne
+// de 0,55) : plus tôt sous une terre mince (crêtes, calcaire), plus tard sous une terre épaisse (elle tient sur les
+// pentes). Avec rockSlope = 28° : 20° sur les crêtes, 34° au fond des vallons. RockStart dans TreeSowing.cpp, pareil.
+float RockStart(float soil, float rockCosine)
+{
+    return rockCosine + (0.55 - saturate(soil)) * 0.12;
+}
+
+// La roche couvre tout RockWidth de cosinus plus loin que RockStart ; les arbres s'arrêtent à mi-chemin (Plant).
+static const float RockWidth = 0.08;
+
 // --- Biomes (Planetology::VegetationLibrary) ---
 
 static const uint MaxBiomes = 8; // VegetationLibrary::MaxBiomes

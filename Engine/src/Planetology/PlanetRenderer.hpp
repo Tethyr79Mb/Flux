@@ -32,6 +32,8 @@ namespace Flux::Planetology {
         std::array<float, 4> beach{};   // altitude du niveau de la mer, hauteur de la plage au-dessus (m) ; z : 1 sans zones (roche partout)
         std::array<float, 4> rim{};     // couleur x intensité de la lumière de contour ; w : finesse (0 : aucune)
         std::array<float, 4> strata{};  // strates de la roche : force (0 : aucune), épaisseur d'un banc, hauteur des plis (m)
+        // Roche : altitude de l'étage rocheux (m), cosinus de la pente où elle commence (RockStart dans PlanetClimate.slang).
+        std::array<float, 4> rocks{1.0e30f, 0.0f, 0.0f, 0.0f};
         // Textures du sol (SampleGroundScales) : plus petite échelle (m), distance où elle passe à la suivante (m), début
         // de la couleur moyenne (m), force des variations de teinte.
         std::array<float, 4> ground{};
@@ -47,7 +49,7 @@ namespace Flux::Planetology {
         std::array<float, 4> forest{};
         std::array<BiomeGpu, VegetationSet::MaxBiomes> biomes{};
     };
-    static_assert(sizeof(PlanetGpu) == 272 + 96 * VegetationSet::MaxBiomes);
+    static_assert(sizeof(PlanetGpu) == 288 + 96 * VegetationSet::MaxBiomes);
 
     // Tuiles des planètes (PlanetComponent) : pour chaque image, parcourt l'arbre de tuiles de chaque face et retient
     // celles à dessiner, plus fines près de la caméra (Flux/Planetology/Planet.hpp). Les tuiles manquantes sont calculées

@@ -144,6 +144,10 @@ namespace Flux {
                    {.speed = 0.05, .min = 0.2, .max = 50.0, .decimals = 2})
             .Field("strataFolds", "Plis des strates (m)", &PlanetComponent::strataFolds,
                    {.speed = 1.0, .min = 0.0, .max = 2000.0, .decimals = 0})
+            .Field("rockSlope", "Roche à partir de (° de pente)", &PlanetComponent::rockSlope,
+                   {.speed = 0.5, .min = 0.0, .max = 90.0, .decimals = 1})
+            .Field("rockLine", "Étage rocheux à partir de (% du relief)", &PlanetComponent::rockLine,
+                   {.speed = 0.5, .min = -100.0, .max = 1000.0, .decimals = 1})
             .Field("groundScale", "Taille de la plus petite image (m)", &PlanetComponent::groundScale,
                    {.speed = 0.1, .min = 1.0, .max = 8.0, .decimals = 1})
             .Field("groundScaleDistance", "Plus petite image jusqu'à (m)", &PlanetComponent::groundScaleDistance,
