@@ -419,7 +419,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   par le GPU, avec ses mips ; 2) ✅ rendu en demi-résolution avec reprojection, 64 pas, ombre interne
   vers le soleil, diffusion multiple, cumulus et stratus ; 3) ✅ pas allongés dans le vide (environ 45 % de
   calcul en moins) et réglage « Qualité des nuages » (Bas 32/4 pas, Moyen 48/5, Élevé 64/6).
-- ✅ Texture de sable remplacée (Coast Sand 04, Poly Haven, CC0 : sable et débris de coquillages, désaturé pour la teinte de la roche-mère) ; neige moins bleue (le ciel la teinte), relief des normales x1,6.
+- ✅ Texture de sable remplacée (Coast Sand 04, Poly Haven, CC0 : sable et débris de coquillages, désaturé pour la teinte de la roche-mère) ; neige moins bleue (le ciel la teinte), relief des normales x1,6 ; terre (Farm Soil) désaturée de moitié, moins rouge.
 - ⬜ 2 ou 3 textures par matière, pour varier davantage le sol de près.
 
 ### Gameplay
