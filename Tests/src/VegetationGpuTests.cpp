@@ -159,6 +159,17 @@ namespace {
 }
 
 bool RunVegetationGpuTests() {
+    // Liste des imposteurs trop petite : la part gardée la remplit à KeepMargin, d'un coup ; elle tient compte de la
+    // part déjà appliquée aux arbres comptés et ne remonte que doucement quand il y a de nouveau la place.
+    {
+        constexpr float margin = VegetationRenderer::KeepMargin;
+        CHECK(VegetationRenderer::NextKeep(1.0f, 1.0f, 1000, 2000) == 1.0f);
+        CHECK(std::abs(VegetationRenderer::NextKeep(1.0f, 1.0f, 4000, 2000) - 0.5f * margin) < 1.0e-6f);
+        CHECK(std::abs(VegetationRenderer::NextKeep(0.45f, 0.5f, 2000, 2000) - 0.5f * margin) < 1.0e-6f);
+        CHECK(std::abs(VegetationRenderer::NextKeep(0.5f, 0.5f, 100, 2000) - (0.5f + VegetationRenderer::KeepRecovery)) < 1.0e-6f);
+        CHECK(VegetationRenderer::NextKeep(0.0f, 0.0f, 0, 2000) == VegetationRenderer::KeepRecovery);
+    }
+
     auto device = RHI::Device::CreateHeadless();
     if (!device) {
         return GpuMissing("GPU", device.error().c_str());

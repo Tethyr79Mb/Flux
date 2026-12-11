@@ -53,6 +53,13 @@ namespace Flux::Planetology {
         }
     }
 
+    float VegetationRenderer::NextKeep(float current, float used, std::uint32_t counted, std::uint32_t capacity) {
+        // Les arbres comptés le sont même au-delà de la place : counted / used estime tous ceux qu'il y aurait.
+        const double candidates = static_cast<double>(counted) / std::max(static_cast<double>(used), 1.0e-3);
+        const float target = candidates > 0.0 ? static_cast<float>(std::min(1.0, KeepMargin * capacity / candidates)) : 1.0f;
+        return target < current ? target : std::min(target, current + KeepRecovery);
+    }
+
     std::uint32_t VegetationRenderer::GetPlainLevel(const Terrain& terrain) {
         return Planetology::GetPlainLevel(terrain);
     }
@@ -176,6 +183,8 @@ namespace Flux::Planetology {
             frame.stats->Read(stats.data(), sizeof(stats));
             std::copy_n(stats.begin(), ListCount, m_stats.trees.begin());
             m_stats.hidden = stats[ListCount];
+            m_keep[0] = NextKeep(m_keep[0], frame.keep[0], stats[Far], Capacities[Far]);
+            m_keep[1] = NextKeep(m_keep[1], frame.keep[1], stats[ForestShadow], Capacities[ForestShadow]);
         }
         m_pyramid = {};
         m_entity = NullEntity;
@@ -340,7 +349,10 @@ namespace Flux::Planetology {
         // Plaines en vue : celles déjà semées sont triées ; les autres, semées d'abord les plus proches, quelques-unes
         // par image (elles sont triées dès cette image, après leur semis).
         // Les plus proches seulement, s'il y en a trop.
-        std::ranges::sort(m_visible, {}, &PlanetRenderer::Plain::distance);
+        // Par la distance à leur point de référence, fixé par la plaine : celle à la sphère englobante change avec le
+        // sol dessiné dessous (bornes mesurées ou de tout le relief), et des plaines passaient d'un côté à l'autre de la
+        // limite d'une image à l'autre (arbres qui clignotaient).
+        std::ranges::sort(m_visible, {}, [](const PlanetRenderer::Plain& plain) { return Math::Dot(plain.origin, plain.origin); });
         if (m_visible.size() > MaxVisiblePlains) {
             m_visible.resize(MaxVisiblePlains);
         }
@@ -498,6 +510,8 @@ namespace Flux::Planetology {
         data.counts = {static_cast<std::uint32_t>(m_commands.size()), frame.culled, m_plants, 0};
         // Comme MeshRenderer : du dernier dixième de la dernière cascade proche à la portée.
         data.forest = {0.9f * ShadowCascadeEnds[ShadowCascadeCount - 1], m_range, m_understoryRange, 0.0f};
+        data.keep = {m_keep[0], m_keep[1], 0.0f, 0.0f};
+        frame.keep = m_keep;
         const RHI::Buffer* pyramid = m_pyramid.buffer ? m_pyramid.buffer : frame.cells.get();
         if (m_pyramid.buffer) {
             data.previousViewProjection = m_previousViewProjection;
