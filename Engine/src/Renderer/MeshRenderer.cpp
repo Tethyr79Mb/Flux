@@ -9,6 +9,7 @@
 #include "Flux/Platform/Filesystem.hpp"
 #include "Planetology/TreeSowing.hpp"
 #include "Renderer/LightingRenderer.hpp"
+#include "Renderer/WorldScreenRenderer.hpp"
 #include "Scene/Photometry.hpp"
 
 #include <algorithm>
@@ -1128,6 +1129,11 @@ namespace Flux {
                 draw.model = m_erosionTests->Find(transform.entity, *test, assetsDirectory);
                 draw.automaticLod = false; // pas de niveaux simplifiés : les ravines resteraient de près
                 draw.tint = {1.0f, 1.0f, 1.0f, 1.0f};
+            } else if (const auto* screen = scene.TryGet<WorldScreenComponent>(transform.entity); screen && m_worldScreens) {
+                draw.model = m_worldScreens->Find(transform.entity, *screen);
+                draw.automaticLod = false; // deux triangles
+                draw.tint = {1.0f, 1.0f, 1.0f, 1.0f};
+                draw.worldScreen = true;
             } else if (const auto* renderer = scene.TryGet<MeshRendererComponent>(transform.entity)) {
                 draw.model = renderer->mesh == MeshType::Sphere ? &m_models->GetSphere() : &m_models->GetCube();
                 draw.tint = renderer->color;
@@ -1199,6 +1205,9 @@ namespace Flux {
                 continue;
             }
             const GpuModel& model = *draw.model;
+            if (draw.worldScreen && draw.inView) {
+                m_worldScreens->SetVisible(draw.transform->entity);
+            }
             if (!model.skeleton.joints.empty()) {
                 const auto firstJoint = static_cast<std::uint32_t>(m_jointMatrices.size());
                 Pose(model, scene, draw.transform->entity);
