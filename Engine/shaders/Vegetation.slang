@@ -45,6 +45,8 @@ struct CullFrame
     float4 cameraDelta;
     uint4 pyramidSize;
     uint4 pyramidOffsets[4];
+    float4 keep;             // x : part des arbres gardée dans la liste des imposteurs ; y : dans celle des ombres des
+                             // forêts (VegetationRenderer::NextKeep), tirée par arbre selon sa place
 };
 
 // Doit correspondre à VegetationRenderer::CullCell : une plaine semée en vue.
@@ -253,6 +255,8 @@ void computeCull(uint thread : SV_GroupIndex, uint3 group : SV_GroupID)
         // plutôt que toute la plaine d'un coup. Un fondu tramé au pixel demanderait un discard à l'écorce, qui perdrait
         // le test de profondeur précoce de tous les arbres.
         const float grow = saturate((appear - 0.7 * Random(placed.xyz + 0.71)) / 0.3);
+        // Listes des imposteurs et des ombres des forêts pleines : toujours les mêmes arbres en moins.
+        const float draw = Random(placed.xyz + 0.53);
         if (grow <= 0.0) {
             continue;
         }
@@ -275,14 +279,14 @@ void computeCull(uint thread : SV_GroupIndex, uint3 group : SV_GroupID)
                 Append(distance < distances.x ? 0 : 1, species, bits, position, scale * fade, rotation);
             }
             // Dans la bande avant farDistance, l'imposteur aussi, qui s'efface en approchant (ImpostorFade).
-            if (!plant && distance >= distances.y * (1.0 - ImpostorFadeShare)) {
+            if (!plant && distance >= distances.y * (1.0 - ImpostorFadeShare) && draw < frame.keep.x) {
                 // Au loin, l'imposteur (vertexImpostor, deux triangles) : tous gardés, aucun arbre n'apparaît en
                 // approchant (on n'en gardait qu'une part, qui grandissait avec la proximité). Près de la portée, ils
                 // rapetissent jusqu'à disparaître ; la couleur des forêts sur le sol (fragmentPlanet) prend le relais.
                 const float shrink = saturate((end - distance) / max(0.15 * end, 1.0));
                 Append(2, species, bits, position, scale * shrink, rotation);
             }
-        } else if (!plant && distance + radius > frame.forest.x && distance - radius < frame.forest.y) {
+        } else if (!plant && distance + radius > frame.forest.x && distance - radius < frame.forest.y && draw < frame.keep.y) {
             // Hors du champ ou caché, au loin : son ombre peut tomber dans le champ (soleil de côté, arbre derrière une
             // crête) ; sans elle, les ombres apparaissaient et disparaissaient en tournant. Imposteur vu du soleil
             // seulement (carte des forêts, qui ne prend sinon que les listes de la caméra).

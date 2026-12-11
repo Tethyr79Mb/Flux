@@ -69,9 +69,19 @@ namespace Flux::Planetology {
         // seulement, carte des forêts au loin).
         enum List : std::uint32_t { Near, Middle, Far, Shadow, ForestShadow = Shadow + ShadowCascadeCount, ListCount };
         // Arbres au plus par liste, toutes espèces ensemble (au-delà, les suivants ne sont pas dessinés).
-        // Far : tous les arbres jusqu'à la portée, plus aucun écarté au loin (32 octets chacun, deux fois par image).
+        // Far : tous les arbres jusqu'à la portée (32 octets chacun, deux fois par image). Vu d'en haut, une forêt dense
+        // en vue jusqu'à la portée dépassait 393 216 : le GPU remplissant la liste dans un ordre qui change à chaque
+        // image, les arbres lointains en trop, pris au hasard, apparaissaient et disparaissaient.
         // ForestShadow : aussi les arbres en vue cachés (SetOcclusion), d'où sa taille.
-        static constexpr std::array<std::uint32_t, ListCount> Capacities{8192, 32768, 393216, 16384, 16384, 16384, 16384, 131072};
+        // Au-delà, Far et ForestShadow sont éclaircies d'avance (Keep), toujours des mêmes arbres.
+        static constexpr std::array<std::uint32_t, ListCount> Capacities{8192, 32768, 1048576, 16384, 16384, 16384, 16384, 262144};
+        // Part des arbres de Far et ForestShadow qui y entrent, d'après leur nombre deux images plus tôt : 1 tant que
+        // la liste suffit, sinon de quoi la remplir à KeepMargin. Un arbre y entre si un tirage fixé par sa place est
+        // sous cette part : il ne clignote pas d'une image à l'autre. La part baisse d'un coup, remonte de KeepRecovery
+        // par image au plus (sinon elle oscillerait autour de la limite).
+        static constexpr float KeepMargin = 0.9f;
+        static constexpr float KeepRecovery = 0.01f;
+        static float NextKeep(float current, float used, std::uint32_t counted, std::uint32_t capacity);
 
         // Planetology::GetPlainLevel.
         static std::uint32_t GetPlainLevel(const Terrain& terrain);
@@ -239,6 +249,7 @@ namespace Flux::Planetology {
             std::array<float, 4> cameraDelta;
             std::array<std::uint32_t, 4> pyramidSize; // w : 1 si testés
             std::array<std::uint32_t, 16> pyramidOffsets;
+            std::array<float, 4> keep; // x : part gardée de Far ; y : de ForestShadow (NextKeep)
         };
         struct Frame
         {
@@ -256,6 +267,7 @@ namespace Flux::Planetology {
             std::uint32_t sown = 0;    // plaines à semer
             std::uint32_t culled = 0;  // plaines à trier
             bool counted = false;      // stats écrit par cette image
+            std::array<float, 2> keep{1.0f, 1.0f}; // parts de Far et ForestShadow écrites pour cette image
             const RHI::Buffer* boundPyramid = nullptr; // relié à cullGroup
         };
         // Une plaine semée : sa case, la dernière image où elle a servi, l'heure de son semis.
@@ -320,6 +332,7 @@ namespace Flux::Planetology {
         std::vector<LitterDraw> m_litter;
         std::vector<RHI::DrawIndexedCommand> m_commands;
         bool m_commandsFull = false; // MaxCommands atteint une fois (prévenu dans le journal)
+        std::array<float, 2> m_keep{1.0f, 1.0f}; // parts de Far et ForestShadow (NextKeep)
         std::vector<CullCell> m_cells;
         std::vector<TreeJob> m_jobs;
         TileGpuInputs m_inputs; // 15 Ko : pas sur la pile
