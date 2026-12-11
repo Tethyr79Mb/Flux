@@ -157,7 +157,7 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
 - ✅ Sol sans répétition visible : pavage hexagonal (rotation et décalage aléatoires par cellule, mélange des 3 cellules voisines).
 - 🔧 Sol net pendant la descente (2026-12-09) : images du sol à 4 échelles (x4 de l'une à l'autre, 4 à 256 m par défaut) fondues selon la distance, couleur moyenne au-delà de 8 km, variations de teinte sur 400 m et 3 km (sol et herbe), réglages dans le Sol de la planète ; fondus plus courts sans mesh shaders. Limites : pas de chargement anticipé des tuiles sous la trajectoire, couleur moyenne unie par matière au très loin.
 - 🔧 Sol moins cher à dessiner : 2 matières, 2 projections et 2 cellules au plus par pixel, 2 textures au lieu de 3. Textures compressées en BC7 (bc7enc) quand le GPU lit les formats BC : 4 fois moins de mémoire vidéo (220 -> 56 Mo), sans gain de vitesse mesuré sur une RX 7700 XT (les pixels du sol, 0,5 ms, coûtent par leurs calculs) ; compressées au premier chargement (quelques secondes, sur d'autres fils), puis relues dans `bin/Cache/sol-bc7.bin` tant que les images ne changent pas. Reste : au-delà de 2 km, couleur moyenne de la matière (le relief ne se lit plus de haut) ; la compression devrait se faire à la compilation avec les qualités de texture (1K, 2K, 4K), pas sur la machine du joueur.
-- 🔧 Rotation du sol bornée par matière (`Textures/Sol/matieres.json` ; images rangées dans un sous-dossier par matière, `Textures/Sol/roche/`…) : sable et neige ±10° (rides dans le même sens), roche, herbe et terre libres. À améliorer : à la jonction de deux axes de projection, la direction des rides change un peu.
+- 🔧 Rotation du sol bornée par matière (`Textures/Sol/matieres.json` ; images rangées dans un sous-dossier par matière, `Textures/Sol/roche/`…) : neige ±10° (rides dans le même sens), roche, herbe, terre et sable libres. À améliorer : à la jonction de deux axes de projection, la direction des rides change un peu.
 - ✅ Sol vu de haut : texture fondue vers sa couleur moyenne entre 600 m et 2 km (plus de motif régulier de points sombres, moins de lectures au loin).
 
 ### Monde, scène, physique
@@ -419,7 +419,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   par le GPU, avec ses mips ; 2) ✅ rendu en demi-résolution avec reprojection, 64 pas, ombre interne
   vers le soleil, diffusion multiple, cumulus et stratus ; 3) ✅ pas allongés dans le vide (environ 45 % de
   calcul en moins) et réglage « Qualité des nuages » (Bas 32/4 pas, Moyen 48/5, Élevé 64/6).
-- ⬜ Remplacer la texture de sable (aerial_beach_01), trop marron.
+- ✅ Texture de sable remplacée (Coast Sand 04, Poly Haven, CC0 : sable et débris de coquillages, désaturé pour la teinte de la roche-mère) ; neige moins bleue (le ciel la teinte), relief des normales x1,6 ; terre (Farm Soil) désaturée de moitié, moins rouge.
 - ⬜ 2 ou 3 textures par matière, pour varier davantage le sol de près.
 
 ### Gameplay
