@@ -349,7 +349,10 @@ namespace Flux::Planetology {
         // Plaines en vue : celles déjà semées sont triées ; les autres, semées d'abord les plus proches, quelques-unes
         // par image (elles sont triées dès cette image, après leur semis).
         // Les plus proches seulement, s'il y en a trop.
-        std::ranges::sort(m_visible, {}, &PlanetRenderer::Plain::distance);
+        // Par la distance à leur point de référence, fixé par la plaine : celle à la sphère englobante change avec le
+        // sol dessiné dessous (bornes mesurées ou de tout le relief), et des plaines passaient d'un côté à l'autre de la
+        // limite d'une image à l'autre (arbres qui clignotaient).
+        std::ranges::sort(m_visible, {}, [](const PlanetRenderer::Plain& plain) { return Math::Dot(plain.origin, plain.origin); });
         if (m_visible.size() > MaxVisiblePlains) {
             m_visible.resize(MaxVisiblePlains);
         }

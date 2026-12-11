@@ -304,7 +304,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   sol (visible de haut et de l'espace). Imposteurs (`TreeImpostors`) : le modèle détaillé de chaque espèce pris par le
   GPU sous 8×8 vues de la demi-sphère du haut à sa première apparition (atlas couleur et normales 1024², environ
   44 Mo par espèce, 256 pixels par vue), un carré par arbre qui mélange les trois vues les plus proches ; tous les arbres gardés jusqu'à la
-  portée (plus d'éclaircissement au loin) ; liste des imposteurs de 1 048 576 arbres (393 216 avant : vue d'en haut, une forêt dense la dépassait et les arbres en trop, pris au hasard, clignotaient, 2026-12-11), éclaircie toujours des mêmes arbres si elle déborde encore. Ombres des forêts au loin (demande de Bruno du 2026-11-09) : une carte de
+  portée (plus d'éclaircissement au loin) ; jusqu'à 1 664 plaines en vue (512 avant : vue d'en haut, les plaines au bord de cette limite clignotaient, 2026-12-11) ; listes des imposteurs et des ombres des forêts éclaircies toujours des mêmes arbres si elles débordent. Ombres des forêts au loin (demande de Bruno du 2026-11-09) : une carte de
   plus en deux cartes centrées sur la caméra (rayon 1 km et portée, 4096² chacune, 2048 sur le minimum ; indépendantes
   du regard, choisies par la distance), refaite à chaque image avec
   les imposteurs vus du soleil, y compris ceux hors du champ dont l'ombre y tombe ; le sol et les arbres y prennent le

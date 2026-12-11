@@ -49,12 +49,14 @@ namespace Flux::Planetology {
         // Groupes de computeTrees par plaine semée : une place par thread, 256 threads (GroupSize de PlanetTile.slang) ;
         // la moitié sans sous-bois sur la planète.
         static constexpr std::uint32_t SowGroupsPerPlain = TreesPerPlain / 256;
-        // Plaines triées par image au plus : celles en vue (jusqu'à 5 ou 6 km avec les imposteurs).
-        static constexpr std::uint32_t MaxVisiblePlains = 512;
+
         // Plaines gardées semées (32 octets par place : 256 Ko par plaine, 416 Mo en tout) : tout le disque autour de la
         // caméra, en vue ou non, jusqu'à la portée Ultra de 4,5 km avec des plaines de 230 m (planète de 600 km de
         // rayon : environ 1 300), plus le trajet en vol. Au-delà, les plus lointaines ne sont semées qu'en vue.
         static constexpr std::uint32_t MaxPlains = 1664;
+        // Plaines triées par image au plus : celles en vue (jusqu'à 5 ou 6 km avec les imposteurs), autant que de
+        // plaines gardées semées. À 512, vu d'en haut, la limite tombait au milieu de l'écran.
+        static constexpr std::uint32_t MaxVisiblePlains = MaxPlains;
         // Semées par image au plus : chacune coûte environ autant de relief que 8 tuiles de sol.
         static constexpr std::uint32_t MaxSownPerFrame = 4;
         // Temps (s) que met une plaine semée en vue à faire apparaître tous ses arbres.
@@ -69,12 +71,11 @@ namespace Flux::Planetology {
         // seulement, carte des forêts au loin).
         enum List : std::uint32_t { Near, Middle, Far, Shadow, ForestShadow = Shadow + ShadowCascadeCount, ListCount };
         // Arbres au plus par liste, toutes espèces ensemble (au-delà, les suivants ne sont pas dessinés).
-        // Far : tous les arbres jusqu'à la portée (32 octets chacun, deux fois par image). Vu d'en haut, une forêt dense
-        // en vue jusqu'à la portée dépassait 393 216 : le GPU remplissant la liste dans un ordre qui change à chaque
-        // image, les arbres lointains en trop, pris au hasard, apparaissaient et disparaissaient.
+        // Far : tous les arbres jusqu'à la portée (32 octets chacun, deux fois par image).
         // ForestShadow : aussi les arbres en vue cachés (SetOcclusion), d'où sa taille.
-        // Au-delà, Far et ForestShadow sont éclaircies d'avance (Keep), toujours des mêmes arbres.
-        static constexpr std::array<std::uint32_t, ListCount> Capacities{8192, 32768, 1048576, 16384, 16384, 16384, 16384, 262144};
+        // Le GPU remplit une liste dans un ordre qui change à chaque image : les arbres en trop seraient pris au hasard
+        // et clignoteraient. Far et ForestShadow sont donc éclaircies d'avance s'il le faut (NextKeep).
+        static constexpr std::array<std::uint32_t, ListCount> Capacities{8192, 32768, 393216, 16384, 16384, 16384, 16384, 131072};
         // Part des arbres de Far et ForestShadow qui y entrent, d'après leur nombre deux images plus tôt : 1 tant que
         // la liste suffit, sinon de quoi la remplir à KeepMargin. Un arbre y entre si un tirage fixé par sa place est
         // sous cette part : il ne clignote pas d'une image à l'autre. La part baisse d'un coup, remonte de KeepRecovery
