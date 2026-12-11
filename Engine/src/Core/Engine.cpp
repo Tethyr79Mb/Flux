@@ -577,6 +577,7 @@ namespace Flux {
                 ScreenUi::Draw(GetScene(), m_renderer->GetOverlay(), {}, {static_cast<float>(size.x), static_cast<float>(size.y)},
                                GetScreenUiOptions());
             }
+            DrawWorldScreens(); // dans le jeu et dans l'éditeur : ce sont des objets de la scène
             if (m_drawScreenUi) {
                 // Version dans le coin bas droit : dit quelle compilation tourne sur une capture d'écran.
                 UI::DrawList& list = m_renderer->GetOverlay();
@@ -1007,6 +1008,21 @@ namespace Flux {
                 .camera = &m_camera};
     }
 
+    void Engine::DrawWorldScreens() {
+        if (m_viewScene) {
+            return; // une autre scène est montrée (visualiseur de modèles) : ses écrans ne sont pas dessinés
+        }
+        const auto screens = GetScene().GetRegistry().view<const WorldScreenComponent>();
+        for (const auto [entity, screen] : screens.each()) {
+            if (const std::optional<Renderer::WorldScreenCanvas> canvas = m_renderer->BeginWorldScreen(entity, screen)) {
+                DrawInterfaceFile(entity, screen.file, canvas->list, {}, canvas->size, false, false, true);
+            } else if (m_gameState != GameState::Stopped && GetProject() && !screen.file.empty()) {
+                // Hors du champ : rien à dessiner, mais l'interface garde son état (fenêtres ouvertes) pour son retour.
+                m_interfaces->GetInstance(GetProject()->assetsDirectory, entity, screen.file, m_frame);
+            }
+        }
+    }
+
     std::optional<std::pair<Math::Vector2f, Math::Vector2f>> Engine::DrawInterface(const ScreenUi::InterfaceRequest& request) {
         return DrawInterfaceFile(request.entity, request.component.file, request.list, request.viewMin, request.viewMax,
                                  request.placeholders, request.needsRect);
@@ -1015,7 +1031,7 @@ namespace Flux {
     std::optional<std::pair<Math::Vector2f, Math::Vector2f>> Engine::DrawInterfaceFile(Entity owner, const std::string& file,
                                                                                         UI::DrawList& list, Math::Vector2f viewMin,
                                                                                         Math::Vector2f viewMax, bool placeholders,
-                                                                                        bool needsRect) {
+                                                                                        bool needsRect, bool inScene) {
         const Interface::Document* document = nullptr;
         Interface::DrawOptions options{.textures = [this](std::string_view path) { return LoadAssetTexture(path); },
                                        .placeholders = placeholders};
@@ -1026,22 +1042,30 @@ namespace Flux {
                 Interface::ToggleWindowsByAction(
                     instance->document, [this](std::string_view action) { return WasActionPressed(action); }, !m_interfacePaused);
                 const Input& input = m_window->GetInput();
-                const Interface::Pointer pointer{.position = input.GetMousePosition(),
-                                                 .down = input.IsMouseButtonDown(MouseButton::Left),
-                                                 .pressed = input.WasMouseButtonPressed(MouseButton::Left),
-                                                 .released = input.WasMouseButtonReleased(MouseButton::Left),
-                                                 .enabled = !m_ui->WantsMouse() && !m_window->IsCursorLocked(),
-                                                 // Une seule interface par Échap : la première dessinée qui s'en sert.
-                                                 .escape = input.WasKeyPressed(Key::Escape) && !m_ui->WantsKeyboard()
-                                                        && !m_escapeUsed,
-                                                 .wheel = input.GetWheelDelta(),
-                                                 .typed = m_ui->WantsKeyboard() ? std::string_view{} : input.GetTextInput(),
-                                                 .backspace = input.WasKeyTyped(Key::Backspace) && !m_ui->WantsKeyboard(),
-                                                 .enter = (input.WasKeyPressed(Key::Enter) || input.WasKeyPressed(Key::NumpadEnter))
-                                                       && !m_ui->WantsKeyboard()};
+                // Écran de la scène : ni souris ni clavier tant qu'on ne vise pas les écrans (étape suivante).
+                Interface::Pointer pointer{.enabled = false};
+                if (!inScene) {
+                    pointer = {.position = input.GetMousePosition(),
+                               .down = input.IsMouseButtonDown(MouseButton::Left),
+                               .pressed = input.WasMouseButtonPressed(MouseButton::Left),
+                               .released = input.WasMouseButtonReleased(MouseButton::Left),
+                               .enabled = !m_ui->WantsMouse() && !m_window->IsCursorLocked(),
+                               // Une seule interface par Échap : la première dessinée qui s'en sert.
+                               .escape = input.WasKeyPressed(Key::Escape) && !m_ui->WantsKeyboard() && !m_escapeUsed,
+                               .wheel = input.GetWheelDelta(),
+                               .typed = m_ui->WantsKeyboard() ? std::string_view{} : input.GetTextInput(),
+                               .backspace = input.WasKeyTyped(Key::Backspace) && !m_ui->WantsKeyboard(),
+                               .enter = (input.WasKeyPressed(Key::Enter) || input.WasKeyPressed(Key::NumpadEnter))
+                                     && !m_ui->WantsKeyboard()};
+                }
                 Interface::Interaction& interaction = instance->interaction;
                 Interface::Update(instance->document, interaction, viewMin, viewMax, pointer);
                 m_interfaceBindings->Sync(instance->document.roots, interaction.changed, *m_inputActions, m_rebindingAction);
+                if (inScene) {
+                    options.interaction = &instance->interaction;
+                    Interface::Draw(instance->document, list, viewMin, viewMax, options);
+                    return std::nullopt;
+                }
                 m_interfaceMouseNow = m_interfaceMouseNow || interaction.wantsMouse;
                 m_interfaceKeyboardNow = m_interfaceKeyboardNow || interaction.wantsKeyboard;
                 m_interfacePausedNow = m_interfacePausedNow || interaction.pausesGame;
@@ -1118,6 +1142,11 @@ namespace Flux {
     std::optional<Math::Box3f> Engine::GetMeshBounds(Entity entity) {
         if (GetScene().TryGet<MeshRendererComponent>(entity)) {
             return Math::Box3f{};
+        }
+        if (const auto* screen = GetScene().TryGet<WorldScreenComponent>(entity)) {
+            // Un peu d'épaisseur : un rectangle plat ne se sélectionnerait pas de profil.
+            const Math::Vector3f half{0.5f * screen->width, 0.5f * screen->height, 0.005f};
+            return Math::Box3f{half * -1.0f, half};
         }
         if (const auto* model = GetScene().TryGet<ModelComponent>(entity)) {
             if (GetProject() && !model->model.empty()) {

@@ -38,6 +38,7 @@ namespace Flux {
     class ViewCone;
     class JobSystem;
     class AnimationLibrary;
+    class WorldScreenRenderer;
 
     // Maillages de la scène (cubes et modèles glTF, animés ou non) : préparés sur le CPU pour chaque image
     // (matrices relatives à la caméra, poses des squelettes, cascades d'ombres), dessinés d'abord vus du soleil dans
@@ -158,6 +159,9 @@ namespace Flux {
         ModelDetail GetModelDetail() const { return m_modelDetail; }
         // Hauteur de l'image affichée (pixels, après FSR), pour l'écart à l'écran des niveaux de détail ; avant Prepare.
         void SetViewHeight(float pixels) { m_viewHeight = pixels; }
+        // Écrans de la scène (WorldScreenComponent), dessinés comme des modèles ; nul : pas dessinés. Doit vivre
+        // jusqu'au dernier Prepare.
+        void SetWorldScreens(WorldScreenRenderer* screens) { m_worldScreens = screens; }
         // Passe de la carte d'ombres, hors de la passe principale et avant elle ; à chaque image, GetShadowMap déjà
         // cible (le graphe de rendu la rend ensuite lisible pour la scène). Une étape par cascade, chacune
         // enregistrable dans sa liste : elle pose son viewport et ses liaisons.
@@ -322,6 +326,7 @@ namespace Flux {
             float metallic = 1.0f;
             float roughness = 1.0f;
             bool materialOverride = false;
+            bool worldScreen = false; // WorldScreenComponent : dit au WorldScreenRenderer s'il est dans le champ
             // Calculé :
             bool kept = false; // en vue ou dans une ombre
             bool inView = false;
@@ -582,6 +587,7 @@ namespace Flux {
         static constexpr std::uint32_t NoRiverData = ~0u;
         std::unique_ptr<Planetology::RiverRenderer> m_rivers;
         std::unique_ptr<Planetology::ErosionTestRenderer> m_erosionTests; // après m_models : détruit avant (lui rend ses places)
+        WorldScreenRenderer* m_worldScreens = nullptr;
         std::uint32_t m_riverData = NoRiverData;
         std::unique_ptr<Planetology::VegetationRenderer> m_vegetation;
         std::unique_ptr<TreeImpostors> m_impostors; // avant m_models dans la destruction : il lui rend ses cases

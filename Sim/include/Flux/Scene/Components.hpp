@@ -843,6 +843,20 @@ namespace Flux {
         std::string file; // chemin relatif au dossier des assets, avec des « / » (interfaces/Menu.fluxui)
     };
 
+    // Écran posé dans la scène (tableau de bord d'un cockpit, borne) : rectangle de width x height m centré sur l'entité,
+    // face visible vers +z (l'avant d'un vaisseau est vers -z : un écran devant le pilote le regarde sans rotation).
+    // L'interface `file` y est dessinée à chaque image où il est vu, dans une texture de `resolution` lignes (colonnes
+    // selon ses proportions), lue comme sa lumière propre : lisible quelle que soit l'exposition, comme un vrai écran.
+    struct WorldScreenComponent
+    {
+        std::string file; // interface (.fluxui), relative au dossier des assets
+        float width = 0.4f;
+        float height = 0.3f;
+        std::int32_t resolution = 512;
+        float luminance = 250.0f; // cd/m² du blanc (un écran de bureau : 250 ; en plein soleil : 1000)
+        float roughness = 0.15f;  // vitre de l'écran : 0 miroir, 1 mate
+    };
+
     // Étiquette flottante : un texte accroché à un point de la scène (le nom d'un matériau au-dessus de sa sphère),
     // dessiné à plat face à l'écran et toujours de la même taille, par-dessus la 3D (les objets devant ne le cachent
     // pas). Taille en pixels d'un écran de 1080 lignes, comme ScreenTextComponent.

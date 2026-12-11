@@ -179,6 +179,7 @@ Renderer           l'image décrite en graphe de rendu, mesures (CPU, attentes)
 ├─ ThrusterRenderer flammes des réacteurs : volume lumineux calculé au pixel dans une boîte, mélange additif
 ├─ TracerRenderer  traçantes des projectiles : bandes face à la caméra, un seul appel de dessin, mélange additif
 ├─ OverlayRenderer FluxUI : texte MSDF, formes SDF, images
+├─ WorldScreenRenderer écrans de la scène : interface dans une texture à mips, image émissive d'un rectangle
 ├─ ModelCache      modèles glTF chargés une fois (GpuModel), lus et rangés (PrepareModel) sur deux fils à part
 │                  (ModelLoader), envoyés au GPU un par image ; géométrie dans des pages partagées (GeometryPage,
 │                  RangeAllocator), images et matériaux en tables (groupe 2)
