@@ -48,8 +48,13 @@ namespace Flux::Planetology {
         // où leur couleur commence sur le sol ; les biomes (VegetationLibrary).
         std::array<float, 4> forest{};
         std::array<BiomeGpu, VegetationSet::MaxBiomes> biomes{};
+        // Lumière renvoyée (Flux/Planetology/PlanetLight.hpp) : centre de la planète relatif à la caméra et rayon de
+        // son sol le plus bas (w, qui cache le soleil) ; albédo vu de l'espace et hauteur de l'air (w, m, 0 : sans air)
+        // sur laquelle le rebond du sol d'avant passe à cet albédo.
+        std::array<float, 4> body{};
+        std::array<float, 4> light{};
     };
-    static_assert(sizeof(PlanetGpu) == 288 + 96 * VegetationSet::MaxBiomes);
+    static_assert(sizeof(PlanetGpu) == 320 + 96 * VegetationSet::MaxBiomes);
 
     // Tuiles des planètes (PlanetComponent) : pour chaque image, parcourt l'arbre de tuiles de chaque face et retient
     // celles à dessiner, plus fines près de la caméra (Flux/Planetology/Planet.hpp). Les tuiles manquantes sont calculées
