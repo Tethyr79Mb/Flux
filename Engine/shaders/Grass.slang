@@ -40,10 +40,8 @@ static const float GrassFullDistance = 20.0; // m : tous les brins jusque-là (M
 static const uint GrassClusterBlades = 32;
 static const uint GrassVertexSegments = 2;
 
-// Page de tuiles (PlanetTileCompute) : ModelVertex (8 floats : position, normale, uv), et MorphVertex (7 floats :
-// glissement vers la forme parente, sa normale, la surface d'un lac).
-[[vk::binding(0, 3)]] StructuredBuffer<float> pageVertices;
-[[vk::binding(1, 3)]] StructuredBuffer<float> pageMorph;
+// Page de tuiles (PlanetTileCompute) : sommets compacts (TileVertex.slang, deux uint4 chacun).
+[[vk::binding(0, 3)]] StructuredBuffer<uint4> pageVertices;
 
 float GrassDensity() { return params.color.x; }
 float GrassHeight() { return params.color.y; }
@@ -74,17 +72,17 @@ static const float GrassHeartRadius = 0.22;    // part du rayon
 
 // Sommet `index` de la tuile glissé vers sa parente comme le sol le dessine (PlanetVertex) : l'herbe pousse aussi sur
 // les tuiles qui glissent, sans flotter ni s'enfoncer.
-float3 ReadGrassRestPosition(uint firstVertex, uint index)
+float3 ReadGrassRestPosition(uint draw, uint firstVertex, uint index)
 {
-    const uint v = (firstVertex + index) * 8;
-    return float3(pageVertices[v], pageVertices[v + 1], pageVertices[v + 2]);
+    return TilePosition(ReadTileBox(draw), pageVertices[(firstVertex + index) * 2]);
 }
 
 float3 ReadGrassPosition(uint draw, uint firstVertex, uint index)
 {
-    const uint m = (firstVertex + index) * 7;
-    const float3 position = ReadGrassRestPosition(firstVertex, index);
-    return position + float3(pageMorph[m], pageMorph[m + 1], pageMorph[m + 2]) * PlanetMorph(draw, position);
+    const TileBox box = ReadTileBox(draw);
+    const uint4 a = pageVertices[(firstVertex + index) * 2];
+    const float3 position = TilePosition(box, a);
+    return position + TileMorphOffset(box, a) * PlanetMorph(draw, position);
 }
 
 // Climat des grandes échelles au sommet `index` (PlanetClimate), avec l'humidité du sol de ce sommet (uv.y, UnpackGround),
@@ -93,19 +91,18 @@ float3 GrassClimate(uint draw, uint firstVertex, uint index, float3 local)
 {
     const DrawData d = draws[draw];
     const PlanetData planet = frame[0].planets[asuint(d.rim.w)];
-    const uint v = (firstVertex + index) * 8;
-    const float wet = UnpackGround(pageVertices[v + 7]).x;
-    const float3 lithology = Lithology(normalize(d.rim.xyz + local) * planet.shape.x, UnpackZones(pageVertices[v + 6]).y);
+    const uint4 b = pageVertices[(firstVertex + index) * 2 + 1];
+    const float wet = UnpackGround(asfloat(b.z)).x;
+    const float3 lithology = Lithology(normalize(d.rim.xyz + local) * planet.shape.x, UnpackZones(asfloat(b.y)).y);
     return float3(PlanetClimate(planet, d.rim.xyz + local) + float2(0.0, ReliefHumidity * wet), SoilDepth(wet, lithology));
 }
 
 float3 ReadGrassNormal(uint draw, uint firstVertex, uint index)
 {
-    const uint v = (firstVertex + index) * 8;
-    const uint m = (firstVertex + index) * 7;
-    const float3 position = float3(pageVertices[v], pageVertices[v + 1], pageVertices[v + 2]);
-    return lerp(float3(pageVertices[v + 3], pageVertices[v + 4], pageVertices[v + 5]),
-                float3(pageMorph[m + 3], pageMorph[m + 4], pageMorph[m + 5]), PlanetMorph(draw, position));
+    const uint v = (firstVertex + index) * 2;
+    const uint4 a = pageVertices[v];
+    const float3 position = TilePosition(ReadTileBox(draw), a);
+    return lerp(UnpackTileNormal(a.w), UnpackTileNormal(pageVertices[v + 1].x), PlanetMorph(draw, position));
 }
 
 // Le sol de la tuile au point (s, t) de sa grille (en mailles, de 0 à GrassTileQuads), sur les deux triangles de sa
@@ -138,12 +135,12 @@ void GrassGround(uint draw, uint firstVertex, float2 st, out float3 position, ou
 
 // Aire (m²) du carré de la grille de `origin` à `origin` + size mailles (ses quatre coins), sans le glissement : le
 // nombre de brins ne bouge pas avec la caméra.
-float GrassArea(uint firstVertex, uint2 origin, uint size)
+float GrassArea(uint draw, uint firstVertex, uint2 origin, uint size)
 {
-    const float3 p0 = ReadGrassRestPosition(firstVertex, origin.y * GrassTileSide + origin.x);
-    const float3 p1 = ReadGrassRestPosition(firstVertex, origin.y * GrassTileSide + origin.x + size);
-    const float3 p2 = ReadGrassRestPosition(firstVertex, (origin.y + size) * GrassTileSide + origin.x + size);
-    const float3 p3 = ReadGrassRestPosition(firstVertex, (origin.y + size) * GrassTileSide + origin.x);
+    const float3 p0 = ReadGrassRestPosition(draw, firstVertex, origin.y * GrassTileSide + origin.x);
+    const float3 p1 = ReadGrassRestPosition(draw, firstVertex, origin.y * GrassTileSide + origin.x + size);
+    const float3 p2 = ReadGrassRestPosition(draw, firstVertex, (origin.y + size) * GrassTileSide + origin.x + size);
+    const float3 p3 = ReadGrassRestPosition(draw, firstVertex, (origin.y + size) * GrassTileSide + origin.x);
     return 0.5 * length(cross(p2 - p0, p3 - p1));
 }
 
@@ -186,7 +183,7 @@ uint GrassSeed(uint draw)
 // Lit d'une rivière au sommet `index` de la tuile (UnpackGround) : pas d'herbe.
 float GrassRiverBed(uint firstVertex, uint index)
 {
-    return UnpackGround(pageVertices[(firstVertex + index) * 8 + 7]).y;
+    return UnpackGround(asfloat(pageVertices[(firstVertex + index) * 2 + 1].z)).y;
 }
 
 // Le même au point (s, t) de la grille de la tuile, entre ses quatre sommets.
@@ -272,7 +269,7 @@ GrassBlade MakeGrassBlade(uint draw, uint firstVertex, uint seed, uint index, fl
     if (r4.x >= GrassScattered) {
         const float2 center = GroundRandom(GroundHash(seed ^ GroundHash((index / GrassTuftBlades) * 0x85EBCA6Bu + 0xC2B2AE35u)));
         // Écart des sommets de la tuile (m), le même partout à 1 % près : le rayon de la touffe en mailles.
-        const float quad = max(length(ReadGrassRestPosition(firstVertex, 1) - ReadGrassRestPosition(firstVertex, 0)), 1.0e-3);
+        const float quad = max(length(ReadGrassRestPosition(draw, firstVertex, 1) - ReadGrassRestPosition(draw, firstVertex, 0)), 1.0e-3);
         const float radius = sqrt(r4.y);
         const float angle = r0.y * 6.2831853;
         st = clamp(origin + center * size + float2(cos(angle), sin(angle)) * (radius * GrassTuftRadius / quad),
@@ -529,7 +526,7 @@ GrassVertexOutput vertexGrass(uint vertex : SV_VulkanVertexID, uint instance : S
     const uint cluster = instance & ((1u << GrassInstanceShift) - 1u);
     const uint firstVertex = tileInPage * GrassTileVertices;
     const float3 climate = GrassClimate(draw, firstVertex, (GrassTileSide * GrassTileSide) / 2, float3(0.0));
-    const float total = ceil(GrassArea(firstVertex, uint2(0, 0), GrassTileQuads) * GrassDensity());
+    const float total = ceil(GrassArea(draw, firstVertex, uint2(0, 0), GrassTileQuads) * GrassDensity());
     const uint index = cluster * GrassClusterBlades + inCluster / verticesPerBlade;
     const GrassBlade blade = MakeGrassBlade(draw, firstVertex, GrassSeed(draw), index, float2(0.0), float(GrassTileQuads), total, climate);
     if (!blade.alive) {

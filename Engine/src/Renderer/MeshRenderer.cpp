@@ -49,7 +49,18 @@ namespace Flux {
     namespace {
         static_assert(sizeof(ModelVertex) == 32, "ModelVertex doit correspondre à VertexInput dans shaders/Mesh.slang");
         static_assert(sizeof(ModelSkinVertex) == 24, "ModelSkinVertex doit correspondre à SkinnedVertexInput dans shaders/Mesh.slang");
-        static_assert(sizeof(Planetology::MorphVertex) == 28, "MorphVertex doit correspondre à PlanetVertexInput dans shaders/Mesh.slang");
+        static_assert(sizeof(Planetology::PackedTileVertex) == 32, "PackedTileVertex doit correspondre à PlanetVertexInput dans shaders/Mesh.slang");
+        // Doit correspondre à NoTileCase dans shaders/Mesh.slang : boîte des sommets dans la donnée de dessin (rivières).
+        constexpr std::uint32_t NoTileCase = 0xFFFFFFFFu;
+
+        // Où les shaders trouvent la boîte des sommets compacts d'une tuile (ReadTileBox, shaders/Mesh.slang) :
+        // previousWorld, que les tuiles ne lisent pas. Sa case dans PlanetTileCompute::GetBoxes, ou la boîte elle-même.
+        Math::Matrix4f TileBoxColumns(std::uint32_t tileCase, const Planetology::TileBox& box = {}) {
+            Math::Matrix4f columns;
+            columns.columns[0] = {box.low.x, box.low.y, box.low.z, box.morphStep};
+            columns.columns[1] = {box.step.x, box.step.y, box.step.z, std::bit_cast<float>(tileCase)};
+            return columns;
+        }
 
         // Volumes intérieurs envoyés au GPU au plus (les plus proches de la caméra) : chaque pixel les parcourt.
         constexpr std::size_t MaxInteriors = 8;
@@ -176,6 +187,7 @@ namespace Flux {
         // Vagues de l'océan (OceanWavesGpu), un emplacement par cascade : déplacement, puis pentes.
         constexpr std::uint32_t FirstWaveDisplacementSlot = 25;
         constexpr std::uint32_t FirstWaveSlopesSlot = 28;
+        constexpr std::uint32_t TileBoxSlot = 31; // boîtes des sommets compacts des tuiles (PlanetTileCompute::GetBoxes)
         // Les vagues soulèvent les sommets de l'eau jusqu'à cette distance de la caméra (m), puis s'effacent au pixel
         // (normales, écume) jusqu'à la seconde : au-delà, plus fines qu'un pixel, elles ne font que rendre le reflet du
         // soleil plus large (rugosité).
@@ -385,6 +397,7 @@ namespace Flux {
             RHI::Binding{FirstWaveSlopesSlot + 0, RHI::BindingType::Texture, pixels},
             RHI::Binding{FirstWaveSlopesSlot + 1, RHI::BindingType::Texture, pixels},
             RHI::Binding{FirstWaveSlopesSlot + 2, RHI::BindingType::Texture, pixels},
+            RHI::Binding{TileBoxSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
             // En dernier : absente sans ray tracing.
             RHI::Binding{SceneStructureSlot, RHI::BindingType::AccelerationStructure, pixels},
         };
@@ -420,6 +433,7 @@ namespace Flux {
                 || !renderer->GrowBuffer(renderer->m_instanceBuffers[f], f, InstanceSlot, MinInstanceBufferSize)) {
                 return std::unexpected("création des buffers de l'image");
             }
+            renderer->m_frameGroups[f]->SetBuffer(TileBoxSlot, renderer->m_planets->GetTiles().GetBoxes());
             renderer->m_frameGroups[f]->SetTexture(ShadowMapSlot, *renderer->m_shadowMap, *renderer->m_shadowSampler);
             renderer->m_frameGroups[f]->SetTexture(TerrainShadowMapSlot, *renderer->m_terrainShadowMap, *renderer->m_shadowSampler);
             renderer->m_frameGroups[f]->SetTexture(ShadowDepthSlot, *renderer->m_shadowMap, *renderer->m_shadowDepthSampler);
@@ -502,26 +516,25 @@ namespace Flux {
         const std::array staticBuffers{RHI::VertexBufferLayout{0, sizeof(ModelVertex)}};
         const std::array skinnedBuffers{RHI::VertexBufferLayout{0, sizeof(ModelVertex)},
                                         RHI::VertexBufferLayout{1, sizeof(ModelSkinVertex)}};
-        const std::array planetBuffers{RHI::VertexBufferLayout{0, sizeof(ModelVertex)},
-                                       RHI::VertexBufferLayout{1, sizeof(Planetology::MorphVertex)}};
+        const std::array planetBuffers{RHI::VertexBufferLayout{0, sizeof(Planetology::PackedTileVertex)}};
         const RHI::VertexAttribute position{0, 0, RHI::Format::RGB32Float, offsetof(ModelVertex, position)};
         const RHI::VertexAttribute normal{1, 0, RHI::Format::RGB32Float, offsetof(ModelVertex, normal)};
         const RHI::VertexAttribute uv{2, 0, RHI::Format::RG32Float, offsetof(ModelVertex, uv)};
         const RHI::VertexAttribute joints{3, 1, RHI::Format::RGBA16Uint, offsetof(ModelSkinVertex, joints)};
         const RHI::VertexAttribute weights{4, 1, RHI::Format::RGBA32Float, offsetof(ModelSkinVertex, weights)};
-        const RHI::VertexAttribute morphOffset{5, 1, RHI::Format::RGB32Float, offsetof(Planetology::MorphVertex, offset)};
-        const RHI::VertexAttribute morphNormal{6, 1, RHI::Format::RGB32Float, offsetof(Planetology::MorphVertex, normal)};
-        const RHI::VertexAttribute lake{7, 1, RHI::Format::R32Float, offsetof(Planetology::MorphVertex, lake)};
+        // Sommets compacts des tuiles (shaders/TileVertex.slang), décodés par le shader : deux fois quatre mots.
+        const RHI::VertexAttribute tileFirst{0, 0, RHI::Format::RGBA32Uint, 0};
+        const RHI::VertexAttribute tileSecond{1, 0, RHI::Format::RGBA32Uint, 16};
         // Ombres : les normales ne sont pas lues (profondeur seule) ; les déclarer quand même fait avertir la
         // validation Vulkan (attribut non consommé, lu pour rien par le GPU).
         const std::array staticAttributes{position, normal, uv};
         const std::array staticShadow{position, uv};
         const std::array skinnedAttributes{position, normal, uv, joints, weights};
         const std::array skinnedShadow{position, uv, joints, weights};
-        const std::array planetAttributes{position, normal, uv, morphOffset, morphNormal}; // uv : zones du relief (biomes)
-        const std::array planetShadow{position, uv, morphOffset};
-        // L'eau fait sa normale et sa profondeur elle-même ; lake : la surface d'un lac au-dessus du sommet.
-        const std::array oceanAttributes{position, morphOffset, lake};
+        const std::array planetAttributes{tileFirst, tileSecond};
+        const std::array planetShadow{tileFirst}; // position et glissement
+        // L'eau fait sa normale et sa profondeur elle-même ; le second mot porte la surface d'un lac au-dessus du sommet.
+        const std::array oceanAttributes{tileFirst, tileSecond};
         const std::array<const RHI::BindGroupLayout*, 3> layouts{&m_models->GetGroundLayout(), m_frameLayout.get(),
                                                                  &m_models->GetSceneLayout()};
 
@@ -1744,7 +1757,7 @@ namespace Flux {
                                    // Altitude du centre en double : un float à des milliers de km du centre ne garde
                                    // que 0,5 m, trop peu pour des strates de 1 m (StrataCoordinate).
                                    static_cast<float>(Math::Length(tile.local) - static_cast<double>(planet.radius))},
-                                  {}, {}, {}, {}});
+                                  TileBoxColumns(tile.tile), {}, {}, {}});
         }
         // Mer retenue pour les vagues : celle-ci, si une autre plus proche ne la remplace pas ensuite.
         if (ocean && m_waveCandidate.entity == transform.entity) {
@@ -1766,7 +1779,7 @@ namespace Flux {
                                       {{{x.x, x.y, x.z, 1.0e30f}, {y.x, y.y, y.z, 4.0f}, {z.x, z.y, z.z, 0.0f}}},
                                       {local.x, local.y, local.z, std::bit_cast<float>(index)},
                                       {},
-                                      {}, {}, {}, {}});
+                                      TileBoxColumns(NoTileCase, Planetology::FloatTileBox), {}, {}, {}});
             }
         }
     }
@@ -2391,7 +2404,7 @@ namespace Flux {
                         return false;
                     }
                     group->SetBuffer(0, tiles.GetVertices(batch.page));
-                    group->SetBuffer(1, tiles.GetMorph(batch.page));
+                    group->SetBuffer(1, tiles.GetBoxes()); // non lue (ReadTileBox passe par le groupe de l'image)
                     group->SetBuffer(2, tiles.GetMeshlets(batch.page));
                 }
             }
@@ -2846,7 +2859,7 @@ namespace Flux {
         const Planetology::PlanetTileCompute& tiles = m_planets->GetTiles();
         commands.BindIndexBuffer(*m_planets->GetIndices());
         for (const TileBatch& batch : m_tilePasses[pass]) {
-            const std::array<const RHI::Buffer*, 2> vertexBuffers{&tiles.GetVertices(batch.page), &tiles.GetMorph(batch.page)};
+            const std::array<const RHI::Buffer*, 1> vertexBuffers{&tiles.GetVertices(batch.page)};
             commands.BindVertexBuffers(0, vertexBuffers);
             commands.DrawIndexedIndirect(*m_indirectBuffers[frameIndex], batch.first * sizeof(RHI::DrawIndexedCommand), batch.count);
         }
