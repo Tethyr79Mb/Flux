@@ -441,7 +441,6 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
         reflectionRays[id.xy] = reflectedRay;
         reflectionWeight[id.xy] = float4(reflected * transmittance, surface.roughness);
     }
-#ifdef FLUX_RAY_QUERY
     lightingSun[id.xy] = float4(Radiance(sunDirect * transmittance), 0.0);
 #endif
 }
