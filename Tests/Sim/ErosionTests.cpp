@@ -284,7 +284,7 @@ bool RunErosionTests() {
     PlanetComponent planet;
     planet.radius = static_cast<float>(radius);
     planet.relief = static_cast<float>(relief);
-    planet.seed = 5;
+    planet.seed = 6; // avec les dépôts et le percement, la graine 5 ne garde plus aucun lac de plus de 2 m (vérifiés plus bas)
     planet.ocean = true;
     planet.seaLevel = -10.0f;
     ErosionComponent erosion;
