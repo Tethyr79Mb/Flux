@@ -105,7 +105,7 @@ void taskGrass(uint thread : SV_GroupIndex, uint3 group : SV_GroupID)
         kept = share > 0.02;
     }
     if (kept) {
-        const float area = GrassArea(firstVertex, origin, GrassPatchQuads);
+        const float area = GrassArea(drawIndex, firstVertex, origin, GrassPatchQuads);
         const float total = area <= GrassMaxPatchArea ? ceil(area * GrassDensity()) : 0.0; // faux si NaN
         const uint blades = uint(min(ceil(total * GrassKept(keep)), float(GrassMaxPatchBlades)));
         const float range = GrassRange();

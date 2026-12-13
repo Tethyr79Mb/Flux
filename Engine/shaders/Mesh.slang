@@ -18,6 +18,7 @@
 #include "CubeMap.slang"
 #include "Octahedron.slang"
 #include "PlanetClimate.slang"
+#include "TileVertex.slang"
 
 // Doit correspondre à InteriorData dans MeshRenderer.cpp : un volume intérieur (boîte), où le ciel n'éclaire pas.
 struct InteriorData
@@ -291,6 +292,8 @@ struct MaterialLayerData
 [[vk::binding(28, 1)]] Sampler2D waveSlopes0;
 [[vk::binding(29, 1)]] Sampler2D waveSlopes1;
 [[vk::binding(30, 1)]] Sampler2D waveSlopes2;
+// Boîtes des sommets compacts des tuiles de planète, par case (PlanetTileCompute : deux float4, TileBox).
+[[vk::binding(31, 1)]] StructuredBuffer<float4> tileBoxes;
 
 // Groupe 2 : tables de tous les modèles chargés (ModelCache). Images des matériaux, choisies par indice : couleurs en
 // sRGB (le GPU les ramène en linéaire à la lecture), données (métal-rugosité, normales, occlusion) telles quelles.
@@ -343,15 +346,17 @@ struct SkinnedVertexInput
     [[vk::location(4)]] float4 weights;  // somme 1
 };
 
-// Doit correspondre à MorphVertex dans Flux/Planetology/Planet.hpp : où le sommet d'une tuile de planète arrive
-// quand la tuile prend la forme de sa parente.
+// Sommet compact d'une tuile de planète (TileVertex.slang), décodé par ReadTileVertex.
 struct PlanetVertexInput
 {
-    [[vk::location(0)]] float3 position;
-    [[vk::location(1)]] float3 normal;
-    [[vk::location(2)]] float2 uv;
-    [[vk::location(5)]] float3 morphOffset;  // ajouté à la position
-    [[vk::location(6)]] float3 morphNormal;  // normale de la parente à cet endroit
+    [[vk::location(0)]] uint4 a;
+    [[vk::location(1)]] uint4 b;
+};
+
+// Les ombres n'ont besoin que de la position et du glissement (premier mot).
+struct PlanetShadowInput
+{
+    [[vk::location(0)]] uint4 a;
 };
 
 struct VertexOutput
@@ -580,6 +585,27 @@ float PlanetMorph(uint drawIndex, float3 position)
     return saturate((distance - draw.normal[0].w) * draw.normal[2].w);
 }
 
+// Doit correspondre à NoTileCase (MeshRenderer.cpp) : la boîte est dans la donnée de dessin elle-même.
+static const uint NoTileCase = 0xFFFFFFFFu;
+
+// Boîte des sommets compacts de la tuile `drawIndex` : celle de sa case (previousWorld[1].w, bits d'un entier), écrite
+// par PlanetTile.slang ; ou, pour le ruban des rivières construit par le CPU, previousWorld[0] et [1] eux-mêmes
+// (previousWorld n'est pas lue pour les tuiles).
+TileBox ReadTileBox(uint drawIndex)
+{
+    const float4 second = draws[drawIndex].previousWorld[1];
+    const uint tileCase = asuint(second.w);
+    if (tileCase == NoTileCase) {
+        return MakeTileBox(draws[drawIndex].previousWorld[0], second);
+    }
+    return MakeTileBox(tileBoxes[tileCase * 2], tileBoxes[tileCase * 2 + 1]);
+}
+
+TileVertexData ReadTileVertex(uint drawIndex, PlanetVertexInput input)
+{
+    return UnpackTileVertex(ReadTileBox(drawIndex), input.a, input.b);
+}
+
 // Ce que les tuiles de planète gardent de VertexOutput : ni matériau ni points de l'image précédente (le sol ne
 // bouge pas, son mouvement est nul), ni coordonnées de texture, qui seraient des sorties inutilisées par
 // fragmentPlanet (la validation de Vulkan les signale).
@@ -791,7 +817,7 @@ float3 BumpNormal(float3 normal, float3 worldPosition, float height)
 
 // Sommet d'une tuile de planète, glissé vers la forme parente selon sa distance : vertexPlanet, ou meshPlanet
 // (shaders/PlanetMesh.slang) qui lit ses sommets lui-même.
-PlanetVertexOutput PlanetVertex(uint draw, PlanetVertexInput input)
+PlanetVertexOutput PlanetVertex(uint draw, TileVertexData input)
 {
     const float morph = PlanetMorph(draw, input.position);
     const float3 position = input.position + input.morphOffset * morph;
@@ -845,7 +871,7 @@ PlanetVertexOutput PlanetVertex(uint draw, PlanetVertexInput input)
 [shader("vertex")]
 PlanetVertexOutput vertexPlanet(PlanetVertexInput input, uint draw : SV_VulkanInstanceID)
 {
-    return PlanetVertex(draw, input);
+    return PlanetVertex(draw, ReadTileVertex(draw, input));
 }
 
 // Pixel de l'écran en cours (fragments) : fait tourner les lectures de la pénombre d'un pixel à l'autre. Reste à zéro
@@ -2663,20 +2689,15 @@ float4 WaveSlopesAt(float2 plane, float2 planeDx, float2 planeDy, out float foam
 // (MorphVertex::lake, NoLakeDepth loin des lacs).
 static const float NoLakeDepth = -1.0e4; // Planetology::NoLakeDepth
 static const float ShoreDepth = -1.0;    // Planetology::ShoreDepth
-struct WaterVertexInput
-{
-    [[vk::location(0)]] float3 position;
-    [[vk::location(5)]] float3 morphOffset;
-    [[vk::location(7)]] float lake;
-};
 
 // Eau : les tuiles de la planète posées sur la sphère du niveau de la mer ou sur la surface d'un lac (la plus haute
 // des deux), le long de la verticale de chaque sommet, puis soulevées par les vagues de la mer près de la caméra.
 // uv.x : profondeur de l'eau au sommet (négative sur la terre ferme, que le sol cache de toute façon) ; uv.y : 1 sur
 // un lac.
 [shader("vertex")]
-OceanVertexOutput vertexOcean(WaterVertexInput input, uint drawIndex : SV_VulkanInstanceID)
+OceanVertexOutput vertexOcean(PlanetVertexInput packed, uint drawIndex : SV_VulkanInstanceID)
 {
+    const TileVertexData input = ReadTileVertex(drawIndex, packed);
     const DrawData draw = draws[drawIndex];
     const PlanetData planet = frame[0].planets[asuint(draw.rim.w)];
     const float morph = PlanetMorph(drawIndex, input.position);
@@ -3249,9 +3270,11 @@ ShadowOutput vertexTreeShadow(VertexInput input, uint instance : SV_VulkanInstan
 }
 
 [shader("vertex")]
-ShadowOutput vertexShadowPlanet(PlanetVertexInput input, uint draw : SV_VulkanInstanceID)
+ShadowOutput vertexShadowPlanet(PlanetShadowInput packed, uint draw : SV_VulkanInstanceID)
 {
-    return ShadowVertex(draw, input.position + input.morphOffset * PlanetMorph(draw, input.position), input.uv);
+    const TileBox box = ReadTileBox(draw);
+    const float3 position = TilePosition(box, packed.a);
+    return ShadowVertex(draw, position + TileMorphOffset(box, packed.a) * PlanetMorph(draw, position), float2(0.0));
 }
 
 [shader("fragment")]
