@@ -137,6 +137,8 @@ namespace Flux {
         // À cette image, les modèles fixes opaques sont dans la structure haute et plus dans les cascades : leur ombre
         // est à ajouter par RayShadowRenderer après la passe de la scène.
         bool AreRayShadowsActive() const { return m_rayShadowsActive; }
+        // Reflets en rayons à cette image (structure haute construite et voulus) : FrameData::shadowOptions.w.
+        bool AreRayReflectionsActive() const { return m_rayReflectionsActive; }
         const RHI::AccelerationStructure* GetSceneStructure(std::uint32_t frameIndex) const {
             return m_rayTracing ? m_rayTracing->GetTopLevel(frameIndex) : nullptr;
         }
