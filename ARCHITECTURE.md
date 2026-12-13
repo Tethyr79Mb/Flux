@@ -162,7 +162,9 @@ entités (`MeshRenderer::ComputeEntity`) et enregistrer les passes.
 Couches, de la plus haute à la plus basse :
 
 ```
-Renderer           l'image décrite en graphe de rendu, mesures (CPU, attentes)
+Renderer           l'image : périphérique, interface, rythme des images, mesures (CPU, attentes) ; une liste de
+│                  vues de rendu (RenderView : renderers, graphe, textures et historiques d'une scène vue par
+│                  une caméra), la première compose la fenêtre
 ├─ RenderGraph     passes et étapes avec leurs lectures et écritures, vérifiées une fois (Compile) puis jouées à
 │                  chaque image ; repère de plantage GPU et heure du GPU (panneau Moteur ouvert) par étape
 │                  ; joué en deux temps : préparation et barrières prévues sur un fil (Prepare, PlanTextures),
@@ -202,7 +204,7 @@ parallèles, prises sous verrou), `VulkanTimestamps` (heures du GPU),
 `VulkanRhiDevice` : création des ressources, et `VulkanRhiDeviceFrames.cpp` : images et soumissions). Les conversions
 entre types du RHI et de Vulkan sont toutes dans `VulkanTypes`.
 
-Le graphe de rendu (`Renderer/RenderGraph`) est décrit une fois dans `Renderer::Impl::BuildGraph` : calculs du GPU
+Le graphe de rendu (`Renderer/RenderGraph`) est décrit une fois par vue dans `RenderView::BuildGraph` (`Renderer.cpp`) : calculs du GPU
 (tuiles, arbres, objets cachés), tables de l'air, nébuleuse du ciel, ombres, G-buffer (modèles opaques, arbres, herbe, sol), litière et décalcomanies posées dessus, occlusion ambiante GTAO, ombres de contact, puis leur éclairage en compute, scène HDR (fond du ciel, océan), nuages en demi-résolution (pleine vus d'orbite)
 (marche, historique, composition), transparents, masque réactif (en FSR), pyramide de profondeur, anticrénelage ou FSR
 (mouvement complet puis agrandissement), bloom, image finale (scène, grille, interface). Chaque passe

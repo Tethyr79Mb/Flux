@@ -100,15 +100,19 @@ namespace Flux {
         }
     }
 
-    // Une image : la carte d'ombres, puis la scène (opaques, fond du ciel et soleil, océan, nuages, transparents, flammes)
-    // dans une image HDR à la taille de rendu (sa zone, ou moins quand FSR l'agrandit), son anticrénelage ou FSR, son
-    // bloom, et la passe principale vers la fenêtre : la scène avec la
-    // courbe de tons dans sa zone (PostRenderer), puis l'interface (OverlayRenderer) sur toute la fenêtre. Aucune API
-    // graphique ici : tout passe par le RHI.
-    struct Renderer::Impl {
-        Window& window;
-        // Déclaré en premier : détruit en dernier, après les ressources créées par lui.
-        std::unique_ptr<RHI::Device> device;
+    // Une vue de rendu : une scène vue par une caméra, avec tout ce qui ne vaut que pour elle. Ses renderers (ciel,
+    // objets, nuages, éclairage…), ses textures de travail, son graphe et ses historiques (anticrénelage ou FSR,
+    // exposition, nuages) : deux vues n'écrivent jamais dans les mêmes. Son image : la carte d'ombres, puis la scène
+    // (opaques, fond du ciel et soleil, océan, nuages, transparents, flammes) dans une image HDR à la taille de rendu
+    // (sa zone, ou moins quand FSR l'agrandit), son anticrénelage ou FSR, son bloom, et la passe principale vers la
+    // fenêtre : la scène avec la courbe de tons dans sa zone (PostRenderer), puis l'interface (OverlayRenderer) sur
+    // toute la fenêtre. Le périphérique, l'interface et le rythme des images sont à Renderer::Impl, commun aux vues.
+    // Aucune API graphique ici : tout passe par le RHI.
+    // Coût d'une vue de plus : ses renderers et leur mémoire vidéo (le cache des modèles compris, pour l'instant).
+    namespace {
+    struct RenderView {
+        RHI::Device* device = nullptr;      // à Renderer::Impl, qui le détruit après les vues
+        OverlayRenderer* overlay = nullptr; // de même ; l'interface est dessinée par la vue principale
         std::unique_ptr<SkyRenderer> sky;
         std::unique_ptr<EnvironmentRenderer> environment;
         std::unique_ptr<ExposureRenderer> exposure;
@@ -117,7 +121,6 @@ namespace Flux {
         std::unique_ptr<TracerRenderer> tracers;
         std::span<const Projectile> projectiles; // tableaux de l'appelant (Renderer::SetProjectiles)
         std::span<const Impact> impacts;
-        std::unique_ptr<OverlayRenderer> overlay;
         std::unique_ptr<PostRenderer> post;
         std::unique_ptr<Planetology::CloudRenderer> clouds;
         std::unique_ptr<LightingRenderer> lighting;    // modèles opaques, après la passe « G-buffer »
@@ -130,31 +133,19 @@ namespace Flux {
         std::unique_ptr<RHI::Upscaler> upscaler;
         RHI::Extent upscalerExtent;
         bool upscalerFailed = false; // DLL absente ou GPU refusé : Natif jusqu'à la fermeture, dit une fois
+        // Réglages de la vue : Renderer les donne à toutes les vues (une vue d'aperçu pourra garder les siens).
         std::filesystem::path assetsDirectory;
         Math::LinearColor clearColor{0.02f, 0.02f, 0.05f, 1.0f};
-        bool vsync = true;
-        std::uint32_t swapchainImages = Renderer::DefaultSwapchainImages;
         float bloom = Renderer::DefaultBloom; // 0 : sans bloom
         bool temporalAA = true;
         Upscaling upscaling = DefaultUpscaling;
         float sharpness = DefaultSharpness;
         RHI::Extent renderExtent; // de la dernière image
         Clock::time_point previousFrame;
-        // Image en cours, entre BeginFrame et EndFrame : false si BeginFrame l'a sautée.
-        bool frameBegun = false;
-        Clock::time_point prepareStart;
-        Clock::time_point recordStart;
-        bool detailedTimings = false; // heures du GPU demandées pour cette image seulement
-        JobSystem* jobs = nullptr;     // Renderer::SetJobSystem
-        bool parallelRecording = true;
-        // Fils de travail pris à cette image (ChooseWorkers) : seulement quand le CPU limite l'image.
-        bool workersActive = true;
-        double cpuWait = 0.0;          // ms, moyenne glissante du temps où le CPU attend (GPU, écran)
-        double executeMs = 0.0;        // ms, durée de graph.Execute à la dernière image
-        std::uint32_t framesSinceSwitch = 0;
+        JobSystem* jobs = nullptr; // Renderer::SetJobSystem
+        bool workersActive = true; // fils pris à cette image (Renderer::Impl::ChooseWorkers)
         // Anticrénelage : numéro de l'image (décalage, bruits) et caméra de l'image précédente.
         std::uint32_t temporalFrame = 0;
-        std::uint32_t presentedFrame = 0; // tramage de l'image finale : un bruit neuf à chaque image, anticrénelage ou non
         bool hasPrevious = false;
         float previousPreExposure = 1.0f; // de la dernière image où la scène a été dessinée (historiques)
         Math::Matrix4f previousViewProjection;
@@ -165,6 +156,7 @@ namespace Flux {
         bool sceneShown = true;   // SetSceneVisible
         bool sceneCovered = false; // SetSceneCovered
         bool grid = false;        // grille au sol de l'éditeur
+        // Mesures de la vue ; celles de l'image entière (attentes, présentation) vont dans celles de la vue principale.
         RenderTimings timings;
         // L'image décrite une fois (BuildGraph), jouée à chaque image avec l'état de l'image ci-dessous.
         RenderGraph graph;
@@ -222,18 +214,6 @@ namespace Flux {
         };
         Targets targets;
 
-        explicit Impl(Window& w) : window(w) {}
-
-        ~Impl() {
-            if (device) {
-                device->WaitIdle(); // les ressources ci-dessous ne servent plus quand elles sont détruites
-            }
-        }
-
-        RHI::Extent WindowExtent() const {
-            const Math::Vector2i size = window.GetSize();
-            return {static_cast<std::uint32_t>(size.x), static_cast<std::uint32_t>(size.y)};
-        }
 
         // Textures de la vue 3D et de rendu à leur taille ; recréées, PostRenderer et
         // CloudRenderer refont leurs groupes.
@@ -322,45 +302,8 @@ namespace Flux {
             return {x0, y0, static_cast<std::uint32_t>(x1 - x0), static_cast<std::uint32_t>(y1 - y0)};
         }
 
-        // Attend que le GPU libère les ressources de l'image (Device::BeginFrame). false sur une erreur irrécupérable ;
-        // fenêtre réduite ou swapchain recréée : true, mais Render et EndFrame ne font rien à cette image.
-        bool BeginFrame() {
-            frameBegun = false;
-            const RHI::Extent extent = WindowExtent();
-            if (extent.width == 0 || extent.height == 0) {
-                return true; // fenêtre réduite : rien à présenter
-            }
-            if (!device->ResizeSwapchain({extent, vsync, swapchainImages})) {
-                return false;
-            }
-            // Profondeur de l'image finale à la taille de la swapchain (recréée quand la fenêtre change de taille).
-            if (auto resized = graph.ResizeTextures(*device, RenderGraph::TextureSize::Window, device->GetSwapchainExtent()); !resized) {
-                Log::Error("{}", resized.error());
-                return false;
-            }
-            switch (device->BeginFrame()) {
-                case RHI::FrameStatus::Ready: break;
-                case RHI::FrameStatus::Skip: return true;
-                case RHI::FrameStatus::Error: return false;
-            }
-            frameBegun = true;
-            prepareStart = Clock::now();
-            timings.prepareSky = timings.prepareEntities = timings.prepareGround = timings.prepareGroundVisit = timings.prepareGroundTiles = timings.prepareTrees = timings.prepareUploads = 0.0;
-            ReadTimings();
-            return true;
-        }
-
-        // Prépare les renderers pour la caméra, puis enregistre les commandes de l'image (le graphe).
-        bool Render(const Scene& scene, const Camera& camera, Entity hidden) {
-            if (!frameBegun) {
-                return true;
-            }
-            const std::uint32_t frameIndex = device->GetFrameIndex();
-            ChooseWorkers();
-            timings.fontsLoading = overlay->GetFontsLoading();
-            if (!overlay->Upload(frameIndex)) {
-                return false;
-            }
+        // Prépare les renderers pour la caméra (envois au GPU, calculs de l'image). Avant Record, à chaque image.
+        bool Prepare(const Scene& scene, const Camera& camera, Entity hidden, std::uint32_t frameIndex) {
             PrepareView();
             const float aspect = static_cast<float>(frame.scene3d.width) / static_cast<float>(frame.scene3d.height);
             const Math::Matrix4f viewProjection = camera.GetProjectionMatrix(aspect) * camera.GetViewMatrix();
@@ -377,30 +320,23 @@ namespace Flux {
                     frame.gridParams = MakeGridParams(camera, aspect, viewProjection);
                 }
             }
-            recordStart = Clock::now();
-            timings.prepare = Milliseconds(recordStart - prepareStart);
             frame.index = frameIndex;
-            frame.serial = ++presentedFrame;
             frame.upscale.nearPlane = camera.nearPlane;
             frame.upscale.verticalFov = camera.verticalFov;
-            graph.Execute(device->GetCommandList(), std::exchange(detailedTimings, false), workersActive ? jobs : nullptr);
-            executeMs = Milliseconds(Clock::now() - recordStart);
-            timings.recordLists = graph.GetListCount();
             return true;
         }
 
-        // Envoie l'image au GPU et la présente.
-        bool EndFrame() {
-            if (!std::exchange(frameBegun, false)) {
-                return true;
-            }
-            const bool presented = device->EndFrame();
-            // Présentation exclue : mesurée à part par le RHI.
-            timings.record = Milliseconds(Clock::now() - recordStart) - device->GetWaitTimes().present;
-            timings.present = device->GetWaitTimes().present;
-            return presented;
+        // Enregistre les commandes de l'image (le graphe). serial : numéro de l'image présentée (tramage).
+        void Record(RHI::CommandList& commands, std::uint32_t serial, bool detailedTimings, JobSystem* workers) {
+            frame.serial = serial;
+            graph.Execute(commands, detailedTimings, workers);
+            timings.recordLists = graph.GetListCount();
         }
 
+        // Heures du GPU relues pour l'image qu'il vient de finir.
+        void ReadGpuTimings() {
+            timings.gpu = graph.ReadTimings(device->GetTimestamps());
+        }
         // Ombres de contact calculées à cette image : réglées, et pas d'ombres en rayons (elles voient déjà ces contacts).
         bool ContactShadowsActive() const {
             const bool rays = rayShadows && meshes->AreRayShadowsActive() && meshes->GetSceneStructure(frame.index);
@@ -581,49 +517,6 @@ namespace Flux {
             timings.sownTreePlains = vegetation.sown;
             timings.hiddenTrees = vegetation.hidden;
         }
-
-        // Les fils ne servent qu'à raccourcir le temps CPU de l'image. Quand le CPU attend déjà le GPU (ou l'écran,
-        // V-Sync), ce temps est caché : couper l'enregistrement en plusieurs listes n'apporte rien et coûte un peu
-        // (listes de plus pour le GPU, chaque secondaire recharge son état ; fils réveillés qui prennent du turbo au
-        // fil principal et aux fils du pilote). Vu chez Bruno, GPU limitant : 163 images/s sur un fil, 153 avec les
-        // fils. D'où : fils pris seulement si l'image est limitée par le CPU. L'écart entre les deux seuils et
-        // l'attente entre deux bascules évitent de changer à chaque image.
-        void ChooseWorkers() {
-            constexpr double SerialSlackMs = 0.3;   // attente qui resterait sur un fil : au-dessus, un fil suffit
-            constexpr double ParallelSlackMs = 0.1; // attente sur un fil : en dessous, le CPU limite, fils repris
-            constexpr std::uint32_t MinFrames = 60;
-            const double wait = timings.waitGpu + timings.waitImage + timings.present;
-            cpuWait = framesSinceSwitch == 0 ? wait : cpuWait * 0.9 + wait * 0.1;
-            ++framesSinceSwitch;
-            if (!parallelRecording || !jobs) {
-                workersActive = false;
-                return;
-            }
-            if (framesSinceSwitch < MinFrames) {
-                return;
-            }
-            bool wanted = workersActive;
-            if (workersActive) {
-                // Sur un fil, l'enregistrement prendrait le temps que les fils font gagner : l'attente baisserait d'autant.
-                const double saved = std::max(graph.GetSerialMicroseconds() * 0.001 - executeMs, 0.0);
-                wanted = cpuWait - saved < SerialSlackMs;
-            } else {
-                wanted = cpuWait < ParallelSlackMs;
-            }
-            if (wanted != workersActive) {
-                workersActive = wanted;
-                framesSinceSwitch = 0;
-            }
-        }
-
-        // Attentes de BeginFrame et heures du GPU relues pour l'image qu'il vient de finir.
-        void ReadTimings() {
-            const RHI::WaitTimes& waits = device->GetWaitTimes();
-            timings.waitGpu = waits.frame;
-            timings.waitImage = waits.acquire;
-            timings.gpu = graph.ReadTimings(device->GetTimestamps());
-        }
-
         // L'image, dans l'ordre : calculs du GPU (tuiles, arbres, objets cachés), textures du ciel, carte d'ombres,
         // scène HDR, pyramide de profondeur, anticrénelage, bloom, puis l'image de la fenêtre (scène avec la courbe de
         // tons, grille, interface). Sans scène (éditeur d'interface), seule l'interface.
@@ -1252,6 +1145,224 @@ namespace Flux {
             return graph.Compile();
         }
     };
+    }
+
+    // Ce qui est commun aux vues : la fenêtre, le périphérique, l'interface et le rythme des images (swapchain, fils,
+    // mesures de l'image entière). Chaque image : BeginFrame, puis chaque vue préparée et enregistrée, puis EndFrame.
+    struct Renderer::Impl {
+        Window& window;
+        // Déclaré en premier : détruit en dernier, après les ressources créées par lui.
+        std::unique_ptr<RHI::Device> device;
+        std::unique_ptr<OverlayRenderer> overlay;
+        // Vues dessinées à chaque image ; la première (principale) compose l'image de la fenêtre et son interface.
+        std::vector<std::unique_ptr<RenderView>> views;
+        bool vsync = true;
+        std::uint32_t swapchainImages = Renderer::DefaultSwapchainImages;
+        // Image en cours, entre BeginFrame et EndFrame : false si BeginFrame l'a sautée.
+        bool frameBegun = false;
+        Clock::time_point prepareStart;
+        Clock::time_point recordStart;
+        bool detailedTimings = false; // heures du GPU demandées pour cette image seulement
+        JobSystem* jobs = nullptr;     // Renderer::SetJobSystem
+        bool parallelRecording = true;
+        // Fils de travail pris à cette image (ChooseWorkers) : seulement quand le CPU limite l'image.
+        bool workersActive = true;
+        double cpuWait = 0.0;          // ms, moyenne glissante du temps où le CPU attend (GPU, écran)
+        double executeMs = 0.0;        // ms, durée de l'enregistrement des graphes à la dernière image
+        std::uint32_t framesSinceSwitch = 0;
+        std::uint32_t presentedFrame = 0; // tramage de l'image finale : un bruit neuf à chaque image, anticrénelage ou non
+
+        explicit Impl(Window& w) : window(w) {}
+
+        ~Impl() {
+            if (device) {
+                device->WaitIdle(); // les ressources des vues ne servent plus quand elles sont détruites
+            }
+            views.clear(); // avant l'interface et le périphérique
+        }
+
+        RenderView& MainView() { return *views.front(); }
+        const RenderView& MainView() const { return *views.front(); }
+
+        // Un réglage donné à toutes les vues.
+        template <typename Function>
+        void ForEachView(Function&& function) {
+            for (const std::unique_ptr<RenderView>& view : views) {
+                function(*view);
+            }
+        }
+
+        RHI::Extent WindowExtent() const {
+            const Math::Vector2i size = window.GetSize();
+            return {static_cast<std::uint32_t>(size.x), static_cast<std::uint32_t>(size.y)};
+        }
+
+        // Une vue et tous ses renderers. Une erreur : la vue n'est pas créée.
+        std::expected<std::unique_ptr<RenderView>, std::string> CreateView() {
+            auto view = std::make_unique<RenderView>();
+            view->device = device.get();
+            view->overlay = overlay.get();
+            RHI::Device& gpu = *device;
+            // La scène est dessinée en HDR (PostRenderer) ; seules l'image finale et l'interface vont vers la fenêtre.
+            constexpr RHI::Format sceneFormat = PostRenderer::SceneFormat;
+            constexpr RHI::Format motionFormat = PostRenderer::MotionFormat;
+            // Avec le ray tracing, la passe de la scène a une troisième cible : la lumière du soleil à part.
+            const RHI::Format sunFormat = gpu.HasRayTracing() ? MeshRenderer::SunFormat : RHI::Format::Undefined;
+            // Chaque renderer, ou l'erreur de sa création.
+            const auto take = [](auto& member, auto created) -> std::expected<void, std::string> {
+                if (!created) {
+                    return std::unexpected(created.error());
+                }
+                member = std::move(*created);
+                return {};
+            };
+            std::expected<void, std::string> made =
+                take(view->sky, SkyRenderer::Create(gpu, sceneFormat, motionFormat, DepthFormat, sunFormat))
+                    .and_then([&] { return take(view->environment, EnvironmentRenderer::Create(gpu)); })
+                    .and_then([&] { return take(view->exposure, ExposureRenderer::Create(gpu)); })
+                    .and_then([&] {
+                        return take(view->meshes, MeshRenderer::Create(gpu, *view->environment, sceneFormat, motionFormat, DepthFormat));
+                    })
+                    .and_then([&] { return take(view->lighting, LightingRenderer::Create(gpu, *view->meshes)); })
+                    .and_then([&] { return take(view->litter, LitterRenderer::Create(gpu, *view->meshes)); })
+                    .and_then([&] { return take(view->decals, DecalRenderer::Create(gpu, *view->meshes)); })
+                    .and_then([&] { return take(view->ambientOcclusion, AmbientOcclusionRenderer::Create(gpu)); })
+                    .and_then([&] { return take(view->contactShadows, ContactShadowRenderer::Create(gpu)); })
+                    .and_then([&]() -> std::expected<void, std::string> {
+                        if (!view->meshes->HasRayTracing()) {
+                            return {};
+                        }
+                        return take(view->rayShadows, RayShadowRenderer::Create(gpu, sceneFormat));
+                    })
+                    .and_then([&] {
+                        return take(view->clouds, Planetology::CloudRenderer::Create(gpu, *view->meshes, sceneFormat,
+                                                                                     PostRenderer::ReactiveFormat));
+                    })
+                    .and_then([&] {
+                        return take(view->thrusters, ThrusterRenderer::Create(gpu, sceneFormat, motionFormat, DepthFormat,
+                                                                              PostRenderer::ReactiveFormat));
+                    })
+                    .and_then([&] {
+                        return take(view->tracers, TracerRenderer::Create(gpu, sceneFormat, motionFormat, DepthFormat,
+                                                                          PostRenderer::ReactiveFormat));
+                    })
+                    .and_then([&] { return take(view->post, PostRenderer::Create(gpu, device->GetSwapchainFormat(), DepthFormat)); })
+                    .and_then([&] { return view->BuildGraph(); });
+            if (!made) {
+                return std::unexpected(made.error());
+            }
+            return view;
+        }
+
+        // Attend que le GPU libère les ressources de l'image (Device::BeginFrame). false sur une erreur irrécupérable ;
+        // fenêtre réduite ou swapchain recréée : true, mais Render et EndFrame ne font rien à cette image.
+        bool BeginFrame() {
+            frameBegun = false;
+            const RHI::Extent extent = WindowExtent();
+            if (extent.width == 0 || extent.height == 0) {
+                return true; // fenêtre réduite : rien à présenter
+            }
+            if (!device->ResizeSwapchain({extent, vsync, swapchainImages})) {
+                return false;
+            }
+            // Profondeur de l'image finale à la taille de la swapchain (recréée quand la fenêtre change de taille).
+            RenderView& main = MainView();
+            if (auto resized = main.graph.ResizeTextures(*device, RenderGraph::TextureSize::Window, device->GetSwapchainExtent()); !resized) {
+                Log::Error("{}", resized.error());
+                return false;
+            }
+            switch (device->BeginFrame()) {
+                case RHI::FrameStatus::Ready: break;
+                case RHI::FrameStatus::Skip: return true;
+                case RHI::FrameStatus::Error: return false;
+            }
+            frameBegun = true;
+            prepareStart = Clock::now();
+            ForEachView([](RenderView& view) {
+                RenderTimings& timings = view.timings;
+                timings.prepareSky = timings.prepareEntities = timings.prepareGround = timings.prepareGroundVisit = timings.prepareGroundTiles = timings.prepareTrees = timings.prepareUploads = 0.0;
+                view.ReadGpuTimings();
+            });
+            const RHI::WaitTimes& waits = device->GetWaitTimes();
+            main.timings.waitGpu = waits.frame;
+            main.timings.waitImage = waits.acquire;
+            return true;
+        }
+
+        // Prépare chaque vue pour sa caméra, puis enregistre les commandes de l'image (leurs graphes).
+        bool Render(const Scene& scene, const Camera& camera, Entity hidden) {
+            if (!frameBegun) {
+                return true;
+            }
+            const std::uint32_t frameIndex = device->GetFrameIndex();
+            ChooseWorkers();
+            RenderView& main = MainView();
+            main.timings.fontsLoading = overlay->GetFontsLoading();
+            if (!overlay->Upload(frameIndex)) {
+                return false;
+            }
+            main.workersActive = workersActive;
+            if (!main.Prepare(scene, camera, hidden, frameIndex)) {
+                return false;
+            }
+            recordStart = Clock::now();
+            main.timings.prepare = Milliseconds(recordStart - prepareStart);
+            main.Record(device->GetCommandList(), ++presentedFrame, std::exchange(detailedTimings, false),
+                        workersActive ? jobs : nullptr);
+            executeMs = Milliseconds(Clock::now() - recordStart);
+            return true;
+        }
+
+        // Envoie l'image au GPU et la présente.
+        bool EndFrame() {
+            if (!std::exchange(frameBegun, false)) {
+                return true;
+            }
+            const bool presented = device->EndFrame();
+            // Présentation exclue : mesurée à part par le RHI.
+            RenderTimings& timings = MainView().timings;
+            timings.record = Milliseconds(Clock::now() - recordStart) - device->GetWaitTimes().present;
+            timings.present = device->GetWaitTimes().present;
+            return presented;
+        }
+
+        // Les fils ne servent qu'à raccourcir le temps CPU de l'image. Quand le CPU attend déjà le GPU (ou l'écran,
+        // V-Sync), ce temps est caché : couper l'enregistrement en plusieurs listes n'apporte rien et coûte un peu
+        // (listes de plus pour le GPU, chaque secondaire recharge son état ; fils réveillés qui prennent du turbo au
+        // fil principal et aux fils du pilote). Vu chez Bruno, GPU limitant : 163 images/s sur un fil, 153 avec les
+        // fils. D'où : fils pris seulement si l'image est limitée par le CPU. L'écart entre les deux seuils et
+        // l'attente entre deux bascules évitent de changer à chaque image.
+        void ChooseWorkers() {
+            constexpr double SerialSlackMs = 0.3;   // attente qui resterait sur un fil : au-dessus, un fil suffit
+            constexpr double ParallelSlackMs = 0.1; // attente sur un fil : en dessous, le CPU limite, fils repris
+            constexpr std::uint32_t MinFrames = 60;
+            const RenderTimings& timings = MainView().timings;
+            const double wait = timings.waitGpu + timings.waitImage + timings.present;
+            cpuWait = framesSinceSwitch == 0 ? wait : cpuWait * 0.9 + wait * 0.1;
+            ++framesSinceSwitch;
+            if (!parallelRecording || !jobs) {
+                workersActive = false;
+                return;
+            }
+            if (framesSinceSwitch < MinFrames) {
+                return;
+            }
+            bool wanted = workersActive;
+            if (workersActive) {
+                // Sur un fil, l'enregistrement prendrait le temps que les fils font gagner : l'attente baisserait d'autant.
+                const double saved = std::max(MainView().graph.GetSerialMicroseconds() * 0.001 - executeMs, 0.0);
+                wanted = cpuWait - saved < SerialSlackMs;
+            } else {
+                wanted = cpuWait < ParallelSlackMs;
+            }
+            if (wanted != workersActive) {
+                workersActive = wanted;
+                framesSinceSwitch = 0;
+            }
+        }
+
+        // Attentes de BeginFrame et heures du GPU relues pour l'image qu'il vient de finir.
+    };
 
     std::expected<std::unique_ptr<Renderer>, std::string> Renderer::Create(Window& window) {
         auto impl = std::make_unique<Impl>(window);
@@ -1261,97 +1372,19 @@ namespace Flux {
             return std::unexpected(device.error());
         }
         impl->device = std::move(*device);
-        const RHI::Format colorFormat = impl->device->GetSwapchainFormat();
-        // La scène est dessinée en HDR (PostRenderer) ; seules l'image finale et l'interface vont vers la fenêtre.
-        constexpr RHI::Format sceneFormat = PostRenderer::SceneFormat;
-        constexpr RHI::Format motionFormat = PostRenderer::MotionFormat;
-        // Avec le ray tracing, la passe de la scène a une troisième cible : la lumière du soleil à part.
-        const RHI::Format sunFormat = impl->device->HasRayTracing() ? MeshRenderer::SunFormat : RHI::Format::Undefined;
-        auto sky = SkyRenderer::Create(*impl->device, sceneFormat, motionFormat, DepthFormat, sunFormat);
-        if (!sky) {
-            return std::unexpected(sky.error());
-        }
-        impl->sky = std::move(*sky);
-        auto environment = EnvironmentRenderer::Create(*impl->device);
-        if (!environment) {
-            return std::unexpected(environment.error());
-        }
-        impl->environment = std::move(*environment);
-        auto exposure = ExposureRenderer::Create(*impl->device);
-        if (!exposure) {
-            return std::unexpected(exposure.error());
-        }
-        impl->exposure = std::move(*exposure);
-        auto meshes = MeshRenderer::Create(*impl->device, *impl->environment, sceneFormat, motionFormat, DepthFormat);
-        if (!meshes) {
-            return std::unexpected(meshes.error());
-        }
-        impl->meshes = std::move(*meshes);
-        auto lighting = LightingRenderer::Create(*impl->device, *impl->meshes);
-        if (!lighting) {
-            return std::unexpected(lighting.error());
-        }
-        impl->lighting = std::move(*lighting);
-        auto litter = LitterRenderer::Create(*impl->device, *impl->meshes);
-        if (!litter) {
-            return std::unexpected(litter.error());
-        }
-        impl->litter = std::move(*litter);
-        auto decals = DecalRenderer::Create(*impl->device, *impl->meshes);
-        if (!decals) {
-            return std::unexpected(decals.error());
-        }
-        impl->decals = std::move(*decals);
-        auto ambientOcclusion = AmbientOcclusionRenderer::Create(*impl->device);
-        if (!ambientOcclusion) {
-            return std::unexpected(ambientOcclusion.error());
-        }
-        impl->ambientOcclusion = std::move(*ambientOcclusion);
-        auto contactShadows = ContactShadowRenderer::Create(*impl->device);
-        if (!contactShadows) {
-            return std::unexpected(contactShadows.error());
-        }
-        impl->contactShadows = std::move(*contactShadows);
-        if (impl->meshes->HasRayTracing()) {
-            auto rayShadows = RayShadowRenderer::Create(*impl->device, sceneFormat);
-            if (!rayShadows) {
-                return std::unexpected(rayShadows.error());
-            }
-            impl->rayShadows = std::move(*rayShadows);
-        }
-        auto clouds = Planetology::CloudRenderer::Create(*impl->device, *impl->meshes, sceneFormat,
-                                                       PostRenderer::ReactiveFormat);
-        if (!clouds) {
-            return std::unexpected(clouds.error());
-        }
-        impl->clouds = std::move(*clouds);
-        auto thrusters = ThrusterRenderer::Create(*impl->device, sceneFormat, motionFormat, DepthFormat, PostRenderer::ReactiveFormat);
-        if (!thrusters) {
-            return std::unexpected(thrusters.error());
-        }
-        impl->thrusters = std::move(*thrusters);
-        auto tracers = TracerRenderer::Create(*impl->device, sceneFormat, motionFormat, DepthFormat, PostRenderer::ReactiveFormat);
-        if (!tracers) {
-            return std::unexpected(tracers.error());
-        }
-        impl->tracers = std::move(*tracers);
-        auto overlay = OverlayRenderer::Create(*impl->device, colorFormat, DepthFormat);
+        auto overlay = OverlayRenderer::Create(*impl->device, impl->device->GetSwapchainFormat(), DepthFormat);
         if (!overlay) {
             return std::unexpected(overlay.error());
         }
         impl->overlay = std::move(*overlay);
-        auto post = PostRenderer::Create(*impl->device, colorFormat, DepthFormat);
-        if (!post) {
-            return std::unexpected(post.error());
+        auto view = impl->CreateView();
+        if (!view) {
+            return std::unexpected(view.error());
         }
-        impl->post = std::move(*post);
-        if (auto graph = impl->BuildGraph(); !graph) {
-            return std::unexpected(graph.error());
-        }
+        impl->views.push_back(std::move(*view));
 
         return std::unique_ptr<Renderer>(new Renderer(std::move(impl)));
     }
-
     Renderer::Renderer(std::unique_ptr<Impl> impl) : m_impl(std::move(impl)) {}
 
     Renderer::~Renderer() = default;
@@ -1371,35 +1404,42 @@ namespace Flux {
     }
 
     void Renderer::SetSceneViewport(Math::Vector2f min, Math::Vector2f max) {
-        m_impl->sceneViewportMin = min;
-        m_impl->sceneViewportMax = max;
+        m_impl->ForEachView([&](RenderView& view) {
+            view.sceneViewportMin = min;
+            view.sceneViewportMax = max;
+        });
     }
 
     void Renderer::SetSceneVisible(bool visible) {
-        m_impl->sceneShown = visible;
-        m_impl->sceneVisible = m_impl->sceneShown && !m_impl->sceneCovered;
+        m_impl->ForEachView([&](RenderView& view) {
+            view.sceneShown = visible;
+            view.sceneVisible = view.sceneShown && !view.sceneCovered;
+        });
     }
 
     void Renderer::SetSceneCovered(bool covered) {
-        m_impl->sceneCovered = covered;
-        m_impl->sceneVisible = m_impl->sceneShown && !m_impl->sceneCovered;
+        m_impl->ForEachView([&](RenderView& view) {
+            view.sceneCovered = covered;
+            view.sceneVisible = view.sceneShown && !view.sceneCovered;
+        });
     }
 
     void Renderer::SetThrusterPreview(bool preview) {
-        m_impl->meshes->SetThrusterPreview(preview);
+        m_impl->ForEachView([&](RenderView& view) { view.meshes->SetThrusterPreview(preview); });
     }
 
     void Renderer::SetAnimations(const AnimationLibrary* animations) {
-        m_impl->meshes->SetAnimations(animations);
+        m_impl->ForEachView([&](RenderView& view) { view.meshes->SetAnimations(animations); });
     }
 
     void Renderer::SetProjectiles(std::span<const Projectile> projectiles, std::span<const Impact> impacts) {
-        m_impl->projectiles = projectiles;
-        m_impl->impacts = impacts;
+        // Les projectiles sont ceux de la scène du jeu : vue principale seulement.
+        m_impl->MainView().projectiles = projectiles;
+        m_impl->MainView().impacts = impacts;
     }
 
     void Renderer::SetClearColor(Math::LinearColor color) {
-        m_impl->clearColor = color;
+        m_impl->ForEachView([&](RenderView& view) { view.clearColor = color; });
     }
 
     void Renderer::SetVSync(bool enabled) {
@@ -1423,11 +1463,11 @@ namespace Flux {
     }
 
     void Renderer::SetBloom(float strength) {
-        m_impl->bloom = std::clamp(strength, 0.0f, 1.0f);
+        m_impl->ForEachView([&](RenderView& view) { view.bloom = std::clamp(strength, 0.0f, 1.0f); });
     }
 
     float Renderer::GetBloom() const {
-        return m_impl->bloom;
+        return m_impl->MainView().bloom;
     }
 
     void Renderer::RequestDetailedTimings() {
@@ -1435,51 +1475,56 @@ namespace Flux {
     }
 
     void Renderer::SetTemporalAA(bool enabled) {
-        m_impl->temporalAA = enabled;
+        m_impl->ForEachView([&](RenderView& view) { view.temporalAA = enabled; });
     }
 
     bool Renderer::IsTemporalAAEnabled() const {
-        return m_impl->temporalAA;
+        return m_impl->MainView().temporalAA;
     }
 
     void Renderer::SetUpscaling(Upscaling upscaling) {
-        m_impl->upscaling = upscaling; // FSR créé ou libéré au début de la prochaine image
+        // FSR créé ou libéré au début de la prochaine image.
+        m_impl->ForEachView([&](RenderView& view) { view.upscaling = upscaling; });
     }
 
     Upscaling Renderer::GetUpscaling() const {
-        return m_impl->upscaling;
+        return m_impl->MainView().upscaling;
     }
 
     bool Renderer::IsUpscalingAvailable() const {
-        return !m_impl->upscalerFailed;
+        return !m_impl->MainView().upscalerFailed;
     }
 
     void Renderer::SetSharpness(float sharpness) {
-        m_impl->sharpness = std::clamp(sharpness, 0.0f, 1.0f);
+        m_impl->ForEachView([&](RenderView& view) { view.sharpness = std::clamp(sharpness, 0.0f, 1.0f); });
     }
 
     float Renderer::GetSharpness() const {
-        return m_impl->sharpness;
+        return m_impl->MainView().sharpness;
     }
 
     Math::Vector2i Renderer::GetRenderSize() const {
-        return {static_cast<int>(m_impl->renderExtent.width), static_cast<int>(m_impl->renderExtent.height)};
+        const RHI::Extent extent = m_impl->MainView().renderExtent;
+        return {static_cast<int>(extent.width), static_cast<int>(extent.height)};
     }
 
     void Renderer::SetGridVisible(bool visible) {
-        m_impl->grid = visible;
+        m_impl->ForEachView([&](RenderView& view) { view.grid = visible; });
     }
 
     bool Renderer::IsGridVisible() const {
-        return m_impl->grid;
+        return m_impl->MainView().grid;
     }
 
     void Renderer::SetJobSystem(JobSystem* jobs) {
         m_impl->jobs = jobs;
+        m_impl->ForEachView([&](RenderView& view) { view.jobs = jobs; });
         // Un fil par liste au plus, 8 en tout : au-delà, chaque liste n'aurait plus qu'une passe ou deux. Une liste
         // par 100 µs d'enregistrement : moins, couper coûterait plus que le gain.
         constexpr std::uint32_t MaxLists = 8;
-        m_impl->graph.SetParallelism(jobs ? std::min(jobs->GetWorkerCount() + 1, MaxLists) : 1, 100.0);
+        m_impl->ForEachView([&](RenderView& view) {
+            view.graph.SetParallelism(jobs ? std::min(jobs->GetWorkerCount() + 1, MaxLists) : 1, 100.0);
+        });
     }
 
     void Renderer::SetParallelRecording(bool enabled) {
@@ -1499,109 +1544,111 @@ namespace Flux {
     }
 
     void Renderer::SetOcclusionCulling(bool enabled) {
-        m_impl->meshes->SetOcclusionCulling(enabled);
+        m_impl->ForEachView([&](RenderView& view) { view.meshes->SetOcclusionCulling(enabled); });
     }
 
     bool Renderer::IsOcclusionCullingEnabled() const {
-        return m_impl->meshes->IsOcclusionCullingEnabled();
+        return m_impl->MainView().meshes->IsOcclusionCullingEnabled();
     }
 
     void Renderer::SetGroundGeometryOnly(bool enabled) {
-        m_impl->meshes->SetGroundGeometryOnly(enabled);
+        m_impl->ForEachView([&](RenderView& view) { view.meshes->SetGroundGeometryOnly(enabled); });
     }
 
     bool Renderer::IsGroundGeometryOnly() const {
-        return m_impl->meshes->IsGroundGeometryOnly();
+        return m_impl->MainView().meshes->IsGroundGeometryOnly();
     }
 
     void Renderer::SetShowShadowCascades(bool enabled) {
-        m_impl->meshes->SetShowShadowCascades(enabled);
+        m_impl->ForEachView([&](RenderView& view) { view.meshes->SetShowShadowCascades(enabled); });
     }
 
     bool Renderer::IsShowingShadowCascades() const {
-        return m_impl->meshes->IsShowingShadowCascades();
+        return m_impl->MainView().meshes->IsShowingShadowCascades();
     }
 
     void Renderer::SetRayTracedShadows(bool enabled) {
-        m_impl->meshes->SetRayTracedShadows(enabled);
+        m_impl->ForEachView([&](RenderView& view) { view.meshes->SetRayTracedShadows(enabled); });
     }
 
     bool Renderer::IsRayTracingShadows() const {
-        return m_impl->meshes->IsRayTracingShadows();
+        return m_impl->MainView().meshes->IsRayTracingShadows();
     }
 
     void Renderer::SetRayTracedReflections(bool enabled) {
-        m_impl->meshes->SetRayTracedReflections(enabled);
+        m_impl->ForEachView([&](RenderView& view) { view.meshes->SetRayTracedReflections(enabled); });
     }
 
     bool Renderer::IsRayTracingReflections() const {
-        return m_impl->meshes->IsRayTracingReflections();
+        return m_impl->MainView().meshes->IsRayTracingReflections();
     }
 
     void Renderer::SetShowRayShadowMask(bool enabled) {
-        if (m_impl->rayShadows) {
-            m_impl->rayShadows->SetShowMask(enabled);
-        }
+        m_impl->ForEachView([&](RenderView& view) {
+            if (view.rayShadows) {
+                view.rayShadows->SetShowMask(enabled);
+            }
+        });
     }
 
     bool Renderer::IsShowingRayShadowMask() const {
-        return m_impl->rayShadows && m_impl->rayShadows->IsShowingMask();
+        return m_impl->MainView().rayShadows && m_impl->MainView().rayShadows->IsShowingMask();
     }
 
     void Renderer::SetGBufferView(GBufferView view) {
-        m_impl->lighting->SetView(view);
+        m_impl->ForEachView([&](RenderView& target) { target.lighting->SetView(view); });
     }
 
     GBufferView Renderer::GetGBufferView() const {
-        return m_impl->lighting->GetView();
+        return m_impl->MainView().lighting->GetView();
     }
 
     void Renderer::SetAmbientOcclusion(AmbientOcclusionQuality quality) {
-        m_impl->ambientOcclusion->SetQuality(quality);
+        m_impl->ForEachView([&](RenderView& view) { view.ambientOcclusion->SetQuality(quality); });
     }
 
     AmbientOcclusionQuality Renderer::GetAmbientOcclusion() const {
-        return m_impl->ambientOcclusion->GetQuality();
+        return m_impl->MainView().ambientOcclusion->GetQuality();
     }
 
     void Renderer::SetContactShadows(ContactShadowQuality quality) {
-        m_impl->contactShadows->SetQuality(quality);
+        m_impl->ForEachView([&](RenderView& view) { view.contactShadows->SetQuality(quality); });
     }
 
     ContactShadowQuality Renderer::GetContactShadows() const {
-        return m_impl->contactShadows->GetQuality();
+        return m_impl->MainView().contactShadows->GetQuality();
     }
 
     void Renderer::SetGroundDetail(GroundDetail detail) {
-        m_impl->meshes->SetGroundDetail(detail);
+        m_impl->ForEachView([&](RenderView& view) { view.meshes->SetGroundDetail(detail); });
     }
 
     GroundDetail Renderer::GetGroundDetail() const {
-        return m_impl->meshes->GetGroundDetail();
+        return m_impl->MainView().meshes->GetGroundDetail();
     }
 
     void Renderer::SetVegetationDistance(VegetationDistance distance) {
-        m_impl->meshes->SetVegetationDistance(distance);
+        m_impl->ForEachView([&](RenderView& view) { view.meshes->SetVegetationDistance(distance); });
     }
 
     VegetationDistance Renderer::GetVegetationDistance() const {
-        return m_impl->meshes->GetVegetationDistance();
+        return m_impl->MainView().meshes->GetVegetationDistance();
     }
 
     void Renderer::SetModelDetail(ModelDetail detail) {
-        m_impl->meshes->SetModelDetail(detail);
+        m_impl->ForEachView([&](RenderView& view) { view.meshes->SetModelDetail(detail); });
     }
 
     ModelDetail Renderer::GetModelDetail() const {
-        return m_impl->meshes->GetModelDetail();
+        return m_impl->MainView().meshes->GetModelDetail();
     }
 
     void Renderer::SetCloudQuality(CloudQuality quality) {
-        m_impl->clouds->SetQuality(quality);
+        m_impl->ForEachView([&](RenderView& view) { view.clouds->SetQuality(quality); });
     }
 
     CloudQuality Renderer::GetCloudQuality() const {
-        return m_impl->clouds->GetQuality();
+        return m_impl->MainView().clouds->GetQuality();
     }
 
     std::string_view Renderer::GetPresentModeName() const {
@@ -1628,35 +1675,35 @@ namespace Flux {
     }
 
     void Renderer::SetAssetsDirectory(const std::filesystem::path& directory) {
-        if (directory != m_impl->assetsDirectory) {
-            m_impl->assetsDirectory = directory;
-            if (m_impl->meshes) {
-                m_impl->meshes->GetModels().SetAssetsDirectory(directory);
+        m_impl->ForEachView([&](RenderView& view) {
+            if (directory != view.assetsDirectory) {
+                view.assetsDirectory = directory;
+                view.meshes->GetModels().SetAssetsDirectory(directory);
             }
-        }
+        });
     }
 
     std::optional<Math::Box3f> Renderer::LoadModel(const std::filesystem::path& path) {
-        if (const GpuModel* model = m_impl->meshes->GetModels().Find(path)) {
+        if (const GpuModel* model = m_impl->MainView().meshes->GetModels().Find(path)) {
             return model->bounds;
         }
         return std::nullopt;
     }
 
     std::vector<std::string> Renderer::GetMaterialNames(const std::filesystem::path& path) {
-        if (const GpuModel* model = m_impl->meshes->GetModels().Find(path)) {
+        if (const GpuModel* model = m_impl->MainView().meshes->GetModels().Find(path)) {
             return model->materialNames;
         }
         return {};
     }
 
     void Renderer::PreviewMaterial(const std::filesystem::path& file, std::string text) {
-        m_impl->meshes->GetModels().PreviewMaterial(file, std::move(text));
+        m_impl->ForEachView([&](RenderView& view) { view.meshes->GetModels().PreviewMaterial(file, text); });
     }
 
     std::vector<std::string> Renderer::GetAnimationNames(const std::filesystem::path& path) {
         std::vector<std::string> names;
-        if (const GpuModel* model = m_impl->meshes->GetModels().Find(path)) {
+        if (const GpuModel* model = m_impl->MainView().meshes->GetModels().Find(path)) {
             for (const ModelAnimation& animation : model->skeleton.animations) {
                 names.push_back(animation.name);
             }
@@ -1677,7 +1724,7 @@ namespace Flux {
     }
 
     const RenderTimings& Renderer::GetTimings() const {
-        return m_impl->timings;
+        return m_impl->MainView().timings;
     }
 
     std::string_view Renderer::GetDeviceName() const {
