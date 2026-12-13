@@ -359,8 +359,10 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   des montagnes (2026-12-06) : roche à nu dès « Roche à partir de » (28° par défaut, plus tôt sur les crêtes), étage
   rocheux au-dessus de « Étage rocheux à partir de » (roche dès 10° et éboulis, ni herbe ni arbres) ; pas d'arbre sur la
   roche des pentes (semis GPU et CPU) ; limite découpée par un bruit de 1 à 12 m ; image « Rock Face 03 » (Poly
-  Haven, CC0, désaturée : la roche-mère donne la couleur ; sa hauteur `roche-hauteur.jpg` gardée pour le relief de
-  près). À venir : litière sous les forêts, détail de la roche de près.
+  Haven, CC0, désaturée : la roche-mère donne la couleur) ; hauteur des images (`-hauteur`, alpha des normales) dans
+  le mélange de deux matières : bosses de la roche devant, neige, herbe ou terre dans ses creux ; fissures presque
+  verticales de 9 et 45 m (sombres, en creux), par zones, jusqu'à 2 km. À venir : litière sous les forêts, relief
+  creusé (parallaxe) de la roche de près, hauteur des autres matières.
   À améliorer : pas de sécheresse au cœur des continents ni d'ombre de
   pluie derrière les montagnes ; espacement arrondi à la case du semis (environ 6 m), et quelques arbres d'espèces
   différentes encore proches au bord d'un biome ; semis du CPU (collision) 20 % plus long ; humidité du relief
