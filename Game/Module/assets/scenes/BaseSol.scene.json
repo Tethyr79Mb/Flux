@@ -35310,6 +35310,1268 @@
         "restitution": 0.0,
         "gravityFactor": 1.0
       }
+    },
+    {
+      "id": "0fcce24f18afa519",
+      "name": "Hall d'enrôlement",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      }
+    },
+    {
+      "id": "91956b274428bd23",
+      "name": "MurPlein",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          16,
+          0.6,
+          -4
+        ],
+        "rotation": [
+          0.0,
+          -0.707107,
+          0.0,
+          0.707107
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/MurPlein.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh": "Modeles/Base/MurPlein-collision.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "08177d912895aa87",
+      "name": "MurPlein",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          16,
+          0.6,
+          -6
+        ],
+        "rotation": [
+          0.0,
+          -0.707107,
+          0.0,
+          0.707107
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/MurPlein.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh": "Modeles/Base/MurPlein-collision.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "56f823149e59ee91",
+      "name": "MurPlein",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          16,
+          0.6,
+          -8
+        ],
+        "rotation": [
+          0.0,
+          -0.707107,
+          0.0,
+          0.707107
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/MurPlein.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh": "Modeles/Base/MurPlein-collision.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "9d23bd908f6b0c42",
+      "name": "MurPlein",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          16,
+          0.6,
+          -10
+        ],
+        "rotation": [
+          0.0,
+          -0.707107,
+          0.0,
+          0.707107
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/MurPlein.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh": "Modeles/Base/MurPlein-collision.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "99273f637e65b597",
+      "name": "MurPlein",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          16,
+          0.6,
+          -16
+        ],
+        "rotation": [
+          0.0,
+          -0.707107,
+          0.0,
+          0.707107
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/MurPlein.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh": "Modeles/Base/MurPlein-collision.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "80cdbab6150c15d4",
+      "name": "MurPlein",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          16,
+          0.6,
+          -18
+        ],
+        "rotation": [
+          0.0,
+          -0.707107,
+          0.0,
+          0.707107
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/MurPlein.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh": "Modeles/Base/MurPlein-collision.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "f2c4b657ca0d46cd",
+      "name": "MurPlein",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          16,
+          0.6,
+          -20
+        ],
+        "rotation": [
+          0.0,
+          -0.707107,
+          0.0,
+          0.707107
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/MurPlein.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh": "Modeles/Base/MurPlein-collision.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "6f75f557c03f2cb5",
+      "name": "MurPlein",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          16,
+          0.6,
+          -22
+        ],
+        "rotation": [
+          0.0,
+          -0.707107,
+          0.0,
+          0.707107
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/MurPlein.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh": "Modeles/Base/MurPlein-collision.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "5c2daffbac9575c0",
+      "name": "EcranGeant",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          16,
+          0.6,
+          -16
+        ],
+        "rotation": [
+          0.0,
+          -0.707107,
+          0.0,
+          0.707107
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/EcranGeant.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      }
+    },
+    {
+      "id": "04970612d6bb8d6a",
+      "name": "Comptoir",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          5.5,
+          0.6,
+          -12
+        ],
+        "rotation": [
+          0.0,
+          -0.707107,
+          0.0,
+          0.707107
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/Comptoir.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh": "Modeles/Base/Comptoir-collision.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "ea2117d36ba43417",
+      "name": "Banc",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          11,
+          0.6,
+          -5.5
+        ],
+        "rotation": [
+          0.0,
+          0.173648,
+          0.0,
+          0.984808
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/Banc.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh": "Modeles/Base/Banc-collision.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "31258749509b7ad3",
+      "name": "Banc",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          11,
+          0.6,
+          -18.5
+        ],
+        "rotation": [
+          0.0,
+          -0.173648,
+          0.0,
+          0.984808
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/Banc.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh": "Modeles/Base/Banc-collision.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "2a7bbeb88aada60f",
+      "name": "Banc",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          7.5,
+          0.6,
+          -3.8
+        ],
+        "rotation": [
+          0.0,
+          0.382683,
+          0.0,
+          0.92388
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/Banc.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh": "Modeles/Base/Banc-collision.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "dbe146699fdf59cc",
+      "name": "Banc",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          7.5,
+          0.6,
+          -20.2
+        ],
+        "rotation": [
+          0.0,
+          -0.382683,
+          0.0,
+          0.92388
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/Banc.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh": "Modeles/Base/Banc-collision.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "3ab0c42d93115444",
+      "name": "Borne",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          13.5,
+          0.6,
+          -2.2
+        ],
+        "rotation": [
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/Borne.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh": "Modeles/Base/Borne-collision.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "6c631a14b568cba4",
+      "name": "Borne",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          14.6,
+          0.6,
+          -2.2
+        ],
+        "rotation": [
+          0.0,
+          1.0,
+          0.0,
+          0.0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/Borne.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [
+          1.0,
+          1.0,
+          1.0
+        ],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "mesh": "Modeles/Base/Borne-collision.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "a001069f2bd59fd5",
+      "name": "LigneSol",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          15,
+          0.6,
+          -1
+        ],
+        "rotation": [
+          0.0,
+          0.707107,
+          0.0,
+          0.707107
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/LigneSol.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      }
+    },
+    {
+      "id": "b3755d766ebac30e",
+      "name": "LigneSol",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          15,
+          0.6,
+          -3
+        ],
+        "rotation": [
+          0.0,
+          0.707107,
+          0.0,
+          0.707107
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/LigneSol.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      }
+    },
+    {
+      "id": "a7b9d67f7fe2c2b8",
+      "name": "LigneSol",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          15,
+          0.6,
+          -5
+        ],
+        "rotation": [
+          0.0,
+          0.707107,
+          0.0,
+          0.707107
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/LigneSol.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      }
+    },
+    {
+      "id": "611d3e1123c03b5a",
+      "name": "LigneSol",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          15,
+          0.6,
+          -7
+        ],
+        "rotation": [
+          0.0,
+          0.707107,
+          0.0,
+          0.707107
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/LigneSol.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      }
+    },
+    {
+      "id": "aa8e896d8039b93b",
+      "name": "LigneSol",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          9,
+          0.6,
+          -9.2
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/LigneSol.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      }
+    },
+    {
+      "id": "b76efed179df9b3b",
+      "name": "LigneSol",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          9,
+          0.6,
+          -14.8
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/LigneSol.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      }
+    },
+    {
+      "id": "62b56b05936213a4",
+      "name": "LigneSol",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          11,
+          0.6,
+          -9.2
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/LigneSol.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      }
+    },
+    {
+      "id": "91e9bb234e205baa",
+      "name": "LigneSol",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          11,
+          0.6,
+          -14.8
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/LigneSol.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      }
+    },
+    {
+      "id": "427ecf3446e0efdd",
+      "name": "LigneSol",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          13,
+          0.6,
+          -9.2
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/LigneSol.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      }
+    },
+    {
+      "id": "5b9765102495c728",
+      "name": "LigneSol",
+      "parent": "0fcce24f18afa519",
+      "transform": {
+        "position": [
+          13,
+          0.6,
+          -14.8
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "model": {
+        "model": "Modeles/Base/LigneSol.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 0.0,
+        "roughness": 0.5
+      }
     }
   ]
 }
