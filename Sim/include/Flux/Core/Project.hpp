@@ -10,7 +10,8 @@
 namespace Flux {
     // Projet de jeu (fichier .fluxproject, JSON) : ce que l'éditeur ouvre, et ce que Ars Solaris.exe lance.
     //     { "format": "flux.project", "version": 1, "name": "Flux Demo",
-    //       "assets": "assets", "startupScene": "scenes/Demo.scene.json" }
+    //       "assets": "assets", "startupScene": "scenes/Demo.scene.json",
+    //       "loadingInterface": "Interfaces/Chargement.fluxui" }
     // Les chemins du fichier sont relatifs : le même projet sert dans le dépôt (éditeur) et dans bin/ (jeu).
     struct Project
     {
@@ -18,6 +19,9 @@ namespace Flux {
         std::filesystem::path file;            // le .fluxproject lui-même
         std::filesystem::path assetsDirectory; // absolu
         std::filesystem::path startupScene;    // relatif au dossier des assets
+        // Écran de chargement du jeu (.fluxui, relatif aux assets ; facultatif) : le moteur attend que la scène soit
+        // prête et lui donne « Avancement du chargement » ; vide : écran uni.
+        std::filesystem::path loadingInterface;
 
         std::filesystem::path GetStartupScenePath() const { return assetsDirectory / startupScene; }
     };

@@ -18,6 +18,7 @@
 #include "CubeMap.slang"
 #include "Octahedron.slang"
 #include "PlanetClimate.slang"
+#include "TileVertex.slang"
 
 // Doit correspondre à InteriorData dans MeshRenderer.cpp : un volume intérieur (boîte), où le ciel n'éclaire pas.
 struct InteriorData
@@ -54,6 +55,7 @@ struct PlanetData
     float4 beach;             // x : altitude du niveau de la mer (m) ; y : hauteur de la plage au-dessus (m) ; z : 1 sans zones ; w : couleurs de la roche-mère (0 à 1)
     float4 rim;               // rgb : couleur x intensité de la lumière de contour ; w : finesse (0 : aucune)
     float4 strata;            // strates de la roche : x force (0 : aucune), y épaisseur d'un banc (m), z hauteur des plis (m)
+    float4 rocks;             // x : altitude de l'étage rocheux (m) ; y : cosinus de la pente où la roche commence (RockStart)
     float4 ground;            // textures du sol : x plus petite échelle (m), y sa distance (m), z début de la couleur moyenne (m), w teinte macro
     float4 clouds;            // xyz : centre de la planète relatif à la caméra ; w : rayon de la couche de nuages (0 : aucune)
     float4 cloudRotation;     // rotation de la planète (quaternion xyzw)
@@ -235,7 +237,7 @@ struct MaterialLayerData
 // Groupe 0 : tuiles de planète avec textures du sol (GroundTextures.hpp), une couche par matière (GroundLayer). Images
 // blanches pour les autres maillages, qui ne les lisent pas.
 [[vk::binding(5, 0)]] Sampler2DArray groundColorTexture;  // alpha : rugosité
-[[vk::binding(6, 0)]] Sampler2DArray groundNormalTexture; // rouge-vert : repère tangent (OpenGL : vert vers le haut), bleu : occlusion
+[[vk::binding(6, 0)]] Sampler2DArray groundNormalTexture; // rouge-vert : repère tangent (OpenGL : vert vers le haut), bleu : occlusion, alpha : hauteur
 
 // Groupe 1 : l'image en cours.
 // Matrices des os de tous les modèles animés de l'image (monde du modèle x inverse de liaison), 4 colonnes par os.
@@ -290,6 +292,8 @@ struct MaterialLayerData
 [[vk::binding(28, 1)]] Sampler2D waveSlopes0;
 [[vk::binding(29, 1)]] Sampler2D waveSlopes1;
 [[vk::binding(30, 1)]] Sampler2D waveSlopes2;
+// Boîtes des sommets compacts des tuiles de planète, par case (PlanetTileCompute : deux float4, TileBox).
+[[vk::binding(31, 1)]] StructuredBuffer<float4> tileBoxes;
 
 // Groupe 2 : tables de tous les modèles chargés (ModelCache). Images des matériaux, choisies par indice : couleurs en
 // sRGB (le GPU les ramène en linéaire à la lecture), données (métal-rugosité, normales, occlusion) telles quelles.
@@ -342,15 +346,17 @@ struct SkinnedVertexInput
     [[vk::location(4)]] float4 weights;  // somme 1
 };
 
-// Doit correspondre à MorphVertex dans Flux/Planetology/Planet.hpp : où le sommet d'une tuile de planète arrive
-// quand la tuile prend la forme de sa parente.
+// Sommet compact d'une tuile de planète (TileVertex.slang), décodé par ReadTileVertex.
 struct PlanetVertexInput
 {
-    [[vk::location(0)]] float3 position;
-    [[vk::location(1)]] float3 normal;
-    [[vk::location(2)]] float2 uv;
-    [[vk::location(5)]] float3 morphOffset;  // ajouté à la position
-    [[vk::location(6)]] float3 morphNormal;  // normale de la parente à cet endroit
+    [[vk::location(0)]] uint4 a;
+    [[vk::location(1)]] uint4 b;
+};
+
+// Les ombres n'ont besoin que de la position et du glissement (premier mot).
+struct PlanetShadowInput
+{
+    [[vk::location(0)]] uint4 a;
 };
 
 struct VertexOutput
@@ -579,6 +585,27 @@ float PlanetMorph(uint drawIndex, float3 position)
     return saturate((distance - draw.normal[0].w) * draw.normal[2].w);
 }
 
+// Doit correspondre à NoTileCase (MeshRenderer.cpp) : la boîte est dans la donnée de dessin elle-même.
+static const uint NoTileCase = 0xFFFFFFFFu;
+
+// Boîte des sommets compacts de la tuile `drawIndex` : celle de sa case (previousWorld[1].w, bits d'un entier), écrite
+// par PlanetTile.slang ; ou, pour le ruban des rivières construit par le CPU, previousWorld[0] et [1] eux-mêmes
+// (previousWorld n'est pas lue pour les tuiles).
+TileBox ReadTileBox(uint drawIndex)
+{
+    const float4 second = draws[drawIndex].previousWorld[1];
+    const uint tileCase = asuint(second.w);
+    if (tileCase == NoTileCase) {
+        return MakeTileBox(draws[drawIndex].previousWorld[0], second);
+    }
+    return MakeTileBox(tileBoxes[tileCase * 2], tileBoxes[tileCase * 2 + 1]);
+}
+
+TileVertexData ReadTileVertex(uint drawIndex, PlanetVertexInput input)
+{
+    return UnpackTileVertex(ReadTileBox(drawIndex), input.a, input.b);
+}
+
 // Ce que les tuiles de planète gardent de VertexOutput : ni matériau ni points de l'image précédente (le sol ne
 // bouge pas, son mouvement est nul), ni coordonnées de texture, qui seraient des sorties inutilisées par
 // fragmentPlanet (la validation de Vulkan les signale).
@@ -773,6 +800,94 @@ Strata RockStrata(PlanetData planet, float strata, float3 lithology, float3 loca
     return result;
 }
 
+// Fissures de la roche (diaclases) : des lignes presque verticales, plus sombres et en creux, de quelques mètres à
+// 2 km. De plus près, l'image de roche (ses quatre échelles) donne le détail ; de plus loin, la falaise ne se lit
+// plus que par sa forme. Sans elles, une paroi de 300 m n'était que l'image répétée, sans grande cassure.
+struct RockFracture
+{
+    float crack; // 0 à 1 : au fond d'une fissure
+    float depth; // creux (m) pour BumpNormal : à peu près la largeur de la fissure (pas de paroi verticale)
+};
+
+static const float RockFractureShade = 0.45; // clarté au fond d'une fissure
+static const float RockFracturePeriod = 1024.0; // GroundPeriod (déclaré plus bas avec les images du sol)
+
+// Bruit de valeur 3D (0 à 1) qui se répète tous les `period` entiers : lu sur les coordonnées du sol modulo
+// GroundPeriod, il ne fait pas de couture entre deux tuiles si GroundPeriod / espacement vaut `period`.
+float PeriodicNoise(float3 x, int period, int seed)
+{
+    const float3 f = floor(x);
+    const int3 i = int3(f);
+    float3 t = x - f;
+    t = t * t * (3.0 - 2.0 * t);
+    const int3 a = ((i % period) + period) % period;
+    const int3 b = (a + 1) % period;
+    const float c000 = ClimateHash(int3(a.x, a.y, a.z) + seed * 7919);
+    const float c100 = ClimateHash(int3(b.x, a.y, a.z) + seed * 7919);
+    const float c010 = ClimateHash(int3(a.x, b.y, a.z) + seed * 7919);
+    const float c110 = ClimateHash(int3(b.x, b.y, a.z) + seed * 7919);
+    const float c001 = ClimateHash(int3(a.x, a.y, b.z) + seed * 7919);
+    const float c101 = ClimateHash(int3(b.x, a.y, b.z) + seed * 7919);
+    const float c011 = ClimateHash(int3(a.x, b.y, b.z) + seed * 7919);
+    const float c111 = ClimateHash(int3(b.x, b.y, b.z) + seed * 7919);
+    return lerp(lerp(lerp(c000, c100, t.x), lerp(c010, c110, t.x), t.y), lerp(lerp(c001, c101, t.x), lerp(c011, c111, t.x), t.y), t.z);
+}
+
+// Un réseau de fissures d'espacement `spacing` (m, divise GroundPeriod) : les lignes où un bruit vaut 0,5, étirées à
+// la verticale (le bruit varie quatre fois moins vite en montant). ground : coordonnées du sol (modulo GroundPeriod,
+// précises au millimètre) ; sink : la verticale fois les trois quarts de l'altitude, retirée. Pas la direction du point fois
+// le rayon : à 600 km du centre, un float n'y est précis qu'à 6 cm près et le bord des fissures avançait par paliers
+// (marches et hachures sombres de près). Effacé avant d'être plus fin qu'un pixel (il scintillerait).
+float RockFractureLines(float3 ground, float3 sink, float spacing, float width, float pixel, int seed)
+{
+    const float visible = 1.0 - smoothstep(0.5, 1.0, pixel / (width * spacing));
+    if (visible <= 0.0) {
+        return 0.0;
+    }
+    const float3 q = (ground - sink) * (1.0 / spacing);
+    const float gap = abs(PeriodicNoise(q, int(RockFracturePeriod / spacing + 0.5), seed) - 0.5);
+    // Largeur de la ligne en valeur de bruit : le bruit change d'environ 1 par espacement.
+    const float edge = width + pixel / spacing;
+    return (1.0 - smoothstep(width * 0.3, edge, gap)) * visible;
+}
+
+// ground : coordonnées du sol (groundPosition) ; altitude : précise (DrawData::ground.w et le décalage du point dans
+// sa tuile) ; pixel : taille d'un pixel au sol (m) ; amount : part de roche visible (rien à calculer sans roche).
+RockFracture RockFractures(PlanetData planet, float3 up, float3 ground, float altitude, float distance, float pixel, float amount)
+{
+    RockFracture result;
+    result.crack = 0.0;
+    result.depth = 0.0;
+    const float fade = 1.0 - smoothstep(1000.0, 2000.0, distance);
+    if (amount <= 0.01 || fade <= 0.0 || planet.beach.z > 0.0) {
+        return result;
+    }
+    // Pas partout : des zones de roche fracturée et d'autres massives (taches de ~120 m, l'imprécision n'y compte pas) ;
+    // elles cachent aussi la répétition des fissures tous les GroundPeriod.
+    const float zones = smoothstep(0.35, 0.65, PlanetNoise(up * (planet.shape.x / 120.0) + 13.0));
+    if (zones <= 0.0) {
+        return result;
+    }
+    const float3 sink = up * (altitude * 0.75);
+    const float fine = RockFractureLines(ground, sink, 8.0, 0.025, pixel, 3) * 0.7;
+    const float wide = RockFractureLines(ground, sink, 32.0, 0.02, pixel, 29);
+    result.crack = max(fine, wide) * zones * fade;
+    // Creux de l'ordre de la largeur des fissures (20 et 60 cm) : plus profond, ses bords se dessinaient en hachures.
+    result.depth = max(fine * 0.2, wide * 0.6) * zones * fade;
+    return result;
+}
+
+// Part de la deuxième matière (t, 0 à 1) corrigée par les hauteurs des images (rise : la sienne moins celle de la
+// première) : au bord d'une matière en relief, ses bosses passent devant l'autre et ses creux s'en remplissent (neige,
+// herbe ou terre dans les fissures de la roche), au lieu d'un fondu flou. 0 et 1 inchangés ; à hauteurs égales (sans
+// image de hauteur : 0,5), rien ne change.
+static const float GroundHeightContrast = 3.0;
+
+float GroundHeightBlend(float t, float rise)
+{
+    return saturate(t + rise * GroundHeightContrast * 2.0 * min(t, 1.0 - t));
+}
+
 // Normale penchée par une petite hauteur (m) au-dessus de la surface, par ses dérivées à l'écran (sans tangentes).
 float3 BumpNormal(float3 normal, float3 worldPosition, float height)
 {
@@ -790,7 +905,7 @@ float3 BumpNormal(float3 normal, float3 worldPosition, float height)
 
 // Sommet d'une tuile de planète, glissé vers la forme parente selon sa distance : vertexPlanet, ou meshPlanet
 // (shaders/PlanetMesh.slang) qui lit ses sommets lui-même.
-PlanetVertexOutput PlanetVertex(uint draw, PlanetVertexInput input)
+PlanetVertexOutput PlanetVertex(uint draw, TileVertexData input)
 {
     const float morph = PlanetMorph(draw, input.position);
     const float3 position = input.position + input.morphOffset * morph;
@@ -844,7 +959,7 @@ PlanetVertexOutput PlanetVertex(uint draw, PlanetVertexInput input)
 [shader("vertex")]
 PlanetVertexOutput vertexPlanet(PlanetVertexInput input, uint draw : SV_VulkanInstanceID)
 {
-    return PlanetVertex(draw, input);
+    return PlanetVertex(draw, ReadTileVertex(draw, input));
 }
 
 // Pixel de l'écran en cours (fragments) : fait tourner les lectures de la pénombre d'un pixel à l'autre. Reste à zéro
@@ -1919,6 +2034,7 @@ struct GroundSample
     float3 color;
     float3 normal;    // repère de la planète, non normalisée
     float2 occlusionRoughness;
+    float height;     // 0 à 1 (image -hauteur) ; 0,5 sans image : neutre dans GroundHeightBlend
 };
 
 // Hachage entier (lowbias32).
@@ -1940,8 +2056,8 @@ float2 GroundRandom(uint x)
 
 // Une version de l'image (décalage et rotation tirés de `variant`, rotation dans [-maxAngle, maxAngle]) ; normale
 // ramenée dans le repère du plan de projection (rotation inverse).
-void SampleGroundVariant(out float3 color, out float3 tangentNormal, out float2 occlusionRoughness, uint layer,
-                         float2 uv, float2 gx, float2 gy, uint variant, float maxAngle)
+void SampleGroundVariant(out float3 color, out float3 tangentNormal, out float2 occlusionRoughness, out float height,
+                         uint layer, float2 uv, float2 gx, float2 gy, uint variant, float maxAngle)
 {
     const float2 random = GroundRandom(variant * 0x68e31da4U + 17u);
     const float angle = (random.x * 2.0 - 1.0) * maxAngle;
@@ -1952,9 +2068,10 @@ void SampleGroundVariant(out float3 color, out float3 tangentNormal, out float2 
     const float2 rgx = mul(rotation, gx);
     const float2 rgy = mul(rotation, gy);
     const float4 colorRoughness = groundColorTexture.SampleGrad(at, rgx, rgy);
-    const float3 normalOcclusion = groundNormalTexture.SampleGrad(at, rgx, rgy).xyz;
+    const float4 normalOcclusion = groundNormalTexture.SampleGrad(at, rgx, rgy);
     color = colorRoughness.rgb;
     occlusionRoughness = float2(normalOcclusion.z, colorRoughness.a);
+    height = normalOcclusion.w;
     const float2 xy = normalOcclusion.xy * 2.0 - 1.0;
     tangentNormal = float3(xy, sqrt(saturate(1.0 - dot(xy, xy))));
     tangentNormal.xy = mul(tangentNormal.xy, rotation); // transposée : rotation inverse
@@ -1963,8 +2080,8 @@ void SampleGroundVariant(out float3 color, out float3 tangentNormal, out float2 
 // Une matière dans un plan de projection, sans répétition visible : les sommets du triangle du point (voir
 // GroundTriangleSide), une ou deux lectures selon les poids. Le plus faible des trois est retiré des autres : il ne
 // compte jamais, et le passage d'un sommet à l'autre reste continu.
-void SampleGroundNoRepeat(out float3 color, out float3 tangentNormal, out float2 occlusionRoughness, uint layer,
-                          float2 uv, float2 gx, float2 gy, int period, float maxAngle)
+void SampleGroundNoRepeat(out float3 color, out float3 tangentNormal, out float2 occlusionRoughness, out float height,
+                          uint layer, float2 uv, float2 gx, float2 gy, int period, float maxAngle)
 {
     // Repère du pavage : a le long d'un côté, b le long de l'autre (60° environ). Décaler uv d'une période change a et
     // b d'entiers ; la clé (2a + b, b), ramenée dans sa période, donne le même tirage aux deux points.
@@ -1987,6 +2104,7 @@ void SampleGroundNoRepeat(out float3 color, out float3 tangentNormal, out float2
     color = float3(0.0);
     tangentNormal = float3(0.0);
     occlusionRoughness = float2(0.0);
+    height = 0.0;
     [unroll]
     for (int i = 0; i < 3; ++i) {
         if (w[i] > GroundMinimumWeight) {
@@ -1995,11 +2113,13 @@ void SampleGroundNoRepeat(out float3 color, out float3 tangentNormal, out float2
             const int b = (v.y % periodB + periodB) % periodB;
             float3 c, n;
             float2 surface;
-            SampleGroundVariant(c, n, surface, layer, uv, gx, gy, uint(u) * 0x9e3779b1U ^ GroundHash(uint(b) + 101u),
+            float h;
+            SampleGroundVariant(c, n, surface, h, layer, uv, gx, gy, uint(u) * 0x9e3779b1U ^ GroundHash(uint(b) + 101u),
                                 maxAngle);
             color += c * w[i];
             tangentNormal += n * w[i];
             occlusionRoughness += surface * w[i];
+            height += h * w[i];
         }
     }
     const float kept = (w.x > GroundMinimumWeight ? w.x : 0.0) + (w.y > GroundMinimumWeight ? w.y : 0.0)
@@ -2007,6 +2127,7 @@ void SampleGroundNoRepeat(out float3 color, out float3 tangentNormal, out float2
     color /= kept;
     tangentNormal /= kept;
     occlusionRoughness /= kept;
+    height /= kept;
 }
 
 // Une matière plaquée selon les trois axes de la planète (triplanaire), chaque projection pesée par l'orientation de
@@ -2018,6 +2139,7 @@ GroundSample SampleGround(uint layer, float3 p, float3 dpdx, float3 dpdy, float3
     result.color = float3(0.0);
     result.normal = float3(0.0);
     result.occlusionRoughness = float2(0.0);
+    result.height = 0.0;
     const float inverse = 1.0 / scale;
     const int period = int(GroundPeriod / scale + 0.5); // images par période
     const float maxAngle = frame[0].groundRotations[layer / 4][layer % 4];
@@ -2032,9 +2154,11 @@ GroundSample SampleGround(uint layer, float3 p, float3 dpdx, float3 dpdy, float3
             float3 color;
             float3 t;
             float2 occlusionRoughness;
-            SampleGroundNoRepeat(color, t, occlusionRoughness, layer, uv, gx, gy, period, maxAngle);
+            float height;
+            SampleGroundNoRepeat(color, t, occlusionRoughness, height, layer, uv, gx, gy, period, maxAngle);
             result.color += color * blend[axis];
             result.occlusionRoughness += occlusionRoughness * blend[axis];
+            result.height += height * blend[axis];
             t.z *= axisSign[axis];
             const float2 base = axis == 0 ? n.zy : axis == 1 ? n.xz : n.xy;
             const float3 w = float3(t.xy + base, abs(t.z) * n[axis]);
@@ -2051,7 +2175,9 @@ GroundSample GroundAverage(uint layer, float3 n)
     const float3 center = float3(0.5, 0.5, float(layer));
     const float4 colorRoughness = groundColorTexture.SampleLevel(center, 16.0);
     average.color = colorRoughness.rgb;
-    average.occlusionRoughness = float2(groundNormalTexture.SampleLevel(center, 16.0).z, colorRoughness.a);
+    const float4 normalOcclusion = groundNormalTexture.SampleLevel(center, 16.0);
+    average.occlusionRoughness = float2(normalOcclusion.z, colorRoughness.a);
+    average.height = normalOcclusion.w;
     average.normal = n;
     return average;
 }
@@ -2061,6 +2187,7 @@ GroundSample LerpGround(GroundSample a, GroundSample b, float t)
     a.color = lerp(a.color, b.color, t);
     a.normal = lerp(a.normal, b.normal, t);
     a.occlusionRoughness = lerp(a.occlusionRoughness, b.occlusionRoughness, t);
+    a.height = lerp(a.height, b.height, t);
     return a;
 }
 
@@ -2175,6 +2302,7 @@ struct GroundCover
     float foot;        // terre nue des talus, entre l'herbe et la roche
     float horizon;     // où dans le talus (0 : sous l'herbe, humus ; 1 : contre la roche, cailloux) : SoilHorizonTint
     float snow;
+    float alpine;      // étage rocheux (PlanetData::rocks.x), 0 à 1
 };
 
 GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, float altitude, float3 climate, float riverBed, float distance)
@@ -2187,17 +2315,25 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
                 + (PlanetNoise(local * (1.0 / 23.0)) - 0.5) * 0.2 * saturate(2.0 - distance / 2500.0);
     const float macro = cover.macro;
 
-    // Roche dans les pentes : dès 28° là où la terre est mince (crêtes, calcaire), seulement passé 45° sous une terre
-    // épaisse (elle tient sur les pentes moyennes) ; par affleurements de 10 à 40 m là où il n'y en a presque plus.
+    // Roche dans les pentes, à partir de PlanetComponent::rockSlope (RockStart : plus tôt sous une terre mince) ; par
+    // affleurements de 10 à 40 m là où il n'y a presque plus de terre.
+    const float relief = max(planet.shape.y, 1.0);
     const float soil = saturate(climate.z);
-    const float rockStart = lerp(0.88, 0.7, soil);
-    const float outcrops = smoothstep(0.15, 0.03, climate.z) * smoothstep(0.55, 0.7, PlanetNoise(local * (1.0 / 37.0) + 11.0) + macro * 0.3)
-                         * saturate(2.0 - distance / 3000.0);
-    const float slope = flatness + macro * 0.08;
-    cover.rock = max(smoothstep(rockStart, rockStart - 0.1, slope), outcrops);
+    // Étage rocheux, au-dessus de rockLine (limite déplacée par les taches, fondue sur 8 % du relief) : plus d'herbe,
+    // la roche dès 10° de pente, des éboulis (la terre caillouteuse des talus) sur le reste.
+    cover.alpine = smoothstep(planet.rocks.x, planet.rocks.x + 0.08 * relief, altitude + macro * 0.1 * relief);
+    const float rockStart = lerp(RockStart(soil, planet.rocks.y), 0.985, cover.alpine);
+    const float outcrops = max(smoothstep(0.15, 0.03, climate.z), cover.alpine)
+                         * smoothstep(0.55, 0.7, PlanetNoise(local * (1.0 / 37.0) + 11.0) + macro * 0.3) * saturate(2.0 - distance / 3000.0);
+    // Limite déchiquetée de 1 à 12 m : la pente vient des normales des sommets, interpolées sur chaque triangle ; seules,
+    // les limites suivaient le maillage en lignes droites, nettes de près. Le bruit fin déplace le seuil de plus que la
+    // largeur du fondu (langues de roche dans la terre et de terre dans la roche) ; il s'efface avant de scintiller.
+    const float ragged = ((PlanetNoise(local * (1.0 / 11.0) + 41.0) - 0.5) * 0.12 + (PlanetNoise(local * (1.0 / 2.7) + 53.0) - 0.5) * 0.06)
+                       * saturate(2.0 - distance / 400.0);
+    const float slope = flatness + macro * 0.08 + ragged;
+    cover.rock = max(smoothstep(rockStart, rockStart - RockWidth, slope), outcrops);
     // Plage : jusqu'à beach.y mètres au-dessus de la mer (qu'il y ait un océan ou non), limite fondue sur un
     // cinquième de sa hauteur et déplacée par les taches de 30 % au plus : elle suit la côte sans faire de bande droite.
-    const float relief = max(planet.shape.y, 1.0);
     const float beachHeight = max(planet.beach.y, 0.0);
     const float beachTop = planet.beach.x + beachHeight;
     const float beachBlur = min(max(0.2 * beachHeight, 0.3), 0.0015 * relief);
@@ -2209,7 +2345,7 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
 
     // Biomes : terre nue entre désert et prairie ; sable là où il fait chaud et sec ; herbe là où c'est humide, avec
     // des taches de terre ; l'herbe jaunit dans le froid (toundra) ; neige quand il gèle, comme au-dessus de snowLevel.
-    cover.grassy = smoothstep(0.38, 0.55, humidity);
+    cover.grassy = smoothstep(0.38, 0.55, humidity) * (1.0 - cover.alpine);
     cover.desert = smoothstep(0.3, 0.15, humidity) * smoothstep(8.0, 18.0, cover.temperature);
     cover.patches = smoothstep(0.55, 0.68, PlanetNoise(local * (1.0 / 31.0) + 3.0) + macro * 0.3) * 0.85
                   * saturate(2.0 - distance / 4000.0);
@@ -2217,7 +2353,7 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
     // cosinus de pente, 8 à 15°). L'herbe s'arrête à son bord haut ; on y lit les horizons du sol en descendant la pente.
     const float bankStart = rockStart + lerp(0.05, 0.14, soil);
     cover.foot = smoothstep(bankStart, bankStart - 0.04, slope) * (1.0 - cover.beach) * 0.9;
-    cover.horizon = saturate((bankStart - slope) / max(bankStart - rockStart, 0.01));
+    cover.horizon = lerp(saturate((bankStart - slope) / max(bankStart - rockStart, 0.01)), 1.0, cover.alpine);
     // Lit des rivières : du sable, des bancs de gravier par taches de 5 à 15 m (la terre caillouteuse des talus, dessus)
     // et une bande de galets au bord de l'eau (riverBed de 0,1 à 0,5 : le haut du talus, ErosionMap RiverProfile). La
     // roche des pentes raides reste.
@@ -2241,6 +2377,7 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
         cover.foot = 0.0;
         cover.horizon = 0.0;
         cover.snow = 0.0;
+        cover.alpine = 0.0;
     }
     return cover;
 }
@@ -2347,6 +2484,37 @@ GBufferOutput fragmentPlanetGeometry(PlanetVertexOutput input)
     return GBufferUnlit(float3(0.25 + 0.25 * saturate(normalize(input.base.normal).y)) + unused * 1.0e-30);
 }
 
+// Une matière du sol à sa distance, teintée (planète, roche-mère, horizon de la terre, strates et fissures de la
+// roche, herbe sèche).
+GroundSample ShadeGroundLayer(PlanetData planet, uint layer, float3 p, float3 dpdx, float3 dpdy, float3 localNormal,
+                              float3 blend, float distance, float3 lithology, GroundCover cover, float moisture,
+                              Strata strata, RockFracture fractures)
+{
+    GroundSample sample = SampleGroundScales(planet, layer, p, dpdx, dpdy, localNormal, blend, distance);
+    if (planet.beach.z > 0.0) {
+        // Sans zones (une lune) : l'image de roche en gris, la teinte seule donne la couleur (une image brune ne se
+        // corrige pas en la multipliant).
+        sample.color = float3(dot(sample.color, float3(0.2126, 0.7152, 0.0722)));
+    }
+    sample.color *= GroundTint(planet, layer) * PlanetLithologyTint(planet, lithology, layer);
+    if (layer == GroundSoil) {
+        sample.color *= SoilHorizonTint(cover, moisture);
+    }
+    if (layer == GroundRock) {
+        const float shade = lerp(1.0, RockFractureShade, fractures.crack);
+        sample.color *= strata.tint * shade;
+        sample.occlusionRoughness.x *= shade;
+        sample.occlusionRoughness.y += strata.roughness;
+        // Le fond des fissures est bas : la neige, l'herbe ou la terre voisines s'y logent (GroundHeightBlend).
+        sample.height *= 1.0 - fractures.crack;
+    }
+    if (layer == GroundGrass) {
+        // L'herbe jaunit et roussit dans le froid (toundra) et par taches sèches.
+        sample.color *= GrassDryTint(cover.temperature, cover.macro, 0.0);
+    }
+    return sample;
+}
+
 GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
 {
     const PlanetSurface v = input.base;
@@ -2383,6 +2551,10 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
     const float snow = cover.snow;
     const float relief = max(planet.shape.y, 1.0);
     const Strata strata = RockStrata(planet, input.strata, input.geology.xyz, local, distance);
+    // Altitude précise : celle du centre de la tuile plus le décalage du point (planetPosition ne l'est qu'à 6 cm près).
+    const float preciseAltitude = draw.ground.w + dot(input.groundPosition - draw.ground.xyz, up);
+    const RockFracture fractures = RockFractures(planet, up, input.groundPosition, preciseAltitude, distance,
+                                                 length(fwidth(v.worldPosition)), rock * (1.0 - snow));
 
     Surface surface;
     surface.toEye = normalize(-v.worldPosition);
@@ -2406,9 +2578,6 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
         const float3 p = input.groundPosition;
         const float3 dpdx = ddx(p);
         const float3 dpdy = ddy(p);
-        float3 color = float3(0.0);
-        float3 groundNormal = float3(0.0);
-        float2 occlusionRoughness = float2(0.0);
         // Les deux matières les plus présentes seulement, moins la troisième : elle passe devant la deuxième sans
         // saut, et un pixel lit deux matières au plus au lieu de cinq.
         // Poids gardés à part du tableau : pas d'accès au tableau par un indice variable (mémoire lente du GPU).
@@ -2440,47 +2609,32 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
                 third = max(third, weight);
             }
         }
-        float total = 0.0;
-        for (uint k = 0; k < 2; ++k) {
-            const uint layer = k == 0 ? first : second;
-            // La première toujours : trois matières à égalité ne laissent rien aux deux premières.
-            const float weight = k == 0 ? max(firstWeight - third, 1.0e-3) : secondWeight - third;
-            if (k == 0 || weight > GroundMinimumWeight) {
-                GroundSample sample = SampleGroundScales(planet, layer, p, dpdx, dpdy, localNormal, blend, distance);
-                if (planet.beach.z > 0.0) {
-                    // Sans zones (une lune) : l'image de roche en gris, la teinte seule donne la couleur (une image
-                    // brune ne se corrige pas en la multipliant).
-                    sample.color = float3(dot(sample.color, float3(0.2126, 0.7152, 0.0722)));
-                }
-                sample.color *= GroundTint(planet, layer) * PlanetLithologyTint(planet, input.geology.xyz, layer);
-                if (layer == GroundSoil) {
-                    sample.color *= SoilHorizonTint(cover, input.climate.y);
-                }
-                if (layer == GroundRock) {
-                    sample.color *= strata.tint;
-                    sample.occlusionRoughness.y += strata.roughness;
-                }
-                if (layer == GroundGrass) {
-                    // L'herbe jaunit et roussit dans le froid (toundra) et par taches sèches.
-                    sample.color *= GrassDryTint(temperature, macro, 0.0);
-                }
-                color += sample.color * weight;
-                groundNormal += sample.normal * weight;
-                occlusionRoughness += sample.occlusionRoughness * weight;
-                total += weight;
-            }
+        // Les deux matières lues, puis la part de la deuxième corrigée par leurs hauteurs (GroundHeightBlend).
+        const float firstShare = max(firstWeight - third, 1.0e-3); // la première toujours (trois à égalité)
+        const float secondShare = secondWeight - third;
+        const bool readSecond = secondShare > GroundMinimumWeight;
+        GroundSample firstSample = ShadeGroundLayer(planet, first, p, dpdx, dpdy, localNormal, blend, distance, input.geology.xyz,
+                                                    cover, input.climate.y, strata, fractures);
+        if (readSecond) {
+            const GroundSample secondSample = ShadeGroundLayer(planet, second, p, dpdx, dpdy, localNormal, blend, distance,
+                                                               input.geology.xyz, cover, input.climate.y, strata, fractures);
+            const float t = GroundHeightBlend(secondShare / (firstShare + secondShare), secondSample.height - firstSample.height);
+            firstSample = LerpGround(firstSample, secondSample, t);
         }
-        color /= max(total, 1.0e-4);
-        occlusionRoughness /= max(total, 1.0e-4);
+        float3 color = firstSample.color;
+        float3 groundNormal = firstSample.normal;
+        const float2 occlusionRoughness = firstSample.occlusionRoughness;
         // Taches de 20 à 400 m plus ou moins claires : la répétition des images se voit moins.
         color *= 0.9 + macro * 0.4;
         groundNormal = normalize(groundNormal);
         // Retour du repère de la planète au monde (colonnes de sa rotation).
         normal = normalize(draw.normal[0].xyz * groundNormal.x + draw.normal[1].xyz * groundNormal.y + draw.normal[2].xyz * groundNormal.z);
-        if (planet.strata.x > 0.0) {
-            // Les bancs durs en saillie, là où la roche se voit (sa part, sous la neige).
-            normal = BumpNormal(normal, v.worldPosition, strata.bump * rock * (1.0 - snow));
-        }
+        // Les bancs durs en saillie et les fissures en creux, là où la roche se voit (sa part, sous la neige). Toujours
+        // appelée : ses dérivées à l'écran veulent tous les pixels voisins dans la même branche. La normale penchée est
+        // ensuite mêlée selon la part de roche, au lieu de multiplier la hauteur par elle : sinon le bord de la roche
+        // (déchiqueté au mètre près) devenait une falaise de la hauteur des bancs, en facettes et marches sombres.
+        const float3 rockNormal = BumpNormal(normal, v.worldPosition, strata.bump - fractures.depth);
+        normal = normalize(lerp(normal, rockNormal, rock * (1.0 - snow)));
         surface.diffuse = color * params.color.rgb;
         surface.roughness = saturate(occlusionRoughness.y);
         occlusion = occlusionRoughness.x;
@@ -2526,7 +2680,8 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
     // Forêts au loin : la cime des arbres de la moitié de leur portée, où elle comble les trous entre les imposteurs, à
     // la portée, où ils s'arrêtent, et au-delà. Mêmes limites que computeTrees : pente, plage, neige, roche.
     if (planet.forest.y > 0.0 && input.forest > 0.0) {
-        const float treeLine = planet.shape.z - 0.1 * relief;
+        // Comme le semis (TreeJob::shape.z) : sous la neige et sous l'étage rocheux.
+        const float treeLine = min(planet.shape.z - 0.1 * relief, planet.rocks.x);
         const float canopy = input.forest * smoothstep(planet.forest.w, planet.forest.w * 2.0, distance)
                            * smoothstep(planet.forest.z - 0.03, planet.forest.z + 0.03, flatness)
                            * smoothstep(treeLine, treeLine - 0.02 * relief, altitude) * (1.0 - beach) * (1.0 - snow) * (1.0 - rock);
@@ -2563,9 +2718,10 @@ float3 UntexturedGround(PlanetSurface v, PlanetData planet, float3 local, inout 
     const float3 color = ground.rgb * (1.0 + fine * lerp(0.3, 0.5, rock) * saturate(1.0 - distance / 400.0));
 
     // Petit relief (bosses, cailloux) par les dérivées à l'écran du grain, plus marqué dans la roche.
-    const float bump = fine * lerp(0.04, 0.12, rock) * (1.0 - snow * 0.7) * saturate(1.0 - distance / 200.0)
-                     + strata.bump * rock * (1.0 - snow);
-    normal = BumpNormal(normal, v.worldPosition, bump);
+    const float bump = fine * lerp(0.04, 0.12, rock) * (1.0 - snow * 0.7) * saturate(1.0 - distance / 200.0);
+    // Les bancs mêlés selon la part de roche, sans multiplier leur hauteur par elle (voir PlanetGBuffer).
+    const float3 rockNormal = BumpNormal(normal, v.worldPosition, bump + strata.bump);
+    normal = normalize(lerp(BumpNormal(normal, v.worldPosition, bump), rockNormal, rock * (1.0 - snow)));
     roughness = saturate(ground.w + strata.roughness * rock);
     return color * params.color.rgb;
 }
@@ -2651,20 +2807,15 @@ float4 WaveSlopesAt(float2 plane, float2 planeDx, float2 planeDy, out float foam
 // (MorphVertex::lake, NoLakeDepth loin des lacs).
 static const float NoLakeDepth = -1.0e4; // Planetology::NoLakeDepth
 static const float ShoreDepth = -1.0;    // Planetology::ShoreDepth
-struct WaterVertexInput
-{
-    [[vk::location(0)]] float3 position;
-    [[vk::location(5)]] float3 morphOffset;
-    [[vk::location(7)]] float lake;
-};
 
 // Eau : les tuiles de la planète posées sur la sphère du niveau de la mer ou sur la surface d'un lac (la plus haute
 // des deux), le long de la verticale de chaque sommet, puis soulevées par les vagues de la mer près de la caméra.
 // uv.x : profondeur de l'eau au sommet (négative sur la terre ferme, que le sol cache de toute façon) ; uv.y : 1 sur
 // un lac.
 [shader("vertex")]
-OceanVertexOutput vertexOcean(WaterVertexInput input, uint drawIndex : SV_VulkanInstanceID)
+OceanVertexOutput vertexOcean(PlanetVertexInput packed, uint drawIndex : SV_VulkanInstanceID)
 {
+    const TileVertexData input = ReadTileVertex(drawIndex, packed);
     const DrawData draw = draws[drawIndex];
     const PlanetData planet = frame[0].planets[asuint(draw.rim.w)];
     const float morph = PlanetMorph(drawIndex, input.position);
@@ -3237,9 +3388,11 @@ ShadowOutput vertexTreeShadow(VertexInput input, uint instance : SV_VulkanInstan
 }
 
 [shader("vertex")]
-ShadowOutput vertexShadowPlanet(PlanetVertexInput input, uint draw : SV_VulkanInstanceID)
+ShadowOutput vertexShadowPlanet(PlanetShadowInput packed, uint draw : SV_VulkanInstanceID)
 {
-    return ShadowVertex(draw, input.position + input.morphOffset * PlanetMorph(draw, input.position), input.uv);
+    const TileBox box = ReadTileBox(draw);
+    const float3 position = TilePosition(box, packed.a);
+    return ShadowVertex(draw, position + TileMorphOffset(box, packed.a) * PlanetMorph(draw, position), float2(0.0));
 }
 
 [shader("fragment")]

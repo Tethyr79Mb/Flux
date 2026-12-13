@@ -320,6 +320,11 @@ namespace Flux {
         float strata = 1.0f;
         float strataThickness = 2.5f;
         float strataFolds = 60.0f;
+        // Roche à nu : sur les pentes à partir de rockSlope (°, pour une terre moyenne : plus tôt sur les crêtes, plus
+        // tard au fond des vallons) ; au-dessus de rockLine (% du relief, comme snowLevel), l'étage rocheux : roche dès
+        // 10° et éboulis, ni herbe ni arbres. Les arbres ne poussent pas non plus sur la roche des pentes.
+        float rockSlope = 28.0f;
+        float rockLine = 45.0f;
         // Textures du sol à plusieurs échelles (pour que la descente ne montre aucun saut) : chaque image est plaquée
         // à 4 tailles, groundScale puis x4, x16 et x64 (m, puissance de 2 de 1 à 8) ; la plus petite jusqu'à
         // groundScaleDistance (m), chaque suivante à une distance 4 fois plus grande, en fondu. Au-delà de
@@ -394,6 +399,7 @@ namespace Flux {
         float lakeArea = 2.0f;      // km², surface d'un lac au moins
         float lakeDepth = 20.0f;    // m, profondeur d'un lac au moins (les creux moins profonds : la rivière les traverse)
         float lakeShare = 3.0f;     // %, part des terres sous les lacs au plus (les plus grands gardés, les autres percés)
+        float deposition = 1.0f;    // dépôts : part de la matière venue de l'amont gardée là où le courant faiblit (0 : aucun)
     };
 
     // Banc d'essai de l'érosion à la demande par tuile (Planetology/TileErosion.hpp, scène Rendu/Erosion) : une surface

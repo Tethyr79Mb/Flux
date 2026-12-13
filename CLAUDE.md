@@ -21,7 +21,7 @@ Vue technique d'ensemble : `ARCHITECTURE.md` ; planètes et relief : `PLANETOLOG
   Audio, Core, Graphics, Input, Interface, Planetology (rendu des planètes), Platform (fenêtre…), Renderer (RHI + backend
   Vulkan), Scene (ScreenUi, Picking), UI (FluxUI).
 - `Editor/` : FluxEditor.exe (panneaux dans `src/Panels`, documents dans `src/Document`, éditeur d'interfaces dans
-  `src/Interface`). Recharge à chaud la DLL du jeu.
+  `src/Interface`, fenêtres Windows propres à l'éditeur dans `src/Platform`). Recharge à chaud la DLL du jeu.
 - `Game/Sim/` : GameSim, le jeu qui se simule (FluxSim seule, aussi sous Linux) ; son état est un `SimState` par
   simulation, jamais global.
 - `Game/Module/` : GameModule.dll (GameClient : touches, affichages, éditeur ; `FluxRegisterGame`) et le projet

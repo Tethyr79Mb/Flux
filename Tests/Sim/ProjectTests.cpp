@@ -23,6 +23,14 @@ bool RunProjectTests() {
     const auto reread = ProjectFile::Parse(saved, file);
     CHECK(reread && reread->name == "Démo" && reread->assetsDirectory == project->assetsDirectory
           && reread->startupScene == changed.startupScene);
+    // Écran de chargement : facultatif, gardé à l'aller-retour.
+    CHECK(project->loadingInterface.empty() && saved.find("loadingInterface") == std::string::npos);
+    const auto loading = ProjectFile::Parse(R"({"format": "flux.project", "version": 1, "assets": "a",
+        "startupScene": "b.scene.json", "loadingInterface": "Interfaces/Chargement.fluxui"})", file);
+    CHECK(loading && loading->loadingInterface == std::filesystem::path("Interfaces") / "Chargement.fluxui");
+    const auto loadingAgain = ProjectFile::Parse(ProjectFile::ToString(*loading), file);
+    CHECK(loadingAgain && loadingAgain->loadingInterface == loading->loadingInterface);
+
     // Ancienne clé « menu » : le projet reste lu, et elle n'est plus réécrite.
     const auto oldMenu = ProjectFile::Parse(R"({"format": "flux.project", "version": 1,
         "assets": ".", "startupScene": "a.scene.json", "menu": "Interfaces/Options.fluxui"})", file);
@@ -41,6 +49,7 @@ bool RunProjectTests() {
         R"({"format": "flux.project", "version": 1, "assets": "a", "startupScene": 3})",
         R"({"format": "flux.project", "version": 1, "assets": "../ailleurs", "startupScene": "b"})",
         R"({"format": "flux.project", "version": 1, "assets": "a", "startupScene": "/b.scene.json"})",
+        R"({"format": "flux.project", "version": 1, "assets": "a", "startupScene": "b", "loadingInterface": "../c.fluxui"})",
     };
     for (const char* text : invalid) {
         const auto result = ProjectFile::Parse(text, file);

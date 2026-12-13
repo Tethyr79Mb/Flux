@@ -14,6 +14,7 @@ namespace Flux::Vk {
             case RHI::Format::RGB32Float: return VK_FORMAT_R32G32B32_SFLOAT;
             case RHI::Format::RGBA32Float: return VK_FORMAT_R32G32B32A32_SFLOAT;
             case RHI::Format::RGBA16Uint: return VK_FORMAT_R16G16B16A16_UINT;
+            case RHI::Format::RGBA32Uint: return VK_FORMAT_R32G32B32A32_UINT;
             case RHI::Format::RGBA16Float: return VK_FORMAT_R16G16B16A16_SFLOAT;
             case RHI::Format::RG16Float: return VK_FORMAT_R16G16_SFLOAT;
             case RHI::Format::RGBA16Unorm: return VK_FORMAT_R16G16B16A16_UNORM;

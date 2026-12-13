@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Flux/Core/HudScale.hpp"
 #include "Flux/Export.hpp"
 #include "Flux/Graphics/Camera.hpp"
 #include "Flux/Math/Vector2.hpp"
@@ -31,6 +32,7 @@ namespace Flux {
         Upscaling upscaling = DefaultUpscaling;
         float sharpness = DefaultSharpness; // netteté ajoutée par FSR, 0 à 1
         float fieldOfView = DefaultFieldOfView; // degrés, horizontal en 16:9 (Engine::SetFieldOfView)
+        float hudScale = DefaultHudScale;       // x la taille d'origine (Engine::SetHudScale)
         GroundDetail groundDetail = DefaultGroundDetail;
         CloudQuality cloudQuality = DefaultCloudQuality;
         VegetationDistance vegetationDistance = DefaultVegetationDistance;

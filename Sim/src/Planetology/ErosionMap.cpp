@@ -35,6 +35,10 @@ namespace Flux::Planetology {
         constexpr double FlatStep = 1.0e-3;
         // Creusement par itération d'un cours d'eau : facteur de la racine de son débit (réglage strength = 1).
         constexpr double BaseErosion = 0.005;
+        // Dépôts au plus au-dessus du départ (fraction du relief) : un cône de déjection ne monte pas en montagne.
+        constexpr double DepositRise = 0.1;
+        // Matière qu'un courant emporte (m x mailles drainées, par unité de pente et par passe), réglage deposition = 1.
+        constexpr double DepositCapacity = 0.5;
         // Passes de creusement entre deux calculs des chemins de l'eau.
         constexpr std::uint32_t RouteEvery = 8;
         // Points au moins par lot de bassins versants partagé entre les fils.
@@ -192,7 +196,7 @@ namespace Flux::Planetology {
         hash.Add(shape.peakChance);
         for (const double v : {settings.cellSize, settings.strength, settings.rain, settings.valleyDepth,
                                settings.channelArea, settings.valleySlope, settings.seaHeight, settings.lakeArea, settings.lakeDepth,
-                               settings.riverArea, settings.lakeShare}) {
+                               settings.riverArea, settings.lakeShare, settings.deposition}) {
             hash.Add(v);
         }
         hash.Add(settings.iterations);
@@ -398,8 +402,15 @@ namespace Flux::Planetology {
         const double slope = Tangent(std::clamp(settings.valleySlope, 5.0, 50.0) * (std::numbers::pi / 180.0));
         const double cellSize = 0.5 * std::numbers::pi * terrain.GetRadius() / static_cast<double>(n);
         map.m_depth = deepest;
+        const double deposition = std::max(settings.deposition, 0.0);
+        const double rise = deposition > 0.0 ? DepositRise * terrain.GetRelief() : 0.0;
 
         std::vector<double> height(start.begin(), start.end());
+        // Dépôts : hauteurs au début de la passe (ce qu'elle arrache), matière venue de l'amont (m x mailles) et
+        // épaisseur des dépôts de chaque maille (ce que l'eau y arrache ensuite part d'abord d'eux).
+        std::vector<double> before(deposition > 0.0 ? count : 0);
+        std::vector<double> sediment(before.size());
+        std::vector<double> fill(count, 0.0);
         std::vector<double> filled(count); // surface de l'eau, puis hauteurs éboulées (étape 6) : plus lue d'ici là
         std::vector<std::uint32_t> receiver(count);
         std::vector<float> distance(count);
@@ -582,6 +593,9 @@ namespace Flux::Planetology {
 
         const std::uint32_t passes = std::max(settings.iterations, 1u);
         for (std::uint32_t pass = 0; pass < passes; ++pass) {
+            if (deposition > 0.0) {
+                std::copy(height.begin(), height.end(), before.begin());
+            }
             // Les chemins de l'eau (étapes 1 à 4, l'essentiel du coût) ne sont refaits que toutes les RouteEvery
             // passes : entre deux, le creusement suit l'arbre précédent, toujours valable (sans boucle).
             if (pass % RouteEvery == 0) {
@@ -634,6 +648,43 @@ namespace Flux::Planetology {
                 }
             });
             height.swap(filled);
+
+            // 6 ter. Dépôts : de l'amont vers l'aval, chaque maille reçoit la matière arrachée en amont pendant la passe
+            // (creusement et éboulement) et pose ce que le courant ne peut plus emporter : sa capacité suit sa surface
+            // drainée fois sa pente (DepositCapacity / deposition). Sur un torrent raide, rien ne se pose ; là où la pente
+            // faiblit (pied des montagnes, fond des vallées, plaines), la matière s'entasse : cônes de déjection, fonds
+            // plats. Jamais plus haut qu'une maille d'où vient l'eau (pas de barrage, l'eau garde sa pente), ni que
+            // DepositRise au-dessus du départ ; la mer garde ce qui l'atteint.
+            if (deposition > 0.0) {
+                std::fill(sediment.begin(), sediment.end(), 0.0);
+                ParallelBasins(basins, size, threads, [&](std::uint32_t begin, std::uint32_t end) {
+                    for (std::uint32_t k = end; k-- > begin;) {
+                        const std::uint32_t node = stack[k];
+                        const double eroded = std::max(before[node] - height[node], 0.0);
+                        fill[node] = std::max(fill[node] - eroded, 0.0);
+                        const std::uint32_t down = receiver[node];
+                        if (down == node) {
+                            continue; // mer, ou point le plus bas : la matière s'y perd
+                        }
+                        double carried = sediment[node];
+                        if (!fixed[node] && carried > 0.0) {
+                            double room = static_cast<double>(start[node]) + rise - height[node];
+                            for (std::uint32_t d = donorStart[node]; d < donorStart[node + 1]; ++d) {
+                                room = std::min(room, height[donors[d]] - FlatStep - height[node]);
+                            }
+                            // Ce que le courant emporte au plus (m x mailles) : sa surface drainée fois sa pente.
+                            const double cells = static_cast<double>(flow[node]) / rain;
+                            const double drop = std::max(height[node] - height[down], 0.0) / static_cast<double>(distance[node]);
+                            const double capacity = DepositCapacity / deposition * cells * drop;
+                            const double kept = std::clamp(carried - capacity, 0.0, std::max(room, 0.0));
+                            height[node] += kept;
+                            fill[node] += kept;
+                            carried -= kept;
+                        }
+                        sediment[down] += carried + eroded;
+                    }
+                });
+            }
         }
 
         // 6 bis. Percement des creux (Lindsay 2016, « hybride ») : le bruit du relief fait des cuvettes partout, que des
@@ -890,6 +941,7 @@ namespace Flux::Planetology {
         }
 
         map.m_carve.resize(count);
+        map.m_fill.assign(count, 0.0f);
         map.m_flow = std::move(flow);
         map.m_direction.resize(count);
         for (std::uint32_t node = 0; node < count; ++node) {
@@ -897,6 +949,8 @@ namespace Flux::Planetology {
                 continue;
             }
             map.m_carve[node] = static_cast<float>(height[node] - static_cast<double>(start[node]));
+            map.m_fill[node] = static_cast<float>(fill[node]);
+            map.m_rise = std::max(map.m_rise, static_cast<double>(map.m_carve[node]));
             std::uint8_t direction = Outlet;
             if (receiver[node] != node) {
                 std::uint32_t neighbors[8];
@@ -908,6 +962,7 @@ namespace Flux::Planetology {
         for (std::uint32_t node = 0; node < count; ++node) {
             const std::uint32_t canonical = map.GetCanonical(node);
             map.m_carve[node] = map.m_carve[canonical];
+            map.m_fill[node] = map.m_fill[canonical];
             map.m_flow[node] = map.m_flow[canonical];
             map.m_direction[node] = map.m_direction[canonical];
             map.m_lake[node] = map.m_lake[canonical];
@@ -915,6 +970,7 @@ namespace Flux::Planetology {
             map.m_ground[node] = map.m_ground[canonical];
             map.m_lakeWeight[node] = map.m_lakeWeight[canonical];
         }
+        map.m_hasFill = std::ranges::any_of(map.m_fill, [](float f) { return f > 0.0f; });
         map.BuildRiverProfile(terrain, settings, threads);
         map.BuildNearFlow(threads);
         return map;
@@ -1683,7 +1739,7 @@ namespace Flux::Planetology {
             }
             carve = bilinear + (cubic - bilinear) * blend;
         }
-        return std::clamp(carve, -m_depth, 0.0);
+        return std::clamp(carve, -m_depth, m_rise);
     }
 
     void ErosionMap::SampleGrid(std::uint32_t face, std::span<const double> u, std::span<const double> v, float* out) const {
@@ -1743,7 +1799,7 @@ namespace Flux::Planetology {
                 const double* row = &rows[columns[i] - 1 - first];
                 const std::array<double, 4>& wu = columnWeights[i];
                 const double carve = wu[0] * row[0] + wu[1] * row[1] + wu[2] * row[2] + wu[3] * row[3];
-                out[j * u.size() + i] = static_cast<float>(std::clamp(carve, -m_depth, 0.0));
+                out[j * u.size() + i] = static_cast<float>(std::clamp(carve, -m_depth, m_rise));
             }
         }
     }
@@ -1809,6 +1865,35 @@ namespace Flux::Planetology {
         return point;
     }
 
+    double ErosionMap::SampleDeposit(std::uint32_t face, double u, double v) const {
+        if (!m_hasFill) {
+            return 0.0;
+        }
+        const double size = static_cast<double>(m_resolution);
+        u = std::clamp(u, 0.0, size);
+        v = std::clamp(v, 0.0, size);
+        const auto i0 = static_cast<std::uint32_t>(std::min(std::floor(u), size - 1.0));
+        const auto j0 = static_cast<std::uint32_t>(std::min(std::floor(v), size - 1.0));
+        const double fu = u - static_cast<double>(i0);
+        const double fv = v - static_cast<double>(j0);
+        const double a = DepositWeight(m_fill[GetNode(face, i0, j0)]);
+        const double b = DepositWeight(m_fill[GetNode(face, i0 + 1, j0)]);
+        const double c = DepositWeight(m_fill[GetNode(face, i0, j0 + 1)]);
+        const double d = DepositWeight(m_fill[GetNode(face, i0 + 1, j0 + 1)]);
+        return (a + (b - a) * fu) * (1.0 - fv) + (c + (d - c) * fu) * fv;
+    }
+
+    double ErosionMap::GetDeposit(const Math::Vector3d& direction) const {
+        if (!m_hasFill) {
+            return 0.0;
+        }
+        std::uint32_t face = 0;
+        double u = 0.0;
+        double v = 0.0;
+        Locate(direction, face, u, v);
+        return SampleDeposit(face, u, v);
+    }
+
     LakePoint ErosionMap::GetLakePoint(const Math::Vector3d& direction) const {
         if (IsEmpty()) {
             return {};
@@ -1866,6 +1951,7 @@ namespace Flux::Planetology {
             out.write(reinterpret_cast<const char*>(&m_key), sizeof(m_key));
             out.write(reinterpret_cast<const char*>(&m_level), sizeof(m_level));
             out.write(reinterpret_cast<const char*>(&m_depth), sizeof(m_depth));
+            out.write(reinterpret_cast<const char*>(&m_rise), sizeof(m_rise));
             out.write(reinterpret_cast<const char*>(&m_lakeBase), sizeof(m_lakeBase));
             out.write(reinterpret_cast<const char*>(&m_lakeStep), sizeof(m_lakeStep));
             out.write(reinterpret_cast<const char*>(&m_waterBase), sizeof(m_waterBase));
@@ -1873,6 +1959,7 @@ namespace Flux::Planetology {
             out.write(reinterpret_cast<const char*>(&m_groundBase), sizeof(m_groundBase));
             out.write(reinterpret_cast<const char*>(&m_groundStep), sizeof(m_groundStep));
             out.write(reinterpret_cast<const char*>(m_carve.data()), static_cast<std::streamsize>(m_carve.size() * sizeof(float)));
+            out.write(reinterpret_cast<const char*>(m_fill.data()), static_cast<std::streamsize>(m_fill.size() * sizeof(float)));
             out.write(reinterpret_cast<const char*>(m_flow.data()), static_cast<std::streamsize>(m_flow.size() * sizeof(float)));
             out.write(reinterpret_cast<const char*>(m_direction.data()), static_cast<std::streamsize>(m_direction.size()));
             out.write(reinterpret_cast<const char*>(m_lake.data()), static_cast<std::streamsize>(m_lake.size() * sizeof(std::uint16_t)));
@@ -1905,6 +1992,8 @@ namespace Flux::Planetology {
         in.read(reinterpret_cast<char*>(&storedKey), sizeof(storedKey));
         in.read(reinterpret_cast<char*>(&level), sizeof(level));
         in.read(reinterpret_cast<char*>(&depth), sizeof(depth));
+        double rise = 0.0;
+        in.read(reinterpret_cast<char*>(&rise), sizeof(rise));
         double lakeBase = 0.0;
         double lakeStep = 0.0;
         in.read(reinterpret_cast<char*>(&lakeBase), sizeof(lakeBase));
@@ -1917,7 +2006,7 @@ namespace Flux::Planetology {
         double groundStep = 0.0;
         in.read(reinterpret_cast<char*>(&groundBase), sizeof(groundBase));
         in.read(reinterpret_cast<char*>(&groundStep), sizeof(groundStep));
-        if (!in || header[0] != FileMagic || header[1] != MethodVersion || storedKey != key || level > MaxLevel || !(depth >= 0.0)
+        if (!in || header[0] != FileMagic || header[1] != MethodVersion || storedKey != key || level > MaxLevel || !(depth >= 0.0) || !(rise >= 0.0)
             || !std::isfinite(lakeBase) || !(lakeStep > 0.0) || !std::isfinite(waterBase) || !(waterStep > 0.0)
             || !std::isfinite(groundBase) || !(groundStep > 0.0)) {
             return false;
@@ -1925,6 +2014,7 @@ namespace Flux::Planetology {
         const std::size_t side = (TileQuads << level) + 1;
         const std::size_t count = 6 * side * side;
         std::vector<float> carve(count);
+        std::vector<float> fill(count);
         std::vector<float> flow(count);
         std::vector<std::uint8_t> direction(count);
         std::vector<std::uint16_t> lake(count);
@@ -1932,6 +2022,7 @@ namespace Flux::Planetology {
         std::vector<std::uint16_t> ground(count);
         std::vector<std::uint8_t> lakeWeight(count);
         in.read(reinterpret_cast<char*>(carve.data()), static_cast<std::streamsize>(count * sizeof(float)));
+        in.read(reinterpret_cast<char*>(fill.data()), static_cast<std::streamsize>(count * sizeof(float)));
         in.read(reinterpret_cast<char*>(flow.data()), static_cast<std::streamsize>(count * sizeof(float)));
         in.read(reinterpret_cast<char*>(direction.data()), static_cast<std::streamsize>(count));
         in.read(reinterpret_cast<char*>(lake.data()), static_cast<std::streamsize>(count * sizeof(std::uint16_t)));
@@ -1955,7 +2046,10 @@ namespace Flux::Planetology {
         SetLevel(level);
         m_key = key;
         m_depth = depth;
+        m_rise = rise;
         m_carve = std::move(carve);
+        m_fill = std::move(fill);
+        m_hasFill = std::ranges::any_of(m_fill, [](float f) { return f > 0.0f; });
         m_flow = std::move(flow);
         m_direction = std::move(direction);
         m_lake = std::move(lake);

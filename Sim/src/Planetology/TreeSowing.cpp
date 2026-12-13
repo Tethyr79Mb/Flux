@@ -114,6 +114,12 @@ namespace Flux::Planetology {
             return Saturate(0.55 + 0.45 * wet - 0.2 * lithology.y - 0.1 * lithology.z + 0.1 * basalt);
         }
 
+        // Comme RockStart et RockWidth (shaders/PlanetClimate.slang).
+        double RockStart(double soil, double rockCosine) {
+            return rockCosine + (0.55 - Saturate(soil)) * 0.12;
+        }
+        constexpr double RockWidth = 0.08;
+
         double BiomeBand(double x, double low, double high, double soft) {
             return SmoothStep(low - soft, low + soft, x) * (1.0 - SmoothStep(high - soft, high + soft, x));
         }
@@ -234,11 +240,17 @@ namespace Flux::Planetology {
         const float seaAltitude = planet.seaLevel * 0.01f * relief;
         SowSettings settings;
         settings.seed = static_cast<std::uint32_t>(planet.seed) * 0x9e3779b1u;
-        settings.shape = {static_cast<float>(terrain.GetRadius()), relief, planet.snowLevel * 0.01f * relief,
-                          seaAltitude + std::max(planet.beachHeight, 0.0f)};
+        // Les arbres s'arrêtent un dixième du relief sous la neige, et à l'étage rocheux (le sol, Mesh.slang : treeLine).
+        const float treeTop = std::min(planet.snowLevel * 0.01f * relief - 0.1f * relief, planet.rockLine * 0.01f * relief);
+        settings.shape = {static_cast<float>(terrain.GetRadius()), relief, treeTop, seaAltitude + std::max(planet.beachHeight, 0.0f)};
+        settings.rockCosine = GetRockCosine(planet);
         settings.climate = {planet.temperature, planet.poleTemperature, std::clamp(planet.humidity, 0.0f, 1.0f),
                             planet.ocean ? static_cast<float>(terrain.GetRadius()) + seaAltitude : 0.0f};
         return settings;
+    }
+
+    float GetRockCosine(const PlanetComponent& planet) {
+        return std::cos(std::clamp(planet.rockSlope, 0.0f, 89.0f) * (std::numbers::pi_v<float> / 180.0f));
     }
 
     TreeBlocks GetTreeBlocks(const Terrain& terrain, const VegetationSet& set) {
@@ -313,6 +325,7 @@ namespace Flux::Planetology {
             double u = 0.0, v = 0.0;
             Math::Vector3d direction, flat, local;
             double noise = 0.0, wet = 0.0, moreForest = 0.0;
+            double rockLimit = -1.0; // cosinus de la pente où la roche ne laisse plus d'arbre (grow)
             bool inBed = false; // dans le lit d'une rivière : pas d'arbre
             std::array<double, VegetationSet::MaxBiomes> weights{};
         };
@@ -350,7 +363,7 @@ namespace Flux::Planetology {
         const auto grow = [&](Site& site) {
             Terrain::Zones zones;
             const double height = GetTreeGround(terrain, *inputs, site.direction, site.u, site.v, &zones);
-            if (height < settings.shape[3] + 2.0 || height > settings.shape[2] - 0.1 * relief || (hasWater && height < waterAt(site.u, site.v))) {
+            if (height < settings.shape[3] + 2.0 || height > settings.shape[2] || (hasWater && height < waterAt(site.u, site.v))) {
                 return VegetationSet::MaxBiomes;
             }
             site.local = site.direction * (planetRadius + height);
@@ -362,6 +375,7 @@ namespace Flux::Planetology {
                                             zones.mountains};
             const Math::Vector3d lithology = Lithology(site.flat, zones.mountains);
             const Geology geology{lithology.x, lithology.y, lithology.z, SoilDepth(wet, lithology)};
+            site.rockLimit = RockStart(geology.soil, settings.rockCosine) - 0.5 * RockWidth;
             double remaining = 1.0;
             for (std::uint32_t b = 0; b < biomeCount; ++b) {
                 site.weights[b] = BiomeFit(set.biomes[b], zoneShares, altitude, climate, geology) * remaining;
@@ -392,7 +406,7 @@ namespace Flux::Planetology {
             // Comme SowPlace : <= et borné à 1 (une pente maximale nulle n'en laisse aucun).
             const Math::Vector3d normal = Math::Normalize(Math::Cross(du, dv));
             const double cosine = Math::Dot(normal, site.direction);
-            if (std::min(std::abs(cosine), 1.0) <= maxSlope) {
+            if (std::min(std::abs(cosine), 1.0) <= std::max(maxSlope, site.rockLimit)) {
                 return false;
             }
             // Une plante du sous-bois garde sa taille : la réduction du sous-bois fait des jeunes arbres.

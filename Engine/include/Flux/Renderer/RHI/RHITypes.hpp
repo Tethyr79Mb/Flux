@@ -51,6 +51,7 @@ namespace Flux::RHI {
         RGB32Float,
         RGBA32Float,
         RGBA16Uint,
+        RGBA32Uint, // quatre mots bruts (sommets compacts des tuiles de planète, décodés par le shader)
         RGBA16Float, // couleur au-delà de 1 (lumières, ciel) sans perte
         RG16Float,   // deux valeurs signées (déplacement des pixels d'une image à l'autre)
         RGBA16Unorm, // quatre valeurs de 0 à 1 précises (normales du G-buffer, octaédriques)

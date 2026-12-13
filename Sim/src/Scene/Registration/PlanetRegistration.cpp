@@ -144,6 +144,10 @@ namespace Flux {
                    {.speed = 0.05, .min = 0.2, .max = 50.0, .decimals = 2})
             .Field("strataFolds", "Plis des strates (m)", &PlanetComponent::strataFolds,
                    {.speed = 1.0, .min = 0.0, .max = 2000.0, .decimals = 0})
+            .Field("rockSlope", "Roche à partir de (° de pente)", &PlanetComponent::rockSlope,
+                   {.speed = 0.5, .min = 0.0, .max = 90.0, .decimals = 1})
+            .Field("rockLine", "Étage rocheux à partir de (% du relief)", &PlanetComponent::rockLine,
+                   {.speed = 0.5, .min = -100.0, .max = 1000.0, .decimals = 1})
             .Field("groundScale", "Taille de la plus petite image (m)", &PlanetComponent::groundScale,
                    {.speed = 0.1, .min = 1.0, .max = 8.0, .decimals = 1})
             .Field("groundScaleDistance", "Plus petite image jusqu'à (m)", &PlanetComponent::groundScaleDistance,
@@ -235,7 +239,9 @@ namespace Flux {
             .Field("lakeDepth", "Lacs à partir de (m de fond)", &ErosionComponent::lakeDepth,
                    {.speed = 0.5, .min = 1.0, .max = 1000.0, .decimals = 0})
             .Field("lakeShare", "Part des lacs (% des terres)", &ErosionComponent::lakeShare,
-                   {.speed = 0.1, .min = 0.0, .max = 100.0, .decimals = 1});
+                   {.speed = 0.1, .min = 0.0, .max = 100.0, .decimals = 1})
+            .Field("deposition", "Dépôts (fonds de vallée, cônes)", &ErosionComponent::deposition,
+                   {.speed = 0.01, .min = 0.0, .max = 4.0, .decimals = 2});
         registry.Register<ErosionTestComponent>("erosionTest", "Érosion par tuile (essai)")
             .Enum("view", "Vue", &ErosionTestComponent::view,
                   {{"raw", "Relief de départ", Planetology::TileErosionView::Raw},

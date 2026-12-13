@@ -32,6 +32,8 @@ namespace Flux::Planetology {
         std::array<float, 4> beach{};   // altitude du niveau de la mer, hauteur de la plage au-dessus (m) ; z : 1 sans zones (roche partout)
         std::array<float, 4> rim{};     // couleur x intensité de la lumière de contour ; w : finesse (0 : aucune)
         std::array<float, 4> strata{};  // strates de la roche : force (0 : aucune), épaisseur d'un banc, hauteur des plis (m)
+        // Roche : altitude de l'étage rocheux (m), cosinus de la pente où elle commence (RockStart dans PlanetClimate.slang).
+        std::array<float, 4> rocks{1.0e30f, 0.0f, 0.0f, 0.0f};
         // Textures du sol (SampleGroundScales) : plus petite échelle (m), distance où elle passe à la suivante (m), début
         // de la couleur moyenne (m), force des variations de teinte.
         std::array<float, 4> ground{};
@@ -47,7 +49,7 @@ namespace Flux::Planetology {
         std::array<float, 4> forest{};
         std::array<BiomeGpu, VegetationSet::MaxBiomes> biomes{};
     };
-    static_assert(sizeof(PlanetGpu) == 272 + 96 * VegetationSet::MaxBiomes);
+    static_assert(sizeof(PlanetGpu) == 288 + 96 * VegetationSet::MaxBiomes);
 
     // Tuiles des planètes (PlanetComponent) : pour chaque image, parcourt l'arbre de tuiles de chaque face et retient
     // celles à dessiner, plus fines près de la caméra (Flux/Planetology/Planet.hpp). Les tuiles manquantes sont calculées
@@ -184,6 +186,8 @@ namespace Flux::Planetology {
             double lowest = 0.0;   // au plus bas possible tant que le GPU n'a pas rendu le sien
             double highest = 0.0;  // plus grande distance d'un sommet au centre de la planète, une fois mesurée
             float lake = 0.0f;     // PlanetTileCompute::Stats::lake, une fois mesurée
+            float error = 0.0f;    // PlanetTileCompute::Stats::error, une fois mesurée
+            float parentFactor = 1.0f; // ReliefFactor de la parente : sa distance de coupe règle le glissement de celle-ci
             std::uint64_t lastUsed = 0;
             bool measured = false; // lowest, highest et bounds viennent des hauteurs mesurées par le GPU
             // bounds tirée de ses hauteurs mesurées ou de celles de sa parente ; sinon de tout le relief de la planète
@@ -239,6 +243,9 @@ namespace Flux::Planetology {
         // Dans le champ de la caméra (pas seulement pour son ombre) ; à appeler sur une tuile que IsCulled garde.
         bool IsBehindHorizon(const Visit& visit, const TileBounds& bounds) const;
         bool InView(const Visit& visit, const TileBounds& bounds) const;
+        // Facteur de la distance de coupe d'un nœud selon son relief (GetSplitDistance x ce facteur) : voir le .cpp.
+        static double ReliefFactor(std::uint32_t level, const Node& node);
+        double GetNodeSplit(const Terrain& terrain, TileKey key, const Node& node) const;
         void VisitNode(Visit& visit, TileKey key, Node& node);
         void Prefetch(Visit& visit, TileKey key, Node& node, bool around);
         void PrefetchAround(Visit& visit, TileKey key, Node& node);

@@ -55,6 +55,14 @@ namespace Flux::ProjectFile {
             project.file = std::filesystem::absolute(file).lexically_normal();
             project.assetsDirectory = (project.file.parent_path() / *assets).lexically_normal();
             project.startupScene = *startupScene;
+            // Facultatif ; un texte vide vaut « aucun ».
+            if (document.contains("loadingInterface") && document.at("loadingInterface") != "") {
+                auto loadingInterface = ReadRelative(document, "loadingInterface");
+                if (!loadingInterface) {
+                    return std::unexpected(loadingInterface.error());
+                }
+                project.loadingInterface = *loadingInterface;
+            }
             // Ancienne clé « menu » (un menu dans toutes les scènes) ignorée : les menus sont des interfaces des scènes
             // qui en veulent, pour qu'un écran titre n'ouvre pas le menu Options avec Échap.
             return project;
@@ -84,6 +92,9 @@ namespace Flux::ProjectFile {
         document["name"] = project.name;
         document["assets"] = Platform::ToGenericUtf8(project.assetsDirectory.lexically_relative(project.file.parent_path()));
         document["startupScene"] = Platform::ToGenericUtf8(project.startupScene);
+        if (!project.loadingInterface.empty()) {
+            document["loadingInterface"] = Platform::ToGenericUtf8(project.loadingInterface);
+        }
         return document.dump(2) + '\n';
     }
 
