@@ -48,7 +48,8 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
   (modèles animés à part), images et matériaux dans deux tables lues par indice, lots du même pipeline et de la même
   page dessinés en un seul `DrawIndexedIndirect` (plusieurs commandes) ; entités et blocs cachés derrière d'autres
   écartés par un compute shader (pyramide de la profondeur de l'image précédente, case « Objets cachés écartés » et
-  compteur au panneau Moteur). L'élimination hors champ reste sur le CPU (par entité et par bloc, peu coûteuse ; elle
+  compteur au panneau Moteur) ; ajouts aux listes visibles (entités, arbres) groupés par sous-groupe, un atomique par
+  compteur et par wave (`WaveAppend.slang`, 2026-12-10). L'élimination hors champ reste sur le CPU (par entité et par bloc, peu coûteuse ; elle
   évite aussi de calculer la pose des personnages hors champ). Reste : ce qu'un mur découvre apparaît une image plus
   tard (seconde passe à faire), les ombres ne profitent pas du test.
 - 🔧 Chargement en arrière-plan : modèles lus et décodés sur deux fils, qui rangent aussi leurs images dans une
