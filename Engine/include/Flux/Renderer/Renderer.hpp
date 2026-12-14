@@ -88,6 +88,9 @@ namespace Flux {
         // Tuiles et triangles dessinés dans les cartes du relief (près : 3 km, loin : 40 km) à cette image, 0 si gardée.
         std::array<std::uint32_t, 2> terrainShadowTiles{};
         std::array<std::uint32_t, 2> terrainShadowTriangles{};
+        // Tuiles et triangles du sol dessinés dans chaque cascade proche (6, 20, 60, 200 m) à cette image, 0 si gardée.
+        std::array<std::uint32_t, 4> shadowTiles{};
+        std::array<std::uint32_t, 4> shadowTriangles{};
         std::uint32_t treePlains = 0;
         std::uint32_t pendingTreePlains = 0;
         std::uint32_t aheadTreePlains = 0; // hors du champ, à semer d'avance, pas encore semées
@@ -237,6 +240,10 @@ namespace Flux {
         // « dont sol » dans le panneau Moteur donne le coût des pixels ; le reste, celui des sommets et des triangles.
         void SetGroundGeometryOnly(bool enabled);
         bool IsGroundGeometryOnly() const;
+        // Sol des cascades d'ombre proches allégé (un sommet sur 2 à 16 quand ses triangles sont plus fins que la carte,
+        // par défaut) ; coupé, en pleine finesse, pour comparer.
+        void SetLightShadowGround(bool enabled);
+        bool IsLightShadowGround() const;
         // Vue de débogage des ombres du soleil : chaque pixel teinté selon la carte qu'il lit (rouge, vert, bleu, jaune
         // pour les 4 cascades proches ; magenta et cyan pour le relief au loin ; gris sans ombre).
         void SetShowShadowCascades(bool enabled);

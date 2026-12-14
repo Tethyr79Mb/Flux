@@ -74,6 +74,9 @@ namespace Flux {
             // Dessinés dans chaque carte du relief à cette image (0 : gardée).
             std::array<std::uint32_t, TerrainShadowCascadeCount> terrainShadowTiles{};
             std::array<std::uint32_t, TerrainShadowCascadeCount> terrainShadowTriangles{};
+            // Dessinés dans chaque cascade proche à cette image (0 : gardée).
+            std::array<std::uint32_t, ShadowCascadeCount> shadowTiles{};
+            std::array<std::uint32_t, ShadowCascadeCount> shadowTriangles{};
         };
         PlanetTileStats GetPlanetTileStats() const;
         Planetology::VegetationRenderer::Stats GetVegetationStats() const { return m_vegetation->GetStats(); }
@@ -127,6 +130,10 @@ namespace Flux {
         // Mesure : le sol des planètes sans le calcul de ses pixels (voir fragmentPlanetGeometry).
         void SetGroundGeometryOnly(bool enabled) { m_groundGeometryOnly = enabled; }
         bool IsGroundGeometryOnly() const { return m_groundGeometryOnly; }
+        // Sol des cascades proches dessiné avec un sommet sur 2 à 16 quand ses triangles sont plus fins que la carte
+        // (par défaut) ; sinon en pleine finesse, pour comparer.
+        void SetLightShadowGround(bool enabled) { m_lightShadowGround = enabled; }
+        bool IsLightShadowGround() const { return m_lightShadowGround; }
         void SetShowShadowCascades(bool enabled) { m_showShadowCascades = enabled; }
         bool IsShowingShadowCascades() const { return m_showShadowCascades; }
         // Ombres des modèles fixes en rayons (avec ray tracing, par défaut) ; sinon dans les cascades, pour comparer.
@@ -616,6 +623,7 @@ namespace Flux {
         // Tuiles de planète : un second flux (forme de la tuile parente), pour glisser d'un niveau de détail à l'autre.
         Pipelines m_planet;
         bool m_groundGeometryOnly = false;
+        bool m_lightShadowGround = true;
         bool m_showShadowCascades = false; // vue de débogage : une teinte par carte d'ombre
         bool m_rayTracedShadows = true;    // choix de SetRayTracedShadows
         // À cette image : la structure haute est construite et les modèles fixes opaques qui y sont (MeshDraw::traced)
@@ -760,6 +768,8 @@ namespace Flux {
         std::uint64_t m_computedTiles = 0;
         std::array<std::uint32_t, TerrainShadowCascadeCount> m_terrainShadowTiles{};     // PlanetTileStats
         std::array<std::uint32_t, TerrainShadowCascadeCount> m_terrainShadowTriangles{};
+        std::array<std::uint32_t, ShadowCascadeCount> m_shadowTiles{};
+        std::array<std::uint32_t, ShadowCascadeCount> m_shadowTriangles{};
 
         // Préparés sur le CPU avant l'enregistrement des commandes, réutilisés d'une image à l'autre.
         std::vector<RelativeTransform> m_relativeTransforms;

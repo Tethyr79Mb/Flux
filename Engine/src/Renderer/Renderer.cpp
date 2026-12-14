@@ -519,6 +519,8 @@ namespace Flux {
             timings.grassMeshShaders = meshes->IsGrassMeshPath();
             timings.terrainShadowTiles = tiles.terrainShadowTiles;
             timings.terrainShadowTriangles = tiles.terrainShadowTriangles;
+            timings.shadowTiles = tiles.shadowTiles;
+            timings.shadowTriangles = tiles.shadowTriangles;
             timings.groundTexturesLoading = tiles.groundLoading;
             timings.modelsLoading = static_cast<std::uint32_t>(meshes->GetModels().GetLoadingCount());
             timings.planetTileCapacity = Planetology::PlanetTileCompute::MaxPages * Planetology::PlanetTileCompute::TilesPerPage;
@@ -1765,6 +1767,14 @@ namespace Flux {
 
     bool Renderer::IsGroundGeometryOnly() const {
         return m_impl->MainView().meshes->IsGroundGeometryOnly();
+    }
+
+    void Renderer::SetLightShadowGround(bool enabled) {
+        m_impl->meshes->SetLightShadowGround(enabled);
+    }
+
+    bool Renderer::IsLightShadowGround() const {
+        return m_impl->meshes->IsLightShadowGround();
     }
 
     void Renderer::SetShowShadowCascades(bool enabled) {

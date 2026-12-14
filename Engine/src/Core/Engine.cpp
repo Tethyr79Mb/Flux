@@ -467,6 +467,7 @@ namespace Flux {
                     .contactShadows = m_renderer->GetContactShadows(),
                     .occlusionCulling = m_renderer->IsOcclusionCullingEnabled(),
                     .groundGeometryOnly = m_renderer->IsGroundGeometryOnly(),
+                    .lightShadowGround = m_renderer->IsLightShadowGround(),
                     .groundMeshThreads = render.groundMeshThreads,
                     .modelMeshShaders = render.modelMeshShaders,
                     .rayTracing = render.rayTracing};
