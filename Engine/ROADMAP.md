@@ -17,6 +17,9 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
   sur la caméra, et seulement si elle couvre encore la même tranche (2026-11-10 : tourner la caméra ne la gardait pas
   moins, des ombres apparaissaient et disparaissaient selon le regard) ; un point hors de sa carte lit la suivante.
   Limites : l'ombre lointaine d'un objet qui bouge a une image de retard ; en tournant, les deux sont refaites.
+- 🔧 Sol des cascades proches allégé (2026-12-14) : un sommet sur 2 à 16 quand ses triangles font moins de 2 texels de la
+  carte (cascade 200 m : 0,69 ms mesurés avant) ; case « Sol allégé dans les ombres » et tuiles/triangles par cascade au
+  panneau Moteur et au relevé. Limites : sol toujours sans faces arrière retirées (jupes), tuile entière dès qu'elle touche la carte.
 - 🔧 Objets opaques et ombres rangés en lots (pipeline, modèle, primitive) : les objets identiques en un seul appel
   indirect (instancing), teinte et réglages de chaque objet gardés. Les transparents restent un appel par objet.
 - ⬜ Lumières en grappes : étape A4 du plan d'éclairage (section Rendu).
