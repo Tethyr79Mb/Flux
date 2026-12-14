@@ -1,6 +1,7 @@
 #include "Assets/TextureCompression.hpp"
 
 #include <bc7enc.h>
+#include <rgbcx.h>
 
 #include <algorithm>
 #include <array>
@@ -74,8 +75,9 @@ namespace Flux {
         }
 
         // Blocs des rangées [firstRow, endRow) (en blocs de 4 pixels) d'une image, à leur place dans out (toute l'image).
+        // params : ceux de BC7 ; nul : BC5 (rouge et vert).
         void CompressRows(std::span<const std::uint8_t> rgba, std::uint32_t width, std::uint32_t height,
-                          const bc7enc_compress_block_params& params, std::uint32_t firstRow, std::uint32_t endRow,
+                          const bc7enc_compress_block_params* params, std::uint32_t firstRow, std::uint32_t endRow,
                           std::span<std::uint8_t> out) {
             const std::uint32_t blocksX = (width + 3) / 4;
             std::uint8_t pixels[16 * 4];
@@ -89,7 +91,12 @@ namespace Flux {
                             std::memcpy(pixels + (y * 4 + x) * 4, rgba.data() + (static_cast<std::size_t>(sy) * width + sx) * 4, 4);
                         }
                     }
-                    bc7enc_compress_block(out.data() + (static_cast<std::size_t>(by) * blocksX + bx) * 16, pixels, &params);
+                    std::uint8_t* block = out.data() + (static_cast<std::size_t>(by) * blocksX + bx) * 16;
+                    if (params) {
+                        bc7enc_compress_block(block, pixels, params);
+                    } else {
+                        rgbcx::encode_bc5(block, pixels);
+                    }
                 }
             }
         }
@@ -105,6 +112,11 @@ namespace Flux {
                 bc7enc_compress_block_params_init_linear_weights(&params);
             }
             return params;
+        }
+
+        void InitBC5() {
+            static std::once_flag initialized;
+            std::call_once(initialized, [] { rgbcx::init(); });
         }
     }
 
@@ -152,11 +164,12 @@ namespace Flux {
 
     void CompressBC7(std::span<const std::uint8_t> rgba, std::uint32_t width, std::uint32_t height, bool perceptual,
                      std::span<std::uint8_t> out) {
-        CompressRows(rgba, width, height, Params(perceptual), 0, (height + 3) / 4, out);
+        const bc7enc_compress_block_params params = Params(perceptual);
+        CompressRows(rgba, width, height, &params, 0, (height + 3) / 4, out);
     }
 
-    std::vector<std::uint8_t> CompressBC7Mips(std::span<const std::uint8_t> mips, std::uint32_t width, std::uint32_t height,
-                                              std::uint32_t levels, bool perceptual, unsigned threads) {
+    std::vector<std::uint8_t> CompressMips(std::span<const std::uint8_t> mips, std::uint32_t width, std::uint32_t height,
+                                           std::uint32_t levels, BlockFormat format, unsigned threads) {
         // Bandes de 16 rangées de blocs (64 pixels) prises une à une par les fils : une 4096 en fait 64 au niveau 0,
         // assez pour répartir, et chaque bande écrit ses propres blocs.
         constexpr std::uint32_t BandRows = 16;
@@ -183,13 +196,17 @@ namespace Flux {
             return {};
         }
         std::vector<std::uint8_t> out(blockAt);
-        const bc7enc_compress_block_params params = Params(perceptual);
+        const bc7enc_compress_block_params params = Params(format == BlockFormat::BC7Color);
+        const bc7enc_compress_block_params* bc7 = format == BlockFormat::BC5 ? nullptr : &params;
+        if (!bc7) {
+            InitBC5();
+        }
         std::atomic<std::size_t> next = 0;
         const auto work = [&] {
             for (std::size_t i = next++; i < bands.size(); i = next++) {
                 const Band& band = bands[i];
                 CompressRows(mips.subspan(band.pixels, static_cast<std::size_t>(band.width) * band.height * 4), band.width,
-                             band.height, params, band.firstRow, band.endRow,
+                             band.height, bc7, band.firstRow, band.endRow,
                              std::span(out).subspan(band.blocks, BC7Size(band.width, band.height)));
             }
         };
