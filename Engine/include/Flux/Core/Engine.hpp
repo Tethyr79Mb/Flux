@@ -458,10 +458,14 @@ namespace Flux {
         Entity GetFollowedPlayer() const;
         void RunHudSystems(double deltaSeconds);
         std::optional<std::pair<Math::Vector2f, Math::Vector2f>> DrawInterface(const ScreenUi::InterfaceRequest& request);
-        // owner : l'entité dont c'est l'interface, ou NullEntity pour le menu du projet (sa copie en jeu).
+        // owner : l'entité dont c'est l'interface, ou NullEntity pour le menu du projet (sa copie en jeu). inScene :
+        // sur un écran de la scène (WorldScreenComponent), ni souris ni clavier, et sans effet sur la vue (pause, menu
+        // couvrant).
         std::optional<std::pair<Math::Vector2f, Math::Vector2f>> DrawInterfaceFile(Entity owner, const std::string& file,
                                                                                     UI::DrawList& list, Math::Vector2f viewMin,
                                                                                     Math::Vector2f viewMax, bool placeholders,
-                                                                                    bool needsRect);
+                                                                                    bool needsRect, bool inScene = false);
+        // Interfaces des écrans de la scène dans leurs textures (Renderer::BeginWorldScreen).
+        void DrawWorldScreens();
     };
 }
