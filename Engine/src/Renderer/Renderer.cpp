@@ -1454,6 +1454,10 @@ namespace Flux {
         return !m_impl->upscalerFailed;
     }
 
+    std::string_view Renderer::GetActiveUpscaler() const {
+        return m_impl->upscaler ? std::string_view(m_impl->upscaler->GetName()) : std::string_view();
+    }
+
     void Renderer::SetSharpness(float sharpness) {
         m_impl->sharpness = std::clamp(sharpness, 0.0f, 1.0f);
     }

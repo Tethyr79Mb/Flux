@@ -191,6 +191,8 @@ namespace Flux {
         void SetUpscaling(Upscaling upscaling);
         Upscaling GetUpscaling() const;
         bool IsUpscalingAvailable() const;
+        // Agrandisseur qui tourne (« FSR 4.1.2 » ou « FSR 3.1.6 » : la DLL d'AMD choisit selon le GPU) ; vide en Natif.
+        std::string_view GetActiveUpscaler() const;
         // Netteté ajoutée par FSR (0 à 1, DefaultSharpness par défaut).
         void SetSharpness(float sharpness);
         float GetSharpness() const;
