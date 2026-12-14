@@ -310,7 +310,8 @@ namespace Flux::Planetology {
             shape.valleys = {.cellSize = erosion->cellSize, .strength = erosion->strength, .rain = erosion->rain,
                              .valleyDepth = erosion->valleyDepth, .valleySlope = erosion->valleySlope,
                              .channelArea = erosion->channelArea, .lakeArea = erosion->lakeArea,
-                             .lakeDepth = erosion->lakeDepth, .lakeShare = erosion->lakeShare, .sea = planet.ocean,
+                             .lakeDepth = erosion->lakeDepth, .lakeShare = erosion->lakeShare,
+                             .deposition = erosion->deposition, .sea = planet.ocean,
                              .seaHeight = planet.seaLevel * 0.01 * planet.relief};
             shape.riverArea = std::max(static_cast<double>(erosion->riverArea), 0.0);
             shape.riverWidth = std::max(static_cast<double>(erosion->riverWidth), 0.0);
@@ -796,7 +797,20 @@ namespace Flux::Planetology {
         if (!m_erosion) {
             return height;
         }
-        double carved = height + m_erosion->GetCarve(direction);
+        // Le relief sans les octaves plus fines que la carte (celui d'où viennent les niveaux des cours d'eau), lu une
+        // fois au plus : sur les dépôts et dans la plaine des cours d'eau, le détail fin s'efface vers lui.
+        double coarse = 0.0;
+        bool hasCoarse = false;
+        const auto getCoarse = [&] {
+            if (!hasCoarse) {
+                coarse = GetReliefHeight(direction, std::min(octaves, GetMapOctaves()));
+                hasCoarse = true;
+            }
+            return coarse;
+        };
+        const double deposit = m_erosion->GetDeposit(direction);
+        const double settled = deposit > 0.0 ? height + (getCoarse() - height) * deposit : height;
+        double carved = settled + m_erosion->GetCarve(direction);
         const LakePoint lake = m_lakes ? m_erosion->GetLakePoint(direction) : LakePoint{};
         RiverPoint river = GetRiver(direction, riverOctaves);
         river.ceiling = KeepLakeShore(river.ceiling, lake);
@@ -805,8 +819,9 @@ namespace Flux::Planetology {
         }
         const double base = m_lakes ? ApplyLake(carved, lake) : carved;
         if (river.smooth > 0.0) {
-            // Plaine du cours d'eau : le relief sans les octaves plus fines que la carte, celui d'où vient son niveau.
-            carved += (GetReliefHeight(direction, std::min(octaves, GetMapOctaves())) - height) * river.smooth;
+            // Plaine du cours d'eau : le relief sans les octaves plus fines que la carte, celui d'où vient son niveau
+            // (sur un dépôt, déjà en partie lissé).
+            carved += (getCoarse() - height) * std::max(river.smooth - deposit, 0.0);
             carved = LiftPlain(carved, river);
         }
         if (m_lakes) {
@@ -902,7 +917,7 @@ namespace Flux::Planetology {
 
     TileBounds GetTileBounds(const Terrain& terrain, TileKey key) {
         return GetTileBounds(terrain, key, terrain.GetRadius() - 1.5 * terrain.GetRelief() - terrain.GetCraterDepth() - terrain.GetErosionDepth() - 1.0,
-                             terrain.GetRadius() + terrain.GetRelief() + terrain.GetCraterRise());
+                             terrain.GetRadius() + terrain.GetRelief() + terrain.GetCraterRise() + terrain.GetErosionRise());
     }
 
     TileBounds GetTileBounds(const Terrain& terrain, TileKey key, double lowest, double highest) {
@@ -1100,7 +1115,19 @@ namespace Flux::Planetology {
             const double high = a[p + C] + (a[p + C + 1] - a[p + C]) * fu;
             return low + (high - low) * fv;
         };
-        const double carved = fine + ((flags & 1u) != 0 ? bilinear(inputs.carve.data()) : 0.0);
+        // Relief aux octaves de la carte, lu une fois au plus (dépôts, plaine des cours d'eau).
+        double coarse = 0.0;
+        bool hasCoarse = false;
+        const auto getCoarse = [&] {
+            if (!hasCoarse) {
+                coarse = terrain.GetReliefHeight(direction, std::min(octaves, flags >> 8 & 255u));
+                hasCoarse = true;
+            }
+            return coarse;
+        };
+        const double deposit = (flags & 16u) != 0 ? bilinear(inputs.deposit.data()) : 0.0;
+        const double settled = deposit > 0.0 ? fine + (getCoarse() - fine) * deposit : fine;
+        const double carved = settled + ((flags & 1u) != 0 ? bilinear(inputs.carve.data()) : 0.0);
         const auto withLake = [&](double h) {
             if ((flags & 8u) == 0) {
                 return h;
@@ -1126,7 +1153,7 @@ namespace Flux::Planetology {
                 river.level = (wa * inputs.riverLevel[p] + wb * inputs.riverLevel[p + 1] + wc * inputs.riverLevel[p + C]
                                + wd * inputs.riverLevel[p + C + 1]) / sum;
                 river.smooth = sum / 255.0;
-                h += (terrain.GetReliefHeight(direction, std::min(octaves, flags >> 8 & 255u)) - fine) * river.smooth;
+                h += (getCoarse() - fine) * std::max(river.smooth - deposit, 0.0);
                 h = LiftPlain(h, river);
             }
             top = bilinear(inputs.riverCeiling.data());
@@ -1315,7 +1342,21 @@ namespace Flux::Planetology {
                     }
                 }
             }
-            inputs.wetness[3] = (carved ? 1u : 0u) | (rivers ? 2u : 0u) | (lakes ? 4u : 0u) | (shaped ? 8u : 0u)
+            // Dépôts : le détail fin du relief s'y efface (Terrain::GetShapedHeight).
+            bool settled = false;
+            if (erosion->HasDeposits()) {
+                for (std::uint32_t j = 0; j < C; ++j) {
+                    for (std::uint32_t i = 0; i < C; ++i) {
+                        const double deposit = u[i] < 0.0 || u[i] > n || v[j] < 0.0 || v[j] > n
+                                                   ? erosion->GetDeposit(DirectionFromFace(key.face, GridToFace(x0 + static_cast<std::int64_t>(i) - 2, key.level),
+                                                                                           GridToFace(y0 + static_cast<std::int64_t>(j) - 2, key.level)))
+                                                   : erosion->SampleDeposit(key.face, u[i], v[j]);
+                        inputs.deposit[j * C + i] = static_cast<float>(deposit);
+                        settled |= deposit > 0.0;
+                    }
+                }
+            }
+            inputs.wetness[3] = (carved ? 1u : 0u) | (rivers ? 2u : 0u) | (lakes ? 4u : 0u) | (shaped ? 8u : 0u) | (settled ? 16u : 0u)
                               | std::min(terrain.GetMapOctaves(), 255u) << 8;
         }
         const Terrain::ShapeConstants& shape = terrain.GetShapeConstants();

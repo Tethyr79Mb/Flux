@@ -153,7 +153,7 @@ faut en argument.
 `JobSystem` (`Core`) : fils de travail pour le travail court de chaque image, un par cœur moins un. Une file par fil,
 vol de tâches entre fils, et le fil qui attend un lot (`Wait`) exécute des tâches au lieu de dormir. Aucune
 allocation par tâche (case fixe de 48 octets, captures copiables seulement). Le travail long (lecture des modèles,
-compression des textures du sol) garde ses propres fils, pour ne jamais retenir une image. Jolt a encore son propre
+compression des textures) garde ses propres fils, pour ne jamais retenir une image. Jolt a encore son propre
 groupe de fils. `Engine` possède le `JobSystem` (privé au moteur) et le donne au `Renderer`, qui s'en sert pour préparer les
 entités (`MeshRenderer::ComputeEntity`) et enregistrer les passes.
 
@@ -181,6 +181,7 @@ Renderer           l'image : périphérique, interface, rythme des images, mesur
 ├─ ThrusterRenderer flammes des réacteurs : volume lumineux calculé au pixel dans une boîte, mélange additif
 ├─ TracerRenderer  traçantes des projectiles : bandes face à la caméra, un seul appel de dessin, mélange additif
 ├─ OverlayRenderer FluxUI : texte MSDF, formes SDF, images
+├─ WorldScreenRenderer écrans de la scène : interface dans une texture à mips, image émissive d'un rectangle
 ├─ ModelCache      modèles glTF chargés une fois (GpuModel), lus et rangés (PrepareModel) sur deux fils à part
 │                  (ModelLoader), envoyés au GPU un par image ; géométrie dans des pages partagées (GeometryPage,
 │                  RangeAllocator), images et matériaux en tables (groupe 2)
@@ -254,7 +255,8 @@ la prochaine image n'attend pas. Leur partie graphique (prise des images, mipmap
 qui suit la fin des copies, relevée sans attendre (`vkGetSemaphoreCounterValue`) ; le numéro rendu dit ensuite quand
 les ressources peuvent servir (`IsUploadReady`). Les fils de lecture des modèles (`ModelLoader`) rangent eux-mêmes les
 pixels dans une mémoire d'envoi (`CreateStagingBuffer`, sûre entre fils grâce à VMA), copiée telle quelle dans les
-textures : le fil principal n'enregistre plus que les commandes. Une ressource remplacée (modèle rechargé, textures du
+textures : le fil principal n'enregistre plus que les commandes. Ils compressent aussi les images en BC7 avec leurs
+mips (`Assets/TextureCache`, fichiers gardés dans `bin/Cache/Modeles/` sous une empreinte des pixels). Une ressource remplacée (modèle rechargé, textures du
 sol) est confiée à `RHI::Device::Retire`, appelée quand les images en vol et les copies en cours sont finies (marques
 des deux sémaphores timeline), au début d'une image suivante : plus de `WaitIdle` au rechargement. Les places d'un
 modèle dans les pages de géométrie et les tables ne sont rendues qu'à ce moment-là, si bien qu'une place neuve s'écrit
@@ -633,6 +635,9 @@ cube-sphère, qui inclut `PlanetRelief.slang` et `PlanetTrees.slang`), `PlanetCl
   (objets, sol, végétation, eau), au pixel dans la passe « éclairage ».
   Le RHI y a gagné les textures 3D (`CreateVolumeTexture`), leur écriture par compute shader
   (`BindingType::StorageTexture`, `TextureAccess::Storage`) et `CommandList::GenerateMipmaps`.
+- Sommets des tuiles compacts, 32 octets (`shaders/TileVertex.slang`, `TileVertex.hpp`) : position et glissement en
+  16 bits dans la boîte de leur tuile (`TileBox`, écrite par le GPU avec les sommets, lue par `ReadTileBox` via la case
+  rangée dans `DrawData::previousWorld`), normales en octaèdre ; les rubans des rivières gardent leurs positions en float.
 - Sommets des tuiles rangés dans des pages de 256 cases (`PlanetTileCompute`) ; chaque passe (sol, eau, cascade
   d'ombres) dessine ses tuiles par bandes de distance (chacune deux fois plus loin que la précédente), puis par page :
   un `DrawIndexedIndirect` par page et par bande, de près à loin, pour que le relief proche cache le lointain avant

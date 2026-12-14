@@ -19,6 +19,7 @@ int main() {
         {"images et textures", RunImageTests},
         {"textures compressées (BC7)", RunTextureCompressionTests},
         {"textes et images à l'écran", RunScreenUiTests},
+        {"écrans dans la scène", RunWorldScreenTests},
         {"interfaces (.fluxui)", RunInterfaceTests},
         {"cascades d'ombres", RunShadowTests},
         {"graphe de rendu", RunRenderGraphTests},

@@ -191,6 +191,8 @@ namespace Flux {
         void SetUpscaling(Upscaling upscaling);
         Upscaling GetUpscaling() const;
         bool IsUpscalingAvailable() const;
+        // Agrandisseur qui tourne (« FSR 4.1.2 » ou « FSR 3.1.6 » : la DLL d'AMD choisit selon le GPU) ; vide en Natif.
+        std::string_view GetActiveUpscaler() const;
         // Netteté ajoutée par FSR (0 à 1, DefaultSharpness par défaut).
         void SetSharpness(float sharpness);
         float GetSharpness() const;
@@ -260,6 +262,15 @@ namespace Flux {
 
         // Overlay 2D de la frame en cours, dessiné par-dessus la scène puis vidé par chaque EndFrame.
         UI::DrawList& GetOverlay();
+        // Écran posé dans la scène (WorldScreenComponent) : la liste où dessiner son interface à cette image, en pixels
+        // de sa texture (0, 0 en haut à gauche, jusqu'à size), vidée ; dessinée dans la texture au prochain Render.
+        // nullopt quand l'écran n'était pas dans le champ à l'image précédente (sa texture garde sa dernière image).
+        struct WorldScreenCanvas
+        {
+            UI::DrawList& list;
+            Math::Vector2f size;
+        };
+        std::optional<WorldScreenCanvas> BeginWorldScreen(Entity entity, const WorldScreenComponent& screen);
 
         // Image (PNG, JPEG, TGA, BMP) à dessiner dans l'overlay (DrawList::AddImage), chargée au premier appel puis
         // gardée jusqu'à la fermeture ; appeler à chaque frame est prévu : c'est une recherche dans un cache, et le

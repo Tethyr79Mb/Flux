@@ -49,6 +49,15 @@ namespace Flux {
             .Field("followShipSpeed", "Suit la vitesse du vaisseau", &SoundComponent::followShipSpeed);
         registry.Register<InterfaceComponent>("interface", "Interface à l'écran")
             .Asset("file", "Fichier", &InterfaceComponent::file, AssetType::Interface);
+        registry.Register<WorldScreenComponent>("worldScreen", "Écran dans la scène")
+            .Asset("file", "Interface", &WorldScreenComponent::file, AssetType::Interface)
+            .Field("width", "Largeur (m)", &WorldScreenComponent::width, {.speed = 0.005, .min = 0.01, .max = 100.0, .decimals = 3})
+            .Field("height", "Hauteur (m)", &WorldScreenComponent::height, {.speed = 0.005, .min = 0.01, .max = 100.0, .decimals = 3})
+            .Field("resolution", "Lignes de pixels", &WorldScreenComponent::resolution, {.speed = 4.0, .min = 64.0, .max = 2048.0})
+            .Field("luminance", "Lumière du blanc (cd/m²)", &WorldScreenComponent::luminance,
+                   {.speed = 5.0, .min = 0.0, .max = 1.0e5, .decimals = 0})
+            .Field("roughness", "Rugosité de la vitre", &WorldScreenComponent::roughness,
+                   {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2});
         registry.Register<SceneChangeComponent>("sceneChange", "Changement de scène")
             .Asset("scene", "Scène suivante", &SceneChangeComponent::scene, AssetType::Scene)
             .Field("delay", "Délai (s, 0 : aucun)", &SceneChangeComponent::delay,

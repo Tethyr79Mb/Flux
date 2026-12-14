@@ -325,6 +325,8 @@ namespace FluxEditor {
         if (IsFsr(m_upscaling)) {
             if (!renderer.IsUpscalingAvailable()) {
                 ui.LabelText("FSR", "indisponible (voir la console) : rendu en Natif");
+            } else if (const std::string_view active = renderer.GetActiveUpscaler(); !active.empty()) {
+                ui.LabelText("Version active", active); // 4.1 ou son repli 3.1, selon le GPU
             }
             float percent = m_sharpness * 100.0f;
             if (ui.DragFloat("Netteté FSR (%)", percent, 0.5f, 0.0, 100.0, 0)) {

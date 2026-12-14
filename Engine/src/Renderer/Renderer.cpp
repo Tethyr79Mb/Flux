@@ -25,6 +25,7 @@
 #include "Renderer/ToneCurve.hpp"
 #include "Renderer/ThrusterRenderer.hpp"
 #include "Renderer/TracerRenderer.hpp"
+#include "Renderer/WorldScreenRenderer.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -129,6 +130,8 @@ namespace Flux {
         std::unique_ptr<RayShadowRenderer> rayShadows; // nul sans ray tracing
         std::unique_ptr<AmbientOcclusionRenderer> ambientOcclusion; // GTAO, entre le G-buffer et l'éclairage
         std::unique_ptr<ContactShadowRenderer> contactShadows;      // de même, sans ombres en rayons
+        // Après meshes (ses modèles) : détruit avant lui ; l'interface (sa police) est détruite après les vues.
+        std::unique_ptr<WorldScreenRenderer> worldScreens;
         // FSR : créé pour la taille de la vue quand un mode FSR est choisi, libéré en Natif (sa mémoire vidéo).
         std::unique_ptr<RHI::Upscaler> upscaler;
         RHI::Extent upscalerExtent;
@@ -451,6 +454,10 @@ namespace Flux {
             // rendu (1,7 fois plus petite en « Équilibré ») simplifiait les modèles trop près.
             meshes->SetViewHeight(static_cast<float>(frame.scene3d.height));
             meshes->Prepare(scene, camera, aspect, hidden, skyLighting, temporal, assetsDirectory, frameIndex);
+            // Après les entités : elles disent quels écrans sont dans le champ.
+            if (!worldScreens->Upload(frameIndex)) {
+                return false;
+            }
             const MeshRenderer::PrepareTimes& parts = meshes->GetPrepareTimes();
             timings.prepareEntities = parts.entities;
             timings.prepareGround = parts.ground;
@@ -656,6 +663,16 @@ namespace Flux {
                 .Reads(cpu)
                 .Writes(impostors)
                 .Step("imposteurs des arbres", [this](RHI::CommandList& commands) { meshes->BakeImpostor(commands, frame.index); });
+            // Interfaces des écrans de la scène dans leurs textures, avant les passes qui lisent les matériaux (sonde,
+            // G-buffer, transparents) ; leurs textures, hors du graphe, changent d'usage dans l'étape.
+            const auto worldScreenTextures = graph.AddResource("écrans de la scène");
+            graph.AddPass("écrans de la scène")
+                .When([this] { return sceneVisible && worldScreens->HasPending(); })
+                .Reads(cpu)
+                .Writes(worldScreenTextures)
+                .Step("écrans de la scène", [this](RHI::CommandList& commands) {
+                    worldScreens->Draw(commands, *overlay, frame.index);
+                });
             graph.AddPass("ombres")
                 .When(scene)
                 .Reads(cpu)
@@ -720,6 +737,7 @@ namespace Flux {
             gbufferPass
                 .When(scene)
                 .Reads(cpu)
+                .Reads(worldScreenTextures)
                 .Reads(culled)
                 .Reads(tiles)
                 .Reads(impostors)
@@ -1246,6 +1264,11 @@ namespace Flux {
                         return take(view->tracers, TracerRenderer::Create(gpu, sceneFormat, motionFormat, DepthFormat,
                                                                           PostRenderer::ReactiveFormat));
                     })
+                    .and_then([&]() -> std::expected<void, std::string> {
+                        view->worldScreens = std::make_unique<WorldScreenRenderer>(view->meshes->GetModels(), overlay->GetFont());
+                        view->meshes->SetWorldScreens(view->worldScreens.get());
+                        return {};
+                    })
                     .and_then([&] { return take(view->post, PostRenderer::Create(gpu, device->GetSwapchainFormat(), DepthFormat)); })
                     .and_then([&] { return view->BuildGraph(); });
             if (!made) {
@@ -1400,6 +1423,7 @@ namespace Flux {
     bool Renderer::EndFrame() {
         const bool ok = m_impl->EndFrame();
         m_impl->overlay->GetDrawList().Clear(); // même si l'image n'a pas été présentée (fenêtre réduite, swapchain recréée)
+        m_impl->ForEachView([](RenderView& view) { view.worldScreens->EndFrame(); });
         return ok;
     }
 
@@ -1493,6 +1517,11 @@ namespace Flux {
 
     bool Renderer::IsUpscalingAvailable() const {
         return !m_impl->MainView().upscalerFailed;
+    }
+
+    std::string_view Renderer::GetActiveUpscaler() const {
+        const RHI::Upscaler* upscaler = m_impl->MainView().upscaler.get();
+        return upscaler ? std::string_view(upscaler->GetName()) : std::string_view();
     }
 
     void Renderer::SetSharpness(float sharpness) {
@@ -1721,6 +1750,16 @@ namespace Flux {
 
     UI::DrawList& Renderer::GetOverlay() {
         return m_impl->overlay->GetDrawList();
+    }
+
+    std::optional<Renderer::WorldScreenCanvas> Renderer::BeginWorldScreen(Entity entity, const WorldScreenComponent& screen) {
+        // Écrans de la scène du jeu : vue principale.
+        UI::DrawList* list = m_impl->MainView().worldScreens->BeginScreen(entity);
+        if (!list) {
+            return std::nullopt;
+        }
+        const Math::Vector2i pixels = WorldScreenRenderer::GetPixelSize(screen);
+        return WorldScreenCanvas{*list, {static_cast<float>(pixels.x), static_cast<float>(pixels.y)}};
     }
 
     const RenderTimings& Renderer::GetTimings() const {

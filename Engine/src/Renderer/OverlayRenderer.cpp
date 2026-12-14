@@ -1,5 +1,7 @@
 #include "Renderer/OverlayRenderer.hpp"
 
+#include "Renderer/WorldScreenRenderer.hpp"
+
 #include "Flux/Assets/Image.hpp"
 #include "Flux/Core/Log.hpp"
 #include "Flux/Platform/Filesystem.hpp"
@@ -96,6 +98,14 @@ namespace Flux {
             return std::unexpected(pipeline.error());
         }
         overlay->m_pipeline = std::move(*pipeline);
+        // Écrans de la scène : même shader, vers leur texture sRGB (le GPU encode, comme pour la fenêtre).
+        desc.colorFormat = WorldScreenRenderer::Format;
+        desc.depthFormat = RHI::Format::Undefined;
+        auto screenPipeline = device.CreatePipeline(desc);
+        if (!screenPipeline) {
+            return std::unexpected(screenPipeline.error());
+        }
+        overlay->m_screenPipeline = std::move(*screenPipeline);
         return overlay;
     }
 
@@ -259,18 +269,28 @@ namespace Flux {
         if (m_vertexCount == 0) {
             return;
         }
+        DrawCommands(commands, *m_pipeline, *m_buffers[frameIndex], 0, *m_drawList, extent);
+    }
+
+    void OverlayRenderer::DrawScreen(RHI::CommandList& commands, const RHI::Buffer& vertices, std::uint32_t firstVertex,
+                                     const UI::DrawList& list, RHI::Extent extent) const {
+        DrawCommands(commands, *m_screenPipeline, vertices, firstVertex, list, extent);
+    }
+
+    void OverlayRenderer::DrawCommands(RHI::CommandList& commands, const RHI::Pipeline& pipeline, const RHI::Buffer& vertices,
+                                       std::uint32_t firstVertex, const UI::DrawList& list, RHI::Extent extent) const {
         OverlayParams params{{static_cast<float>(extent.width), static_cast<float>(extent.height)}, {0.0f, 0.0f}, 0.0f, 0.0f};
 
-        // L'interface couvre toute la fenêtre, la scène seulement sa zone.
+        // L'interface couvre toute la cible (fenêtre ou écran), la scène seulement sa zone.
         commands.SetViewport({0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height)});
         commands.SetScissor({0, 0, extent.width, extent.height});
-        commands.BindPipeline(*m_pipeline);
-        const RHI::Buffer* vertexBuffer = m_buffers[frameIndex].get();
+        commands.BindPipeline(pipeline);
+        const RHI::Buffer* vertexBuffer = &vertices;
         commands.BindVertexBuffers(0, {&vertexBuffer, 1});
         // Un appel par suite de sommets de même texture, dans l'ordre de la liste (le dernier par-dessus).
         UI::TextureId bound = 0;
         bool anyBound = false;
-        for (const UI::DrawCommand& command : m_drawList->GetCommands()) {
+        for (const UI::DrawCommand& command : list.GetCommands()) {
             if (command.texture >= m_groups.size()) {
                 continue; // identifiant inconnu (liste remplie à la main) : ignoré plutôt qu'un plantage GPU
             }
@@ -285,7 +305,7 @@ namespace Flux {
                 commands.SetBindGroup(0, *m_groups[bound]);
                 commands.PushConstants(&params, sizeof(params));
             }
-            commands.Draw(command.vertexCount, command.firstVertex);
+            commands.Draw(command.vertexCount, firstVertex + command.firstVertex);
         }
     }
 }

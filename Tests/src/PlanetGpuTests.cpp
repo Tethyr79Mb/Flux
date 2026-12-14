@@ -405,14 +405,20 @@ bool RunPlanetGpuTests() {
         // centre de la tuile : quelques 1e-5 de sa taille aux pointes des sommets (30 cm sur une tuile de 20 km d'une
         // Terre, vue de plus de 20 km ; un millimètre sur celles du sol, où se fait la collision).
         const double tolerance = 0.005 + 3.0e-5 * mesh.radius + 4.0e-6 * (c.terrain->GetRelief() + c.terrain->GetCraterDepth() + c.terrain->GetErosionDepth());
+        // Plus la quantification des sommets compacts (TileVertex.hpp) : un demi-pas de la boîte de la tuile par axe.
+        const Planetology::TileBox box = (*compute)->ReadBox(tiles[n]);
+        const double positionStep = 0.5 * Math::Length(Math::Vector3d(box.step));
+        const double morphStep = 0.5 * std::sqrt(3.0) * box.morphStep;
+        // Le pas reste petit devant la tuile : 1/65535 de sa boîte.
+        CHECK(positionStep < 3.0e-5 * mesh.radius + 1.0e-3);
         double worst = 0.0;
         for (std::uint32_t v = 0; v < Planetology::TileVertexCount; ++v) {
             const double error = Math::Length(Math::Vector3d(vertices[v].position) - Math::Vector3d(mesh.vertices[v].position));
             const double morphError = Math::Length(Math::Vector3d(morph[v].offset) - Math::Vector3d(mesh.morph[v].offset));
             worst = std::max({worst, error, morphError});
-            if (error > tolerance || morphError > tolerance) {
-                std::printf("ÉCHEC tuile %zu (niveau %u), sommet %u : écart %.4f m, glissement %.4f m (permis %.4f m)\n", n,
-                            static_cast<unsigned>(c.key.level), v, error, morphError, tolerance);
+            if (error > tolerance + positionStep || morphError > tolerance + morphStep) {
+                std::printf("ÉCHEC tuile %zu (niveau %u), sommet %u : écart %.4f m, glissement %.4f m (permis %.4f m + %.4f m, %.4f m)\n", n,
+                            static_cast<unsigned>(c.key.level), v, error, morphError, tolerance, positionStep, morphStep);
                 return false;
             }
             CHECK(Math::Dot(vertices[v].normal, mesh.vertices[v].normal) > 0.999f);
@@ -449,8 +455,8 @@ bool RunPlanetGpuTests() {
                 riverBeds += river.flat == 1.0f && mesh.morph[v].lake == Planetology::NoLakeDepth ? 1u : 0u;
             }
         }
-        CHECK(std::abs(stats[n].lowest - mesh.lowest) < 2.0 * tolerance + 1.0e-6 * mesh.lowest);
-        CHECK(std::abs(stats[n].radius - mesh.radius) < 2.0 * tolerance);
+        CHECK(std::abs(stats[n].lowest - mesh.lowest) < 2.0 * tolerance + positionStep + morphStep + 1.0e-6 * mesh.lowest);
+        CHECK(std::abs(stats[n].radius - mesh.radius) < 2.0 * tolerance + positionStep + morphStep);
         float lakeTop = 0.0f;
         double error = 0.0; // écart à la parente, qui règle la découpe (PlanetRenderer::ReliefFactor)
         for (std::uint32_t v = 0; v < Planetology::TileSide * Planetology::TileSide; ++v) {
