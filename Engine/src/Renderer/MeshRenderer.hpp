@@ -51,9 +51,10 @@ namespace Flux {
         public:
         // `motionFormat` : seconde cible de la passe de la scène, où les opaques écrivent leur mouvement propre
         // (PostRenderer::GetMotionTarget). `environment` préfiltre aussi les sondes de reflets ; il doit vivre plus longtemps.
+        // `models` : le cache des modèles, partagé par les vues de rendu (Renderer) ; il doit vivre plus longtemps.
         static std::expected<std::unique_ptr<MeshRenderer>, std::string> Create(RHI::Device& device, EnvironmentRenderer& environment,
-                                                                                 RHI::Format colorFormat, RHI::Format motionFormat,
-                                                                                 RHI::Format depthFormat);
+                                                                                 ModelCache& models, RHI::Format colorFormat,
+                                                                                 RHI::Format motionFormat, RHI::Format depthFormat);
 
         ModelCache& GetModels() { return *m_models; }
 
@@ -84,8 +85,10 @@ namespace Flux {
         std::span<const DecalDraw> GetDecals() const { return m_decals; }
         // Voir Renderer::SetThrusterPreview.
         void SetThrusterPreview(bool preview) { m_thrusterPreview = preview; }
+        bool IsThrusterPreview() const { return m_thrusterPreview; }
         // Voir Renderer::SetAnimations.
         void SetAnimations(const AnimationLibrary* animations) { m_animations = animations; }
+        const AnimationLibrary* GetAnimations() const { return m_animations; }
 
         // Fils qui calculent les entités pendant Prepare (positions, champ, matrices) ; nul : tout sur le fil appelant.
         void SetJobSystem(JobSystem* jobs) { m_jobs = jobs; }
@@ -581,9 +584,9 @@ namespace Flux {
                        Planetology::VegetationRenderer::List list, std::uint32_t cascade, bool depthOnly = false) const;
 
         RHI::Device& m_device;
-        // Avant les modèles : détruite après eux, donc après l'attente du GPU (~ModelCache).
+        // Détruite après l'attente du GPU (~Renderer), avant le cache des modèles.
         std::unique_ptr<RayTracingScene> m_rayTracing; // nul sans ray tracing
-        std::unique_ptr<ModelCache> m_models;
+        ModelCache* m_models = nullptr; // à Renderer, détruit après les vues
         std::unique_ptr<Planetology::PlanetRenderer> m_planets;
         // Eau des rivières de la première planète qui en a (ruban, dessiné avec l'eau des tuiles) ; sa case dans
         // m_tileData (NoRiverData : rien à dessiner).

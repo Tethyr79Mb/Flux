@@ -617,10 +617,7 @@ namespace Flux {
             // Menu opaque plein écran (dessiné plus haut, à cette image) : la scène derrière ne coûte plus rien au GPU.
             m_renderer->SetSceneCovered(m_interfaceCoversNow);
             m_renderer->SetProjectiles(m_simulation.GetProjectiles(), m_impacts);
-            const bool viewScene = m_viewScene != nullptr;
-            if (!m_renderer->BeginFrame()
-                || !m_renderer->Render(viewScene ? *m_viewScene : GetScene(), viewScene ? *m_viewCamera : m_camera,
-                                       viewScene ? NullEntity : m_playerCamera->GetHiddenPlayer())
+            if (!m_renderer->BeginFrame() || !m_renderer->Render(GetScene(), m_camera, m_playerCamera->GetHiddenPlayer())
                 || !m_renderer->EndFrame()) {
                 return 1;
             }
@@ -1009,9 +1006,6 @@ namespace Flux {
     }
 
     void Engine::DrawWorldScreens() {
-        if (m_viewScene) {
-            return; // une autre scène est montrée (visualiseur de modèles) : ses écrans ne sont pas dessinés
-        }
         const auto screens = GetScene().GetRegistry().view<const WorldScreenComponent>();
         for (const auto [entity, screen] : screens.each()) {
             if (const std::optional<Renderer::WorldScreenCanvas> canvas = m_renderer->BeginWorldScreen(entity, screen)) {

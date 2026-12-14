@@ -284,8 +284,8 @@ namespace Flux {
     }
 
     std::expected<std::unique_ptr<MeshRenderer>, std::string> MeshRenderer::Create(RHI::Device& device, EnvironmentRenderer& environment,
-                                                                                   RHI::Format colorFormat, RHI::Format motionFormat,
-                                                                                   RHI::Format depthFormat) {
+                                                                                   ModelCache& models, RHI::Format colorFormat,
+                                                                                   RHI::Format motionFormat, RHI::Format depthFormat) {
         static_assert(ReflectionProbes::MaxProbes == 4); // les emplacements FirstProbeSlot à + 3
         std::unique_ptr<MeshRenderer> renderer(new MeshRenderer(device));
         auto probes = ReflectionProbes::Create(device, environment);
@@ -293,11 +293,7 @@ namespace Flux {
             return std::unexpected(probes.error());
         }
         renderer->m_probes = std::move(*probes);
-        auto models = ModelCache::Create(device);
-        if (!models) {
-            return std::unexpected(models.error());
-        }
-        renderer->m_models = std::move(*models);
+        renderer->m_models = &models;
         if (device.HasRayTracing()) {
             renderer->m_rayTracing = std::make_unique<RayTracingScene>(device);
         }

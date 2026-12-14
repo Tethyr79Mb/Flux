@@ -152,6 +152,24 @@ namespace Flux {
         void SetSceneVisible(bool visible);
         // Comme SetSceneVisible(false), mais demandé par le jeu (menu opaque) : les deux se cumulent.
         void SetSceneCovered(bool covered);
+
+        // Vues de plus (aperçu d'un modèle dans l'éditeur, comme les fenêtres d'Unreal) : une autre scène, vue par
+        // une autre caméra, dessinée dans une image que l'interface affiche (UI::DrawList::AddImage). Chaque vue a ses
+        // propres renderers, textures et historiques (anticrénelage, exposition, nuages) ; les modèles chargés sont
+        // partagés. Coût : créer une vue prend le temps de ses pipelines, et sa mémoire vidéo reste prise jusqu'à
+        // DestroyView. Les réglages de Renderer (qualités, anticrénelage…) valent pour toutes les vues, sauf ceux
+        // de la vue principale (zone, scène visible, grille, vue du G-buffer) : SetView… pour une vue de plus.
+        using ViewId = std::uint32_t;
+        std::optional<ViewId> CreateView();
+        void DestroyView(ViewId view);
+        // À cette image : `scene` vue par `camera` dessinée dans l'image de la vue, à `size` pixels. Appelé avant
+        // BeginFrame ; scène et caméra vivent jusqu'à Render. Sans appel, la vue n'est pas dessinée et son image
+        // garde la dernière (aperçu redessiné seulement quand il change). nullopt : vue inconnue ou image impossible.
+        std::optional<UI::TextureInfo> DrawView(ViewId view, const Scene& scene, const Camera& camera, Math::Vector2i size);
+        // L'image de la vue telle que dessinée la dernière fois ; nullopt avant le premier dessin.
+        std::optional<UI::TextureInfo> GetViewImage(ViewId view) const;
+        void SetViewGrid(ViewId view, bool visible);
+        void SetViewGBufferView(ViewId view, GBufferView mode);
         // Flammes des réacteurs montrées à pleine poussée, quels que soient les moteurs : dans l'éditeur, jeu arrêté,
         // pour les voir et les régler (sinon, au ralenti, elles sont à peine visibles).
         void SetThrusterPreview(bool preview);

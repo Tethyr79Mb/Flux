@@ -148,6 +148,18 @@ namespace Flux {
         m_groups[texture.id]->SetTexture(0, *texture.image, *m_sampler);
     }
 
+    std::optional<UI::TextureId> OverlayRenderer::AddTarget() {
+        UI::TextureId id = UI::FontTexture;
+        if (!AddGroup(id, {}, "image d'une vue")) {
+            return std::nullopt;
+        }
+        return id;
+    }
+
+    void OverlayRenderer::BindTarget(UI::TextureId id, const RHI::Texture& texture) {
+        m_groups[id]->SetTexture(0, texture, *m_sampler);
+    }
+
     RHI::BindGroup* OverlayRenderer::AddGroup(UI::TextureId& id, const GroupParams& params, std::string_view name) {
         if (m_groups.size() > MaxTextures) {
             Log::Warning("plus de {} images et polices chargées, {} ignorée", MaxTextures, name);
