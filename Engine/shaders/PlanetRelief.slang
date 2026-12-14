@@ -645,22 +645,6 @@ uint MapOctaves(uint octaves)
     return min(octaves, (tile.wetness.w >> 8) & 255u);
 }
 
-// Plaine d'un cours d'eau (RiverPoint::smooth) au point des colonnes (ci, cj) : le relief fine (h le contient, avec le
-// creusement) y perd ses octaves plus fines que la carte, comme Terrain::GetShapedHeight.
-float WithPlain(float h, float fine, float3 delta, uint octaves, uint ci, uint cj)
-{
-    if ((tile.wetness.w & 2u) == 0) {
-        return h;
-    }
-    const uint p = cj * Columns + ci;
-    const float plain = float(tile.river[p] >> 24) * (1.0 / 255.0);
-    if (plain <= 0.0) {
-        return h;
-    }
-    h += (Height(delta, MapOctaves(octaves)) - fine) * plain;
-    return LiftPlain(h, tile.riverLevel[p], plain);
-}
-
 // La plaine remontée au niveau du cours d'eau, plus RiverBankRise, là où elle passe dessous (Planetology::LiftPlain).
 static const float RiverBankRise = 0.5; // Planetology::RiverBankRise
 static const float RiverMaxCut = 400.0; // Planetology::RiverMaxCut
@@ -670,12 +654,37 @@ float LiftPlain(float h, float level, float plain)
     return h + max(level + RiverBankRise - h, 0.0) * plain;
 }
 
+// Part du sol lissé par les dépôts entre les points (u, v comme CarveAt), en bilinéaire (GetTreeGround).
+float DepositAt(float u, float v)
+{
+    if ((tile.wetness.w & 16u) == 0) {
+        return 0.0;
+    }
+    const float x = clamp(u + 2.0, 0.0, float(Columns - 1));
+    const float y = clamp(v + 2.0, 0.0, float(Columns - 1));
+    const uint ci = min(uint(x), Columns - 2);
+    const uint cj = min(uint(y), Columns - 2);
+    const float fu = x - float(ci);
+    const float fv = y - float(cj);
+    const uint p = cj * Columns + ci;
+    return lerp(lerp(tile.deposit[p], tile.deposit[p + 1], fu), lerp(tile.deposit[p + Columns], tile.deposit[p + Columns + 1], fu), fv);
+}
+
 // Le même entre les points (u, v comme CarveAt), la plaine en bilinéaire (son niveau pondéré par elle) : le sol des
 // arbres.
 float TreeGround(float3 delta, uint octaves, float u, float v, out float2 zones)
 {
     const float fine = Height(delta, octaves, zones);
-    float h = fine + CarveAt(u, v);
+    // Dépôts en bilinéaire : le détail fin s'y efface vers le relief aux octaves de la carte (lu une fois au plus).
+    const float deposit = DepositAt(u, v);
+    float coarse = fine;
+    bool hasCoarse = false;
+    if (deposit > 0.0) {
+        coarse = Height(delta, MapOctaves(octaves));
+        hasCoarse = true;
+    }
+    const float settled = fine + (coarse - fine) * deposit;
+    float h = settled + CarveAt(u, v);
     float top = 1.0e7; // plafond des flancs de la vallée, après le lac comme ApplyRiver
     float bound = -1.0e7; // plancher des berges (Planetology::NoRiverBound)
     if ((tile.wetness.w & 2u) != 0) {
@@ -696,7 +705,10 @@ float TreeGround(float3 delta, uint octaves, float u, float v, out float2 zones)
             // Le niveau n'est donné que là où la plaine l'est : pondéré par elle.
             const float level = dot(w, float4(tile.riverLevel[p], tile.riverLevel[p + 1], tile.riverLevel[p + Columns],
                                               tile.riverLevel[p + Columns + 1])) / sum;
-            h += (Height(delta, MapOctaves(octaves)) - fine) * (sum * (1.0 / 255.0));
+            if (!hasCoarse) {
+                coarse = Height(delta, MapOctaves(octaves));
+            }
+            h += (coarse - fine) * max(sum * (1.0 / 255.0) - deposit, 0.0);
             h = LiftPlain(h, level, sum * (1.0 / 255.0));
         }
         // Flancs de la vallée (RiverValleyGrade, RiverMaxCut au plus) : plafond en bilinéaire, comme le sol des
@@ -706,7 +718,7 @@ float TreeGround(float3 delta, uint octaves, float u, float v, out float2 zones)
         bound = lerp(lerp(tile.riverBound[p], tile.riverBound[p + 1], fu),
                      lerp(tile.riverBound[p + Columns], tile.riverBound[p + Columns + 1], fu), fv);
     }
-    const float base = WithLakeAt(fine + CarveAt(u, v), u, v);
+    const float base = WithLakeAt(settled + CarveAt(u, v), u, v);
     return clamp(min(max(WithLakeAt(h, u, v), bound), top), base - RiverMaxCut, base + RiverMaxLift);
 }
 
@@ -733,12 +745,21 @@ float WithRiver(float h, uint ci, uint cj)
 // ce que le cours d'eau change borné par BoundRiver.
 float ShapedAt(float fine, float carve, float3 delta, uint octaves, uint ci, uint cj)
 {
-    const float base = WithLake(fine + carve, ci, cj);
+    // Dépôts et plaine des cours d'eau : le détail fin s'y efface vers le relief aux octaves de la carte, lu une fois.
+    const uint p = cj * Columns + ci;
+    const float deposit = (tile.wetness.w & 16u) != 0 ? tile.deposit[p] : 0.0;
+    const float plain = (tile.wetness.w & 2u) != 0 ? float(tile.river[p] >> 24) * (1.0 / 255.0) : 0.0;
+    const float coarse = max(deposit, plain) > 0.0 ? Height(delta, MapOctaves(octaves)) : fine;
+    const float settled = fine + (coarse - fine) * deposit;
+    const float base = WithLake(settled + carve, ci, cj);
     if ((tile.wetness.w & 2u) == 0) {
         return base;
     }
-    // Plancher des berges après le lac (déjà sans effet dans son eau), avant le lit : Terrain::GetShapedHeight.
-    const float banked = max(WithLake(WithPlain(fine + carve, fine, delta, octaves, ci, cj), ci, cj), tile.riverBound[cj * Columns + ci]);
+    // Plaine du cours d'eau (sur un dépôt, déjà en partie lissée), remontée à son niveau ; plancher des berges après
+    // le lac (déjà sans effet dans son eau), avant le lit : Terrain::GetShapedHeight.
+    const float plained = settled + carve + (coarse - fine) * max(plain - deposit, 0.0);
+    const float lifted = plain > 0.0 ? LiftPlain(plained, tile.riverLevel[p], plain) : plained;
+    const float banked = max(WithLake(lifted, ci, cj), tile.riverBound[p]);
     const float shaped = WithRiver(banked, ci, cj);
     return clamp(shaped, base - RiverMaxCut, base + RiverMaxLift);
 }

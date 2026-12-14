@@ -88,6 +88,9 @@ namespace Flux {
         // Tuiles et triangles dessinés dans les cartes du relief (près : 3 km, loin : 40 km) à cette image, 0 si gardée.
         std::array<std::uint32_t, 2> terrainShadowTiles{};
         std::array<std::uint32_t, 2> terrainShadowTriangles{};
+        // Tuiles et triangles du sol dessinés dans chaque cascade proche (6, 20, 60, 200 m) à cette image, 0 si gardée.
+        std::array<std::uint32_t, 4> shadowTiles{};
+        std::array<std::uint32_t, 4> shadowTriangles{};
         std::uint32_t treePlains = 0;
         std::uint32_t pendingTreePlains = 0;
         std::uint32_t aheadTreePlains = 0; // hors du champ, à semer d'avance, pas encore semées
@@ -152,6 +155,24 @@ namespace Flux {
         void SetSceneVisible(bool visible);
         // Comme SetSceneVisible(false), mais demandé par le jeu (menu opaque) : les deux se cumulent.
         void SetSceneCovered(bool covered);
+
+        // Vues de plus (aperçu d'un modèle dans l'éditeur, comme les fenêtres d'Unreal) : une autre scène, vue par
+        // une autre caméra, dessinée dans une image que l'interface affiche (UI::DrawList::AddImage). Chaque vue a ses
+        // propres renderers, textures et historiques (anticrénelage, exposition, nuages) ; les modèles chargés sont
+        // partagés. Coût : créer une vue prend le temps de ses pipelines, et sa mémoire vidéo reste prise jusqu'à
+        // DestroyView. Les réglages de Renderer (qualités, anticrénelage…) valent pour toutes les vues, sauf ceux
+        // de la vue principale (zone, scène visible, grille, vue du G-buffer) : SetView… pour une vue de plus.
+        using ViewId = std::uint32_t;
+        std::optional<ViewId> CreateView();
+        void DestroyView(ViewId view);
+        // À cette image : `scene` vue par `camera` dessinée dans l'image de la vue, à `size` pixels. Appelé avant
+        // BeginFrame ; scène et caméra vivent jusqu'à Render. Sans appel, la vue n'est pas dessinée et son image
+        // garde la dernière (aperçu redessiné seulement quand il change). nullopt : vue inconnue ou image impossible.
+        std::optional<UI::TextureInfo> DrawView(ViewId view, const Scene& scene, const Camera& camera, Math::Vector2i size);
+        // L'image de la vue telle que dessinée la dernière fois ; nullopt avant le premier dessin.
+        std::optional<UI::TextureInfo> GetViewImage(ViewId view) const;
+        void SetViewGrid(ViewId view, bool visible);
+        void SetViewGBufferView(ViewId view, GBufferView mode);
         // Flammes des réacteurs montrées à pleine poussée, quels que soient les moteurs : dans l'éditeur, jeu arrêté,
         // pour les voir et les régler (sinon, au ralenti, elles sont à peine visibles).
         void SetThrusterPreview(bool preview);
@@ -191,6 +212,8 @@ namespace Flux {
         void SetUpscaling(Upscaling upscaling);
         Upscaling GetUpscaling() const;
         bool IsUpscalingAvailable() const;
+        // Agrandisseur qui tourne (« FSR 4.1.2 » ou « FSR 3.1.6 » : la DLL d'AMD choisit selon le GPU) ; vide en Natif.
+        std::string_view GetActiveUpscaler() const;
         // Netteté ajoutée par FSR (0 à 1, DefaultSharpness par défaut).
         void SetSharpness(float sharpness);
         float GetSharpness() const;
@@ -217,6 +240,10 @@ namespace Flux {
         // « dont sol » dans le panneau Moteur donne le coût des pixels ; le reste, celui des sommets et des triangles.
         void SetGroundGeometryOnly(bool enabled);
         bool IsGroundGeometryOnly() const;
+        // Sol des cascades d'ombre proches allégé (un sommet sur 2 à 16 quand ses triangles sont plus fins que la carte,
+        // par défaut) ; coupé, en pleine finesse, pour comparer.
+        void SetLightShadowGround(bool enabled);
+        bool IsLightShadowGround() const;
         // Vue de débogage des ombres du soleil : chaque pixel teinté selon la carte qu'il lit (rouge, vert, bleu, jaune
         // pour les 4 cascades proches ; magenta et cyan pour le relief au loin ; gris sans ombre).
         void SetShowShadowCascades(bool enabled);
@@ -260,6 +287,15 @@ namespace Flux {
 
         // Overlay 2D de la frame en cours, dessiné par-dessus la scène puis vidé par chaque EndFrame.
         UI::DrawList& GetOverlay();
+        // Écran posé dans la scène (WorldScreenComponent) : la liste où dessiner son interface à cette image, en pixels
+        // de sa texture (0, 0 en haut à gauche, jusqu'à size), vidée ; dessinée dans la texture au prochain Render.
+        // nullopt quand l'écran n'était pas dans le champ à l'image précédente (sa texture garde sa dernière image).
+        struct WorldScreenCanvas
+        {
+            UI::DrawList& list;
+            Math::Vector2f size;
+        };
+        std::optional<WorldScreenCanvas> BeginWorldScreen(Entity entity, const WorldScreenComponent& screen);
 
         // Image (PNG, JPEG, TGA, BMP) à dessiner dans l'overlay (DrawList::AddImage), chargée au premier appel puis
         // gardée jusqu'à la fermeture ; appeler à chaque frame est prévu : c'est une recherche dans un cache, et le

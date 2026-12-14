@@ -26,11 +26,19 @@ namespace Flux {
                                                                                     RHI::Format depthFormat);
 
         UI::DrawList& GetDrawList() { return *m_drawList; }
+        // Police par défaut des listes (celle de GetDrawList) : les écrans de la scène (WorldScreenRenderer) la prennent aussi.
+        const UI::Font& GetFont() const { return *m_font; }
 
         // Voir Renderer::LoadTexture.
         std::optional<UI::TextureInfo> LoadTexture(const std::filesystem::path& path);
         // Voir Renderer::CreateTexture.
         std::optional<UI::TextureInfo> CreateTexture(const ImageData& image);
+        // Place d'une texture dessinée par le GPU (image d'une vue de rendu), liée ensuite par BindTarget ; vide
+        // au-delà de MaxTextures. La place reste prise jusqu'à la fermeture : l'appelant la réutilise.
+        std::optional<UI::TextureId> AddTarget();
+        // `texture` (lue par les shaders) dessinée là où la liste montre `id`. Pas pendant qu'une image en vol lit
+        // l'ancienne : l'appelant attend le GPU avant (rare, la vue change de taille).
+        void BindTarget(UI::TextureId id, const RHI::Texture& texture);
         // Voir Renderer::LoadFont.
         std::optional<UI::FontRef> LoadFont(const std::filesystem::path& path);
         std::uint32_t GetFontsLoading() const { return m_fontsLoading; }
@@ -38,6 +46,10 @@ namespace Flux {
         // Sommets de la liste envoyés au GPU. Après Device::BeginFrame : le buffer de l'image frameIndex est libre.
         bool Upload(std::uint32_t frameIndex);
         void Draw(RHI::CommandList& commands, std::uint32_t frameIndex, RHI::Extent extent) const;
+        // Liste d'un écran de la scène dans sa texture (WorldScreenRenderer::Format, passe déjà commencée) : ses sommets
+        // sont dans `vertices` à partir de `firstVertex`. Mêmes images et polices que l'overlay.
+        void DrawScreen(RHI::CommandList& commands, const RHI::Buffer& vertices, std::uint32_t firstVertex,
+                        const UI::DrawList& list, RHI::Extent extent) const;
 
         private:
         // Image de l'interface chargée depuis un fichier, et de quoi voir si le fichier a changé.
@@ -75,6 +87,9 @@ namespace Flux {
         void Install(LoadedFont& loaded, std::expected<std::unique_ptr<UI::Font>, std::string> font, std::string_view name);
         void Reload(const std::filesystem::path& path, Texture& texture);
         void Store(const ImageData& pixels, Texture& texture, std::string_view name);
+        // Les commandes de `list`, sommets liés à partir de `firstVertex`, sur toute la cible `extent`.
+        void DrawCommands(RHI::CommandList& commands, const RHI::Pipeline& pipeline, const RHI::Buffer& vertices,
+                          std::uint32_t firstVertex, const UI::DrawList& list, RHI::Extent extent) const;
 
         RHI::Device& m_device;
         std::unique_ptr<UI::Font> m_font;
@@ -93,6 +108,7 @@ namespace Flux {
         std::vector<std::unique_ptr<RHI::BindGroup>> m_groups;
         std::vector<GroupParams> m_params; // même index que m_groups
         std::unique_ptr<RHI::Pipeline> m_pipeline;
+        std::unique_ptr<RHI::Pipeline> m_screenPipeline; // vers les textures des écrans de la scène, sans profondeur
         std::array<std::unique_ptr<RHI::Buffer>, RHI::FramesInFlight> m_buffers;
         std::uint32_t m_vertexCount = 0;
     };

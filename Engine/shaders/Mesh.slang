@@ -808,45 +808,74 @@ Strata RockStrata(PlanetData planet, float strata, float3 lithology, float3 loca
 struct RockFracture
 {
     float crack; // 0 à 1 : au fond d'une fissure
+    float depth; // creux (m) pour BumpNormal : à peu près la largeur de la fissure (pas de paroi verticale)
 };
 
 static const float RockFractureShade = 0.45; // clarté au fond d'une fissure
-static const float RockFractureDepth = 0.6;  // creux (m) pour BumpNormal
+static const float RockFracturePeriod = 1024.0; // GroundPeriod (déclaré plus bas avec les images du sol)
 
-// Un réseau de fissures d'espacement `spacing` (m) : les lignes où un bruit vaut 0,5, étirées à la verticale (le bruit
-// varie quatre fois moins vite avec l'altitude). horizontal : la direction du point fois le rayon (bouge d'un mètre
-// par mètre de côté, pas du tout en montant). Effacé avant d'être plus fin qu'un pixel (il scintillerait).
-float RockFractureLines(float3 horizontal, float altitude, float spacing, float width, float pixel, float seed)
+// Bruit de valeur 3D (0 à 1) qui se répète tous les `period` entiers : lu sur les coordonnées du sol modulo
+// GroundPeriod, il ne fait pas de couture entre deux tuiles si GroundPeriod / espacement vaut `period`.
+float PeriodicNoise(float3 x, int period, int seed)
+{
+    const float3 f = floor(x);
+    const int3 i = int3(f);
+    float3 t = x - f;
+    t = t * t * (3.0 - 2.0 * t);
+    const int3 a = ((i % period) + period) % period;
+    const int3 b = (a + 1) % period;
+    const float c000 = ClimateHash(int3(a.x, a.y, a.z) + seed * 7919);
+    const float c100 = ClimateHash(int3(b.x, a.y, a.z) + seed * 7919);
+    const float c010 = ClimateHash(int3(a.x, b.y, a.z) + seed * 7919);
+    const float c110 = ClimateHash(int3(b.x, b.y, a.z) + seed * 7919);
+    const float c001 = ClimateHash(int3(a.x, a.y, b.z) + seed * 7919);
+    const float c101 = ClimateHash(int3(b.x, a.y, b.z) + seed * 7919);
+    const float c011 = ClimateHash(int3(a.x, b.y, b.z) + seed * 7919);
+    const float c111 = ClimateHash(int3(b.x, b.y, b.z) + seed * 7919);
+    return lerp(lerp(lerp(c000, c100, t.x), lerp(c010, c110, t.x), t.y), lerp(lerp(c001, c101, t.x), lerp(c011, c111, t.x), t.y), t.z);
+}
+
+// Un réseau de fissures d'espacement `spacing` (m, divise GroundPeriod) : les lignes où un bruit vaut 0,5, étirées à
+// la verticale (le bruit varie quatre fois moins vite en montant). ground : coordonnées du sol (modulo GroundPeriod,
+// précises au millimètre) ; sink : la verticale fois les trois quarts de l'altitude, retirée. Pas la direction du point fois
+// le rayon : à 600 km du centre, un float n'y est précis qu'à 6 cm près et le bord des fissures avançait par paliers
+// (marches et hachures sombres de près). Effacé avant d'être plus fin qu'un pixel (il scintillerait).
+float RockFractureLines(float3 ground, float3 sink, float spacing, float width, float pixel, int seed)
 {
     const float visible = 1.0 - smoothstep(0.5, 1.0, pixel / (width * spacing));
     if (visible <= 0.0) {
         return 0.0;
     }
-    const float3 q = horizontal * (1.0 / spacing) + float3(0.37, 0.71, 0.59) * (altitude * (0.25 / spacing)) + seed;
-    const float gap = abs(PlanetNoise(q) - 0.5);
+    const float3 q = (ground - sink) * (1.0 / spacing);
+    const float gap = abs(PeriodicNoise(q, int(RockFracturePeriod / spacing + 0.5), seed) - 0.5);
     // Largeur de la ligne en valeur de bruit : le bruit change d'environ 1 par espacement.
     const float edge = width + pixel / spacing;
     return (1.0 - smoothstep(width * 0.3, edge, gap)) * visible;
 }
 
-// pixel : taille d'un pixel au sol (m) ; amount : part de roche visible (rien à calculer sans roche).
-RockFracture RockFractures(PlanetData planet, float3 up, float altitude, float distance, float pixel, float amount)
+// ground : coordonnées du sol (groundPosition) ; altitude : précise (DrawData::ground.w et le décalage du point dans
+// sa tuile) ; pixel : taille d'un pixel au sol (m) ; amount : part de roche visible (rien à calculer sans roche).
+RockFracture RockFractures(PlanetData planet, float3 up, float3 ground, float altitude, float distance, float pixel, float amount)
 {
     RockFracture result;
     result.crack = 0.0;
+    result.depth = 0.0;
     const float fade = 1.0 - smoothstep(1000.0, 2000.0, distance);
     if (amount <= 0.01 || fade <= 0.0 || planet.beach.z > 0.0) {
         return result;
     }
-    const float3 horizontal = up * planet.shape.x;
-    // Pas partout : des zones de roche fracturée et d'autres massives (taches de ~120 m).
-    const float zones = smoothstep(0.35, 0.65, PlanetNoise(horizontal * (1.0 / 120.0) + 13.0));
+    // Pas partout : des zones de roche fracturée et d'autres massives (taches de ~120 m, l'imprécision n'y compte pas) ;
+    // elles cachent aussi la répétition des fissures tous les GroundPeriod.
+    const float zones = smoothstep(0.35, 0.65, PlanetNoise(up * (planet.shape.x / 120.0) + 13.0));
     if (zones <= 0.0) {
         return result;
     }
-    const float fine = RockFractureLines(horizontal, altitude, 9.0, 0.025, pixel, 3.0);
-    const float wide = RockFractureLines(horizontal, altitude, 45.0, 0.015, pixel, 29.0);
-    result.crack = max(fine * 0.7, wide) * zones * fade;
+    const float3 sink = up * (altitude * 0.75);
+    const float fine = RockFractureLines(ground, sink, 8.0, 0.025, pixel, 3) * 0.7;
+    const float wide = RockFractureLines(ground, sink, 32.0, 0.02, pixel, 29);
+    result.crack = max(fine, wide) * zones * fade;
+    // Creux de l'ordre de la largeur des fissures (20 et 60 cm) : plus profond, ses bords se dessinaient en hachures.
+    result.depth = max(fine * 0.2, wide * 0.6) * zones * fade;
     return result;
 }
 
@@ -2591,7 +2620,10 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
     const float snow = cover.snow;
     const float relief = max(planet.shape.y, 1.0);
     const Strata strata = RockStrata(planet, input.strata, input.geology.xyz, local, distance);
-    const RockFracture fractures = RockFractures(planet, up, altitude, distance, length(fwidth(v.worldPosition)), rock * (1.0 - snow));
+    // Altitude précise : celle du centre de la tuile plus le décalage du point (planetPosition ne l'est qu'à 6 cm près).
+    const float preciseAltitude = draw.ground.w + dot(input.groundPosition - draw.ground.xyz, up);
+    const RockFracture fractures = RockFractures(planet, up, input.groundPosition, preciseAltitude, distance,
+                                                 length(fwidth(v.worldPosition)), rock * (1.0 - snow));
 
     Surface surface;
     surface.toEye = normalize(-v.worldPosition);
@@ -2667,8 +2699,11 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
         // Retour du repère de la planète au monde (colonnes de sa rotation).
         normal = normalize(draw.normal[0].xyz * groundNormal.x + draw.normal[1].xyz * groundNormal.y + draw.normal[2].xyz * groundNormal.z);
         // Les bancs durs en saillie et les fissures en creux, là où la roche se voit (sa part, sous la neige). Toujours
-        // appelée : ses dérivées à l'écran veulent tous les pixels voisins dans la même branche.
-        normal = BumpNormal(normal, v.worldPosition, (strata.bump - fractures.crack * RockFractureDepth) * rock * (1.0 - snow));
+        // appelée : ses dérivées à l'écran veulent tous les pixels voisins dans la même branche. La normale penchée est
+        // ensuite mêlée selon la part de roche, au lieu de multiplier la hauteur par elle : sinon le bord de la roche
+        // (déchiqueté au mètre près) devenait une falaise de la hauteur des bancs, en facettes et marches sombres.
+        const float3 rockNormal = BumpNormal(normal, v.worldPosition, strata.bump - fractures.depth);
+        normal = normalize(lerp(normal, rockNormal, rock * (1.0 - snow)));
         surface.diffuse = color * params.color.rgb;
         surface.roughness = saturate(occlusionRoughness.y);
         occlusion = occlusionRoughness.x;
@@ -2752,9 +2787,10 @@ float3 UntexturedGround(PlanetSurface v, PlanetData planet, float3 local, inout 
     const float3 color = ground.rgb * (1.0 + fine * lerp(0.3, 0.5, rock) * saturate(1.0 - distance / 400.0));
 
     // Petit relief (bosses, cailloux) par les dérivées à l'écran du grain, plus marqué dans la roche.
-    const float bump = fine * lerp(0.04, 0.12, rock) * (1.0 - snow * 0.7) * saturate(1.0 - distance / 200.0)
-                     + strata.bump * rock * (1.0 - snow);
-    normal = BumpNormal(normal, v.worldPosition, bump);
+    const float bump = fine * lerp(0.04, 0.12, rock) * (1.0 - snow * 0.7) * saturate(1.0 - distance / 200.0);
+    // Les bancs mêlés selon la part de roche, sans multiplier leur hauteur par elle (voir PlanetGBuffer).
+    const float3 rockNormal = BumpNormal(normal, v.worldPosition, bump + strata.bump);
+    normal = normalize(lerp(BumpNormal(normal, v.worldPosition, bump), rockNormal, rock * (1.0 - snow)));
     roughness = saturate(ground.w + strata.roughness * rock);
     return color * params.color.rgb;
 }

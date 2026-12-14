@@ -241,7 +241,9 @@ namespace Flux {
             .Field("lakeDepth", "Lacs à partir de (m de fond)", &ErosionComponent::lakeDepth,
                    {.speed = 0.5, .min = 1.0, .max = 1000.0, .decimals = 0})
             .Field("lakeShare", "Part des lacs (% des terres)", &ErosionComponent::lakeShare,
-                   {.speed = 0.1, .min = 0.0, .max = 100.0, .decimals = 1});
+                   {.speed = 0.1, .min = 0.0, .max = 100.0, .decimals = 1})
+            .Field("deposition", "Dépôts (fonds de vallée, cônes)", &ErosionComponent::deposition,
+                   {.speed = 0.01, .min = 0.0, .max = 4.0, .decimals = 2});
         registry.Register<ErosionTestComponent>("erosionTest", "Érosion par tuile (essai)")
             .Enum("view", "Vue", &ErosionTestComponent::view,
                   {{"raw", "Relief de départ", Planetology::TileErosionView::Raw},

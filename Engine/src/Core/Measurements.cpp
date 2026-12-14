@@ -62,7 +62,9 @@ namespace Flux {
             "Tuiles de planète", "  dont eau", "  gardées", "  calculées", "  en attente", "Arbres près",
             "Arbres simplifiés", "Arbres loin", "Ombres d'arbres", "Plaines d'arbres", "  à semer", "  d'avance", "  semées",
             "Objets testés", "  dont cachés", "Paquets des modèles", "  dont dessinés", "Ombres du relief près : tuiles",
-            "  triangles", "Ombres du relief loin : tuiles", "  triangles", "Arbres cachés"};
+            "  triangles", "Ombres du relief loin : tuiles", "  triangles", "Arbres cachés", "Sol des ombres 1 : tuiles",
+            "  triangles", "Sol des ombres 2 : tuiles", "  triangles", "Sol des ombres 3 : tuiles", "  triangles",
+            "Sol des ombres 4 : tuiles", "  triangles"};
         for (std::size_t i = 0; i < CounterCount; ++i) {
             m_counters[i] = {counters[i]};
         }
@@ -130,7 +132,9 @@ namespace Flux {
             render.planetPendingTiles, render.trees[0], render.trees[1], render.trees[2], render.shadowTrees,
             render.treePlains, render.pendingTreePlains, render.aheadTreePlains, render.sownTreePlains, render.occlusionTested,
             render.occlusionHidden, render.modelMeshlets, render.modelMeshletsDrawn, render.terrainShadowTiles[0],
-            render.terrainShadowTriangles[0], render.terrainShadowTiles[1], render.terrainShadowTriangles[1], render.hiddenTrees};
+            render.terrainShadowTriangles[0], render.terrainShadowTiles[1], render.terrainShadowTriangles[1], render.hiddenTrees,
+            render.shadowTiles[0], render.shadowTriangles[0], render.shadowTiles[1], render.shadowTriangles[1],
+            render.shadowTiles[2], render.shadowTriangles[2], render.shadowTiles[3], render.shadowTriangles[3]};
         for (std::size_t i = 0; i < CounterCount; ++i) {
             m_counters[i].Add(static_cast<double>(counters[i]));
         }
@@ -171,8 +175,9 @@ namespace Flux {
         text += std::format("Mise à l'échelle : {}, scène dessinée en {} x {}\n",
                             UpscalingLabels[static_cast<std::size_t>(context.upscaling)], context.renderSize.x,
                             context.renderSize.y);
-        text += std::format("Objets cachés écartés {}, sol sans pixels {}, sol dessiné par {}\n",
+        text += std::format("Objets cachés écartés {}, sol sans pixels {}, sol allégé dans les ombres {}, sol dessiné par {}\n",
                             context.occlusionCulling ? "oui" : "non", context.groundGeometryOnly ? "oui" : "non",
+                            context.lightShadowGround ? "oui" : "non",
                             context.groundMeshThreads > 0 ? std::format("mesh shaders ({} threads)", context.groundMeshThreads)
                                                           : std::string("sommets"));
         text += std::format("Modèles fixes dessinés par {}, ray tracing {}\n", context.modelMeshShaders ? "mesh shaders" : "sommets",

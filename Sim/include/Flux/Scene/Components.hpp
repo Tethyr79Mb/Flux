@@ -404,6 +404,7 @@ namespace Flux {
         float lakeArea = 2.0f;      // km², surface d'un lac au moins
         float lakeDepth = 20.0f;    // m, profondeur d'un lac au moins (les creux moins profonds : la rivière les traverse)
         float lakeShare = 3.0f;     // %, part des terres sous les lacs au plus (les plus grands gardés, les autres percés)
+        float deposition = 1.0f;    // dépôts : part de la matière venue de l'amont gardée là où le courant faiblit (0 : aucun)
     };
 
     // Banc d'essai de l'érosion à la demande par tuile (Planetology/TileErosion.hpp, scène Rendu/Erosion) : une surface
@@ -846,6 +847,20 @@ namespace Flux {
     struct InterfaceComponent
     {
         std::string file; // chemin relatif au dossier des assets, avec des « / » (interfaces/Menu.fluxui)
+    };
+
+    // Écran posé dans la scène (tableau de bord d'un cockpit, borne) : rectangle de width x height m centré sur l'entité,
+    // face visible vers +z (l'avant d'un vaisseau est vers -z : un écran devant le pilote le regarde sans rotation).
+    // L'interface `file` y est dessinée à chaque image où il est vu, dans une texture de `resolution` lignes (colonnes
+    // selon ses proportions), lue comme sa lumière propre : lisible quelle que soit l'exposition, comme un vrai écran.
+    struct WorldScreenComponent
+    {
+        std::string file; // interface (.fluxui), relative au dossier des assets
+        float width = 0.4f;
+        float height = 0.3f;
+        std::int32_t resolution = 512;
+        float luminance = 250.0f; // cd/m² du blanc (un écran de bureau : 250 ; en plein soleil : 1000)
+        float roughness = 0.15f;  // vitre de l'écran : 0 miroir, 1 mate
     };
 
     // Étiquette flottante : un texte accroché à un point de la scène (le nom d'un matériau au-dessus de sa sphère),

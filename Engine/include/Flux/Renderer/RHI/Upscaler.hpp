@@ -5,6 +5,7 @@
 #include "Flux/Renderer/RHI/Texture.hpp"
 
 #include <cstdint>
+#include <string>
 
 namespace Flux::RHI {
     class CommandList;
@@ -31,7 +32,7 @@ namespace Flux::RHI {
         bool reset = false;              // rien à reprendre des images précédentes (saut de la caméra)
     };
 
-    // Agrandisseur temporel (FSR 3.1 d'AMD pour Vulkan) : la scène dessinée petite, décalée d'une fraction de pixel
+    // Agrandisseur temporel (FSR 4.1 ou 3.1 d'AMD pour Vulkan, selon le GPU) : la scène dessinée petite, décalée d'une fraction de pixel
     // différente à chaque image, devient une image à la taille de la vue. Garde son propre historique : un par taille
     // de vue (Device::CreateUpscaler à nouveau quand elle change).
     class Upscaler {
@@ -42,5 +43,7 @@ namespace Flux::RHI {
         // Hors de toute passe, les entrées déjà lisibles (Sampled) et output prête à l'écriture (Storage). Les barrières
         // internes à FSR sont posées et défaites par lui : les textures sortent dans l'usage où elles sont entrées.
         virtual void Dispatch(CommandList& commands, const UpscaleInputs& inputs) = 0;
+        // Technique et version réellement employées (« FSR 4.1.2 », « FSR 3.1.6 ») : la bibliothèque choisit selon le GPU.
+        virtual const std::string& GetName() const = 0;
     };
 }
