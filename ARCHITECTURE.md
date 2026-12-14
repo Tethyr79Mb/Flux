@@ -153,7 +153,7 @@ faut en argument.
 `JobSystem` (`Core`) : fils de travail pour le travail court de chaque image, un par cœur moins un. Une file par fil,
 vol de tâches entre fils, et le fil qui attend un lot (`Wait`) exécute des tâches au lieu de dormir. Aucune
 allocation par tâche (case fixe de 48 octets, captures copiables seulement). Le travail long (lecture des modèles,
-compression des textures du sol) garde ses propres fils, pour ne jamais retenir une image. Jolt a encore son propre
+compression des textures) garde ses propres fils, pour ne jamais retenir une image. Jolt a encore son propre
 groupe de fils. `Engine` possède le `JobSystem` (privé au moteur) et le donne au `Renderer`, qui s'en sert pour préparer les
 entités (`MeshRenderer::ComputeEntity`) et enregistrer les passes.
 
@@ -253,7 +253,8 @@ la prochaine image n'attend pas. Leur partie graphique (prise des images, mipmap
 qui suit la fin des copies, relevée sans attendre (`vkGetSemaphoreCounterValue`) ; le numéro rendu dit ensuite quand
 les ressources peuvent servir (`IsUploadReady`). Les fils de lecture des modèles (`ModelLoader`) rangent eux-mêmes les
 pixels dans une mémoire d'envoi (`CreateStagingBuffer`, sûre entre fils grâce à VMA), copiée telle quelle dans les
-textures : le fil principal n'enregistre plus que les commandes. Une ressource remplacée (modèle rechargé, textures du
+textures : le fil principal n'enregistre plus que les commandes. Ils compressent aussi les images en BC7 avec leurs
+mips (`Assets/TextureCache`, fichiers gardés dans `bin/Cache/Modeles/` sous une empreinte des pixels). Une ressource remplacée (modèle rechargé, textures du
 sol) est confiée à `RHI::Device::Retire`, appelée quand les images en vol et les copies en cours sont finies (marques
 des deux sémaphores timeline), au début d'une image suivante : plus de `WaitIdle` au rechargement. Les places d'un
 modèle dans les pages de géométrie et les tables ne sont rendues qu'à ce moment-là, si bien qu'une place neuve s'écrit

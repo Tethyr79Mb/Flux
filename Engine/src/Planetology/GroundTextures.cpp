@@ -156,7 +156,7 @@ namespace Flux::Planetology {
                     const std::size_t texture = job / layers;
                     const std::uint32_t layer = static_cast<std::uint32_t>(job % layers);
                     const std::span<const std::uint8_t> source(decoded.pixels[texture].data() + layer * layerBytes, layerBytes);
-                    const std::vector<std::uint8_t> mips = BuildMips(source, size, texture == 0);
+                    const std::vector<std::uint8_t> mips = BuildMips(source, size, size, texture == 0);
                     std::size_t at = 0;
                     for (std::uint32_t level = 0; level < levels; ++level) {
                         const std::uint32_t s = std::max(size >> level, 1u);
