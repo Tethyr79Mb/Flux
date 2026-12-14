@@ -24,6 +24,14 @@ namespace Flux::RHI {
 }
 
 namespace Flux::Vk {
+    namespace {
+        // Formats dont les mips peuvent être donnés déjà calculés : RGBA8 (feuillage) et BC7 si le GPU le lit.
+        bool HasGivenLevels(RHI::Format format, bool textureCompressionBC) {
+            return format == RHI::Format::RGBA8Unorm || format == RHI::Format::RGBA8Srgb
+                || (textureCompressionBC && (format == RHI::Format::BC7Unorm || format == RHI::Format::BC7Srgb));
+        }
+    }
+
     std::expected<std::unique_ptr<RhiDevice>, std::string> RhiDevice::Create(void* nativeWindowHandle, const RHI::SwapchainDesc& swapchain) {
         // Le constructeur est privé : pas de std::make_unique.
         std::unique_ptr<RhiDevice> rhi(new RhiDevice());
@@ -162,8 +170,8 @@ namespace Flux::Vk {
     std::expected<std::unique_ptr<RHI::Texture>, std::string> RhiDevice::CreateTextureLevels(RHI::Format format, RHI::Extent extent,
                                                                                              std::uint32_t levels,
                                                                                              std::span<const std::uint8_t> pixels) {
-        if (format != RHI::Format::RGBA8Unorm && format != RHI::Format::RGBA8Srgb) {
-            return std::unexpected("texture à mips donnés : RGBA8 seulement");
+        if (!HasGivenLevels(format, m_device->HasTextureCompressionBC())) {
+            return std::unexpected("texture à mips donnés : RGBA8 ou BC7 seulement");
         }
         auto image = Image::CreateTextureLevels(*m_device, ToVulkan(format), {extent.width, extent.height}, pixels, levels);
         if (!image) {
@@ -177,12 +185,15 @@ namespace Flux::Vk {
                                                                                              const RHI::StagingBuffer& source,
                                                                                              std::uint64_t offset) {
         const auto& staging = static_cast<const RhiStagingBuffer&>(source);
-        if (format != RHI::Format::RGBA8Unorm && format != RHI::Format::RGBA8Srgb) {
-            return std::unexpected("texture à mips donnés : RGBA8 seulement");
+        if (!HasGivenLevels(format, m_device->HasTextureCompressionBC())) {
+            return std::unexpected("texture à mips donnés : RGBA8 ou BC7 seulement");
         }
+        const bool compressed = format == RHI::Format::BC7Unorm || format == RHI::Format::BC7Srgb;
         std::uint64_t bytes = 0;
         for (std::uint32_t level = 0; level < levels; ++level) {
-            bytes += std::uint64_t{std::max(extent.width >> level, 1u)} * std::max(extent.height >> level, 1u) * 4;
+            const std::uint64_t width = std::max(extent.width >> level, 1u);
+            const std::uint64_t height = std::max(extent.height >> level, 1u);
+            bytes += compressed ? (width + 3) / 4 * ((height + 3) / 4) * 16 : width * height * 4;
         }
         if (levels == 0 || offset + bytes > staging.GetSize()) {
             return std::unexpected("texture depuis une mémoire d'envoi : niveaux hors de la mémoire");

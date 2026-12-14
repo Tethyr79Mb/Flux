@@ -554,7 +554,8 @@ namespace Flux {
     std::expected<GpuModel, std::string> ModelCache::Upload(const ModelData& data, std::string_view name,
                                                             const RHI::StagingBuffer* staging,
                                                             std::span<const std::uint64_t> imageOffsets,
-                                                            std::span<const std::uint32_t> imageLevels) {
+                                                            std::span<const std::uint32_t> imageLevels,
+                                                            std::span<const std::uint8_t> imageCompressed) {
         GpuModel model;
         model.resources = GpuModelResources(*this);
         GpuModelResources& resources = model.resources;
@@ -624,7 +625,11 @@ namespace Flux {
             // reste seul), calculés par le fil de lecture ou, sans mémoire d'envoi, ici.
             const bool masked = format == RHI::Format::RGBA8Srgb && maskedCutoffs[i] > 0.0f;
             std::expected<std::unique_ptr<RHI::Texture>, std::string> image;
-            if (staging && offset != ModelLoader::NoImage) {
+            if (staging && offset != ModelLoader::NoImage && i < imageCompressed.size() && imageCompressed[i]) {
+                // Blocs BC7 et tous leurs mips : 4 fois moins de mémoire vidéo et de lectures qu'en RGBA8.
+                const RHI::Format compressed = format == RHI::Format::RGBA8Srgb ? RHI::Format::BC7Srgb : RHI::Format::BC7Unorm;
+                image = m_device.CreateTextureLevels(compressed, extent, imageLevels[i], *staging, offset);
+            } else if (staging && offset != ModelLoader::NoImage) {
                 const std::uint32_t levels = masked && i < imageLevels.size() ? imageLevels[i] : 1;
                 image = levels > 1 ? m_device.CreateTextureLevels(format, extent, levels, *staging, offset)
                                    : m_device.CreateTexture(format, extent, *staging, offset, true);
@@ -950,7 +955,8 @@ namespace Flux {
         }
         // Places neuves (aucune image en vol ne les lit) : rien à attendre, même pour un rechargement.
         m_device.BeginAsyncUploads();
-        auto uploaded = Upload(*result.data, name, result.staging.get(), result.imageOffsets, result.imageLevels);
+        auto uploaded = Upload(*result.data, name, result.staging.get(), result.imageOffsets, result.imageLevels,
+                               result.imageCompressed);
         const std::uint64_t ticket = m_device.EndAsyncUploads();
         m_device.ReleaseStaging(std::move(result.staging));
         if (!uploaded) {
