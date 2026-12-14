@@ -16,6 +16,8 @@
 #include <cmath>
 #include <format>
 #include <numbers>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace Game {
@@ -41,6 +43,25 @@ namespace Game {
         double g_messageSeconds = 0.0;
         std::vector<Extra> g_extras;
         std::string g_text; // texte affiché, gardé d'une image à l'autre
+
+        // Dernières mesures du vaisseau piloté, lues par les interfaces (écrans du cockpit) : valeurs liées « Vol : … ».
+        struct Readout
+        {
+            bool piloting = false;
+            bool nearPlanet = false;
+            double speed = 0.0;
+            double altitude = 0.0;
+            double vertical = 0.0;
+            float air = 0.0f;
+            float travel = 0.0f; // mode voyage, de 0 à 1
+        };
+        Readout g_readout;
+        constexpr const char* SpeedValue = "Vol : vitesse";
+        constexpr const char* AltitudeValue = "Vol : altitude";
+        constexpr const char* VerticalValue = "Vol : vitesse verticale";
+        constexpr const char* AirValue = "Vol : air";
+        constexpr const char* ModeValue = "Vol : mode";
+        constexpr const char* TravelValue = "Vol : voyage (0 à 1)";
 
         // Nombre à la française, en m ou km selon sa taille.
         void AppendDistance(std::string& text, double meters, std::string_view unit) {
@@ -281,6 +302,7 @@ namespace Game {
             const Entity ship = seat != NullEntity ? scene.GetShip(seat) : NullEntity;
             if (ship == NullEntity) {
                 g_ship = NullEntity; // remesurée en reprenant les commandes
+                g_readout = {};
                 return;
             }
             const ShipComponent& component = scene.Get<ShipComponent>(ship);
@@ -295,8 +317,12 @@ namespace Game {
                 g_velocity = g_velocity + (measured - g_velocity) * std::min(1.0, deltaSeconds / 0.25);
             }
             g_position = position;
+            const FlightState flight = engine.GetFlightState(ship);
+            g_readout = {.piloting = true, .nearPlanet = flight.nearPlanet, .speed = Math::Length(g_velocity),
+                         .altitude = flight.altitude, .vertical = flight.nearPlanet ? Math::Dot(g_velocity, flight.up) : 0.0,
+                         .air = flight.air, .travel = component.travelLevel};
             if (!g_hidden) {
-                DrawRing(engine, scene, ship, component, engine.GetFlightState(ship));
+                DrawRing(engine, scene, ship, component, flight);
             }
 
             // En bas : les messages brefs et les lignes des autres systèmes du jeu (mission, armes...).
@@ -340,7 +366,49 @@ namespace Game {
             }
         }
 
+        // Texte d'une mesure, ou un tiret quand personne ne pilote (ou loin d'une planète pour l'altitude).
+        std::string Distance(double meters, std::string_view unit, bool shown) {
+            std::string text;
+            if (shown) {
+                AppendDistance(text, meters, unit);
+            } else {
+                text = "-";
+            }
+            return text;
+        }
+
+        void BindReadouts(Engine& engine) {
+            engine.BindInterfaceText(SpeedValue, [] { return Distance(g_readout.speed, "m/s", g_readout.piloting); });
+            engine.BindInterfaceText(AltitudeValue, [] {
+                return Distance(g_readout.altitude, "m", g_readout.piloting && g_readout.nearPlanet);
+            });
+            engine.BindInterfaceText(VerticalValue, [] {
+                std::string text = Distance(g_readout.vertical, "m/s", g_readout.piloting && g_readout.nearPlanet);
+                if (g_readout.piloting && g_readout.nearPlanet && g_readout.vertical >= 0.5) {
+                    text.insert(0, "+");
+                }
+                return text;
+            });
+            engine.BindInterfaceText(AirValue, [] {
+                return g_readout.piloting ? std::format("{:.0f} %", g_readout.air * 100.0f) : std::string("-");
+            });
+            engine.BindInterfaceText(ModeValue, [] {
+                if (!g_readout.piloting) {
+                    return std::string("Aux commandes : personne");
+                }
+                if (g_readout.travel > 0.0f) {
+                    return std::format("Voyage {:.0f} %", g_readout.travel * 100.0f);
+                }
+                if (g_readout.air > 0.001f) {
+                    return std::string("Vol atmosphérique");
+                }
+                return std::string(g_readout.nearPlanet ? "Orbite basse" : "Espace");
+            });
+            engine.BindInterfaceValue(TravelValue, [] { return static_cast<double>(g_readout.travel); });
+        }
+
         void Reset(Engine&, double) {
+            g_readout = {};
             g_ship = NullEntity;
             g_messageSeconds = 0.0;
             g_extras.clear();
@@ -365,12 +433,16 @@ namespace Game {
         engine.GetInputActions().Add(HideHudAction, "Vaisseau", Key::K);
         engine.AddGameSystem(Engine::GameStage::Hud, HudSystem, Draw);
         engine.AddGameSystem(Engine::GameStage::Reset, ResetSystem, Reset);
+        BindReadouts(engine);
     }
 
     void UnregisterFlightInfo(Engine& engine) {
         engine.RemoveGameSystem(HudSystem);
         engine.RemoveGameSystem(ResetSystem);
         engine.GetInputActions().Remove(HideHudAction);
+        for (const char* name : {SpeedValue, AltitudeValue, VerticalValue, AirValue, ModeValue, TravelValue}) {
+            engine.UnbindInterfaceValue(name);
+        }
         Reset(engine, 0.0);
     }
 }
