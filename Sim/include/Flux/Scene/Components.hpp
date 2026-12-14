@@ -399,6 +399,7 @@ namespace Flux {
         float lakeArea = 2.0f;      // km², surface d'un lac au moins
         float lakeDepth = 20.0f;    // m, profondeur d'un lac au moins (les creux moins profonds : la rivière les traverse)
         float lakeShare = 3.0f;     // %, part des terres sous les lacs au plus (les plus grands gardés, les autres percés)
+        float deposition = 1.0f;    // dépôts : part de la matière venue de l'amont gardée là où le courant faiblit (0 : aucun)
     };
 
     // Banc d'essai de l'érosion à la demande par tuile (Planetology/TileErosion.hpp, scène Rendu/Erosion) : une surface

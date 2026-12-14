@@ -1,5 +1,7 @@
 #include "Planetology/RiverRenderer.hpp"
 
+#include "Planetology/TileVertex.hpp"
+
 #include "Flux/Assets/Model.hpp"
 #include "Flux/Core/Log.hpp"
 
@@ -62,21 +64,19 @@ namespace Flux::Planetology {
         }
         // Au format des tuiles : vertexOcean pose l'eau à lake au-dessus du sommet, sans glissement (morph nul).
         const std::size_t count = m_ribbon.positions.size();
-        std::vector<ModelVertex> vertices(count);
-        std::vector<MorphVertex> morph(count);
+        std::vector<PackedTileVertex> vertices(count);
         for (std::size_t k = 0; k < count; ++k) {
-            vertices[k] = {m_ribbon.positions[k], m_ribbon.ups[k], {0.0f, 0.0f}};
-            morph[k] = {{0.0f, 0.0f, 0.0f}, m_ribbon.ups[k], m_ribbon.depths[k]};
+            vertices[k] = PackTileVertex(FloatTileBox, {m_ribbon.positions[k], m_ribbon.ups[k], {0.0f, 0.0f}},
+                                         {{0.0f, 0.0f, 0.0f}, m_ribbon.ups[k], m_ribbon.depths[k]});
         }
         const std::uint64_t indexBytes = m_ribbon.indices.size() * sizeof(std::uint32_t);
-        if (m_ribbon.indices.empty() || !Grow(frame.vertices, RHI::BufferUsage::Vertex, count * sizeof(ModelVertex))
-            || !Grow(frame.morph, RHI::BufferUsage::Vertex, count * sizeof(MorphVertex)) || !Grow(frame.indices, RHI::BufferUsage::Index, indexBytes)) {
+        if (m_ribbon.indices.empty() || !Grow(frame.vertices, RHI::BufferUsage::Vertex, count * sizeof(PackedTileVertex))
+            || !Grow(frame.indices, RHI::BufferUsage::Index, indexBytes)) {
             frame.indexCount = 0;
             frame.version = m_version;
             return;
         }
-        frame.vertices->Write(vertices.data(), count * sizeof(ModelVertex));
-        frame.morph->Write(morph.data(), count * sizeof(MorphVertex));
+        frame.vertices->Write(vertices.data(), count * sizeof(PackedTileVertex));
         frame.indices->Write(m_ribbon.indices.data(), indexBytes);
         frame.origin = m_origin;
         frame.indexCount = static_cast<std::uint32_t>(m_ribbon.indices.size());
@@ -85,7 +85,7 @@ namespace Flux::Planetology {
 
     void RiverRenderer::Bind(RHI::CommandList& commands, std::uint32_t frameIndex) const {
         const Frame& frame = m_frames[frameIndex];
-        const std::array<const RHI::Buffer*, 2> buffers{frame.vertices.get(), frame.morph.get()};
+        const std::array<const RHI::Buffer*, 1> buffers{frame.vertices.get()};
         commands.BindVertexBuffers(0, buffers);
         commands.BindIndexBuffer(*frame.indices);
     }

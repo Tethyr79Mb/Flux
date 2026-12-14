@@ -49,9 +49,8 @@ struct Meshlet
 // Commandes des tuiles de l'image (RHI::DrawIndexedCommand, 5 uint : indexCount, instanceCount, firstIndex,
 // vertexOffset, firstInstance), les mêmes que pour vertexPlanet ; params.draw : première du lot.
 [[vk::binding(11, 1)]] StructuredBuffer<uint> tileCommands;
-// Page de tuiles (PlanetTileCompute) : ModelVertex (8 floats), MorphVertex (7 floats), boîtes des paquets.
-[[vk::binding(0, 3)]] StructuredBuffer<float> pageVertices;
-[[vk::binding(1, 3)]] StructuredBuffer<float> pageMorph;
+// Page de tuiles (PlanetTileCompute) : sommets compacts (TileVertex.slang, deux uint4 chacun), boîtes des paquets.
+[[vk::binding(0, 3)]] StructuredBuffer<uint4> pageVertices;
 [[vk::binding(2, 3)]] StructuredBuffer<Meshlet> pageMeshlets;
 
 struct TilePayload
@@ -106,17 +105,10 @@ void taskPlanet(uint thread : SV_GroupIndex, uint3 group : SV_GroupID)
 }
 
 // Sommet `index` de la tuile (grille, puis jupes : voir BuildTileIndices) dans sa page.
-PlanetVertexInput ReadTileVertex(uint firstVertex, uint index)
+TileVertexData ReadPageVertex(TileBox box, uint firstVertex, uint index)
 {
-    const uint v = (firstVertex + index) * 8;
-    const uint m = (firstVertex + index) * 7;
-    PlanetVertexInput input;
-    input.position = float3(pageVertices[v], pageVertices[v + 1], pageVertices[v + 2]);
-    input.normal = float3(pageVertices[v + 3], pageVertices[v + 4], pageVertices[v + 5]);
-    input.uv = float2(pageVertices[v + 6], pageVertices[v + 7]);
-    input.morphOffset = float3(pageMorph[m], pageMorph[m + 1], pageMorph[m + 2]);
-    input.morphNormal = float3(pageMorph[m + 3], pageMorph[m + 4], pageMorph[m + 5]);
-    return input;
+    const uint v = (firstVertex + index) * 2;
+    return UnpackTileVertex(box, pageVertices[v], pageVertices[v + 1]);
 }
 
 // Le morceau (origine en mailles dans la tuile) touche ce bord de la tuile, dans l'ordre des jupes : bas, droite, haut,
@@ -175,6 +167,7 @@ void meshPlanet(uint thread : SV_GroupIndex, uint3 group : SV_GroupID, in payloa
     const uint triangleCount = PieceTriangles + 2 * (firstQuads + secondQuads);
     SetMeshOutputCounts(vertexCount, triangleCount);
 
+    const TileBox box = ReadTileBox(tile.draw);
     for (uint v = thread; v < vertexCount; v += MeshGroupSize) {
         uint index;
         if (v < PieceVertices) {
@@ -184,7 +177,7 @@ void meshPlanet(uint thread : SV_GroupIndex, uint3 group : SV_GroupID, in payloa
         } else {
             index = SkirtVertex(skirtEdges[1], origin, v - secondSkirt);
         }
-        vertices[v] = PlanetVertex(tile.draw, ReadTileVertex(tile.firstVertex, index));
+        vertices[v] = PlanetVertex(tile.draw, ReadPageVertex(box, tile.firstVertex, index));
     }
     // Comme BuildTileIndices : (a, b, c) puis (a, c, d) par maille ; par bout de jupe, (bord, jupe, bord suivant) puis
     // (bord suivant, jupe, jupe suivante).

@@ -632,6 +632,9 @@ cube-sphère, qui inclut `PlanetRelief.slang` et `PlanetTrees.slang`), `PlanetCl
   (objets, sol, végétation, eau), au pixel dans la passe « éclairage ».
   Le RHI y a gagné les textures 3D (`CreateVolumeTexture`), leur écriture par compute shader
   (`BindingType::StorageTexture`, `TextureAccess::Storage`) et `CommandList::GenerateMipmaps`.
+- Sommets des tuiles compacts, 32 octets (`shaders/TileVertex.slang`, `TileVertex.hpp`) : position et glissement en
+  16 bits dans la boîte de leur tuile (`TileBox`, écrite par le GPU avec les sommets, lue par `ReadTileBox` via la case
+  rangée dans `DrawData::previousWorld`), normales en octaèdre ; les rubans des rivières gardent leurs positions en float.
 - Sommets des tuiles rangés dans des pages de 256 cases (`PlanetTileCompute`) ; chaque passe (sol, eau, cascade
   d'ombres) dessine ses tuiles par bandes de distance (chacune deux fois plus loin que la précédente), puis par page :
   un `DrawIndexedIndirect` par page et par bande, de près à loin, pour que le relief proche cache le lointain avant

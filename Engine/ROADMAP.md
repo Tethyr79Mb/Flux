@@ -48,7 +48,8 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
   (modèles animés à part), images et matériaux dans deux tables lues par indice, lots du même pipeline et de la même
   page dessinés en un seul `DrawIndexedIndirect` (plusieurs commandes) ; entités et blocs cachés derrière d'autres
   écartés par un compute shader (pyramide de la profondeur de l'image précédente, case « Objets cachés écartés » et
-  compteur au panneau Moteur). L'élimination hors champ reste sur le CPU (par entité et par bloc, peu coûteuse ; elle
+  compteur au panneau Moteur) ; ajouts aux listes par un atomique par fil (le regroupement par sous-groupe, essayé le
+  2026-12-13, faussait les places des arbres faute de reconvergence garantie sous Vulkan). L'élimination hors champ reste sur le CPU (par entité et par bloc, peu coûteuse ; elle
   évite aussi de calculer la pose des personnages hors champ). Reste : ce qu'un mur découvre apparaît une image plus
   tard (seconde passe à faire), les ombres ne profitent pas du test.
 - 🔧 Chargement en arrière-plan : modèles lus et décodés sur deux fils, qui rangent aussi leurs images dans une
@@ -135,7 +136,7 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
 - ✅ Élimination hors champ, opaques triés, mesure CPU et GPU (panneau Moteur en sections repliables : temps par passe du graphe de rendu, étapes, scène, mémoire) et de la mémoire (RAM du processus, mémoire vidéo).
 - ✅ Relevé des mesures dans un fichier (demande de Bruno du 2026-10-22) : bouton « Enregistrer les mesures (10 s) » du panneau Moteur, ou `FLUX_MESURES=secondes` dès la fin du chargement ; `Mesures/mesures-<date>.txt` à côté de l'exécutable avec réglages, caméra, durées d'image (médiane, 1 % les plus longues), CPU, passes et étapes du GPU (calculs détaillés : tuiles de planète, semis et tri des arbres, objets cachés) et compteurs de la scène (moyenne, min, max ; tuiles calculées et plaines semées à chaque image). À-coups : nombre d'images au double de la médiane, écart d'une image à la suivante, images par nombre de pas de simulation, et les 12 pires images détaillées (CPU par partie, pas, tuiles, semis).
 - ✅ Feuillage des arbres sans éclairage caché : pré-passe de profondeur (seuil d'alpha), puis éclairage de la seule feuille visible ; ombre des nuages au pixel dans la passe d'éclairage depuis A3 (avant par sommet, mesuré au profiler : 40 % de l'image avant). Feuilles sans reflet du soleil (blanches à contre-jour avant), lumière enveloppante et traversante réglables dans Végétation.
-- 🔧 Sol des planètes allégé : tuiles de près à loin (par bandes de distance), ombre des nuages et air au pixel dans la passe d'éclairage (A3), lectures sous 5 % de poids et couleur moyenne de près évitées. Mesh shaders quand la carte les a (voir « Fonctions selon le GPU »). À améliorer : coût des pixels encore à mesurer chez Bruno.
+- 🔧 Sol des planètes allégé : sommets compacts de 32 octets au lieu de 60 (2026-12-13 : position et glissement en 16 bits dans la boîte de la tuile, normales en octaèdre ; pages 600 -> 320 Mo au plus), tuiles de près à loin (par bandes de distance), ombre des nuages et air au pixel dans la passe d'éclairage (A3), lectures sous 5 % de poids et couleur moyenne de près évitées. Mesh shaders quand la carte les a (voir « Fonctions selon le GPU »). À améliorer : coût des pixels encore à mesurer chez Bruno.
 - ✅ Diagnostic de plantage GPU : étape bloquée et panne du pilote dans plantage-gpu.txt (repères AMD, VK_EXT_device_fault).
 - ✅ Étapes de l'image nommées pour les outils de mesure (Radeon GPU Profiler, Nsight, RenderDoc), en Debug comme en Release (VK_EXT_debug_utils si présente).
 - ✅ Calcul sur GPU (compute shaders dans le RHI).
@@ -157,7 +158,7 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
 - ✅ Sol sans répétition visible : pavage hexagonal (rotation et décalage aléatoires par cellule, mélange des 3 cellules voisines).
 - 🔧 Sol net pendant la descente (2026-12-09) : images du sol à 4 échelles (x4 de l'une à l'autre, 4 à 256 m par défaut) fondues selon la distance, couleur moyenne au-delà de 8 km, variations de teinte sur 400 m et 3 km (sol et herbe), réglages dans le Sol de la planète ; fondus plus courts sans mesh shaders. Limites : pas de chargement anticipé des tuiles sous la trajectoire, couleur moyenne unie par matière au très loin.
 - 🔧 Sol moins cher à dessiner : 2 matières, 2 projections et 2 cellules au plus par pixel, 2 textures au lieu de 3. Textures compressées en BC7 (bc7enc) quand le GPU lit les formats BC : 4 fois moins de mémoire vidéo (220 -> 56 Mo), sans gain de vitesse mesuré sur une RX 7700 XT (les pixels du sol, 0,5 ms, coûtent par leurs calculs) ; compressées au premier chargement (quelques secondes, sur d'autres fils), puis relues dans `bin/Cache/sol-bc7.bin` tant que les images ne changent pas. Reste : au-delà de 2 km, couleur moyenne de la matière (le relief ne se lit plus de haut) ; la compression devrait se faire à la compilation avec les qualités de texture (1K, 2K, 4K), pas sur la machine du joueur.
-- 🔧 Rotation du sol bornée par matière (`Textures/Sol/matieres.json` ; images rangées dans un sous-dossier par matière, `Textures/Sol/roche/`…) : sable et neige ±10° (rides dans le même sens), roche, herbe et terre libres. À améliorer : à la jonction de deux axes de projection, la direction des rides change un peu.
+- 🔧 Rotation du sol bornée par matière (`Textures/Sol/matieres.json` ; images rangées dans un sous-dossier par matière, `Textures/Sol/roche/`…) : neige ±10° (rides dans le même sens), roche, herbe, terre et sable libres. À améliorer : à la jonction de deux axes de projection, la direction des rides change un peu.
 - ✅ Sol vu de haut : texture fondue vers sa couleur moyenne entre 600 m et 2 km (plus de motif régulier de points sombres, moins de lectures au loin).
 
 ### Monde, scène, physique
@@ -286,8 +287,11 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   de l'eau là où le relief fin passait dessous : l'eau ne déborde plus du talus ; lit de 1,5 m de fond pour 20 m de large, jusqu'à 4 m pour un fleuve (« Largeur des ruisseaux », 20 m, à « Largeur des fleuves », 320 m au plus sur Sol), sable jusqu'au bord de l'eau, gués et trous d'eau au hasard le long du cours (largeur ±30 %, fond ±40 %), talus doux, galets et bord mouillé au bord de l'eau ; frange d'écume au bord de toute eau (mer, lacs, rivières) et sol mouillé au-dessus de la mer ; flancs de vallée à 35° au plus
   autour du lit, plus de tranchées aux parois verticales ; vallée (plaine, flancs, entaille jusqu'au niveau)
   dès les tuiles aux sommets à 256 m, lit et eau sur les tuiles fines ; berges au-dessus de l'eau des deux côtés, même à côté d'une rivière plus basse (plancher) ; ce que la rivière change au sol borné à -400 / +100 m,
-  jupes de 400 m : plus de lit sec). Creusement, rivières et lacs de chaque tuile lus sur le CPU puis envoyés au GPU, réparti sur tous les fils, tracés des rivières gardés par maille pour toute la tuile (jusqu'à 40 ms d'à-coup en vol rapide avant). À faire : lecture de la carte par le GPU (plus rien par tuile sur le CPU) ; couloir de la rivière (sol de la vallée donné par sa coupe, sans bornes) ; cascades (chutes là où le lit descend
-  fort, brume) ; eau sans courant animé, ni collision ni nage ; pas d'eau des rivières vue de loin (lits sur les tuiles
+  jupes de 400 m : plus de lit sec) ; dépôts (réglage « Dépôts ») : la matière arrachée se pose là où le courant
+  faiblit (capacité = surface drainée x pente), cônes au pied des montagnes et fonds plats, détail fin du relief effacé
+  sur 10 m de dépôt (formule, tuiles et arbres). Creusement, rivières et lacs de chaque tuile lus sur le CPU puis envoyés au GPU, réparti sur tous les fils (même en V-Sync, où le rendu reste sur un fil), tracés des rivières gardés par maille pour toute la tuile (jusqu'à 40 ms d'à-coup en vol rapide avant). À faire : lecture de la carte par le GPU (plus rien par tuile sur le CPU) ; couloir de la rivière (sol de la vallée donné par sa coupe, sans bornes) ; cascades (chutes là où le lit descend
+  fort, brume) ; gravier et sable sur les dépôts (aujourd'hui la couleur suit l'humidité du relief) ; éboulis au pied des
+  parois ; eau sans courant animé, ni collision ni nage ; pas d'eau des rivières vue de loin (lits sur les tuiles
   fines seulement) ; rive des lacs tracée par la carte (fond lisse sous l'eau, creux de la rive remontés juste
   au-dessus : plus de nappes sur les forêts, mais des rives plates par endroits) ; couleur de l'eau de la mer ; calcul encore long sur les grandes planètes (32 s la première fois pour 1 000 km de rayon, dont 3 s pour les lacs, sur
   4 cœurs à 2 GHz, le remplissage des creux reste sur un seul fil) ; lits seulement sur les tuiles aux sommets à
@@ -304,7 +308,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   sol (visible de haut et de l'espace). Imposteurs (`TreeImpostors`) : le modèle détaillé de chaque espèce pris par le
   GPU sous 8×8 vues de la demi-sphère du haut à sa première apparition (atlas couleur et normales 1024², environ
   44 Mo par espèce, 256 pixels par vue), un carré par arbre qui mélange les trois vues les plus proches ; tous les arbres gardés jusqu'à la
-  portée (plus d'éclaircissement au loin). Ombres des forêts au loin (demande de Bruno du 2026-11-09) : une carte de
+  portée (plus d'éclaircissement au loin) ; jusqu'à 1 664 plaines en vue (512 avant : vue d'en haut, les plaines au bord de cette limite clignotaient, 2026-12-11) ; listes des imposteurs et des ombres des forêts éclaircies toujours des mêmes arbres si elles débordent. Ombres des forêts au loin (demande de Bruno du 2026-11-09) : une carte de
   plus en deux cartes centrées sur la caméra (rayon 1 km et portée, 4096² chacune, 2048 sur le minimum ; indépendantes
   du regard, choisies par la distance), refaite à chaque image avec
   les imposteurs vus du soleil, y compris ceux hors du champ dont l'ombre y tombe ; le sol et les arbres y prennent le
@@ -358,8 +362,11 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   des montagnes (2026-12-06) : roche à nu dès « Roche à partir de » (28° par défaut, plus tôt sur les crêtes), étage
   rocheux au-dessus de « Étage rocheux à partir de » (roche dès 10° et éboulis, ni herbe ni arbres) ; pas d'arbre sur la
   roche des pentes (semis GPU et CPU) ; limite découpée par un bruit de 1 à 12 m ; image « Rock Face 03 » (Poly
-  Haven, CC0, désaturée : la roche-mère donne la couleur ; sa hauteur `roche-hauteur.jpg` gardée pour le relief de
-  près). À venir : litière sous les forêts, détail de la roche de près.
+  Haven, CC0, désaturée : la roche-mère donne la couleur) ; hauteur des images (`-hauteur`, alpha des normales) dans
+  le mélange de deux matières : bosses de la roche devant, neige, herbe ou terre dans ses creux ; fissures presque
+  verticales de 8 et 32 m (sombres, en creux de leur largeur), par zones, jusqu'à 2 km, lues sur les coordonnées du sol
+  (précises au mm) ; relief des bancs et des fissures mêlé selon la part de roche (plus de fausse falaise à son bord). À venir : litière sous les forêts, relief
+  creusé (parallaxe) de la roche de près, hauteur des autres matières.
   À améliorer : pas de sécheresse au cœur des continents ni d'ombre de
   pluie derrière les montagnes ; espacement arrondi à la case du semis (environ 6 m), et quelques arbres d'espèces
   différentes encore proches au bord d'un biome ; semis du CPU (collision) 20 % plus long ; humidité du relief
@@ -419,7 +426,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   par le GPU, avec ses mips ; 2) ✅ rendu en demi-résolution avec reprojection, 64 pas, ombre interne
   vers le soleil, diffusion multiple, cumulus et stratus ; 3) ✅ pas allongés dans le vide (environ 45 % de
   calcul en moins) et réglage « Qualité des nuages » (Bas 32/4 pas, Moyen 48/5, Élevé 64/6).
-- ⬜ Remplacer la texture de sable (aerial_beach_01), trop marron.
+- ✅ Texture de sable remplacée (Coast Sand 04, Poly Haven, CC0 : sable et débris de coquillages, désaturé pour la teinte de la roche-mère) ; neige moins bleue (le ciel la teinte), relief des normales x1,6 ; terre (Farm Soil) désaturée de moitié, moins rouge.
 - ⬜ 2 ou 3 textures par matière, pour varier davantage le sol de près.
 
 ### Gameplay

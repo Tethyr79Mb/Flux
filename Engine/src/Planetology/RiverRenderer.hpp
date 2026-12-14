@@ -11,7 +11,7 @@
 namespace Flux::Planetology {
     // Eau des rivières : un ruban le long de leur tracé autour de la caméra (ErosionMap::BuildRiverRibbon), dessiné
     // par MeshRenderer avec l'eau des tuiles (vertexOcean, fragmentOcean) en un appel. Sommets au format des tuiles
-    // (ModelVertex, MorphVertex : lake = l'eau au-dessus du sommet). Le ruban n'est refait que quand la caméra s'est
+    // (PackedTileVertex, positions en float : FloatTileBox ; lake = l'eau au-dessus du sommet). Le ruban n'est refait que quand la caméra s'est
     // éloignée du point où il a été tiré : rien par image sinon.
     class RiverRenderer {
         public:
@@ -29,14 +29,13 @@ namespace Flux::Planetology {
         // Point de référence de ses sommets (repère de la planète) ; indices à dessiner pour l'image (0 : aucun).
         const Math::Vector3d& GetOrigin(std::uint32_t frameIndex) const { return m_frames[frameIndex].origin; }
         std::uint32_t GetIndexCount(std::uint32_t frameIndex) const { return m_frames[frameIndex].indexCount; }
-        // Ses sommets (flux 0 et 1) et ses indices.
+        // Ses sommets (flux 0) et ses indices.
         void Bind(RHI::CommandList& commands, std::uint32_t frameIndex) const;
 
         private:
         struct Frame
         {
             std::unique_ptr<RHI::Buffer> vertices;
-            std::unique_ptr<RHI::Buffer> morph;
             std::unique_ptr<RHI::Buffer> indices;
             Math::Vector3d origin;
             std::uint32_t indexCount = 0;
