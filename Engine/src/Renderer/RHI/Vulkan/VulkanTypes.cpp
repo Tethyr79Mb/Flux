@@ -21,6 +21,7 @@ namespace Flux::Vk {
             case RHI::Format::R8Unorm: return VK_FORMAT_R8_UNORM;
             case RHI::Format::BC7Unorm: return VK_FORMAT_BC7_UNORM_BLOCK;
             case RHI::Format::BC7Srgb: return VK_FORMAT_BC7_SRGB_BLOCK;
+            case RHI::Format::BC5Unorm: return VK_FORMAT_BC5_UNORM_BLOCK;
         }
         return VK_FORMAT_UNDEFINED;
     }

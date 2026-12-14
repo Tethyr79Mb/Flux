@@ -330,6 +330,18 @@ float4 SampleMaterialGrad(uint image, float2 uv, float2 dx, float2 dy)
     return materialImages[NonUniformResourceIndex(image)].SampleGrad(uv, dx, dy);
 }
 
+// Normale du repère tangent lue dans une carte de normales. En BC5 (ModelLoader), seuls le rouge et le vert sont gardés
+// et le bleu se lit 0 : z est recalculé (normale unitaire). Une carte RGB n'a jamais un bleu à 0, ce qui voudrait dire
+// une normale tournée vers l'intérieur de la surface.
+float3 DecodeTangentNormal(float4 texel)
+{
+    float3 mapped = texel.xyz * 2.0 - 1.0;
+    if (texel.z == 0.0) {
+        mapped.z = sqrt(saturate(1.0 - dot(mapped.xy, mapped.xy)));
+    }
+    return mapped;
+}
+
 struct VertexInput
 {
     [[vk::location(0)]] float3 position;
@@ -1627,7 +1639,7 @@ bool CotangentFrame(float3 normal, float3 worldPosition, float2 uv, out float3 t
 // uv : celles du sommet, qui donnent le repère et les dérivées ; sampleUv : où lire la carte (relief creusé).
 float3 PerturbNormal(MaterialData material, float3 normal, float3 worldPosition, float2 uv, float2 sampleUv)
 {
-    float3 mapped = SampleMaterialGrad(material.normalImage, sampleUv, ddx(uv), ddy(uv)).xyz * 2.0 - 1.0;
+    float3 mapped = DecodeTangentNormal(SampleMaterialGrad(material.normalImage, sampleUv, ddx(uv), ddy(uv)));
     mapped.xy *= material.normalScale;
     float3 tangent;
     float3 bitangent;
@@ -3153,7 +3165,7 @@ MeshMaterial ReadMeshMaterial(VertexOutput input, bool frontFacing, bool alphaTe
         roughness = s.roughness;
         float3 mapped = float3(0.0, 0.0, 1.0);
         if (material.normalScale != 0.0) {
-            mapped = SampleMaterialGrad(material.normalImage, uv, uvDx, uvDy).xyz * 2.0 - 1.0;
+            mapped = DecodeTangentNormal(SampleMaterialGrad(material.normalImage, uv, uvDx, uvDy));
             mapped.xy *= material.normalScale;
         }
         // Relief des couches sur celui du modèle (mélange « whiteout » : pentes ajoutées).

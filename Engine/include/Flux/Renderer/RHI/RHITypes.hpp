@@ -57,9 +57,10 @@ namespace Flux::RHI {
         RGBA16Unorm, // quatre valeurs de 0 à 1 précises (normales du G-buffer, octaédriques)
         R8Unorm,     // une valeur de 0 à 1 (masque)
         // Compressés par blocs de 4 x 4 pixels, 16 octets chacun (1 octet par pixel au lieu de 4) : textures lues
-        // souvent (sol des planètes). Device::HasTextureCompressionBC.
+        // souvent (sol des planètes, images des modèles). Device::HasTextureCompressionBC.
         BC7Unorm,
         BC7Srgb,
+        BC5Unorm, // deux canaux (rouge, vert) : normales dont z est recalculé, plus fidèles qu'en BC7
     };
 
     enum class BufferUsage : std::uint8_t {

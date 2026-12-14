@@ -25,10 +25,14 @@ namespace Flux::RHI {
 
 namespace Flux::Vk {
     namespace {
-        // Formats dont les mips peuvent être donnés déjà calculés : RGBA8 (feuillage) et BC7 si le GPU le lit.
+        bool IsBlockCompressed(RHI::Format format) {
+            return format == RHI::Format::BC7Unorm || format == RHI::Format::BC7Srgb || format == RHI::Format::BC5Unorm;
+        }
+
+        // Formats dont les mips peuvent être donnés déjà calculés : RGBA8 (feuillage), BC7 et BC5 si le GPU les lit.
         bool HasGivenLevels(RHI::Format format, bool textureCompressionBC) {
             return format == RHI::Format::RGBA8Unorm || format == RHI::Format::RGBA8Srgb
-                || (textureCompressionBC && (format == RHI::Format::BC7Unorm || format == RHI::Format::BC7Srgb));
+                || (textureCompressionBC && IsBlockCompressed(format));
         }
     }
 
@@ -171,7 +175,7 @@ namespace Flux::Vk {
                                                                                              std::uint32_t levels,
                                                                                              std::span<const std::uint8_t> pixels) {
         if (!HasGivenLevels(format, m_device->HasTextureCompressionBC())) {
-            return std::unexpected("texture à mips donnés : RGBA8 ou BC7 seulement");
+            return std::unexpected("texture à mips donnés : RGBA8, BC7 ou BC5 seulement");
         }
         auto image = Image::CreateTextureLevels(*m_device, ToVulkan(format), {extent.width, extent.height}, pixels, levels);
         if (!image) {
@@ -186,9 +190,9 @@ namespace Flux::Vk {
                                                                                              std::uint64_t offset) {
         const auto& staging = static_cast<const RhiStagingBuffer&>(source);
         if (!HasGivenLevels(format, m_device->HasTextureCompressionBC())) {
-            return std::unexpected("texture à mips donnés : RGBA8 ou BC7 seulement");
+            return std::unexpected("texture à mips donnés : RGBA8, BC7 ou BC5 seulement");
         }
-        const bool compressed = format == RHI::Format::BC7Unorm || format == RHI::Format::BC7Srgb;
+        const bool compressed = IsBlockCompressed(format);
         std::uint64_t bytes = 0;
         for (std::uint32_t level = 0; level < levels; ++level) {
             const std::uint64_t width = std::max(extent.width >> level, 1u);
