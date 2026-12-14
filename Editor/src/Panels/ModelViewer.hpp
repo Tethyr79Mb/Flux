@@ -4,6 +4,7 @@
 
 #include <Flux/Graphics/Camera.hpp>
 #include <Flux/Renderer/GBufferView.hpp>
+#include <Flux/Renderer/Renderer.hpp>
 #include <Flux/Math/Box3.hpp>
 #include <Flux/Math/Vector2.hpp>
 #include <Flux/Math/Vector3.hpp>
@@ -145,18 +146,21 @@ namespace FluxEditor {
         static Details ComputeDetails(const std::filesystem::path& path, const std::filesystem::path& assets);
 
         std::vector<std::unique_ptr<OpenModel>> m_open; // Scene ne se déplace pas : un pointeur par modèle
+        // Onglets fermés à cette image, détruits à la suivante : le rendu de l'image lit peut-être encore leur scène.
+        std::vector<std::unique_ptr<OpenModel>> m_closed;
+        // Vue de rendu de l'aperçu (Renderer::CreateView) : la scène ouverte reste dessinée par la vue principale.
+        // Créée au premier modèle montré, détruite quand le dernier onglet se ferme (sa mémoire vidéo).
+        std::optional<Flux::Renderer::ViewId> m_viewId;
         int m_active = -1;
         bool m_opened = false;
         bool m_wasActive = false;
         bool m_panelPlaced = false;
         bool m_lightingChanged = false;
-        bool m_sceneGrid = true; // grille de la scène, rendue au retour à la scène
         Lighting m_lighting;
         MaterialPanel* m_materials = nullptr;
         ModelMaterials m_modelMaterials;
-        // Vue du G-buffer pendant l'aperçu (couleur de base, normales...), et celle de la scène, rendue au retour.
+        // Vue du G-buffer de l'aperçu (couleur de base, normales...).
         Flux::GBufferView m_view = Flux::GBufferView::None;
-        Flux::GBufferView m_sceneView = Flux::GBufferView::None;
         // Glissement de la caméra commencé dans la vue (0 : aucun, 1 : tourner, 2 : déplacer).
         int m_drag = 0;
         Flux::Math::Vector2f m_lastMouse{};

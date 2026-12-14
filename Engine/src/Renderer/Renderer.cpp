@@ -159,6 +159,15 @@ namespace Flux {
         bool sceneShown = true;   // SetSceneVisible
         bool sceneCovered = false; // SetSceneCovered
         bool grid = false;        // grille au sol de l'éditeur
+        // Vue de plus (Renderer::CreateView) : dessinée dans `output`, que l'interface de la vue principale montre
+        // (outputId), et seulement aux images où elle est demandée (Renderer::DrawView : requestScene).
+        bool offscreen = false;
+        std::unique_ptr<RHI::Texture> output;
+        RHI::Extent outputExtent;
+        UI::TextureId outputId = UI::FontTexture;
+        bool outputDrawn = false; // l'image a été dessinée au moins une fois (sinon son contenu est indéfini)
+        const Scene* requestScene = nullptr;
+        const Camera* requestCamera = nullptr;
         // Mesures de la vue ; celles de l'image entière (attentes, présentation) vont dans celles de la vue principale.
         RenderTimings timings;
         // L'image décrite une fois (BuildGraph), jouée à chaque image avec l'état de l'image ci-dessous.
@@ -291,6 +300,9 @@ namespace Flux {
 
         // Rectangle de la scène (en pixels entiers), borné à la fenêtre : la vue 3D de l'éditeur, ou toute la fenêtre.
         RHI::Rect SceneRect() const {
+            if (offscreen) {
+                return {0, 0, outputExtent.width, outputExtent.height};
+            }
             const RHI::Extent extent = device->GetSwapchainExtent();
             const auto clampTo = [](float value, std::uint32_t limit) {
                 return static_cast<std::int32_t>(std::clamp(std::round(value), 0.0f, static_cast<float>(limit)));
@@ -566,8 +578,9 @@ namespace Flux {
             targets.sceneDepth = graph.CreateTexture("profondeur de la scène", Lifetime::Frame, {DepthFormat, TextureSize::Render});
             targets.history = graph.CreateTexture("historique de l'anticrénelage", Lifetime::Previous,
                                                   {PostRenderer::SceneFormat, TextureSize::View, true, true});
+            // Vue de plus : à la taille de son image (la vue), pas de la fenêtre.
             targets.windowDepth = graph.CreateTexture("profondeur de la fenêtre", Lifetime::Frame,
-                                                      {DepthFormat, TextureSize::Window, false});
+                                                      {DepthFormat, offscreen ? TextureSize::View : TextureSize::Window, false});
             // Nuages : ce qu'en voit cette image, puis mêlé à l'historique. À la taille de rendu, la marche n'en remplissant
             // que la moitié sous les nuages (CloudRenderer::GetMarchExtent).
             targets.cloudLight = graph.CreateTexture("nuages", Lifetime::Frame,
@@ -1146,7 +1159,12 @@ namespace Flux {
                 .Writes(windowDepth)
                 .Writes(windowImage)
                 .Begin([this](RHI::CommandList& commands) {
-                    commands.BeginRenderPass({.clearColor = clearColor, .depth = graph.GetTexture(targets.windowDepth), .clearDepth = 0.0f});
+                    // Vue de plus : vers son image (rendue lisible ensuite par Renderer::Impl::Render), sinon la fenêtre.
+                    if (offscreen) {
+                        commands.Use(*output, RHI::TextureAccess::ColorTarget, true);
+                    }
+                    commands.BeginRenderPass({.clearColor = clearColor, .depth = graph.GetTexture(targets.windowDepth),
+                                              .clearDepth = 0.0f, .colorTarget = offscreen ? output.get() : nullptr});
                 })
                 .Step("scène", [this](RHI::CommandList& commands) {
                     commands.SetViewport({static_cast<float>(frame.scene3d.x), static_cast<float>(frame.scene3d.y),
@@ -1159,7 +1177,7 @@ namespace Flux {
                       [this] { return sceneVisible && grid; })
                 .Step("interface", [this](RHI::CommandList& commands) {
                     overlay->Draw(commands, frame.index, device->GetSwapchainExtent());
-                });
+                }, [this] { return !offscreen; });
             return graph.Compile();
         }
     };
@@ -1172,8 +1190,13 @@ namespace Flux {
         // Déclaré en premier : détruit en dernier, après les ressources créées par lui.
         std::unique_ptr<RHI::Device> device;
         std::unique_ptr<OverlayRenderer> overlay;
-        // Vues dessinées à chaque image ; la première (principale) compose l'image de la fenêtre et son interface.
+        // Modèles chargés, partagés par les vues : chacun une fois en mémoire vidéo, un aperçu de matériau les touche
+        // toutes. Détruit après les vues.
+        std::unique_ptr<ModelCache> models;
+        // Vues de rendu ; la première (principale) compose l'image de la fenêtre et son interface. Les suivantes
+        // (Renderer::CreateView, rangées par leur numéro, nullptr une fois détruites) dessinent dans leur image.
         std::vector<std::unique_ptr<RenderView>> views;
+        std::vector<UI::TextureId> freeTargets; // places de l'interface rendues par les vues détruites
         bool vsync = true;
         std::uint32_t swapchainImages = Renderer::DefaultSwapchainImages;
         // Image en cours, entre BeginFrame et EndFrame : false si BeginFrame l'a sautée.
@@ -1206,8 +1229,72 @@ namespace Flux {
         template <typename Function>
         void ForEachView(Function&& function) {
             for (const std::unique_ptr<RenderView>& view : views) {
-                function(*view);
+                if (view) {
+                    function(*view);
+                }
             }
+        }
+
+        // Vue de plus existante, ou nullptr.
+        RenderView* FindView(ViewId id) {
+            return id > 0 && id < views.size() ? views[id].get() : nullptr;
+        }
+
+        // Une nouvelle vue reprend les réglages de la vue principale (qualités, anticrénelage, fils…).
+        void CopySettings(const RenderView& from, RenderView& to) {
+            to.assetsDirectory = from.assetsDirectory;
+            to.clearColor = from.clearColor;
+            to.bloom = from.bloom;
+            to.temporalAA = from.temporalAA;
+            to.upscaling = from.upscaling;
+            to.sharpness = from.sharpness;
+            to.jobs = from.jobs;
+            to.graph.SetParallelism(GetParallelism(), 100.0);
+            MeshRenderer& meshes = *to.meshes;
+            meshes.SetThrusterPreview(from.meshes->IsThrusterPreview());
+            meshes.SetAnimations(from.meshes->GetAnimations());
+            meshes.SetOcclusionCulling(from.meshes->IsOcclusionCullingEnabled());
+            meshes.SetGroundGeometryOnly(from.meshes->IsGroundGeometryOnly());
+            meshes.SetShowShadowCascades(from.meshes->IsShowingShadowCascades());
+            meshes.SetRayTracedShadows(from.meshes->IsRayTracingShadows());
+            meshes.SetRayTracedReflections(from.meshes->IsRayTracingReflections());
+            meshes.SetGroundDetail(from.meshes->GetGroundDetail());
+            meshes.SetVegetationDistance(from.meshes->GetVegetationDistance());
+            meshes.SetModelDetail(from.meshes->GetModelDetail());
+            if (to.rayShadows && from.rayShadows) {
+                to.rayShadows->SetShowMask(from.rayShadows->IsShowingMask());
+            }
+            to.ambientOcclusion->SetQuality(from.ambientOcclusion->GetQuality());
+            to.contactShadows->SetQuality(from.contactShadows->GetQuality());
+            to.clouds->SetQuality(from.clouds->GetQuality());
+        }
+
+        // Listes enregistrées en même temps par un graphe : un fil par liste au plus, 8 en tout ; au-delà, chaque
+        // liste n'aurait plus qu'une passe ou deux.
+        std::uint32_t GetParallelism() const {
+            constexpr std::uint32_t MaxLists = 8;
+            return jobs ? std::min(jobs->GetWorkerCount() + 1, MaxLists) : 1;
+        }
+
+        // Image de la vue de plus à `extent` : recréée quand la taille change (le GPU attendu : l'image en vol
+        // la lit peut-être encore), et montrée à la même place de l'interface.
+        bool ResizeOutput(RenderView& view, RHI::Extent extent) {
+            if (view.output && view.outputExtent == extent) {
+                return true;
+            }
+            if (view.output) {
+                device->WaitIdle();
+            }
+            auto created = device->CreateRenderTarget(device->GetSwapchainFormat(), extent, true);
+            if (!created) {
+                Log::Error("image d'une vue : {}", created.error());
+                return false;
+            }
+            view.output = std::move(*created);
+            view.outputExtent = extent;
+            view.outputDrawn = false;
+            overlay->BindTarget(view.outputId, *view.output);
+            return true;
         }
 
         RHI::Extent WindowExtent() const {
@@ -1216,8 +1303,9 @@ namespace Flux {
         }
 
         // Une vue et tous ses renderers. Une erreur : la vue n'est pas créée.
-        std::expected<std::unique_ptr<RenderView>, std::string> CreateView() {
+        std::expected<std::unique_ptr<RenderView>, std::string> CreateView(bool offscreen) {
             auto view = std::make_unique<RenderView>();
+            view->offscreen = offscreen;
             view->device = device.get();
             view->overlay = overlay.get();
             RHI::Device& gpu = *device;
@@ -1239,7 +1327,8 @@ namespace Flux {
                     .and_then([&] { return take(view->environment, EnvironmentRenderer::Create(gpu)); })
                     .and_then([&] { return take(view->exposure, ExposureRenderer::Create(gpu)); })
                     .and_then([&] {
-                        return take(view->meshes, MeshRenderer::Create(gpu, *view->environment, sceneFormat, motionFormat, DepthFormat));
+                        return take(view->meshes, MeshRenderer::Create(gpu, *view->environment, *models, sceneFormat,
+                                                                       motionFormat, DepthFormat));
                     })
                     .and_then([&] { return take(view->lighting, LightingRenderer::Create(gpu, *view->meshes)); })
                     .and_then([&] { return take(view->litter, LitterRenderer::Create(gpu, *view->meshes)); })
@@ -1301,11 +1390,10 @@ namespace Flux {
             }
             frameBegun = true;
             prepareStart = Clock::now();
-            ForEachView([](RenderView& view) {
-                RenderTimings& timings = view.timings;
-                timings.prepareSky = timings.prepareEntities = timings.prepareGround = timings.prepareGroundVisit = timings.prepareGroundTiles = timings.prepareTrees = timings.prepareUploads = 0.0;
-                view.ReadGpuTimings();
-            });
+            // Mesures de la vue principale seulement : les vues de plus n'écrivent pas d'heures du GPU (cases communes).
+            RenderTimings& timings = main.timings;
+            timings.prepareSky = timings.prepareEntities = timings.prepareGround = timings.prepareGroundVisit = timings.prepareGroundTiles = timings.prepareTrees = timings.prepareUploads = 0.0;
+            main.ReadGpuTimings();
             const RHI::WaitTimes& waits = device->GetWaitTimes();
             main.timings.waitGpu = waits.frame;
             main.timings.waitImage = waits.acquire;
@@ -1324,14 +1412,32 @@ namespace Flux {
             if (!overlay->Upload(frameIndex)) {
                 return false;
             }
+            JobSystem* workers = workersActive ? jobs : nullptr;
+            // Les vues de plus demandées à cette image d'abord : l'interface de la vue principale montre leur image.
+            // Leurs étapes prennent les premiers repères de plantage de l'image (RHI::MaxSteps).
+            RHI::CommandList& commands = device->GetCommandList();
+            for (std::size_t v = 1; v < views.size(); ++v) {
+                RenderView* view = views[v].get();
+                if (!view || !view->requestScene) {
+                    continue;
+                }
+                view->workersActive = workersActive;
+                const Scene& viewScene = *std::exchange(view->requestScene, nullptr);
+                const Camera& viewCamera = *std::exchange(view->requestCamera, nullptr);
+                if (!view->Prepare(viewScene, viewCamera, NullEntity, frameIndex)) {
+                    return false;
+                }
+                view->Record(commands, presentedFrame + 1, false, workers);
+                commands.Use(*view->output, RHI::TextureAccess::Sampled);
+                view->outputDrawn = true;
+            }
             main.workersActive = workersActive;
             if (!main.Prepare(scene, camera, hidden, frameIndex)) {
                 return false;
             }
             recordStart = Clock::now();
             main.timings.prepare = Milliseconds(recordStart - prepareStart);
-            main.Record(device->GetCommandList(), ++presentedFrame, std::exchange(detailedTimings, false),
-                        workersActive ? jobs : nullptr);
+            main.Record(commands, ++presentedFrame, std::exchange(detailedTimings, false), workers);
             executeMs = Milliseconds(Clock::now() - recordStart);
             return true;
         }
@@ -1400,7 +1506,12 @@ namespace Flux {
             return std::unexpected(overlay.error());
         }
         impl->overlay = std::move(*overlay);
-        auto view = impl->CreateView();
+        auto models = ModelCache::Create(*impl->device);
+        if (!models) {
+            return std::unexpected(models.error());
+        }
+        impl->models = std::move(*models);
+        auto view = impl->CreateView(false);
         if (!view) {
             return std::unexpected(view.error());
         }
@@ -1422,30 +1533,99 @@ namespace Flux {
 
     bool Renderer::EndFrame() {
         const bool ok = m_impl->EndFrame();
+        // Demandes de DrawView non servies (image sautée) : leur scène ne vivra peut-être plus à la prochaine image.
+        m_impl->ForEachView([](RenderView& view) {
+            view.requestScene = nullptr;
+            view.requestCamera = nullptr;
+        });
         m_impl->overlay->GetDrawList().Clear(); // même si l'image n'a pas été présentée (fenêtre réduite, swapchain recréée)
         m_impl->ForEachView([](RenderView& view) { view.worldScreens->EndFrame(); });
         return ok;
     }
 
     void Renderer::SetSceneViewport(Math::Vector2f min, Math::Vector2f max) {
-        m_impl->ForEachView([&](RenderView& view) {
-            view.sceneViewportMin = min;
-            view.sceneViewportMax = max;
-        });
+        m_impl->MainView().sceneViewportMin = min;
+        m_impl->MainView().sceneViewportMax = max;
     }
 
     void Renderer::SetSceneVisible(bool visible) {
-        m_impl->ForEachView([&](RenderView& view) {
-            view.sceneShown = visible;
-            view.sceneVisible = view.sceneShown && !view.sceneCovered;
-        });
+        RenderView& view = m_impl->MainView();
+        view.sceneShown = visible;
+        view.sceneVisible = view.sceneShown && !view.sceneCovered;
     }
 
     void Renderer::SetSceneCovered(bool covered) {
-        m_impl->ForEachView([&](RenderView& view) {
-            view.sceneCovered = covered;
-            view.sceneVisible = view.sceneShown && !view.sceneCovered;
-        });
+        RenderView& view = m_impl->MainView();
+        view.sceneCovered = covered;
+        view.sceneVisible = view.sceneShown && !view.sceneCovered;
+    }
+
+    std::optional<Renderer::ViewId> Renderer::CreateView() {
+        auto created = m_impl->CreateView(true);
+        if (!created) {
+            Log::Error("vue de rendu : {}", created.error());
+            return std::nullopt;
+        }
+        RenderView& view = **created;
+        if (!m_impl->freeTargets.empty()) {
+            view.outputId = m_impl->freeTargets.back();
+            m_impl->freeTargets.pop_back();
+        } else if (const std::optional<UI::TextureId> id = m_impl->overlay->AddTarget()) {
+            view.outputId = *id;
+        } else {
+            return std::nullopt;
+        }
+        m_impl->CopySettings(m_impl->MainView(), view);
+        std::vector<std::unique_ptr<RenderView>>& views = m_impl->views;
+        const auto hole = std::find(views.begin() + 1, views.end(), nullptr);
+        const auto id = static_cast<ViewId>(hole - views.begin());
+        if (hole == views.end()) {
+            views.push_back(std::move(*created));
+        } else {
+            *hole = std::move(*created);
+        }
+        return id;
+    }
+
+    void Renderer::DestroyView(ViewId id) {
+        if (RenderView* view = m_impl->FindView(id)) {
+            m_impl->device->WaitIdle(); // les images en vol dessinent peut-être encore avec ses ressources
+            m_impl->freeTargets.push_back(view->outputId);
+            m_impl->views[id].reset();
+        }
+    }
+
+    std::optional<UI::TextureInfo> Renderer::DrawView(ViewId id, const Scene& scene, const Camera& camera, Math::Vector2i size) {
+        RenderView* view = m_impl->FindView(id);
+        if (!view || size.x < 1 || size.y < 1) {
+            return std::nullopt;
+        }
+        if (!m_impl->ResizeOutput(*view, {static_cast<std::uint32_t>(size.x), static_cast<std::uint32_t>(size.y)})) {
+            return std::nullopt;
+        }
+        view->requestScene = &scene;
+        view->requestCamera = &camera;
+        return UI::TextureInfo{view->outputId, size};
+    }
+
+    std::optional<UI::TextureInfo> Renderer::GetViewImage(ViewId id) const {
+        const RenderView* view = id > 0 && id < m_impl->views.size() ? m_impl->views[id].get() : nullptr;
+        if (!view || !view->outputDrawn) {
+            return std::nullopt;
+        }
+        return UI::TextureInfo{view->outputId, {static_cast<int>(view->outputExtent.width), static_cast<int>(view->outputExtent.height)}};
+    }
+
+    void Renderer::SetViewGrid(ViewId id, bool visible) {
+        if (RenderView* view = m_impl->FindView(id)) {
+            view->grid = visible;
+        }
+    }
+
+    void Renderer::SetViewGBufferView(ViewId id, GBufferView mode) {
+        if (RenderView* view = m_impl->FindView(id)) {
+            view->lighting->SetView(mode);
+        }
     }
 
     void Renderer::SetThrusterPreview(bool preview) {
@@ -1538,7 +1718,7 @@ namespace Flux {
     }
 
     void Renderer::SetGridVisible(bool visible) {
-        m_impl->ForEachView([&](RenderView& view) { view.grid = visible; });
+        m_impl->MainView().grid = visible;
     }
 
     bool Renderer::IsGridVisible() const {
@@ -1547,12 +1727,11 @@ namespace Flux {
 
     void Renderer::SetJobSystem(JobSystem* jobs) {
         m_impl->jobs = jobs;
-        m_impl->ForEachView([&](RenderView& view) { view.jobs = jobs; });
-        // Un fil par liste au plus, 8 en tout : au-delà, chaque liste n'aurait plus qu'une passe ou deux. Une liste
-        // par 100 µs d'enregistrement : moins, couper coûterait plus que le gain.
-        constexpr std::uint32_t MaxLists = 8;
+        // Une liste par 100 µs d'enregistrement : moins, couper coûterait plus que le gain.
+        const std::uint32_t lists = m_impl->GetParallelism();
         m_impl->ForEachView([&](RenderView& view) {
-            view.graph.SetParallelism(jobs ? std::min(jobs->GetWorkerCount() + 1, MaxLists) : 1, 100.0);
+            view.jobs = jobs;
+            view.graph.SetParallelism(lists, 100.0);
         });
     }
 
@@ -1625,7 +1804,7 @@ namespace Flux {
     }
 
     void Renderer::SetGBufferView(GBufferView view) {
-        m_impl->ForEachView([&](RenderView& target) { target.lighting->SetView(view); });
+        m_impl->MainView().lighting->SetView(view);
     }
 
     GBufferView Renderer::GetGBufferView() const {
@@ -1704,35 +1883,33 @@ namespace Flux {
     }
 
     void Renderer::SetAssetsDirectory(const std::filesystem::path& directory) {
-        m_impl->ForEachView([&](RenderView& view) {
-            if (directory != view.assetsDirectory) {
-                view.assetsDirectory = directory;
-                view.meshes->GetModels().SetAssetsDirectory(directory);
-            }
-        });
+        if (directory != m_impl->MainView().assetsDirectory) {
+            m_impl->ForEachView([&](RenderView& view) { view.assetsDirectory = directory; });
+            m_impl->models->SetAssetsDirectory(directory);
+        }
     }
 
     std::optional<Math::Box3f> Renderer::LoadModel(const std::filesystem::path& path) {
-        if (const GpuModel* model = m_impl->MainView().meshes->GetModels().Find(path)) {
+        if (const GpuModel* model = m_impl->models->Find(path)) {
             return model->bounds;
         }
         return std::nullopt;
     }
 
     std::vector<std::string> Renderer::GetMaterialNames(const std::filesystem::path& path) {
-        if (const GpuModel* model = m_impl->MainView().meshes->GetModels().Find(path)) {
+        if (const GpuModel* model = m_impl->models->Find(path)) {
             return model->materialNames;
         }
         return {};
     }
 
     void Renderer::PreviewMaterial(const std::filesystem::path& file, std::string text) {
-        m_impl->ForEachView([&](RenderView& view) { view.meshes->GetModels().PreviewMaterial(file, text); });
+        m_impl->models->PreviewMaterial(file, std::move(text));
     }
 
     std::vector<std::string> Renderer::GetAnimationNames(const std::filesystem::path& path) {
         std::vector<std::string> names;
-        if (const GpuModel* model = m_impl->MainView().meshes->GetModels().Find(path)) {
+        if (const GpuModel* model = m_impl->models->Find(path)) {
             for (const ModelAnimation& animation : model->skeleton.animations) {
                 names.push_back(animation.name);
             }
