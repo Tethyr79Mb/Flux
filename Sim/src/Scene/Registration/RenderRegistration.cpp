@@ -37,7 +37,8 @@ namespace Flux {
             .Field("lodBias", "Priorité du détail", &ModelComponent::lodBias,
                    {.speed = 0.01, .min = 0.05, .max = 20.0, .decimals = 2})
             .Field("visible", "Visible", &ModelComponent::visible)
-            .Field("followParent", "Suit le squelette du parent", &ModelComponent::followParent);
+            .Field("followParent", "Suit le squelette du parent", &ModelComponent::followParent)
+            .Field("covers", "Zones du corps cachées", &ModelComponent::covers);
         registry.Register<RimLightComponent>("rimLight", "Lumière de contour")
             .Field("color", "Couleur", &RimLightComponent::color, {.alpha = false})
             .Field("intensity", "Intensité", &RimLightComponent::intensity,

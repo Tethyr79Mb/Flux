@@ -7,6 +7,7 @@
 #include "Flux/Animation/AnimationLibrary.hpp"
 #include "Flux/Animation/Animator.hpp"
 #include "Flux/Animation/Attachments.hpp"
+#include "Flux/Animation/BodyZones.hpp"
 #include "Flux/Assets/Model.hpp"
 #include "Flux/Scene/Scene.hpp"
 
@@ -505,6 +506,14 @@ namespace {
         Attachments::Update(scene, library, bodyPose);
         CHECK(Near(Vector3f(scene.Get<TransformComponent>(suit).position), {0, 0, 0}));
         CHECK(Near(Vector3f(scene.Get<TransformComponent>(loose).position), {3, 0, 0})); // sans parent : laissé
+
+        // Zones du corps : par os de Mixamo (préfixe ignoré, doigts dans la main, orteils dans le pied), et par nom.
+        CHECK(BodyZones::OfBone("mixamorig:LeftForeArm") == 7 && BodyZones::OfBone("LeftArm") == 5);
+        CHECK(BodyZones::OfBone("mixamorig:RightHandIndex2") == 10 && BodyZones::OfBone("LeftToe_End") == 15);
+        CHECK(BodyZones::OfBone("mixamorig:Spine") == 3 && BodyZones::OfBone("mixamorig:Spine2") == 2);
+        CHECK(BodyZones::OfBone("HeadTop_End") == 0 && BodyZones::OfBone("Queue") == -1);
+        CHECK(BodyZones::Parse("Buste, Ventre  MainD inconnue") == ((1u << 2) | (1u << 3) | (1u << 10)));
+        CHECK(BodyZones::Parse("") == 0 && BodyZones::Name(0) == "Tête" && BodyZones::Name(BodyZones::Count).empty());
         return true;
     }
 

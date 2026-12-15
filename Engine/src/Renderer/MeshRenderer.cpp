@@ -1,6 +1,7 @@
 #include "Renderer/MeshRenderer.hpp"
 
 #include "Flux/Animation/AnimationLibrary.hpp"
+#include "Flux/Animation/BodyZones.hpp"
 #include "Flux/Animation/Animator.hpp"
 #include "Flux/Core/JobSystem.hpp"
 
@@ -1247,6 +1248,7 @@ namespace Flux {
             added.automaticLod = draw.automaticLod;
             added.scale = draw.scale;
             added.fade = draw.fade;
+            added.clothed = draw.clothed;
             m_draws.push_back(added);
             // En fondu : le niveau qui part, dessiné une seconde fois sur les pixels que l'autre laisse.
             if (draw.fade > 0.0f) {
@@ -1938,6 +1940,7 @@ namespace Flux {
                 Pose(*draw.model, scene, draw.transform->entity);
                 keepJoints(draw);
                 KeepBodyPose(*draw.model, draw.transform->entity);
+                draw.clothed = HideCoveredJoints(scene, *draw.model, draw.transform->entity, draw.firstJoint);
             }
         }
         for (EntityDraw& draw : m_entityDraws) {
@@ -1947,6 +1950,47 @@ namespace Flux {
                 keepJoints(draw);
             }
         }
+    }
+
+    bool MeshRenderer::HideCoveredJoints(const Scene& scene, const GpuModel& body, Entity entity, std::uint32_t firstJoint) {
+        // Zones couvertes : celles des vêtements visibles parmi les enfants (peu d'enfants sur un personnage).
+        std::uint32_t covered = 0;
+        for (Entity child = scene.GetRegistry().get<HierarchyComponent>(entity).firstChild; child != NullEntity;
+             child = scene.GetRegistry().get<HierarchyComponent>(child).nextSibling) {
+            const auto* garment = scene.TryGet<ModelComponent>(child);
+            if (garment && garment->followParent && garment->visible && !garment->covers.empty()) {
+                covered |= BodyZones::Parse(garment->covers);
+            }
+        }
+        if (covered == 0) {
+            return false;
+        }
+        const std::vector<std::int8_t>& zones = JointZones(body);
+        bool hidden = false;
+        for (std::size_t j = 0; j < zones.size(); ++j) {
+            if (zones[j] >= 0 && (covered >> zones[j]) & 1u) {
+                m_jointMatrices[firstJoint + j].columns[0][3] = 1.0f; // lu par Skin (Mesh.slang)
+                hidden = true;
+            }
+        }
+        return hidden;
+    }
+
+    const std::vector<std::int8_t>& MeshRenderer::JointZones(const GpuModel& body) {
+        auto found = std::ranges::find(m_jointZones, &body, &JointZoneList::model);
+        if (found == m_jointZones.end()) {
+            found = m_jointZones.insert(m_jointZones.end(), JointZoneList{.model = &body, .time = {}, .zones = {}});
+        }
+        const ModelSkeleton& skeleton = body.skeleton;
+        if (found->zones.size() != skeleton.joints.size() || found->time != body.writeTime) {
+            found->zones.resize(skeleton.joints.size());
+            for (std::size_t j = 0; j < skeleton.joints.size(); ++j) {
+                const std::uint32_t node = skeleton.joints[j].node;
+                found->zones[j] = static_cast<std::int8_t>(node < skeleton.nodes.size() ? BodyZones::OfBone(skeleton.nodes[node].name) : -1);
+            }
+            found->time = body.writeTime;
+        }
+        return found->zones;
     }
 
     void MeshRenderer::KeepBodyPose(const GpuModel& body, Entity entity) {
@@ -1968,7 +2012,7 @@ namespace Flux {
     const std::vector<NodeMatch>& MeshRenderer::MatchedNodes(const GpuModel& garment, const GpuModel& body) {
         auto found = std::ranges::find_if(m_nodeMatches, [&](const NodeMatches& m) { return m.garment == &garment && m.body == &body; });
         if (found == m_nodeMatches.end()) {
-            found = m_nodeMatches.insert(m_nodeMatches.end(), NodeMatches{.garment = &garment, .body = &body});
+            found = m_nodeMatches.insert(m_nodeMatches.end(), NodeMatches{.garment = &garment, .body = &body, .matches = {}});
         }
         if (found->matches.size() != garment.skeleton.nodes.size() || found->garmentTime != garment.writeTime || found->bodyTime != body.writeTime) {
             found->matches = MatchNodes(garment.skeleton, body.skeleton);
@@ -2628,7 +2672,7 @@ namespace Flux {
         for (const std::uint32_t d : m_opaque) {
             const MeshDraw& draw = m_draws[d];
             const Pipelines& pipelines = GetPipelines(draw);
-            const bool fading = draw.fade != 0.0f;
+            const bool fading = draw.fade != 0.0f || draw.clothed; // peau cachée : jetée au pixel, comme un fondu
             for (const ModelPrimitive& primitive : draw.model->GetPrimitives(draw.lod)) {
                 const GpuMaterial& material = draw.model->materials[primitive.material];
                 if (IsTransparent(draw, material) || primitive.indexCount == 0) {

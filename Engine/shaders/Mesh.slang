@@ -371,7 +371,14 @@ struct VertexOutput
     // immobile : leur écart est le mouvement propre de l'entité (voir Motion). Nuls pour les tuiles de planète.
     float4 previousClip : PREVIOUS_CLIP;
     float4 staticClip   : STATIC_CLIP;
+    // Part du sommet suivie par des os cachés sous un vêtement (Skin) ; au-delà de HiddenSkin, le pixel est jeté
+    // (pipeline à seuil d'alpha). 0 hors des corps habillés.
+    float hidden : HIDDEN;
 };
+
+// Peau cachée sous un vêtement au-delà de cette part de ses os cachés : un peu au-dessus de la moitié, pour que la
+// limite reste sous le tissu plutôt que d'ouvrir un trou au bord du vêtement.
+static const float HiddenSkin = 0.75;
 
 float4 Transform(float4 columns[4], float3 p)
 {
@@ -386,8 +393,10 @@ float4 ProbeTransform(uint face, float3 p)
          + frame[0].probeFaces[c + 3];
 }
 
-// Position et normale du sommet dans le modèle, déplacées par ses os (moyenne pondérée de leurs matrices).
-void Skin(SkinnedVertexInput input, uint firstJoint, out float3 position, out float3 normal)
+// Position et normale du sommet dans le modèle, déplacées par ses os (moyenne pondérée de leurs matrices). hidden :
+// part du sommet suivie par des os cachés sous un vêtement, que MeshRenderer marque d'un 1 dans le w de la première
+// colonne de leur matrice (inutilisé : la dernière ligne d'une matrice d'os vaut 0, 0, 0, 1).
+void Skin(SkinnedVertexInput input, uint firstJoint, out float3 position, out float3 normal, out float hidden)
 {
     float4 column0 = float4(0.0);
     float4 column1 = float4(0.0);
@@ -405,6 +414,7 @@ void Skin(SkinnedVertexInput input, uint firstJoint, out float3 position, out fl
     position = (column0 * input.position.x + column1 * input.position.y + column2 * input.position.z + column3).xyz;
     // Les os tournent sans étirer (en pratique) : leur 3x3 convient aux normales, renormalisées au pixel.
     normal = column0.xyz * input.normal.x + column1.xyz * input.normal.y + column2.xyz * input.normal.z;
+    hidden = column0.w;
 }
 
 // drawIndex : l'indice de l'instance (SV_VulkanInstanceID), que MeshRenderer donne à chaque dessin, direct ou indirect.
@@ -420,6 +430,7 @@ VertexOutput Output(uint drawIndex, float3 position, float3 normal, float2 uv)
     output.uv = uv;
     output.previousClip = float4(0.0);
     output.staticClip = float4(0.0);
+    output.hidden = 0.0;
     return output;
 }
 
@@ -461,7 +472,8 @@ VertexOutput vertexProbeSkinned(SkinnedVertexInput input, uint instance : SV_Vul
     const uint2 entry = instances[instance];
     float3 position;
     float3 normal;
-    Skin(input, asuint(draws[entry.x].normal[1].w), position, normal);
+    float hidden;
+    Skin(input, asuint(draws[entry.x].normal[1].w), position, normal, hidden);
     VertexOutput output = Output(entry.x, position, normal, input.uv);
     output.position = ProbeTransform(params.cascade, output.worldPosition);
     output.material = entry.y;
@@ -474,8 +486,10 @@ VertexOutput vertexSkinned(SkinnedVertexInput input, uint instance : SV_VulkanIn
     const uint2 entry = instances[instance];
     float3 position;
     float3 normal;
-    Skin(input, asuint(draws[entry.x].normal[1].w), position, normal);
+    float hidden;
+    Skin(input, asuint(draws[entry.x].normal[1].w), position, normal, hidden);
     VertexOutput output = MovingOutput(entry.x, position, normal, input.uv);
+    output.hidden = hidden;
     output.material = entry.y;
     return output;
 }
@@ -3128,7 +3142,8 @@ MeshMaterial ReadMeshMaterial(VertexOutput input, bool frontFacing, bool alphaTe
     // seul le niveau qui arrive est dessiné (MeshRenderer, m_transparent), le tramer y faisait des trous, le verre
     // clignotait à chaque changement de niveau.
     const bool fading = lodFade && !probeCapture && params.transparent == 0;
-    if (alphaTest && (m.base.a < material.alphaCutoff || (fading && LodFadeHidden(draw.surface.z, input.position.xy)))) {
+    if (alphaTest && (m.base.a < material.alphaCutoff || (fading && LodFadeHidden(draw.surface.z, input.position.xy))
+                      || input.hidden > HiddenSkin)) {
         discard;
     }
     // Face arrière d'un matériau double face : éclairée comme vue de son côté.
@@ -3367,7 +3382,8 @@ ShadowOutput vertexShadowSkinned(SkinnedVertexInput input, uint instance : SV_Vu
     const uint2 entry = instances[instance];
     float3 position;
     float3 normal;
-    Skin(input, asuint(draws[entry.x].normal[1].w), position, normal);
+    float hidden; // la peau cachée garde son ombre : sous le vêtement, elle ne se voit pas
+    Skin(input, asuint(draws[entry.x].normal[1].w), position, normal, hidden);
     ShadowOutput output = ShadowVertex(entry.x, position, input.uv);
     output.material = entry.y;
     return output;

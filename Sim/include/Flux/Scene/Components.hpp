@@ -108,6 +108,9 @@ namespace Flux {
         // par leur nom ; un os absent du parent garde sa place de repos sous son propre parent. L'entité est
         // ramenée sur son parent (Attachments::Update) : les os des deux modèles sont alors dans le même repère.
         bool followParent = false;
+        // Vêtement (followParent) : zones du corps qu'il cache, par leur nom (BodyZones : « Buste Ventre BrasG… »).
+        // La peau n'y est plus dessinée, pour qu'elle ne traverse pas le tissu quand le personnage bouge.
+        std::string covers;
     };
 
     // Lumière de contour (« rim light ») : les bords de l'objet vus de profil s'éclairent de cette couleur, comme en
