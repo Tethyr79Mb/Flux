@@ -1159,6 +1159,14 @@ namespace Flux {
             } else if (const auto* component = scene.TryGet<ModelComponent>(transform.entity);
                        component && component->visible && !component->model.empty() && !assetsDirectory.empty()) {
                 draw.model = m_models->Find(assetsDirectory, component->model, component->materials);
+                if (component->followParent) {
+                    const Entity parent = scene.GetParent(transform.entity);
+                    const auto* body = parent != NullEntity ? scene.TryGet<ModelComponent>(parent) : nullptr;
+                    if (body && !body->model.empty()) {
+                        draw.poseModel = m_models->Find(assetsDirectory, body->model, body->materials);
+                        draw.poseEntity = parent;
+                    }
+                }
                 if (!component->farModel.empty()) {
                     draw.farModel = m_models->Find(assetsDirectory, component->farModel);
                     draw.farDistance = component->farDistance;
@@ -1215,6 +1223,7 @@ namespace Flux {
             computeEntities(0, entityCount);
         }
 
+        PoseModels(scene);
         for (EntityDraw& draw : m_entityDraws) {
             if (!draw.kept) {
                 continue;
@@ -1224,11 +1233,7 @@ namespace Flux {
                 m_worldScreens->SetVisible(draw.transform->entity);
             }
             if (!model.skeleton.joints.empty()) {
-                const auto firstJoint = static_cast<std::uint32_t>(m_jointMatrices.size());
-                Pose(model, scene, draw.transform->entity);
-                const std::span<const Math::Matrix4f> joints = m_poseEvaluator.GetJointMatrices();
-                m_jointMatrices.insert(m_jointMatrices.end(), joints.begin(), joints.end());
-                draw.data.normal[1][3] = std::bit_cast<float>(firstJoint);
+                draw.data.normal[1][3] = std::bit_cast<float>(draw.firstJoint);
             }
             m_drawData.push_back(draw.data);
             // Blocs d'un grand modèle : chacun écarté à part, du champ ici et des cascades au rangement des ombres.
@@ -1927,6 +1932,61 @@ namespace Flux {
         const AnimationSet* set = m_animations && animator && component ? m_animations->FindAnimationSet(component->model, animator->graph)
                                                                         : nullptr;
         Animator::Pose(m_poseEvaluator, model.skeleton, set, animator);
+    }
+
+    void MeshRenderer::PoseModels(const Scene& scene) {
+        m_posedBodies.clear();
+        m_bodyNodes.clear();
+        const auto keepJoints = [&](EntityDraw& draw) {
+            draw.firstJoint = static_cast<std::uint32_t>(m_jointMatrices.size());
+            const std::span<const Math::Matrix4f> joints = m_poseEvaluator.GetJointMatrices();
+            m_jointMatrices.insert(m_jointMatrices.end(), joints.begin(), joints.end());
+        };
+        const auto follows = [](const EntityDraw& draw) { return draw.poseModel && !draw.poseModel->skeleton.nodes.empty(); };
+        // Corps d'abord : une pose chacun, gardée pour les vêtements qui la suivent.
+        for (EntityDraw& draw : m_entityDraws) {
+            if (draw.kept && !draw.model->skeleton.joints.empty() && !follows(draw)) {
+                Pose(*draw.model, scene, draw.transform->entity);
+                keepJoints(draw);
+                KeepBodyPose(*draw.model, draw.transform->entity);
+            }
+        }
+        for (EntityDraw& draw : m_entityDraws) {
+            if (draw.kept && !draw.model->skeleton.joints.empty() && follows(draw)) {
+                const std::span<const Math::Matrix4f> body = BodyPose(*draw.poseModel, scene, draw.poseEntity);
+                m_poseEvaluator.Follow(draw.model->skeleton, MatchedNodes(*draw.model, *draw.poseModel), body);
+                keepJoints(draw);
+            }
+        }
+    }
+
+    void MeshRenderer::KeepBodyPose(const GpuModel& body, Entity entity) {
+        const std::span<const Math::Matrix4f> nodes = m_poseEvaluator.GetNodeMatrices();
+        m_posedBodies.push_back({entity, &body, static_cast<std::uint32_t>(m_bodyNodes.size()), static_cast<std::uint32_t>(nodes.size())});
+        m_bodyNodes.insert(m_bodyNodes.end(), nodes.begin(), nodes.end());
+    }
+
+    std::span<const Math::Matrix4f> MeshRenderer::BodyPose(const GpuModel& body, const Scene& scene, Entity entity) {
+        const auto found = std::ranges::find_if(m_posedBodies, [&](const PosedBody& posed) { return posed.entity == entity && posed.model == &body; });
+        if (found == m_posedBodies.end()) {
+            Pose(body, scene, entity);
+            KeepBodyPose(body, entity);
+            return std::span(m_bodyNodes).subspan(m_posedBodies.back().firstNode, m_posedBodies.back().nodeCount);
+        }
+        return std::span(m_bodyNodes).subspan(found->firstNode, found->nodeCount);
+    }
+
+    const std::vector<NodeMatch>& MeshRenderer::MatchedNodes(const GpuModel& garment, const GpuModel& body) {
+        auto found = std::ranges::find_if(m_nodeMatches, [&](const NodeMatches& m) { return m.garment == &garment && m.body == &body; });
+        if (found == m_nodeMatches.end()) {
+            found = m_nodeMatches.insert(m_nodeMatches.end(), NodeMatches{.garment = &garment, .body = &body});
+        }
+        if (found->matches.size() != garment.skeleton.nodes.size() || found->garmentTime != garment.writeTime || found->bodyTime != body.writeTime) {
+            found->matches = MatchNodes(garment.skeleton, body.skeleton);
+            found->garmentTime = garment.writeTime;
+            found->bodyTime = body.writeTime;
+        }
+        return found->matches;
     }
 
     // Envoie au GPU les matrices des os (par colonnes comme jointColumns dans shaders/Mesh.slang), celles des entités

@@ -442,6 +442,72 @@ namespace {
         return true;
     }
 
+    bool RunFollowTests() {
+        // Corps : hanches 1 m au-dessus de la racine, torse 0,5 m au-dessus des hanches ; « Pencher » tourne les
+        // hanches d'un quart de tour autour de z.
+        ModelSkeleton body;
+        body.nodes.push_back({"Armature", -1, {}, {}, {1, 1, 1}});
+        body.nodes.push_back({"mixamorig:Hips", 0, {0, 1, 0}, {}, {1, 1, 1}});
+        body.nodes.push_back({"mixamorig:Spine", 1, {0, 0.5f, 0}, {}, {1, 1, 1}});
+        const Math::Quaternionf quarter = Math::Quaternionf::FromAxisAngle({0, 0, 1}, 0.5f * 3.14159265f);
+        ModelAnimation lean{"Pencher", 1.0f, {}};
+        lean.channels.push_back({1, AnimationPath::Rotation, AnimationInterpolation::Step, {0}, {quarter.x, quarter.y, quarter.z, quarter.w}});
+        body.animations.push_back(std::move(lean));
+
+        // Vêtement exporté à part : ses nœuds dans un autre ordre, sans espace de noms, une capuche à lui 0,3 m
+        // au-dessus du torse, un nœud sans nom et un os inconnu du corps (posés au repos). Son torse, au même
+        // endroit, a d'autres axes (réorienté par Blender : un demi-tour autour de x) : la capuche est donc à -0,3 m
+        // sur son y.
+        ModelSkeleton garment;
+        const Math::Quaternionf half = Math::Quaternionf::FromAxisAngle({1, 0, 0}, 3.14159265f);
+        garment.nodes.push_back({"", -1, {2, 0, 0}, {}, {1, 1, 1}});
+        garment.nodes.push_back({"Armature", -1, {}, {}, {1, 1, 1}});
+        garment.nodes.push_back({"Spine", 1, {0, 1.5f, 0}, half, {1, 1, 1}});
+        garment.nodes.push_back({"Capuche", 2, {0, -0.3f, 0}, {}, {1, 1, 1}});
+        garment.joints.push_back({2, Math::Matrix4f::Identity()});
+        garment.joints.push_back({3, Math::Matrix4f::Identity()});
+        const std::vector<NodeMatch> matches = MatchNodes(garment, body);
+        CHECK(matches.size() == 4 && matches[0].node == -1 && matches[1].node == 0 && matches[2].node == 2 && matches[3].node == -1);
+
+        PoseEvaluator bodyPose;
+        bodyPose.Evaluate(body, AnimationSample{&body.animations[0], 0.0, false});
+        const std::vector<Math::Matrix4f> bodyNodes(bodyPose.GetNodeMatrices().begin(), bodyPose.GetNodeMatrices().end());
+        PoseEvaluator garmentPose;
+        garmentPose.Follow(garment, matches, bodyNodes);
+        // Torse penché avec les hanches : 0,5 m vers -x ; la capuche suit, 0,3 m plus loin.
+        const auto at = [](const Math::Matrix4f& matrix) { return DecomposeMatrix(matrix).translation; };
+        CHECK(Near(at(garmentPose.GetNodeMatrices()[2]), {-0.5f, 1, 0}));
+        // Au repos, chaque nœud du vêtement retrouve exactement son repos, axes compris.
+        {
+            PoseEvaluator rest;
+            rest.Evaluate(body, AnimationSample{});
+            PoseEvaluator still;
+            still.Follow(garment, matches, rest.GetNodeMatrices());
+            const NodePose spine = DecomposeMatrix(still.GetNodeMatrices()[2]);
+            CHECK(Near(spine.translation, {0, 1.5f, 0}) && std::abs(std::abs(Math::Dot(spine.rotation, half)) - 1.0f) < 1.0e-5f);
+            CHECK(Near(at(still.GetNodeMatrices()[3]), {0, 1.8f, 0}));
+        }
+        CHECK(Near(at(garmentPose.GetNodeMatrices()[3]), {-0.8f, 1, 0}));
+        CHECK(Near(at(garmentPose.GetNodeMatrices()[0]), {2, 0, 0}));
+        CHECK(Near(at(garmentPose.GetJointMatrices()[1]), {-0.8f, 1, 0}));
+
+        // Dans la scène : le vêtement est ramené sur son parent, quel que soit l'endroit où on l'a posé.
+        AnimationLibrary library;
+        Scene scene;
+        const Entity character = scene.CreateEntity("Personnage");
+        scene.Add<ModelComponent>(character).model = "corps.glb";
+        const Entity suit = scene.CreateEntity("Combinaison", character);
+        scene.Add<ModelComponent>(suit, ModelComponent{.model = "combinaison.glb", .followParent = true});
+        scene.Get<TransformComponent>(suit).position = {3, 0, 0};
+        const Entity loose = scene.CreateEntity("Sac");
+        scene.Add<ModelComponent>(loose, ModelComponent{.model = "sac.glb", .followParent = true});
+        scene.Get<TransformComponent>(loose).position = {3, 0, 0};
+        Attachments::Update(scene, library, bodyPose);
+        CHECK(Near(Vector3f(scene.Get<TransformComponent>(suit).position), {0, 0, 0}));
+        CHECK(Near(Vector3f(scene.Get<TransformComponent>(loose).position), {3, 0, 0})); // sans parent : laissé
+        return true;
+    }
+
     bool RunAnimationFileTests() {
         // Liste des fichiers d'animations du graphe.
         auto parsed = ParseAnimationGraph(R"({"files": ["Animations/marche.glb"], "states": [{"name": "Marche", "animation": "Marche"}]})");
@@ -704,7 +770,7 @@ bool RunAnimationTests() {
     std::error_code error;
     std::filesystem::remove_all(directory, error);
     std::filesystem::create_directories(directory);
-    const bool passed = RunLoadingTests(directory) && RunSamplingTests() && RunGraphParsingTests() && RunLayerParsingTests() && RunAnimatorTests() && RunLayerTests() && RunAttachmentTests()
+    const bool passed = RunLoadingTests(directory) && RunSamplingTests() && RunGraphParsingTests() && RunLayerParsingTests() && RunAnimatorTests() && RunLayerTests() && RunAttachmentTests() && RunFollowTests()
                         && RunAnimationFileTests();
     std::filesystem::remove_all(directory, error);
     return passed;

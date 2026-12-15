@@ -104,6 +104,10 @@ namespace Flux {
         std::int32_t forcedLod = -1;
         // Décoché : pas dessiné (arme rangée) ; son squelette et ses animations suivent toujours.
         bool visible = true;
+        // Coché (vêtement, armure) : le modèle, animé, prend la pose du modèle animé de l'entité parente, os appariés
+        // par leur nom ; un os absent du parent garde sa place de repos sous son propre parent. L'entité est
+        // ramenée sur son parent (Attachments::Update) : les os des deux modèles sont alors dans le même repère.
+        bool followParent = false;
     };
 
     // Lumière de contour (« rim light ») : les bords de l'objet vus de profil s'éclairent de cette couleur, comme en
