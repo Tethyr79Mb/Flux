@@ -1,11 +1,12 @@
-// Textures compressées du sol des planètes et des modèles : mips calculés sur le CPU, compression BC7 (bc7enc), relue
-// par le décodeur de bc7enc, et cache disque des images des modèles.
+// Textures compressées du sol des planètes et des modèles : mips calculés sur le CPU, compression BC7 (bc7enc) et BC5
+// (rgbcx), relues par leurs décodeurs, et cache disque des images des modèles.
 #include "Check.hpp"
 
 #include "Assets/TextureCache.hpp"
 #include "Assets/TextureCompression.hpp"
 
 #include <bc7decomp.h>
+#include <rgbcx.h>
 
 #include <algorithm>
 #include <cmath>
@@ -84,7 +85,7 @@ bool RunTextureCompressionTests() {
     }
     const std::uint32_t bigLevels = MipLevelCount(64, 32);
     const std::vector<std::uint8_t> bigMips = BuildMips(big, 64, 32, true);
-    const std::vector<std::uint8_t> parallel = CompressBC7Mips(bigMips, 64, 32, bigLevels, true, 3);
+    const std::vector<std::uint8_t> parallel = CompressMips(bigMips, 64, 32, bigLevels, BlockFormat::BC7Color, 3);
     CHECK(parallel.size() == BC7MipsSize(64, 32, bigLevels));
     std::vector<std::uint8_t> serial(parallel.size());
     std::size_t pixelAt = 0;
@@ -97,7 +98,7 @@ bool RunTextureCompressionTests() {
         blockAt += BC7Size(w, h);
     }
     CHECK(parallel == serial);
-    CHECK(CompressBC7Mips(std::span(bigMips).first(100), 64, 32, bigLevels, true, 1).empty()); // trop court
+    CHECK(CompressMips(std::span(bigMips).first(100), 64, 32, bigLevels, BlockFormat::BC7Color, 1).empty()); // trop court
 
     // Cache disque : la première fois compressée et écrite, ensuite relue telle quelle ; un autre usage (données) ou
     // une autre image a son propre fichier.
@@ -123,8 +124,33 @@ bool RunTextureCompressionTests() {
     CHECK(data.levels == bigLevels && data.blocks.size() == first.blocks.size() && files() == 2);
     source.rgba[5] ^= 0xFF;
     CHECK(!CompressTexture(source, TextureUse::Color, 0.0f, cache, 1).blocks.empty() && files() == 3);
+    // Carte de normales en BC5 : rouge et vert gardés à 1 niveau près, chaque bloc décodé ; propre fichier de cache.
+    ImageData normals;
+    normals.size = {16, 16};
+    normals.rgba.resize(16 * 16 * 4);
+    for (std::size_t p = 0; p < 16 * 16; ++p) {
+        normals.rgba[p * 4] = static_cast<std::uint8_t>(96 + (p % 16) * 4);
+        normals.rgba[p * 4 + 1] = static_cast<std::uint8_t>(160 - (p / 16) * 3);
+        normals.rgba[p * 4 + 2] = 230;
+        normals.rgba[p * 4 + 3] = 255;
+    }
+    const CompressedTexture bc5 = CompressTexture(normals, TextureUse::Normal, 0.0f, cache, 2);
+    CHECK(bc5.levels == 5 && bc5.blocks.size() == BC7MipsSize(16, 16, 5) && files() == 4);
+    int worst = 0;
+    for (std::uint32_t b = 0; b < 16; ++b) {
+        std::uint8_t decoded[16 * 4]{};
+        rgbcx::unpack_bc5(bc5.blocks.data() + b * 16, decoded);
+        for (std::uint32_t p = 0; p < 16; ++p) {
+            const std::uint32_t at = (((b / 4) * 4 + p / 4) * 16 + (b % 4) * 4 + p % 4) * 4;
+            for (std::uint32_t c = 0; c < 2; ++c) {
+                worst = std::max(worst, std::abs(decoded[p * 4 + c] - normals.rgba[at + c]));
+            }
+        }
+    }
+    CHECK(worst <= 2);
+
     // Sans cache, ou image invalide.
-    CHECK(CompressTexture(source, TextureUse::Color, 0.0f, {}, 1).levels == bigLevels && files() == 3);
+    CHECK(CompressTexture(source, TextureUse::Color, 0.0f, {}, 1).levels == bigLevels && files() == 4);
     source.rgba.resize(10);
     CHECK(CompressTexture(source, TextureUse::Color, 0.0f, cache, 1).blocks.empty());
     std::filesystem::remove_all(cache, fileError);

@@ -162,7 +162,9 @@ entités (`MeshRenderer::ComputeEntity`) et enregistrer les passes.
 Couches, de la plus haute à la plus basse :
 
 ```
-Renderer           l'image décrite en graphe de rendu, mesures (CPU, attentes)
+Renderer           l'image : périphérique, interface, rythme des images, mesures (CPU, attentes) ; une liste de
+│                  vues de rendu (RenderView : renderers, graphe, textures et historiques d'une scène vue par
+│                  une caméra), la première compose la fenêtre
 ├─ RenderGraph     passes et étapes avec leurs lectures et écritures, vérifiées une fois (Compile) puis jouées à
 │                  chaque image ; repère de plantage GPU et heure du GPU (panneau Moteur ouvert) par étape
 │                  ; joué en deux temps : préparation et barrières prévues sur un fil (Prepare, PlanTextures),
@@ -203,7 +205,7 @@ parallèles, prises sous verrou), `VulkanTimestamps` (heures du GPU),
 `VulkanRhiDevice` : création des ressources, et `VulkanRhiDeviceFrames.cpp` : images et soumissions). Les conversions
 entre types du RHI et de Vulkan sont toutes dans `VulkanTypes`.
 
-Le graphe de rendu (`Renderer/RenderGraph`) est décrit une fois dans `Renderer::Impl::BuildGraph` : calculs du GPU
+Le graphe de rendu (`Renderer/RenderGraph`) est décrit une fois par vue dans `RenderView::BuildGraph` (`Renderer.cpp`) : calculs du GPU
 (tuiles, arbres, objets cachés), tables de l'air, nébuleuse du ciel, ombres, G-buffer (modèles opaques, arbres, herbe, sol), litière et décalcomanies posées dessus, occlusion ambiante GTAO, ombres de contact, puis leur éclairage en compute, scène HDR (fond du ciel, océan), nuages en demi-résolution (pleine vus d'orbite)
 (marche, historique, composition), transparents, masque réactif (en FSR), pyramide de profondeur, anticrénelage ou FSR
 (mouvement complet puis agrandissement), bloom, image finale (scène, grille, interface). Chaque passe
@@ -727,8 +729,8 @@ cube-sphère, qui inclut `PlanetRelief.slang` et `PlanetTrees.slang`), `PlanetCl
 - `SceneDocument` : fichier ouvert, annuler / refaire (état avant/après par objet), titre de la fenêtre.
 - `Interface/` : éditeur des `.fluxui`.
 - `ViewTabs` : onglets au-dessus de la vue (scène, interfaces, modèles). `ModelViewer` : un modèle par onglet, avec sa
-  propre `Scene` (modèle, sol, ciel de studio `Engine/assets/editeur/Studio.png`) et sa caméra en orbite, dessinée à la
-  place de la scène ouverte (`Engine::SetViewScene` ; une seule scène dessinée par image).
+  propre `Scene` (modèle, sol, ciel de studio `Engine/assets/editeur/Studio.png`) et sa caméra en orbite, dessinée par
+  une vue de rendu à part (`Renderer::CreateView` / `DrawView`) dans une image posée sur la vue 3D.
 - `Mcp/` : serveur MCP pour Claude Code (`McpServer` : JSON-RPC sur `Platform::LocalHttpServer`, 127.0.0.1 seulement ;
   `EditorTools` : les outils de la scène, `ModelTools` : le visualiseur de modèles, `InterfaceTools` : ceux des interfaces, appliqués au JSON du document
   affiché puis relus, un pas d'annulation par appel). Les requêtes sont lues par des fils réseau, les outils tournent sur le fil principal au

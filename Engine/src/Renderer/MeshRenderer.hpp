@@ -51,9 +51,10 @@ namespace Flux {
         public:
         // `motionFormat` : seconde cible de la passe de la scène, où les opaques écrivent leur mouvement propre
         // (PostRenderer::GetMotionTarget). `environment` préfiltre aussi les sondes de reflets ; il doit vivre plus longtemps.
+        // `models` : le cache des modèles, partagé par les vues de rendu (Renderer) ; il doit vivre plus longtemps.
         static std::expected<std::unique_ptr<MeshRenderer>, std::string> Create(RHI::Device& device, EnvironmentRenderer& environment,
-                                                                                 RHI::Format colorFormat, RHI::Format motionFormat,
-                                                                                 RHI::Format depthFormat);
+                                                                                 ModelCache& models, RHI::Format colorFormat,
+                                                                                 RHI::Format motionFormat, RHI::Format depthFormat);
 
         ModelCache& GetModels() { return *m_models; }
 
@@ -73,6 +74,9 @@ namespace Flux {
             // Dessinés dans chaque carte du relief à cette image (0 : gardée).
             std::array<std::uint32_t, TerrainShadowCascadeCount> terrainShadowTiles{};
             std::array<std::uint32_t, TerrainShadowCascadeCount> terrainShadowTriangles{};
+            // Dessinés dans chaque cascade proche à cette image (0 : gardée).
+            std::array<std::uint32_t, ShadowCascadeCount> shadowTiles{};
+            std::array<std::uint32_t, ShadowCascadeCount> shadowTriangles{};
         };
         PlanetTileStats GetPlanetTileStats() const;
         Planetology::VegetationRenderer::Stats GetVegetationStats() const { return m_vegetation->GetStats(); }
@@ -84,8 +88,10 @@ namespace Flux {
         std::span<const DecalDraw> GetDecals() const { return m_decals; }
         // Voir Renderer::SetThrusterPreview.
         void SetThrusterPreview(bool preview) { m_thrusterPreview = preview; }
+        bool IsThrusterPreview() const { return m_thrusterPreview; }
         // Voir Renderer::SetAnimations.
         void SetAnimations(const AnimationLibrary* animations) { m_animations = animations; }
+        const AnimationLibrary* GetAnimations() const { return m_animations; }
 
         // Fils qui calculent les entités pendant Prepare (positions, champ, matrices) ; nul : tout sur le fil appelant.
         void SetJobSystem(JobSystem* jobs) { m_jobs = jobs; }
@@ -124,6 +130,10 @@ namespace Flux {
         // Mesure : le sol des planètes sans le calcul de ses pixels (voir fragmentPlanetGeometry).
         void SetGroundGeometryOnly(bool enabled) { m_groundGeometryOnly = enabled; }
         bool IsGroundGeometryOnly() const { return m_groundGeometryOnly; }
+        // Sol des cascades proches dessiné avec un sommet sur 2 à 16 quand ses triangles sont plus fins que la carte
+        // (par défaut) ; sinon en pleine finesse, pour comparer.
+        void SetLightShadowGround(bool enabled) { m_lightShadowGround = enabled; }
+        bool IsLightShadowGround() const { return m_lightShadowGround; }
         void SetShowShadowCascades(bool enabled) { m_showShadowCascades = enabled; }
         bool IsShowingShadowCascades() const { return m_showShadowCascades; }
         // Ombres des modèles fixes en rayons (avec ray tracing, par défaut) ; sinon dans les cascades, pour comparer.
@@ -592,9 +602,9 @@ namespace Flux {
                        Planetology::VegetationRenderer::List list, std::uint32_t cascade, bool depthOnly = false) const;
 
         RHI::Device& m_device;
-        // Avant les modèles : détruite après eux, donc après l'attente du GPU (~ModelCache).
+        // Détruite après l'attente du GPU (~Renderer), avant le cache des modèles.
         std::unique_ptr<RayTracingScene> m_rayTracing; // nul sans ray tracing
-        std::unique_ptr<ModelCache> m_models;
+        ModelCache* m_models = nullptr; // à Renderer, détruit après les vues
         std::unique_ptr<Planetology::PlanetRenderer> m_planets;
         // Eau des rivières de la première planète qui en a (ruban, dessiné avec l'eau des tuiles) ; sa case dans
         // m_tileData (NoRiverData : rien à dessiner).
@@ -624,6 +634,7 @@ namespace Flux {
         // Tuiles de planète : un second flux (forme de la tuile parente), pour glisser d'un niveau de détail à l'autre.
         Pipelines m_planet;
         bool m_groundGeometryOnly = false;
+        bool m_lightShadowGround = true;
         bool m_showShadowCascades = false; // vue de débogage : une teinte par carte d'ombre
         bool m_rayTracedShadows = true;    // choix de SetRayTracedShadows
         // À cette image : la structure haute est construite et les modèles fixes opaques qui y sont (MeshDraw::traced)
@@ -768,6 +779,8 @@ namespace Flux {
         std::uint64_t m_computedTiles = 0;
         std::array<std::uint32_t, TerrainShadowCascadeCount> m_terrainShadowTiles{};     // PlanetTileStats
         std::array<std::uint32_t, TerrainShadowCascadeCount> m_terrainShadowTriangles{};
+        std::array<std::uint32_t, ShadowCascadeCount> m_shadowTiles{};
+        std::array<std::uint32_t, ShadowCascadeCount> m_shadowTriangles{};
 
         // Préparés sur le CPU avant l'enregistrement des commandes, réutilisés d'une image à l'autre.
         std::vector<RelativeTransform> m_relativeTransforms;

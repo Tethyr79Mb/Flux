@@ -125,6 +125,10 @@ namespace Flux {
                 if (ui.Checkbox("Sol et herbe sans pixels (mesure)", geometryOnly)) {
                     renderer.SetGroundGeometryOnly(geometryOnly);
                 }
+                bool lightShadowGround = renderer.IsLightShadowGround();
+                if (ui.Checkbox("Sol allégé dans les ombres", lightShadowGround)) {
+                    renderer.SetLightShadowGround(lightShadowGround);
+                }
                 bool cascades = renderer.IsShowingShadowCascades();
                 if (ui.Checkbox("Cartes d'ombre en couleur", cascades)) {
                     renderer.SetShowShadowCascades(cascades);
@@ -173,6 +177,11 @@ namespace Flux {
                 ui.LabelText("Sol dessiné par", render.groundMeshThreads > 0
                                                      ? std::format("mesh shaders ({} threads)", render.groundMeshThreads)
                                                      : std::string("sommets"));
+                // Par cascade proche (6, 20, 60, 200 m) ; 0 : cascade gardée à cette image.
+                ui.LabelText("Sol des ombres : tuiles", std::format("{}, {}, {}, {}", render.shadowTiles[0], render.shadowTiles[1],
+                                                                    render.shadowTiles[2], render.shadowTiles[3]));
+                ui.LabelText("  triangles", std::format("{}, {}, {}, {}", render.shadowTriangles[0], render.shadowTriangles[1],
+                                                        render.shadowTriangles[2], render.shadowTriangles[3]));
                 ui.LabelText("Herbe", std::format("{} tuiles, par {}", render.grassTiles,
                                                   render.grassMeshShaders ? "mesh shaders" : "les sommets"));
                 ui.LabelText("Arbres", std::format("{} près, {} simplifiés, {} loin", render.trees[0], render.trees[1], render.trees[2]));
@@ -251,6 +260,9 @@ namespace Flux {
                          {"planetPendingTiles", render.planetPendingTiles},
                          {"groundMeshThreads", render.groundMeshThreads},
                          {"grassTiles", render.grassTiles},
+                         {"shadowTiles", render.shadowTiles},
+                         {"shadowTriangles", render.shadowTriangles},
+                         {"lightShadowGround", renderer.IsLightShadowGround()},
                          {"trees", {{"near", render.trees[0]}, {"simplified", render.trees[1]}, {"far", render.trees[2]}}},
                          {"shadowTrees", render.shadowTrees},
                          {"hiddenTrees", render.hiddenTrees},

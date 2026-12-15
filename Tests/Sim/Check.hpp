@@ -27,6 +27,7 @@ bool RunPhysicsTests();
 bool RunAnimationTests();
 bool RunVegetationTests();
 bool RunCraterTests();
+bool RunPlanetLightTests();
 bool RunErosionTests();
 bool RunTileErosionTests();
 bool RunOceanWavesTests();

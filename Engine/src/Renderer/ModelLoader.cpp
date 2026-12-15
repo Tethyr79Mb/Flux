@@ -11,6 +11,16 @@
 
 namespace Flux {
     namespace {
+        // Alpha à 255 partout : pas de hauteur rangée dans une carte de normales (relief creusé).
+        bool IsOpaque(const ImageData& image) {
+            for (std::size_t i = 3; i < image.rgba.size(); i += 4) {
+                if (image.rgba[i] != 255) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         // Deux fils : un gros modèle n'empêche pas les petits d'arriver, sans décoder trop d'images 4096 à la fois
         // (64 Mo chacune en mémoire).
         constexpr unsigned MaxThreads = 2;
@@ -65,7 +75,7 @@ namespace Flux {
                 m_queue.pop_front();
             }
             // Couches posées avant la préparation : elle réunit les matériaux identiques, noms perdus.
-            Result result{std::move(job.key), LoadModelFile(job.path, true, false), nullptr, {}, {}, {}, {}};
+            Result result{std::move(job.key), LoadModelFile(job.path, true, false), nullptr, {}, {}, {}, {}, {}};
             if (result.data) {
                 for (const ModelMaterial& material : result.data->materials) {
                     result.materialNames.push_back(material.name);
@@ -96,21 +106,21 @@ namespace Flux {
 
     std::vector<ModelLoader::ImageUse> ModelLoader::GetImageUses(const ModelData& data) {
         std::vector<ImageUse> uses(data.images.size());
-        const auto mark = [&](int index, bool color) {
+        const auto mark = [&](int index, bool ImageUse::*use) {
             if (index >= 0 && static_cast<std::size_t>(index) < uses.size()) {
-                (color ? uses[static_cast<std::size_t>(index)].color : uses[static_cast<std::size_t>(index)].data) = true;
+                uses[static_cast<std::size_t>(index)].*use = true;
             }
         };
         for (const ModelMaterial& source : data.materials) {
-            mark(source.baseColorImage, true);
-            mark(source.emissiveImage, true);
-            mark(source.metallicRoughnessImage, false);
-            mark(source.normalImage, false);
-            mark(source.occlusionImage, false);
-            mark(source.layerMaskImage, false);
+            mark(source.baseColorImage, &ImageUse::color);
+            mark(source.emissiveImage, &ImageUse::color);
+            mark(source.metallicRoughnessImage, &ImageUse::data);
+            mark(source.normalImage, &ImageUse::normal);
+            mark(source.occlusionImage, &ImageUse::data);
+            mark(source.layerMaskImage, &ImageUse::data);
             for (const ModelMaterialLayer& layer : source.layers) {
-                mark(layer.colorImage, true);
-                mark(layer.dataImage, false);
+                mark(layer.colorImage, &ImageUse::color);
+                mark(layer.dataImage, &ImageUse::data);
             }
         }
         return uses;
@@ -138,14 +148,17 @@ namespace Flux {
                 continue;
             }
             // BC7 : une image lue comme couleur et comme donnée (rare) est compressée en couleur ; les mêmes blocs
-            // sont envoyés une seconde fois en non-sRGB (ModelCache).
-            if (compress && (uses[i].color || uses[i].data)) {
-                CompressedTexture compressed = CompressTexture(image, uses[i].color ? TextureUse::Color : TextureUse::Data,
-                                                               uses[i].color ? cutoffs[i] : 0.0f, m_cacheDirectory, threads);
+            // sont envoyés une seconde fois en non-sRGB (ModelCache). BC5 : carte de normales lue pour ça seul et
+            // sans hauteur dans l'alpha (le bleu et l'alpha seraient perdus).
+            if (compress && (uses[i].color || uses[i].normal || uses[i].data)) {
+                const bool bc5 = uses[i].normal && !uses[i].color && !uses[i].data && IsOpaque(image);
+                const TextureUse use = uses[i].color ? TextureUse::Color : bc5 ? TextureUse::Normal : TextureUse::Data;
+                CompressedTexture compressed = CompressTexture(image, use, uses[i].color ? cutoffs[i] : 0.0f, m_cacheDirectory,
+                                                               threads);
                 if (!compressed.blocks.empty()) {
                     chains[i] = std::move(compressed.blocks);
                     result.imageLevels[i] = compressed.levels;
-                    result.imageCompressed[i] = 1;
+                    result.imageCompressed[i] = bc5 ? CompressedBC5 : CompressedBC7;
                     bytes = chains[i].size();
                 }
             }

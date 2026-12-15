@@ -7,6 +7,7 @@
 #include "Flux/Core/Log.hpp"
 #include "Flux/Graphics/Camera.hpp"
 #include "Flux/Platform/Filesystem.hpp"
+#include "Flux/Planetology/PlanetLight.hpp"
 #include "Planetology/TreeSowing.hpp"
 #include "Renderer/LightingRenderer.hpp"
 #include "Renderer/WorldScreenRenderer.hpp"
@@ -262,6 +263,11 @@ namespace Flux {
         // comptait 3 à 3,6 millions de triangles de 2 à 4 texels (près de 2 ms sur une RX 7700 XT) ; à 4, quatre
         // fois moins, et le bord de l'ombre reste à quelques mètres près (6 m à 3 km, 86 m à 40 km).
         constexpr float TerrainShadowVertexTexels = 4.0f;
+        // Même écart pour le sol des cascades proches, plus serré : ce sol est vu de près, une ombre trop grossière s'y
+        // remarquerait (tache sur une bosse plus fine que l'écart). Sans lui, une tuile proche, découpée pour l'écran
+        // (quelques centimètres entre deux sommets), était dessinée en pleine finesse dans la cascade de 60 à 200 m
+        // (environ 20 cm par texel) : des triangles bien plus petits qu'un texel, que le GPU trace mal.
+        constexpr float NearShadowVertexTexels = 2.0f;
 
         // `entity` est `ancestor` ou l'un de ses descendants.
         bool IsInside(const Scene& scene, Entity entity, Entity ancestor) {
@@ -284,8 +290,8 @@ namespace Flux {
     }
 
     std::expected<std::unique_ptr<MeshRenderer>, std::string> MeshRenderer::Create(RHI::Device& device, EnvironmentRenderer& environment,
-                                                                                   RHI::Format colorFormat, RHI::Format motionFormat,
-                                                                                   RHI::Format depthFormat) {
+                                                                                   ModelCache& models, RHI::Format colorFormat,
+                                                                                   RHI::Format motionFormat, RHI::Format depthFormat) {
         static_assert(ReflectionProbes::MaxProbes == 4); // les emplacements FirstProbeSlot à + 3
         std::unique_ptr<MeshRenderer> renderer(new MeshRenderer(device));
         auto probes = ReflectionProbes::Create(device, environment);
@@ -293,11 +299,7 @@ namespace Flux {
             return std::unexpected(probes.error());
         }
         renderer->m_probes = std::move(*probes);
-        auto models = ModelCache::Create(device);
-        if (!models) {
-            return std::unexpected(models.error());
-        }
-        renderer->m_models = std::move(*models);
+        renderer->m_models = &models;
         if (device.HasRayTracing()) {
             renderer->m_rayTracing = std::make_unique<RayTracingScene>(device);
         }
@@ -1685,6 +1687,15 @@ namespace Flux {
                                                std::max(rim->sharpness, 0.5f)};
                 }
             }
+            // Lumière qu'elle renvoie sur les vaisseaux et les lunes (PlanetBounce dans Mesh.slang). Le soleil caché
+            // derrière son sol le plus bas : jamais d'ombre de trop sur une plaine au couchant.
+            const double lowest = std::max(static_cast<double>(planet.radius) - planet.relief
+                                               - Planetology::GetCraterDepth(planet, craters, erosion), 1.0);
+            const Math::LinearColor albedo = Planetology::GetSpaceAlbedo(planet, clouds);
+            m_planetData[index].body = {static_cast<float>(transform.position.x), static_cast<float>(transform.position.y),
+                                        static_cast<float>(transform.position.z), static_cast<float>(lowest)};
+            m_planetData[index].light = {albedo.r, albedo.g, albedo.b,
+                                         planet.atmosphere > 0.0f ? std::max(planet.atmosphereHeight, 100.0f) : 0.0f};
             if (vegetation && !biomes.biomes.empty()) {
                 // Les forêts sur le sol à partir de la moitié de la portée, entières à la portée, où les arbres
                 // finissent de rapetisser (voir computeCull) : elles prennent leur relais au loin. Selon les biomes ;
@@ -2328,7 +2339,9 @@ namespace Flux {
                               .groundLoading = m_groundGroup == nullptr && m_ground.IsLoading(),
                               .meshThreads = m_planetMesh ? m_planetMeshThreads : 0u,
                               .terrainShadowTiles = m_terrainShadowTiles,
-                              .terrainShadowTriangles = m_terrainShadowTriangles};
+                              .terrainShadowTriangles = m_terrainShadowTriangles,
+                              .shadowTiles = m_shadowTiles,
+                              .shadowTriangles = m_shadowTriangles};
         for (const TileDraw& draw : m_tileDraws) {
             stats.drawn += draw.shadowOnly ? 0u : 1u;
             stats.ocean += draw.ocean ? 1u : 0u;
@@ -2355,6 +2368,8 @@ namespace Flux {
         m_grassBatches = {};
         m_terrainShadowTiles = {};
         m_terrainShadowTriangles = {};
+        m_shadowTiles = {};
+        m_shadowTriangles = {};
         const RHI::Buffer* indices = m_planets->GetIndices();
         if (m_tileDraws.empty() || !indices) {
             return true;
@@ -2388,15 +2403,18 @@ namespace Flux {
                 ++m_tileBatches.back().count;
                 std::uint32_t firstIndex = draw.firstIndex;
                 std::uint32_t indexCount = draw.indexCount;
-                if (pass >= FirstTerrainShadowPass) {
-                    // Cartes du relief : un texel y couvre souvent plusieurs sommets (21 m dans celle des 40 km), la
-                    // tuile y est dessinée avec un sommet sur 2 à 16 tant que l'écart reste sous TerrainShadowVertexTexels : les tuiles
-                    // fines près de la caméra n'y coûtent presque rien. Par le côté et pas par le rayon : celui-ci
-                    // compte la hauteur du relief, et les tuiles de montagne restaient dessinées trop finement.
+                const bool terrainPass = pass >= FirstTerrainShadowPass;
+                if (terrainPass || (pass >= 2 && m_lightShadowGround)) {
+                    // Cartes d'ombre : un texel y couvre souvent plusieurs sommets (21 m dans celle des 40 km, 20 cm
+                    // dans la cascade proche de 200 m), la tuile y est dessinée avec un sommet sur 2 à 16 tant que
+                    // l'écart reste sous TerrainShadowVertexTexels (NearShadowVertexTexels) : les tuiles fines près de
+                    // la caméra n'y coûtent presque rien. Par le côté et pas par le rayon : celui-ci compte la hauteur
+                    // du relief, et les tuiles de montagne restaient dessinées trop finement.
                     const float spacing = draw.edge / static_cast<float>(Planetology::TileQuads);
-                    const float texel = m_terrainCascades[pass - FirstTerrainShadowPass].texelSize;
+                    const float reach = terrainPass ? TerrainShadowVertexTexels * m_terrainCascades[pass - FirstTerrainShadowPass].texelSize
+                                                    : NearShadowVertexTexels * m_cascades[pass - 2].texelSize;
                     std::uint32_t step = 1;
-                    while (step < Planetology::TileQuads / 2 && spacing * static_cast<float>(2 * step) <= TerrainShadowVertexTexels * texel) {
+                    while (step < Planetology::TileQuads / 2 && spacing * static_cast<float>(2 * step) <= reach) {
                         step *= 2;
                     }
                     if (step > 1) {
@@ -2406,8 +2424,13 @@ namespace Flux {
                         firstIndex = Planetology::PlanetRenderer::GetFirstIndex(step) + (whole ? 0u : quarter * count);
                         indexCount = whole ? 4 * count : count;
                     }
+                }
+                if (terrainPass) {
                     ++m_terrainShadowTiles[pass - FirstTerrainShadowPass];
                     m_terrainShadowTriangles[pass - FirstTerrainShadowPass] += indexCount / 3;
+                } else if (pass >= 2) {
+                    ++m_shadowTiles[pass - 2];
+                    m_shadowTriangles[pass - 2] += indexCount / 3;
                 }
                 m_tileCommands.push_back({indexCount, 1, firstIndex, static_cast<std::int32_t>(Planetology::PlanetTileCompute::GetFirstVertex(draw.tile)),
                                           firstData + draw.data});

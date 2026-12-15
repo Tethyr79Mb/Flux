@@ -363,6 +363,11 @@ namespace Flux {
         float atmosphere = 1.0f;          // densité : 0 aucune, 1 comme sur Terre
         float atmosphereHeight = 30000.0f; // m au-dessus du sol, là où elle s'arrête (presque tout est dans le bas)
         Math::LinearColor skyColor{0.175f, 0.41f, 1.0f}; // ce que l'air diffuse le plus : bleu sur Terre, orangé sur Mars
+        // Couleur moyenne de la planète vue de l'espace (albédo), pour la lumière qu'elle renvoie sur les vaisseaux et
+        // les lunes proches (Flux/Planetology/PlanetLight.hpp) : estimée depuis le sol, la mer, les nuages et l'air, ou
+        // spaceAlbedo quand autoSpaceAlbedo est décoché (la Terre : 0,3 environ).
+        bool autoSpaceAlbedo = true;
+        Math::LinearColor spaceAlbedo{0.3f, 0.3f, 0.32f};
     };
 
     // Cratères d'une planète (modificateur du relief, sur l'entité de son PlanetComponent), pour les lunes et les
