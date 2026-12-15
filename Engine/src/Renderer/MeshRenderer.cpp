@@ -1965,7 +1965,7 @@ namespace Flux {
         return std::span(m_bodyNodes).subspan(found->firstNode, found->nodeCount);
     }
 
-    const std::vector<int>& MeshRenderer::MatchedNodes(const GpuModel& garment, const GpuModel& body) {
+    const std::vector<NodeMatch>& MeshRenderer::MatchedNodes(const GpuModel& garment, const GpuModel& body) {
         auto found = std::ranges::find_if(m_nodeMatches, [&](const NodeMatches& m) { return m.garment == &garment && m.body == &body; });
         if (found == m_nodeMatches.end()) {
             found = m_nodeMatches.insert(m_nodeMatches.end(), NodeMatches{.garment = &garment, .body = &body});

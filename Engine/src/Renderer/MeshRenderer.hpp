@@ -541,7 +541,7 @@ namespace Flux {
         // calculées ici (corps hors du champ). Valables jusqu'à la pose suivante.
         std::span<const Math::Matrix4f> BodyPose(const GpuModel& body, const Scene& scene, Entity entity);
         void KeepBodyPose(const GpuModel& body, Entity entity);
-        const std::vector<int>& MatchedNodes(const GpuModel& garment, const GpuModel& body);
+        const std::vector<NodeMatch>& MatchedNodes(const GpuModel& garment, const GpuModel& body);
         // Pose des modèles animés gardés, corps d'abord puis vêtements, et leurs os dans m_jointMatrices.
         void PoseModels(const Scene& scene);
         void Upload(const Camera& camera, float aspect, const SkyLighting& sky, const TemporalView& temporal, std::uint32_t frameIndex);
@@ -808,7 +808,7 @@ namespace Flux {
             const GpuModel* body = nullptr;
             std::filesystem::file_time_type garmentTime{};
             std::filesystem::file_time_type bodyTime{};
-            std::vector<int> matches;
+            std::vector<NodeMatch> matches;
         };
         std::vector<NodeMatches> m_nodeMatches;
         std::vector<PreparedLight> m_lights;

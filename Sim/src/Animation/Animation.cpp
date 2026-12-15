@@ -100,11 +100,42 @@ namespace Flux {
         return found != skeleton.nodes.end() ? static_cast<int>(found - skeleton.nodes.begin()) : -1;
     }
 
-    std::vector<int> MatchNodes(const ModelSkeleton& source, const ModelSkeleton& target) {
-        std::vector<int> matches(source.nodes.size(), -1);
+    namespace {
+        // Repos de chaque nœud vu du modèle (parents avant enfants).
+        std::vector<Math::Matrix4f> RestMatrices(const ModelSkeleton& skeleton) {
+            std::vector<Math::Matrix4f> matrices(skeleton.nodes.size());
+            for (std::size_t n = 0; n < skeleton.nodes.size(); ++n) {
+                const SkeletonNode& node = skeleton.nodes[n];
+                const Math::Matrix4f local = ComposeMatrix({node.translation, node.rotation, node.scale});
+                matrices[n] = node.parent >= 0 ? matrices[static_cast<std::size_t>(node.parent)] * local : local;
+            }
+            return matrices;
+        }
+
+        // Inverse du repos d'un nœud vu du modèle : inverses des transformations locales, du nœud à la racine.
+        Math::Matrix4f InverseRest(const ModelSkeleton& skeleton, int node) {
+            Math::Matrix4f inverse = Math::Matrix4f::Identity();
+            for (; node >= 0; node = skeleton.nodes[static_cast<std::size_t>(node)].parent) {
+                const SkeletonNode& n = skeleton.nodes[static_cast<std::size_t>(node)];
+                const Math::Vector3f s{1.0f / n.scale.x, 1.0f / n.scale.y, 1.0f / n.scale.z};
+                const Math::Matrix4f local = ComposeMatrix({{}, Quaternionf::Identity(), s})
+                                           * ComposeMatrix({{}, n.rotation.Conjugate(), {1, 1, 1}})
+                                           * ComposeMatrix({-n.translation, Quaternionf::Identity(), {1, 1, 1}});
+                inverse = inverse * local;
+            }
+            return inverse;
+        }
+    }
+
+    std::vector<NodeMatch> MatchNodes(const ModelSkeleton& source, const ModelSkeleton& target) {
+        const std::vector<Math::Matrix4f> rest = RestMatrices(source);
+        std::vector<NodeMatch> matches(source.nodes.size());
         for (std::size_t n = 0; n < source.nodes.size(); ++n) {
             const std::string& name = source.nodes[n].name;
-            matches[n] = name.empty() ? -1 : FindNode(target, name); // nœuds sans nom : rien ne dit lequel
+            const int node = name.empty() ? -1 : FindNode(target, name); // nœuds sans nom : rien ne dit lequel
+            if (node >= 0) {
+                matches[n] = {node, InverseRest(target, node) * rest[n]};
+            }
         }
         return matches;
     }
@@ -332,13 +363,13 @@ namespace Flux {
         ComputeJointMatrices(skeleton);
     }
 
-    void PoseEvaluator::Follow(const ModelSkeleton& skeleton, std::span<const int> matches, std::span<const Math::Matrix4f> targetNodes) {
+    void PoseEvaluator::Follow(const ModelSkeleton& skeleton, std::span<const NodeMatch> matches, std::span<const Math::Matrix4f> targetNodes) {
         const std::size_t nodeCount = skeleton.nodes.size();
         m_nodeMatrices.resize(nodeCount);
         for (std::size_t n = 0; n < nodeCount; ++n) {
-            const int match = n < matches.size() ? matches[n] : -1;
-            if (match >= 0 && static_cast<std::size_t>(match) < targetNodes.size()) {
-                m_nodeMatrices[n] = targetNodes[static_cast<std::size_t>(match)];
+            const NodeMatch* match = n < matches.size() ? &matches[n] : nullptr;
+            if (match && match->node >= 0 && static_cast<std::size_t>(match->node) < targetNodes.size()) {
+                m_nodeMatrices[n] = targetNodes[static_cast<std::size_t>(match->node)] * match->offset;
                 continue;
             }
             const SkeletonNode& node = skeleton.nodes[n];

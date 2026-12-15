@@ -452,7 +452,8 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   Blender sur le squelette du personnage, un objet par emplacement). Fait (1) : vêtement dans son propre fichier,
   enfant du personnage, case « Suit le squelette du parent » du modèle : il prend la pose du corps (os appariés par
   nom, préfixe `mixamorig:` ignoré ; ses os en plus restent au repos sous leur parent), une pose par corps à chaque
-  image. Limites : même pose de repos que le corps attendue, corps et vêtements cherchés un à un (peu de personnages).
+  image ; les axes propres des os peuvent différer (Blender les réoriente). Limites : même pose de repos que le corps
+  attendue, corps et vêtements cherchés un à un (peu de personnages).
   À faire : (2) corps caché par zones sous le vêtement, (3) objets d'équipement et emplacements (aussi le serveur),
   (4) éditeur, (5) inventaire en jeu ; plus tard, tissu simulé (cape) et morph targets.
 - ✅ Armes des vaisseaux, étape 1 : composants « Emport » (genre, taille) et « Arme » (son enfant), tourelles qui
