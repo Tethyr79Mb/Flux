@@ -457,7 +457,12 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   nom, préfixe `mixamorig:` ignoré ; ses os en plus restent au repos sous leur parent), une pose par corps à chaque
   image ; les axes propres des os peuvent différer (Blender les réoriente). Limites : même pose de repos que le corps
   attendue, corps et vêtements cherchés un à un (peu de personnages).
-  À faire : (2) corps caché par zones sous le vêtement, (3) objets d'équipement et emplacements (aussi le serveur),
+  Fait (2a) : corps caché sous le vêtement par zones (17 : tête, cou, buste, ventre, bassin, bras, avant-bras, mains,
+  cuisses, jambes, pieds), champ « Zones du corps cachées » du vêtement ; chaque sommet du corps suit la zone de ses
+  os (Mixamo), la peau est jetée au pixel là où ses os cachés pèsent plus des trois quarts (pipeline à seuil pour le
+  corps habillé seulement). Limites : noms tapés à la main (liste à cocher à l'étape 4), cheveux transparents jamais
+  cachés, ombre de la peau cachée gardée. À faire : (2b) zones peintes dans le glb (prioritaires), (3) objets
+  d'équipement et emplacements (aussi le serveur),
   (4) éditeur, (5) inventaire en jeu ; plus tard, tissu simulé (cape) et morph targets.
 - ✅ Armes des vaisseaux, étape 1 : composants « Emport » (genre, taille) et « Arme » (son enfant), tourelles qui
   pivotent vers le point regardé dans leur cône, tir par groupes d'armes sur les touches 1 à 0 (1 le nez, 2 les autocanons, 3 les missiles sur le Chasseur), projectiles en liste (pas

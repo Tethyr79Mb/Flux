@@ -269,6 +269,7 @@ namespace Flux {
             // Fondu entre deux niveaux (DrawData::surface.z) : > 0 le niveau qui arrive, < 0 celui qui part (une
             // seconde entrée de m_draws, sans ombre ni transparents ni ray tracing) ; 0 aucun.
             float fade = 0.0f;
+            bool clothed = false; // EntityDraw::clothed
         };
         // Un bloc d'un grand modèle dessiné (GpuModel::clusters), relatif à la caméra.
         struct ClusterDraw
@@ -344,6 +345,7 @@ namespace Flux {
             const GpuModel* poseModel = nullptr;
             Entity poseEntity = NullEntity;
             std::uint32_t firstJoint = 0; // modèle animé : ses os dans m_jointMatrices
+            bool clothed = false; // corps dont des zones sont cachées sous un vêtement : pipeline à seuil (discard)
             // Calculé :
             bool kept = false; // en vue ou dans une ombre
             bool inView = false;
@@ -551,6 +553,9 @@ namespace Flux {
         // calculées ici (corps hors du champ). Valables jusqu'à la pose suivante.
         std::span<const Math::Matrix4f> BodyPose(const GpuModel& body, const Scene& scene, Entity entity);
         void KeepBodyPose(const GpuModel& body, Entity entity);
+        // Os du corps dans les zones que cachent ses vêtements (BodyZones) marqués pour le GPU (Skin, Mesh.slang).
+        bool HideCoveredJoints(const Scene& scene, const GpuModel& body, Entity entity, std::uint32_t firstJoint);
+        const std::vector<std::int8_t>& JointZones(const GpuModel& body);
         const std::vector<NodeMatch>& MatchedNodes(const GpuModel& garment, const GpuModel& body);
         // Pose des modèles animés gardés, corps d'abord puis vêtements, et leurs os dans m_jointMatrices.
         void PoseModels(const Scene& scene);
@@ -824,6 +829,14 @@ namespace Flux {
             std::vector<NodeMatch> matches;
         };
         std::vector<NodeMatches> m_nodeMatches;
+        // Zone (BodyZones) de chaque os d'un corps, -1 : aucune ; gardée comme m_nodeMatches.
+        struct JointZoneList
+        {
+            const GpuModel* model = nullptr;
+            std::filesystem::file_time_type time{};
+            std::vector<std::int8_t> zones;
+        };
+        std::vector<JointZoneList> m_jointZones;
         std::vector<PreparedLight> m_lights;
         std::vector<LightData> m_lightData; // les retenues, envoyées au GPU
         std::vector<PreparedInterior> m_interiors;
