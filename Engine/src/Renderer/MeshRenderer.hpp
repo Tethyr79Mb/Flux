@@ -330,6 +330,10 @@ namespace Flux {
             float roughness = 1.0f;
             bool materialOverride = false;
             bool worldScreen = false; // WorldScreenComponent : dit au WorldScreenRenderer s'il est dans le champ
+            // Vêtement (ModelComponent::followParent) : le modèle animé du parent, dont il prend la pose.
+            const GpuModel* poseModel = nullptr;
+            Entity poseEntity = NullEntity;
+            std::uint32_t firstJoint = 0; // modèle animé : ses os dans m_jointMatrices
             // Calculé :
             bool kept = false; // en vue ou dans une ombre
             bool inView = false;
@@ -533,6 +537,13 @@ namespace Flux {
         void ClearDraws();
         bool BuildTileCommands(std::uint32_t frameIndex);
         void Pose(const GpuModel& model, const Scene& scene, Entity entity);
+        // Matrices des nœuds d'un corps à cette image, pour ses vêtements : celles gardées par PoseModels, sinon
+        // calculées ici (corps hors du champ). Valables jusqu'à la pose suivante.
+        std::span<const Math::Matrix4f> BodyPose(const GpuModel& body, const Scene& scene, Entity entity);
+        void KeepBodyPose(const GpuModel& body, Entity entity);
+        const std::vector<int>& MatchedNodes(const GpuModel& garment, const GpuModel& body);
+        // Pose des modèles animés gardés, corps d'abord puis vêtements, et leurs os dans m_jointMatrices.
+        void PoseModels(const Scene& scene);
         void Upload(const Camera& camera, float aspect, const SkyLighting& sky, const TemporalView& temporal, std::uint32_t frameIndex);
         static bool IsTransparent(const MeshDraw& draw, const GpuMaterial& material);
         // Choisit les cascades à redessiner ; les autres gardent leur carte de l'image d'avant, recalée sur la caméra.
@@ -778,6 +789,28 @@ namespace Flux {
         std::vector<ClusterDraw> m_clusters;
         std::vector<TransparentDraw> m_transparent; // triés du plus loin au plus proche
         std::vector<Math::Matrix4f> m_jointMatrices;
+        // Corps posés à cette image (matrices de leurs nœuds dans m_bodyNodes), pour leurs vêtements. Peu de
+        // personnages à la fois : cherchés un à un.
+        struct PosedBody
+        {
+            Entity entity = NullEntity;
+            const GpuModel* model = nullptr;
+            std::uint32_t firstNode = 0;
+            std::uint32_t nodeCount = 0;
+        };
+        std::vector<PosedBody> m_posedBodies;
+        std::vector<Math::Matrix4f> m_bodyNodes;
+        // Nœuds d'un vêtement appariés à ceux d'un corps (MatchNodes), gardés d'une image à l'autre ; refaits quand
+        // l'un des deux fichiers est relu (writeTime).
+        struct NodeMatches
+        {
+            const GpuModel* garment = nullptr;
+            const GpuModel* body = nullptr;
+            std::filesystem::file_time_type garmentTime{};
+            std::filesystem::file_time_type bodyTime{};
+            std::vector<int> matches;
+        };
+        std::vector<NodeMatches> m_nodeMatches;
         std::vector<PreparedLight> m_lights;
         std::vector<LightData> m_lightData; // les retenues, envoyées au GPU
         std::vector<PreparedInterior> m_interiors;

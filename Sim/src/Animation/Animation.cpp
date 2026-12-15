@@ -100,6 +100,15 @@ namespace Flux {
         return found != skeleton.nodes.end() ? static_cast<int>(found - skeleton.nodes.begin()) : -1;
     }
 
+    std::vector<int> MatchNodes(const ModelSkeleton& source, const ModelSkeleton& target) {
+        std::vector<int> matches(source.nodes.size(), -1);
+        for (std::size_t n = 0; n < source.nodes.size(); ++n) {
+            const std::string& name = source.nodes[n].name;
+            matches[n] = name.empty() ? -1 : FindNode(target, name); // nœuds sans nom : rien ne dit lequel
+        }
+        return matches;
+    }
+
     const ModelAnimation* FindAnimation(const ModelSkeleton& skeleton, std::string_view name) {
         if (skeleton.animations.empty()) {
             return nullptr;
@@ -320,6 +329,27 @@ namespace Flux {
             const int parent = skeleton.nodes[n].parent;
             m_nodeMatrices[n] = parent >= 0 ? m_nodeMatrices[static_cast<std::size_t>(parent)] * local : local;
         }
+        ComputeJointMatrices(skeleton);
+    }
+
+    void PoseEvaluator::Follow(const ModelSkeleton& skeleton, std::span<const int> matches, std::span<const Math::Matrix4f> targetNodes) {
+        const std::size_t nodeCount = skeleton.nodes.size();
+        m_nodeMatrices.resize(nodeCount);
+        for (std::size_t n = 0; n < nodeCount; ++n) {
+            const int match = n < matches.size() ? matches[n] : -1;
+            if (match >= 0 && static_cast<std::size_t>(match) < targetNodes.size()) {
+                m_nodeMatrices[n] = targetNodes[static_cast<std::size_t>(match)];
+                continue;
+            }
+            const SkeletonNode& node = skeleton.nodes[n];
+            const Math::Matrix4f local = ComposeMatrix({node.translation, node.rotation, node.scale});
+            m_nodeMatrices[n] = node.parent >= 0 ? m_nodeMatrices[static_cast<std::size_t>(node.parent)] * local : local;
+        }
+        ComputeJointMatrices(skeleton);
+    }
+
+    void PoseEvaluator::ComputeJointMatrices(const ModelSkeleton& skeleton) {
+        const std::size_t nodeCount = m_nodeMatrices.size();
         m_jointMatrices.resize(skeleton.joints.size());
         for (std::size_t j = 0; j < skeleton.joints.size(); ++j) {
             const SkeletonJoint& joint = skeleton.joints[j];

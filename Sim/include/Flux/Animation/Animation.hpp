@@ -24,6 +24,10 @@ namespace Flux {
     // s'il n'y en a pas. Pour les noms tapés à la main (masques, os d'accroche) et le recâblage des animations.
     FLUX_SIM_API int FindNode(const ModelSkeleton& skeleton, std::string_view name);
 
+    // Pour chaque nœud de source, le nœud de target du même nom (FindNode), -1 s'il n'y en a pas : un vêtement
+    // (source) qui suit le squelette d'un corps (target). Une recherche par nœud : à garder d'une image à l'autre.
+    FLUX_SIM_API std::vector<int> MatchNodes(const ModelSkeleton& source, const ModelSkeleton& target);
+
     // Animation du fichier par son nom ; nom vide : la première. nullptr s'il n'y en a pas.
     FLUX_SIM_API const ModelAnimation* FindAnimation(const ModelSkeleton& skeleton, std::string_view name);
 
@@ -65,6 +69,11 @@ namespace Flux {
         // jambes marchent.
         void EvaluateLayers(const ModelSkeleton& skeleton, std::span<const AnimationSample> samples, std::span<const PoseLayer> layers);
 
+        // Pose d'un modèle qui suit un autre squelette déjà posé (vêtement sur un corps) : chaque nœud apparié
+        // (matches, de MatchNodes) prend la matrice de son nœud dans targetNodes (GetNodeMatrices du corps) ; les
+        // autres gardent leur place de repos sous leur parent. Les poses locales ne sont pas calculées.
+        void Follow(const ModelSkeleton& skeleton, std::span<const int> matches, std::span<const Math::Matrix4f> targetNodes);
+
         std::span<const NodePose> GetLocalPoses() const { return m_poses; }
         // Matrice de chaque nœud dans le repère du modèle.
         std::span<const Math::Matrix4f> GetNodeMatrices() const { return m_nodeMatrices; }
@@ -77,6 +86,8 @@ namespace Flux {
         std::vector<std::uint8_t> m_masked;
         std::vector<Math::Matrix4f> m_nodeMatrices;
         std::vector<Math::Matrix4f> m_jointMatrices;
+
+        void ComputeJointMatrices(const ModelSkeleton& skeleton);
     };
 
     // Position d'un sommet déformée par ses os, comme le fait le GPU (shaders/Mesh.slang).
