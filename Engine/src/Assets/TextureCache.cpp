@@ -135,7 +135,10 @@ namespace Flux {
         } else {
             mips = BuildMips(image.rgba, width, height, use == TextureUse::Color);
         }
-        texture.blocks = CompressBC7Mips(mips, width, height, header.levels, use == TextureUse::Color, threads);
+        const BlockFormat format = use == TextureUse::Color ? BlockFormat::BC7Color
+                                 : use == TextureUse::Normal ? BlockFormat::BC5
+                                                             : BlockFormat::BC7Data;
+        texture.blocks = CompressMips(mips, width, height, header.levels, format, threads);
         if (texture.blocks.size() != header.bytes) {
             texture.blocks.clear();
             return texture;

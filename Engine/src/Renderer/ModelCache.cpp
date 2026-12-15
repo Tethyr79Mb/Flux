@@ -626,8 +626,10 @@ namespace Flux {
             const bool masked = format == RHI::Format::RGBA8Srgb && maskedCutoffs[i] > 0.0f;
             std::expected<std::unique_ptr<RHI::Texture>, std::string> image;
             if (staging && offset != ModelLoader::NoImage && i < imageCompressed.size() && imageCompressed[i]) {
-                // Blocs BC7 et tous leurs mips : 4 fois moins de mémoire vidéo et de lectures qu'en RGBA8.
-                const RHI::Format compressed = format == RHI::Format::RGBA8Srgb ? RHI::Format::BC7Srgb : RHI::Format::BC7Unorm;
+                // Blocs BC7 ou BC5 et tous leurs mips : 4 fois moins de mémoire vidéo et de lectures qu'en RGBA8.
+                const RHI::Format compressed = imageCompressed[i] == ModelLoader::CompressedBC5 ? RHI::Format::BC5Unorm
+                                             : format == RHI::Format::RGBA8Srgb               ? RHI::Format::BC7Srgb
+                                                                                              : RHI::Format::BC7Unorm;
                 image = m_device.CreateTextureLevels(compressed, extent, imageLevels[i], *staging, offset);
             } else if (staging && offset != ModelLoader::NoImage) {
                 const std::uint32_t levels = masked && i < imageLevels.size() ? imageLevels[i] : 1;

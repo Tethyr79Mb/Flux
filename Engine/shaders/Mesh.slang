@@ -66,6 +66,8 @@ struct PlanetData
     // montent le plus haut) ; w : distance où la couleur commence (m), entière au double.
     float4 forest;
     Biome biomes[MaxBiomes];  // où vont les forêts, et leur couleur
+    float4 body;              // xyz : centre de la planète relatif à la caméra ; w : rayon du sol le plus bas (m, cache le soleil)
+    float4 light;             // rgb : albédo vu de l'espace ; w : hauteur de l'air (m, 0 : sans air), voir PlanetBounce
 };
 
 static const uint MaxPlanets = 4;
@@ -328,6 +330,18 @@ float4 SampleMaterial(uint image, float2 uv)
 float4 SampleMaterialGrad(uint image, float2 uv, float2 dx, float2 dy)
 {
     return materialImages[NonUniformResourceIndex(image)].SampleGrad(uv, dx, dy);
+}
+
+// Normale du repère tangent lue dans une carte de normales. En BC5 (ModelLoader), seuls le rouge et le vert sont gardés
+// et le bleu se lit 0 : z est recalculé (normale unitaire). Une carte RGB n'a jamais un bleu à 0, ce qui voudrait dire
+// une normale tournée vers l'intérieur de la surface.
+float3 DecodeTangentNormal(float4 texel)
+{
+    float3 mapped = texel.xyz * 2.0 - 1.0;
+    if (texel.z == 0.0) {
+        mapped.z = sqrt(saturate(1.0 - dot(mapped.xy, mapped.xy)));
+    }
+    return mapped;
 }
 
 struct VertexInput
@@ -1641,7 +1655,7 @@ bool CotangentFrame(float3 normal, float3 worldPosition, float2 uv, out float3 t
 // uv : celles du sommet, qui donnent le repère et les dérivées ; sampleUv : où lire la carte (relief creusé).
 float3 PerturbNormal(MaterialData material, float3 normal, float3 worldPosition, float2 uv, float2 sampleUv)
 {
-    float3 mapped = SampleMaterialGrad(material.normalImage, sampleUv, ddx(uv), ddy(uv)).xyz * 2.0 - 1.0;
+    float3 mapped = DecodeTangentNormal(SampleMaterialGrad(material.normalImage, sampleUv, ddx(uv), ddy(uv)));
     mapped.xy *= material.normalScale;
     float3 tangent;
     float3 bitangent;
@@ -1819,6 +1833,72 @@ static const float GroundBounceAlbedo = 0.2;
 // Rugosité au-dessous de laquelle un transparent est un verre (MeshColor) ; plus rugueux, il diffuse (fumée, plastique dépoli).
 static const float GlassRoughness = 0.2;
 
+// Lumière renvoyée par les planètes : mêmes calculs que Flux/Planetology/PlanetLight.hpp (PlanetLightTests), toute
+// modification des deux côtés. Voir PlanetLitShare, SphereIrradiance et SunOutsidePlanet là-bas.
+float PlanetLitShare(float cosSun, float sinAngle)
+{
+    const float c = clamp(cosSun, -1.0, 1.0);
+    const float g = acos(c);
+    const float far = (2.0 / 3.0) * ((Pi - g) * c + sin(g)) / Pi;
+    return lerp(far, max(c, 0.0), saturate(sinAngle));
+}
+
+float SphereIrradiance(float cosTheta, float sinSquared)
+{
+    const float s = clamp(sinSquared, 0.0, 0.9999);
+    const float c = clamp(cosTheta, -1.0, 1.0);
+    if (c * c > s) {
+        return s * max(c, 0.0);
+    }
+    const float sinTheta = max(sqrt(1.0 - c * c), 1.0e-4);
+    const float x = sqrt(1.0 / s - 1.0);
+    const float y = clamp(-x * c / sinTheta, -1.0, 1.0);
+    const float q = sinTheta * sqrt(1.0 - y * y);
+    return max(((c * acos(y) - x * q) * s + atan2(q, x)) / Pi, 0.0);
+}
+
+float SunOutsidePlanet(float separation, float planetAngle, float sunAngle)
+{
+    const float width = max(sunAngle, 1.0e-3);
+    return smoothstep(0.0, 1.0, (separation - planetAngle + width) / (2.0 * width));
+}
+
+// Éclairement (à l'échelle du soleil) que les planètes de l'image renvoient sur une face de normale normal : la sphère
+// éclairée vue d'ici (taille apparente, part au jour, albédo vu de l'espace). Près du sol d'une planète à air, le rebond
+// d'un sol plat d'avant (albédo GroundBounceAlbedo, soleil rougi par l'air jusqu'ici, plus le ciel), qui passe à
+// l'albédo vu de l'espace en montant jusqu'au haut de l'air. sunColor : le soleil arrivé ici. eclipse : part du disque
+// du soleil qu'aucune planète ne cache.
+float3 PlanetBounce(float3 worldPosition, float3 normal, float3 sunColor, out float eclipse)
+{
+    const FrameData f = frame[0];
+    float3 bounce = float3(0.0);
+    eclipse = 1.0;
+    const float sunAngle = atan(f.toSun.w);
+    for (uint i = 0; i < f.lightCount.z; ++i) {
+        const PlanetData planet = f.planets[i];
+        const float3 toCenter = planet.body.xyz - worldPosition;
+        const float range = max(length(toCenter), 1.0);
+        const float3 down = toCenter / range;
+        // Soleil derrière son sol le plus bas.
+        const float hidden = asin(min(planet.body.w / range, 1.0));
+        eclipse *= SunOutsidePlanet(acos(clamp(dot(f.toSun.xyz, down), -1.0, 1.0)), hidden, sunAngle);
+        const float sinAngle = min(planet.shape.x / range, 1.0);
+        const float share = PlanetLitShare(-dot(down, f.toSun.xyz), sinAngle);
+        float3 incoming = f.sunColor.rgb * share * planet.light.rgb;
+        if (planet.light.w > 0.0) {
+            const float climb = saturate((range - planet.shape.x) / planet.light.w);
+            float3 ground = f.sunColor.rgb * share; // une autre planète à air que celle de l'image : sans le ciel
+            if (HasAtmosphere(f.atmosphere) && distance(planet.body.xyz, f.atmosphere.center.xyz) < 1.0e-3 * planet.shape.x) {
+                const float3 local = worldPosition - f.atmosphere.center.xyz;
+                ground = sunColor * share + AtmosphereAmbient(f.atmosphere, local, -down, f.toSun.xyz) * Pi;
+            }
+            incoming = lerp(ground * GroundBounceAlbedo, incoming, climb);
+        }
+        bounce += incoming * SphereIrradiance(dot(normal, down), sinAngle * sinAngle);
+    }
+    return bounce;
+}
+
 // foliage : éclairée par ShadeFoliage (réglages leaves), et l'ombre lue aussi pour la face à l'ombre (la lumière la traverse).
 // shadowLift : l'ombre lue ce nombre de mètres plus près du soleil (imposteurs, pour ne pas lire leur propre ombre).
 // specularOcclusion : voir Ambient.
@@ -1850,13 +1930,14 @@ float3 LightSurface(Surface surface, float3 geometryNormal, float3 worldPosition
         // 1 / π de Lambert) : x π pour les mettre à la même échelle. Sans lui, le côté à l'ombre était trois fois trop
         // sombre, noir à contre-jour.
         const float3 skyLight = AtmosphereAmbient(f.atmosphere, local, surface.normal, toSun) * (Pi * (1.0 - inside) * occlusion);
-        // Lumière renvoyée par le sol (soleil et ciel sur un sol d'albédo GroundBounceAlbedo), reçue par les faces
-        // tournées vers le bas : le dessous du menton, d'une aile, n'est plus noir.
-        const float3 up = normalize(local);
-        const float3 groundLit = sunColor * saturate(dot(up, toSun)) + AtmosphereAmbient(f.atmosphere, local, up, toSun) * Pi;
-        const float3 bounce = groundLit * (GroundBounceAlbedo * (0.5 - 0.5 * dot(surface.normal, up)) * (1.0 - inside) * occlusion);
-        ambient += (surface.diffuse + surface.f0 * (1.0 - surface.roughness)) * skyLight + surface.diffuse * bounce;
+        ambient += (surface.diffuse + surface.f0 * (1.0 - surface.roughness)) * skyLight;
     }
+    // Lumière renvoyée par les planètes, reçue par les faces tournées vers elles : le dessous du menton, d'une aile,
+    // n'est plus noir, au sol comme en orbite (lueur de la planète, selon sa phase).
+    float eclipse;
+    const float3 bounce = PlanetBounce(worldPosition, surface.normal, sunColor, eclipse);
+    ambient += surface.diffuse * bounce * ((1.0 - inside) * occlusion);
+    sunColor *= eclipse;
     const float3 direct = foliage ? ShadeFoliage(surface, toSun, sunColor * sun, leaves) : Shade(surface, toSun, sunColor * sun);
     const float3 lit = direct + ambient + SceneLights(worldPosition, surface);
     if (f.shadowOptions.x != 0) {
@@ -3168,7 +3249,7 @@ MeshMaterial ReadMeshMaterial(VertexOutput input, bool frontFacing, bool alphaTe
         roughness = s.roughness;
         float3 mapped = float3(0.0, 0.0, 1.0);
         if (material.normalScale != 0.0) {
-            mapped = SampleMaterialGrad(material.normalImage, uv, uvDx, uvDy).xyz * 2.0 - 1.0;
+            mapped = DecodeTangentNormal(SampleMaterialGrad(material.normalImage, uv, uvDx, uvDy));
             mapped.xy *= material.normalScale;
         }
         // Relief des couches sur celui du modèle (mélange « whiteout » : pentes ajoutées).
