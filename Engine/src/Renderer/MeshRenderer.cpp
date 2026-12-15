@@ -7,6 +7,7 @@
 #include "Flux/Core/Log.hpp"
 #include "Flux/Graphics/Camera.hpp"
 #include "Flux/Platform/Filesystem.hpp"
+#include "Flux/Planetology/PlanetLight.hpp"
 #include "Planetology/TreeSowing.hpp"
 #include "Renderer/LightingRenderer.hpp"
 #include "Renderer/WorldScreenRenderer.hpp"
@@ -1681,6 +1682,15 @@ namespace Flux {
                                                std::max(rim->sharpness, 0.5f)};
                 }
             }
+            // Lumière qu'elle renvoie sur les vaisseaux et les lunes (PlanetBounce dans Mesh.slang). Le soleil caché
+            // derrière son sol le plus bas : jamais d'ombre de trop sur une plaine au couchant.
+            const double lowest = std::max(static_cast<double>(planet.radius) - planet.relief
+                                               - Planetology::GetCraterDepth(planet, craters, erosion), 1.0);
+            const Math::LinearColor albedo = Planetology::GetSpaceAlbedo(planet, clouds);
+            m_planetData[index].body = {static_cast<float>(transform.position.x), static_cast<float>(transform.position.y),
+                                        static_cast<float>(transform.position.z), static_cast<float>(lowest)};
+            m_planetData[index].light = {albedo.r, albedo.g, albedo.b,
+                                         planet.atmosphere > 0.0f ? std::max(planet.atmosphereHeight, 100.0f) : 0.0f};
             if (vegetation && !biomes.biomes.empty()) {
                 // Les forêts sur le sol à partir de la moitié de la portée, entières à la portée, où les arbres
                 // finissent de rapetisser (voir computeCull) : elles prennent leur relais au loin. Selon les biomes ;

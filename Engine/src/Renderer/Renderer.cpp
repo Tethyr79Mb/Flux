@@ -1770,11 +1770,11 @@ namespace Flux {
     }
 
     void Renderer::SetLightShadowGround(bool enabled) {
-        m_impl->meshes->SetLightShadowGround(enabled);
+        m_impl->ForEachView([&](RenderView& view) { view.meshes->SetLightShadowGround(enabled); });
     }
 
     bool Renderer::IsLightShadowGround() const {
-        return m_impl->meshes->IsLightShadowGround();
+        return m_impl->MainView().meshes->IsLightShadowGround();
     }
 
     void Renderer::SetShowShadowCascades(bool enabled) {
