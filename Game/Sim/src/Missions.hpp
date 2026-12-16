@@ -3,6 +3,7 @@
 #include <Flux/Math/WorldPosition.hpp>
 #include <Flux/Scene/Components.hpp>
 
+#include <cstdint>
 #include <expected>
 #include <optional>
 #include <string>
@@ -27,6 +28,7 @@ namespace Game {
         std::string title;
         std::vector<Flux::Entity> enemies;
         Flux::Math::WorldPosition area; // où ils sont apparus : destination du warp
+        std::int32_t reward = 0;        // crédits, lus sur le donneur à l'acceptation
     };
 
     // Missions d'un joueur (PlayerStateComponent) : chacun la sienne.
@@ -41,7 +43,7 @@ namespace Game {
     namespace Missions {
         inline constexpr double MessageSeconds = 5.0;
 
-        // Étape Interaction, pour chaque joueur : mission accomplie quand tous ses ennemis sont détruits ; Interagir
+        // Étape Interaction, pour chaque joueur : mission accomplie (récompense versée) quand tous ses ennemis sont détruits ; Interagir
         // près d'un donneur ouvre ou ferme la discussion.
         void Interact(Flux::Simulation& simulation);
         // Le joueur accepte la mission du donneur : son groupe d'ennemis apparaît. En cas d'échec, rien ne change.
