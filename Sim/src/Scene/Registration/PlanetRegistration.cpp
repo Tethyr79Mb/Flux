@@ -121,6 +121,10 @@ namespace Flux {
                    {.speed = 0.01, .min = 0.5, .max = 4.0, .decimals = 2})
             .Field("erosion", "Érosion", &PlanetComponent::erosion, {.speed = 0.01, .min = 0.0, .max = 5.0, .decimals = 2})
             .Field("warp", "Déformation", &PlanetComponent::warp, {.speed = 0.01, .min = 0.0, .max = 4.0, .decimals = 2})
+            .Field("undulationHeight", "Ondulations : hauteur (m)", &PlanetComponent::undulationHeight,
+                   {.speed = 1.0, .min = 0.0, .max = 1000.0, .decimals = 0})
+            .Field("undulationWidth", "Ondulations : largeur (m)", &PlanetComponent::undulationWidth,
+                   {.speed = 100.0, .min = 500.0, .max = 100000.0, .decimals = 0})
             .Field("seed", "Graine", &PlanetComponent::seed, {.speed = 0.1, .min = 0.0, .max = 1.0e6, .decimals = 0})
             .Group("ground", "Sol")
             .Field("color", "Couleur de la roche", &PlanetComponent::color, {.alpha = false})
