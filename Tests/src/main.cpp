@@ -15,6 +15,7 @@ int main() {
     constexpr Group groups[] = {
         {"interface (FluxUI) et rotations", RunUiTests},
         {"réglages du jeu", RunGameSettingsTests},
+        {"emplacements de sauvegarde", RunGameSavesTests},
         {"sélection dans la vue 3D", RunPickingTests},
         {"images et textures", RunImageTests},
         {"textures compressées (BC7)", RunTextureCompressionTests},
