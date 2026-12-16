@@ -438,7 +438,10 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   la station orbitale. Fait (1) : scène de partie `scenes/Partie.scene.json` (copie d'Espace), scène de démarrage du
   projet, donneur de missions dans le hangar près du point d'apparition. Fait (2) : crédits (composant « Portefeuille »
   du personnage, répliqué, gardé par la sauvegarde avec la scène), récompense du donneur versée à la mission accomplie,
-  solde en haut à droite. À faire : (3) vaisseau du joueur destructible, barres de vie, réapparition à la station ; (4) ennemis en
+  solde en haut à droite. Fait (3) : vaisseau du joueur à 0 point de vie remorqué sur un quai de la station (celui
+  qu'il avait réservé, sinon le libre le plus proche) et réparé, 2 000 cr de remorquage, mission perdue ; points de vie
+  max (« 0 : ceux du début ») et répliqués ; barre de coque du vaisseau piloté, barre de vie de la cible verrouillée.
+  À faire : (4) ennemis en
   vrais vaisseaux, missions de patrouille et de livraison sur Sol ; (5) terminal de la station (réparer, réarmer,
   améliorer) ; (6) menu principal et sauvegarde complète ; (7) objectifs guidés de la première mission. Ensuite :
   départ dans la base de Sol quand elle sera posée sur la planète.
@@ -478,7 +481,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   coins et distance à l'écran), un missile par appui sur la touche de son groupe, ailes à tour de rôle,
   4 missiles par lance-missiles (champ « Missiles emportés »), poursuite en avance sur un vaisseau qui vole,
   explosion plus grande à l'impact, missiles restants dans les infos de vol.
-- ⬜ Armes, suite : dégâts de zone des missiles, leurres, alerte quand on est verrouillé, barre de vie de la cible,
+- ⬜ Armes, suite : dégâts de zone des missiles, leurres, alerte quand on est verrouillé,
   armes des PNJ.
 - ⬜ Armes : sortir les armes dans fighter.py lui-même (aujourd'hui armes.py les retire du modèle déjà texturé, en
   couleurs unies), et un vrai modèle de lance-missiles.
@@ -510,7 +513,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
 - 🔧 IA de combat des ennemis (composant « IA de combat ») : patrouille, attaque, rupture, fuite ; tir avec les armes
   du vaisseau. Missions sans prefab : drones cubes armés. À améliorer : pas de factions ni de formations (voir plus bas).
 - ⬜ IA : factions (qui attaque qui), escortes, formations, appels de renforts ; arbres de comportement si besoin.
-- ⬜ Mort du joueur : son vaisseau ne peut pas être détruit aujourd'hui (Game::Weapons::ApplyHits le protège).
+- 🔧 Mort du joueur : son vaisseau tombé à 0 est remorqué à la station (`Rescue.cpp`). À faire : mort à pied, épave visible.
 - ⬜ Missions : autres sortes (sur les planètes et dans l'espace), par le graphe de nœuds (voir plus haut).
 - ⬜ Station, étape 3 : trafic de vaisseaux PNJ qui viennent s'amarrer aux quais libres, puis repartent.
 - ⬜ Station, étape 4 : marchands derrière les comptoirs et terminaux qui ouvrent une fenêtre ; vrai modèle Blender.
