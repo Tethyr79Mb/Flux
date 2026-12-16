@@ -5,6 +5,7 @@
 
 #include <Flux/Scene/ComponentRegistry.hpp>
 #include <Flux/Scene/Scene.hpp>
+#include <Flux/Scene/Ships.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -14,6 +15,10 @@ namespace Game {
     void RegisterMissionGiver(Flux::ComponentRegistry& registry) {
         using namespace Flux;
         registry.Register<MissionGiverComponent>("missionGiver", "Donneur de missions")
+            .Enum("kind", "Sorte", &MissionGiverComponent::kind,
+                  {{"destroy", "Détruire un groupe", MissionKind::Destroy},
+                   {"reach", "Reconnaissance (aller au point)", MissionKind::Reach},
+                   {"deliver", "Livraison (se poser sur la planète)", MissionKind::Deliver}})
             .Field("title", "Titre", &MissionGiverComponent::title)
             .Field("briefing", "Ordre de mission", &MissionGiverComponent::briefing)
             .Asset("enemyPrefab", "Ennemis (prefab)", &MissionGiverComponent::enemyPrefab, AssetType::Prefab)
@@ -21,7 +26,9 @@ namespace Game {
             .Field("reward", "Récompense (crédits)", &MissionGiverComponent::reward, {.speed = 10.0, .min = 0.0, .max = 1.0e9, .decimals = 0})
             .Field("distance", "Distance (m)", &MissionGiverComponent::distance, {.speed = 100.0, .min = 0.0, .max = 1.0e8, .decimals = 0})
             .Field("spread", "Écart (m)", &MissionGiverComponent::spread, {.speed = 0.5, .min = 0.0, .max = 1.0e4, .decimals = 1})
-            .Field("reach", "Portée pour parler (m)", &MissionGiverComponent::reach, {.speed = 0.05, .min = 0.5, .max = 20.0, .decimals = 2});
+            .Field("reach", "Portée pour parler (m)", &MissionGiverComponent::reach, {.speed = 0.05, .min = 0.5, .max = 20.0, .decimals = 2})
+            .Field("arrival", "Reconnaissance : rayon d'arrivée (m)", &MissionGiverComponent::arrival, {.speed = 10.0, .min = 10.0, .max = 1.0e6, .decimals = 0})
+            .Field("destination", "Livraison : planète", &MissionGiverComponent::destination);
     }
 }
 
@@ -164,6 +171,54 @@ namespace Game::Missions {
             enemies.push_back(enemy);
         }
         return enemies;
+    }
+
+    Entity FindDestination(const Scene& scene, const MissionGiverComponent& mission) {
+        if (mission.destination.empty()) {
+            return NullEntity;
+        }
+        for (const auto [entity, planet, name] : scene.GetRegistry().view<const PlanetComponent, const NameComponent>().each()) {
+            if (name.name == mission.destination) {
+                return entity;
+            }
+        }
+        return NullEntity;
+    }
+
+    std::optional<Math::WorldPosition> GetObjective(const Scene& scene, Entity giver) {
+        const MissionGiverComponent& mission = scene.Get<MissionGiverComponent>(giver);
+        if (mission.kind != MissionKind::Deliver) {
+            return GetTargetArea(scene, giver);
+        }
+        const Entity planet = FindDestination(scene, mission);
+        if (planet == NullEntity) {
+            return std::nullopt;
+        }
+        const PlanetComponent& body = scene.Get<PlanetComponent>(planet);
+        Math::WorldPosition point = scene.GetWorldPosition(planet);
+        const Math::Vector3d toStation = Math::Delta(point, scene.GetWorldPosition(GetFrame(scene, giver)));
+        const double length = Math::Length(toStation);
+        const Math::Vector3d up = length > 1.0 ? toStation / length : Math::Vector3d{0.0, 1.0, 0.0};
+        point += up * (static_cast<double>(body.radius) + static_cast<double>(std::max(body.relief, 0.0f)) + 15000.0);
+        return point;
+    }
+
+    bool HasLanded(const Scene& scene, Entity player, Entity planet) {
+        if (player == NullEntity || planet == NullEntity || !scene.IsValid(player) || !scene.IsValid(planet)) {
+            return false;
+        }
+        const PlanetComponent& body = scene.Get<PlanetComponent>(planet);
+        const double distance = Math::Length(Math::Delta(scene.GetWorldPosition(planet), scene.GetWorldPosition(player)));
+        if (distance > static_cast<double>(body.radius) + static_cast<double>(std::max(body.relief, 0.0f)) + 500.0) {
+            return false;
+        }
+        // Aux commandes ou à bord : le vaisseau doit être posé ; à pied (hors de tout vaisseau), il est sur le sol.
+        Entity ship = Ships::GetPilotedShip(scene, player);
+        if (ship == NullEntity) {
+            ship = scene.GetShip(player);
+        }
+        const auto* flight = ship != NullEntity ? scene.TryGet<ShipComponent>(ship) : nullptr;
+        return ship == NullEntity || (flight && flight->grounded);
     }
 
     int CountAlive(const Scene& scene, std::span<const Entity> enemies) {

@@ -74,8 +74,12 @@ namespace Game {
                 }
                 ui.Separator();
                 if (missions.mission && missions.mission->giver == giver) {
-                    const int alive = Missions::CountAlive(scene, missions.mission->enemies);
-                    ui.Text(std::format("Mission en cours : {} ennemi{} restant{}", alive, alive > 1 ? "s" : "", alive > 1 ? "s" : ""));
+                    if (mission.kind == MissionKind::Destroy) {
+                        const int alive = Missions::CountAlive(scene, missions.mission->enemies);
+                        ui.Text(std::format("Mission en cours : {} ennemi{} restant{}", alive, alive > 1 ? "s" : "", alive > 1 ? "s" : ""));
+                    } else {
+                        ui.Text("Mission en cours");
+                    }
                     ui.TextDisabled("Aux commandes : nez vers son marqueur, J pour le warp.");
                     if (ui.Button("Abandonner")) {
                         Missions::Abandon(engine.GetSimulation(), player);
@@ -85,8 +89,18 @@ namespace Game {
                     ui.TextDisabled("Une autre mission est déjà en cours.");
                 } else {
                     const int count = std::clamp(mission.enemyCount, 1, 50);
-                    ui.Text(std::format("Cible : {} ennemi{}, à {} de la station", count, count > 1 ? "s" : "",
-                                        FormatDistance(mission.distance)));
+                    switch (mission.kind) {
+                        case MissionKind::Destroy:
+                            ui.Text(std::format("Cible : {} ennemi{}, à {} de la station", count, count > 1 ? "s" : "",
+                                                FormatDistance(mission.distance)));
+                            break;
+                        case MissionKind::Reach:
+                            ui.Text(std::format("Point à atteindre : à {} de la station", FormatDistance(mission.distance)));
+                            break;
+                        case MissionKind::Deliver:
+                            ui.Text("Destination : se poser sur " + (mission.destination.empty() ? std::string("?") : mission.destination));
+                            break;
+                    }
                     if (mission.reward > 0) {
                         ui.Text("Récompense : " + Wallet::Format(mission.reward));
                     }
@@ -133,10 +147,26 @@ namespace Game {
             if (!missions.mission) {
                 return;
             }
-            // Mission en cours : ennemis restants, distance au plus proche, et une marque sur lui à l'écran.
             constexpr Math::LinearColor MissionColor{1.0f, 0.8f, 0.3f, 1.0f};
             const Camera& camera = engine.GetCamera();
             const Math::WorldPosition eye = camera.position;
+            // Reconnaissance et livraison : la distance au but et une marque sur lui.
+            if (missions.mission->kind != MissionKind::Destroy) {
+                const bool deliver = missions.mission->kind == MissionKind::Deliver;
+                const Entity planet = missions.mission->destination;
+                const Math::WorldPosition goal = deliver && scene.IsValid(planet) ? scene.GetWorldPosition(planet) : missions.mission->area;
+                double distance = Math::Length(Math::Delta(eye, goal));
+                if (deliver && scene.IsValid(planet)) {
+                    distance = std::max(distance - static_cast<double>(scene.Get<PlanetComponent>(planet).radius), 0.0);
+                }
+                box(std::format("Mission : {}   {}   {}", missions.mission->title, deliver ? "posez-vous" : "atteindre le point",
+                                FormatDistance(distance)), y, MissionColor);
+                if (const auto point = ScreenProjection(camera, view.min, view.max).ToScreen(Math::Delta(eye, missions.mission->area))) {
+                    list.AddCircleOutline(*point, 10.0f, MissionColor, 2.0f);
+                }
+                return;
+            }
+            // Destruction : ennemis restants, distance au plus proche, et une marque sur lui à l'écran.
             Entity nearest = NullEntity;
             double nearestDistance = 0.0;
             int alive = 0;
