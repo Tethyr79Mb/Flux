@@ -3109,7 +3109,8 @@ GlassOutput fragmentGlass(VertexOutput input, bool frontFacing : SV_IsFrontFace)
     shadowPixel = input.position.xy;
     const MaterialData material = materials[input.material];
     const MeshMaterial m = ReadMeshMaterial(input, frontFacing, true);
-    // Ancien modèle (alphaMode BLEND, sans Transmission) : son alpha est l'opacité, il ne teinte pas et ne diffuse rien.
+    // Ancien modèle (alphaMode BLEND, sans Transmission) : son alpha est l'opacité, sa couleur de base la teinte (à
+    // pleine clarté : l'alpha seul assombrit), il ne diffuse rien.
     // Avec Transmission : l'alpha (fondu de l'entité) couvre le verre entier.
     const bool transmissive = material.transmission > 0.0;
     const float transmission = transmissive ? material.transmission : 1.0 - m.base.a;
@@ -3137,7 +3138,8 @@ GlassOutput fragmentGlass(VertexOutput input, bool frontFacing : SV_IsFrontFace)
     // réfracté dans l'épaisseur (plus long en biais : Snell).
     const float nv = saturate(dot(m.normal, surface.toEye));
     const float3 fresnel = surface.f0 + (1.0 - surface.f0) * pow(1.0 - nv, 5.0);
-    float3 transmittance = transmission * (1.0 - fresnel) * (transmissive ? m.base.rgb * (1.0 - metallic) : float3(1.0));
+    const float3 tint = transmissive ? m.base.rgb * (1.0 - metallic) : m.base.rgb / max(max(m.base.r, max(m.base.g, m.base.b)), 1.0e-4);
+    float3 transmittance = transmission * (1.0 - fresnel) * tint;
     const float thickness = material.absorption.w;
     if (thickness > 0.0 && any(material.absorption.rgb > 0.0)) {
         const float cosRefracted = sqrt(max(1.0 - (1.0 - nv * nv) / (ior * ior), 1.0e-4));
