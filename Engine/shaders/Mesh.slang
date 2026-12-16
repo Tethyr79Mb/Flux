@@ -162,7 +162,7 @@ struct DrawData
     float4 previousWorld[4];  // world à l'image précédente, relative à sa caméra (tuiles de planète : non lue)
     // De l'entité (pas des tuiles de planète), combinés à ceux du matériau (DrawParams) : un même appel dessine des
     // entités de teintes différentes.
-    float4 tint;              // multiplie la couleur du matériau
+    float4 tint;              // multiplie la couleur du matériau ; tuiles de planète : x, profondeur de leurs jupes (m)
     float4 emissive;          // ajouté à celui du matériau ; w : 1 si surface remplace métal et rugosité
     // x : métal, y : rugosité (multiplient ceux du matériau, ou les remplacent) ; z : fondu entre deux niveaux de
     // détail (LodFadeHidden ; 0 : aucun) ; arbres : zw, ShadeFoliage
@@ -2888,17 +2888,33 @@ float4 WaveSlopesAt(float2 plane, float2 planeDx, float2 planeDy, out float foam
 // (MorphVertex::lake, NoLakeDepth loin des lacs).
 static const float NoLakeDepth = -1.0e4; // Planetology::NoLakeDepth
 static const float ShoreDepth = -1.0;    // Planetology::ShoreDepth
+// Sommets d'une tuile (Planetology::TileVertexCount) : la grille de TileSide x TileSide, puis les jupes.
+static const uint TileGridVertices = 33 * 33;
+static const uint TileAllVertices = TileGridVertices + 4 * 33;
 
 // Eau : les tuiles de la planète posées sur la sphère du niveau de la mer ou sur la surface d'un lac (la plus haute
 // des deux), le long de la verticale de chaque sommet, puis soulevées par les vagues de la mer près de la caméra.
 // uv.x : profondeur de l'eau au sommet (négative sur la terre ferme, que le sol cache de toute façon) ; uv.y : 1 sur
 // un lac.
 [shader("vertex")]
-OceanVertexOutput vertexOcean(PlanetVertexInput packed, uint drawIndex : SV_VulkanInstanceID)
+OceanVertexOutput vertexOcean(PlanetVertexInput packed, uint vertexIndex : SV_VulkanVertexID,
+                              uint drawIndex : SV_VulkanInstanceID)
 {
-    const TileVertexData input = ReadTileVertex(drawIndex, packed);
+    TileVertexData input = ReadTileVertex(drawIndex, packed);
     const DrawData draw = draws[drawIndex];
     const PlanetData planet = frame[0].planets[asuint(draw.rim.w)];
+    // Jupe (les sommets d'une tuile commencent à un multiple de TileAllVertices dans sa page) : remontée au sol de son
+    // bord, avec sa surface de lac (SkirtLake), pour que l'eau la pose exactement sur lui. Descendue, elle prenait la
+    // profondeur de la jupe : opaque et soulevée par les vagues entières là où le bord ne l'est presque pas (eau peu
+    // profonde), elle traçait un trait bleu foncé le long du bord de chaque tuile. Le ruban des rivières n'a pas de
+    // jupe (tint.x nul).
+    if (vertexIndex % TileAllVertices >= TileGridVertices && draw.tint.x > 0.0) {
+        input.position += normalize(draw.rim.xyz + input.position) * draw.tint.x;
+        if (input.lake > NoLakeDepth * 0.5) {
+            input.lake -= draw.tint.x;
+            input.lake = abs(input.lake - ShoreDepth) < 0.01 ? ShoreDepth : input.lake; // l'arrondi du float
+        }
+    }
     const float morph = PlanetMorph(drawIndex, input.position);
     const float3 ground = input.position + input.morphOffset * morph;
     const float3 local = draw.rim.xyz + ground;

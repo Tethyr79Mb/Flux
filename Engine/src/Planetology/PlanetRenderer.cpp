@@ -409,7 +409,8 @@ namespace Flux::Planetology {
         visit.tiles.push_back({node.tile, visit.position + visit.rotation.Rotate(node.bounds.origin), node.bounds.origin,
                                visit.position + visit.rotation.Rotate(bounds.center), static_cast<float>(bounds.radius),
                                static_cast<float>(node.bounds.edge), morphStart, morphScale, node.lowest, node.lake, whole ? 0u : quarter * TileQuarterIndices,
-                               whole ? 4u * TileQuarterIndices : TileQuarterIndices, covered, shadowOnly});
+                               whole ? 4u * TileQuarterIndices : TileQuarterIndices, covered, shadowOnly,
+                               static_cast<float>(node.bounds.skirt)});
     }
 
     // Plaines sous une tuile dessinée plus grossière qu'elles (loin, ou vue de haut) : les arbres ne s'arrêtent pas

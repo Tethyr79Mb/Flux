@@ -89,6 +89,8 @@ namespace Flux::Planetology {
             TileKey key; // la tuile, ou l'enfant dont elle tient la place (un quart)
             // Hors du champ : gardée seulement pour l'ombre qu'elle porte dans le champ (Collect, castsShadow).
             bool shadowOnly = false;
+            // Profondeur de ses jupes (TileBounds::skirt) : l'eau les remonte à la surface (vertexOcean).
+            float skirt = 0.0f;
         };
         // Une tuile du niveau des plaines semées d'arbres (VegetationRenderer), en vue, qu'elle soit dessinée ou coupée
         // en plus fines ; ou, avec ahead, autour de la caméra et de son trajet (AddPlainsAround).
