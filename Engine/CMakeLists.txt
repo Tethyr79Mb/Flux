@@ -56,6 +56,7 @@ target_compile_definitions(FluxEngine PRIVATE
 flux_set_warnings(FluxEngine)
 flux_precompile_headers(FluxEngine)
 flux_add_version(FluxEngine)
+flux_use_interface_id(FluxEngine) # GameModule::Load : refuse une DLL du jeu compilée contre d'autres en-têtes
 
 flux_add_shaders(FluxShaders
         shaders/AmbientOcclusion.slang

@@ -64,8 +64,14 @@ Vue technique d'ensemble : `ARCHITECTURE.md` ; planètes et relief : `PLANETOLOG
   collision des planètes reste sur le CPU en double.
 
 ## Règles à respecter
-- Changer la disposition d'un composant ou une fonction de l'API du jeu : incrémenter `GameModuleApiVersion`
-  (`Sim/include/Flux/Core/ApiVersion.hpp`), une seule fois par PR.
+- Accès du jeu au moteur (décision de Bruno du 2026-12-16, façon Unreal) : le jeu se sert directement des en-têtes
+  publics du moteur (`include/Flux/…` de Sim, Net, Engine) ; une classe utile au jeu passe de `src/` à `include/` avec
+  `FLUX_API` (`FLUX_SIM_API` dans Sim), classe par classe, au lieu d'ajouter une porte étroite dans `Engine`. Restent
+  privés : Vulkan (derrière le RHI) et Jolt (lié dans FluxSim, une 2e copie dans le jeu planterait : enrichir
+  `PhysicsWorld`). La compatibilité de GameModule.dll est vérifiée seule (empreinte des en-têtes publics,
+  `cmake/WriteInterfaceId.cmake`) : rien à incrémenter pour l'API.
+- Changer les champs sauvegardés d'un composant : incrémenter `SceneFormatVersion`
+  (`Sim/include/Flux/Core/SceneVersion.hpp`), une seule fois par PR.
 - Relief des planètes en deux exemplaires : `Terrain::GetHeight` (C++) et `Height` dans `shaders/PlanetRelief.slang`.
   Toute modification va dans les deux ; `PlanetGpuTests` vérifie qu'ils restent égaux.
 - Courbe de tons AgX en deux exemplaires : `shaders/ToneCurve.slang` et `ToneCurve.cpp` (couleur de fond des scènes

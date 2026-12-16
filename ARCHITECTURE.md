@@ -64,8 +64,9 @@ travail, voir `CLAUDE.md` ; pour ce qui reste à faire, `Engine/ROADMAP.md` et `
 - **GameModule.dll** lie GameClient et n'a que ses points d'entrée (`Game/Module/Dll`) ; FluxTests lie aussi GameClient
   (tests du jeu dans `Tests/src/Game`).
   L'éditeur charge une copie
-  (`.hotreload/`) pour pouvoir recompiler la DLL pendant qu'il tourne. `GameModuleApiVersion` refuse une DLL compilée
-  contre un autre moteur.
+  (`.hotreload/`) pour pouvoir recompiler la DLL pendant qu'il tourne. Le jeu a accès à tous les en-têtes publics du moteur ;
+  leur empreinte (`EngineInterfaceId`, calculée par `cmake/WriteInterfaceId.cmake` à chaque compilation) est notée
+  dans la DLL, et le moteur refuse une DLL compilée contre d'autres en-têtes (relancer l'éditeur).
 - **Ars Solaris.exe** (cible CMake `Game`) n'a qu'un `main` d'une ligne : `Flux::GameStartup` (`Core/GameStartup.hpp`) lit le projet et les
   réglages du joueur (`GameSettings`, `Reglages.json` à côté de l'exe : fenêtre, plein écran, V-Sync, volume, panneau Moteur), crée
   le moteur avec, charge GameModule.dll (ou appelle le jeu lié dans l'exe, build monolithique), ouvre la scène de démarrage et lance `Engine::Run` ; à la fermeture, il relit
@@ -434,7 +435,8 @@ planète donne directement le sien comme indice d'instance.
   `.Group(clé, libellé)` range les champs suivants dans un groupe, un onglet de l'inspecteur (sans effet sur le
   fichier) ; les icônes des onglets sont choisies par l'éditeur (`TabIcon` dans `SceneEditor.cpp`).
 - Le mode Jouer de l'éditeur copie la scène (aller-retour JSON) et la remet à la fin.
-- Chaque scène et chaque prefab notent la version du moteur qui les a écrits (`"engine"` = `GameModuleApiVersion`). Un
+- Chaque scène et chaque prefab notent la version du moteur qui les a écrits (`"engine"` = `SceneFormatVersion`, augmentée quand
+  un composant change ses champs sauvegardés). Un
   fichier plus récent que le moteur, d'un format plus récent ou avec un champ inconnu (autre branche) est refusé
   avec « Scène non chargée car non compatible avec la version actuelle du moteur » et le détail, la scène en cours
   intacte ; dans le jeu, le message s'affiche dans une fenêtre. Un fichier plus ancien (ou sans ce numéro) est lu et

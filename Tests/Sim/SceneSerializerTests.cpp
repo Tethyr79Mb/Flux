@@ -2,7 +2,7 @@
 // composants illisibles gardés tels quels sans bloquer le reste.
 #include "Check.hpp"
 
-#include "Flux/Core/ApiVersion.hpp"
+#include "Flux/Core/SceneVersion.hpp"
 #include "Flux/Core/Log.hpp"
 #include "Flux/Scene/ComponentRegistry.hpp"
 #include "Flux/Scene/Scene.hpp"
@@ -253,11 +253,11 @@ bool RunSceneSerializerTests() {
 
     // Version du moteur notée à l'enregistrement. Fichier d'une version plus récente : lu avec un avertissement (ce qu'il
     // a de nouveau est gardé tel quel). Format plus récent : refusé (« non compatible »), la scène en cours intacte.
-    CHECK(saved.find(std::format("\"engine\": {}", GameModuleApiVersion)) != std::string::npos);
+    CHECK(saved.find(std::format("\"engine\": {}", SceneFormatVersion)) != std::string::npos);
     CHECK(SceneSerializer::LoadFromString(loaded, components, saved).has_value());
     CHECK(SceneSerializer::LoadFromString(loaded, components, std::format(R"({{"format": "flux.scene",
         "version": 2, "engine": {}, "entities": [{{"id": "0000000000000001", "test": {{"count": 2, "colour": 1}},
-        "transform": {{"position": [1, 2, 3], "wobble": 1}}}}]}})", GameModuleApiVersion + 1)).has_value());
+        "transform": {{"position": [1, 2, 3], "wobble": 1}}}}]}})", SceneFormatVersion + 1)).has_value());
     const auto* newer = loaded.TryGet<TestComponent>(loaded.FindById(Uuid{1}));
     CHECK(loaded.GetEntityCount() == 1 && newer != nullptr && newer->count == 2);
     CHECK(SceneSerializer::SaveToString(loaded, components).find(R"("colour": 1)") != std::string::npos);
@@ -268,7 +268,7 @@ bool RunSceneSerializerTests() {
         "entities": []})");
     CHECK(!newerFormat && newerFormat.error().find("non compatible") != std::string::npos && SameScene(scene, loaded));
     CHECK(SceneSerializer::LoadFromString(loaded, components, std::format(R"({{"format": "flux.scene", "version": 2,
-        "engine": {}, "entities": []}})", GameModuleApiVersion - 1)).has_value());
+        "engine": {}, "entities": []}})", SceneFormatVersion - 1)).has_value());
     CHECK(SceneSerializer::LoadFromString(loaded, components, saved).has_value()); // retour à la scène de départ
 
     // Valeurs hors limites (fichier abîmé ou modifié à la main) : ramenées dans les limites du champ.
