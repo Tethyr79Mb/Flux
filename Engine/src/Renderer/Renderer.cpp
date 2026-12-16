@@ -17,6 +17,7 @@
 #include "Planetology/CloudRenderer.hpp"
 #include "Planetology/PlanetTileCompute.hpp"
 #include "Renderer/PostRenderer.hpp"
+#include "Renderer/RayReflectionRenderer.hpp"
 #include "Renderer/RayShadowRenderer.hpp"
 #include "Flux/Renderer/RHI/RHI.hpp"
 #include "Renderer/RenderGraph.hpp"
@@ -128,6 +129,7 @@ namespace Flux {
         std::unique_ptr<LitterRenderer> litter;        // litière au pied des arbres, sur le G-buffer
         std::unique_ptr<DecalRenderer> decals;         // décalcomanies, sur le G-buffer
         std::unique_ptr<RayShadowRenderer> rayShadows; // nul sans ray tracing
+        std::unique_ptr<RayReflectionRenderer> rayReflections; // de même
         std::unique_ptr<AmbientOcclusionRenderer> ambientOcclusion; // GTAO, entre le G-buffer et l'éclairage
         std::unique_ptr<ContactShadowRenderer> contactShadows;      // de même, sans ombres en rayons
         // Après meshes (ses modèles) : détruit avant lui ; l'interface (sa police) est détruite après les vues.
@@ -189,6 +191,7 @@ namespace Flux {
             Math::Matrix4f reprojection = Math::Matrix4f::Identity();
             PostRenderer::GridParams gridParams{};
             std::uint32_t cloudCopy = 0; // exemplaire de l'historique des nuages écrit à cette image
+            std::uint32_t reflectionCopy = 0; // de même pour l'historique des reflets en rayons
             bool fsr = false;           // FSR agrandit cette image (sinon anticrénelage, ou rien)
             RHI::UpscaleInputs upscale; // ses paramètres, textures remplies par sa passe
             AmbientOcclusionRenderer::Settings occlusion; // réglages du ciel de la scène
@@ -223,6 +226,12 @@ namespace Flux {
             RenderGraph::ResourceId rays = 0;
             RenderGraph::ResourceId rayRows = 0;
             RenderGraph::ResourceId rayMask = 0;
+            // Reflets en rayons (RayReflectionRenderer::WorkFormat) : rayon et poids écrits par l'éclairage, lissé,
+            // historique.
+            RenderGraph::ResourceId reflectionRays = 0;
+            RenderGraph::ResourceId reflectionWeight = 0;
+            RenderGraph::ResourceId reflectionFiltered = 0;
+            RenderGraph::ResourceId reflectionHistory = 0;
         };
         Targets targets;
 
@@ -248,7 +257,9 @@ namespace Flux {
                             .color = graph.GetTexture(targets.sceneColor),
                             .sun = rayShadows ? graph.GetTexture(targets.sceneSun) : nullptr,
                             .ambientOcclusion = graph.GetTexture(targets.occlusion),
-                            .contactShadows = graph.GetTexture(targets.contactShadows)});
+                            .contactShadows = graph.GetTexture(targets.contactShadows),
+                            .reflectionRays = rayShadows ? graph.GetTexture(targets.reflectionRays) : nullptr,
+                            .reflectionWeight = rayShadows ? graph.GetTexture(targets.reflectionWeight) : nullptr});
             litter->Bind({.depth = graph.GetTexture(targets.sceneDepth), .normals = graph.GetTexture(targets.gbufferNormals),
                           .surface = graph.GetTexture(targets.gbufferSurface)});
             decals->Bind({.depth = graph.GetTexture(targets.sceneDepth), .base = graph.GetTexture(targets.gbufferBase),
@@ -264,6 +275,13 @@ namespace Flux {
                 rayShadows->Bind({.depth = graph.GetTexture(targets.sceneDepth), .sun = graph.GetTexture(targets.sceneSun),
                                   .rays = graph.GetTexture(targets.rays), .rows = graph.GetTexture(targets.rayRows),
                                   .mask = graph.GetTexture(targets.rayMask)});
+                rayReflections->Bind({.depth = graph.GetTexture(targets.sceneDepth),
+                                      .normals = graph.GetTexture(targets.gbufferNormals),
+                                      .rays = graph.GetTexture(targets.reflectionRays),
+                                      .weight = graph.GetTexture(targets.reflectionWeight),
+                                      .filtered = graph.GetTexture(targets.reflectionFiltered),
+                                      .history = {graph.GetCopy(targets.reflectionHistory, 0), graph.GetCopy(targets.reflectionHistory, 1)},
+                                      .color = graph.GetTexture(targets.sceneColor)});
             }
             clouds->Bind({.sceneDepth = graph.GetTexture(targets.sceneDepth),
                           .light = graph.GetTexture(targets.cloudLight),
@@ -480,6 +498,9 @@ namespace Flux {
             if (!meshes->HasClouds() || !temporal.continuous) {
                 clouds->ResetHistory(); // les passes des nuages sautées, ou la caméra a sauté
             }
+            if (rayReflections && (!meshes->AreRayReflectionsActive() || !temporal.continuous)) {
+                rayReflections->ResetHistory(); // de même pour les reflets en rayons
+            }
             clouds->SetCameraHeight(meshes->GetCloudHeight());
             thrusters->Prepare(meshes->GetThrusters(), camera, aspect, temporal.jitter, frame.preExposure);
             decals->Prepare(meshes->GetDecals(), camera, assetsDirectory, frameIndex);
@@ -616,6 +637,11 @@ namespace Flux {
                 targets.rays = graph.CreateTexture("rayons du soleil", Lifetime::Frame, work);
                 targets.rayRows = graph.CreateTexture("ombres en rayons : lignes", Lifetime::Frame, work);
                 targets.rayMask = graph.CreateTexture("ombres en rayons", Lifetime::Frame, work);
+                constexpr RenderGraph::TextureDesc reflection{RayReflectionRenderer::WorkFormat, TextureSize::Render, true, true};
+                targets.reflectionRays = graph.CreateTexture("reflets en rayons", Lifetime::Frame, reflection);
+                targets.reflectionWeight = graph.CreateTexture("poids des reflets en rayons", Lifetime::Frame, reflection);
+                targets.reflectionFiltered = graph.CreateTexture("reflets en rayons lissés", Lifetime::Frame, reflection);
+                targets.reflectionHistory = graph.CreateTexture("historique des reflets en rayons", Lifetime::Previous, reflection);
             }
             const auto sceneColor = targets.sceneColor;
             const auto motion = targets.motion;
@@ -867,7 +893,9 @@ namespace Flux {
             // Les pixels du G-buffer éclairés en compute, avec le code du rendu direct (LightingRenderer).
             auto lightingPass = graph.AddPass("éclairage");
             if (rayShadows) {
-                lightingPass.Writes(targets.sceneSun, RHI::TextureAccess::Storage);
+                lightingPass.Writes(targets.sceneSun, RHI::TextureAccess::Storage)
+                    .Writes(targets.reflectionRays, RHI::TextureAccess::Storage)
+                    .Writes(targets.reflectionWeight, RHI::TextureAccess::Storage);
             }
             lightingPass
                 .When(scene)
@@ -891,6 +919,35 @@ namespace Flux {
                     lighting->Draw(commands, frame.index, meshes->GetRayShadowView().forward[3], ambientOcclusion->GetStride(),
                                    ContactShadowsActive());
                 });
+            // Reflets en rayons lissés puis ajoutés à l'image (RayReflectionRenderer), avant ce que la passe de la scène
+            // dessine par-dessus.
+            if (rayShadows) {
+                const auto reflections = [this] { return sceneVisible && meshes->AreRayReflectionsActive(); };
+                graph.AddPass("lissage des reflets")
+                    .When(reflections)
+                    .Reads(cpu)
+                    .Reads(sceneDepth)
+                    .Reads(gbufferNormals)
+                    .Reads(targets.reflectionRays)
+                    .Reads(targets.reflectionWeight)
+                    .Writes(targets.reflectionFiltered, RHI::TextureAccess::Storage)
+                    .Step("lissage des reflets", [this](RHI::CommandList& commands) {
+                        rayReflections->Filter(commands, frame.index, meshes->GetRayShadowView().forward[3]);
+                    });
+                graph.AddPass("reflets en rayons")
+                    .When(reflections)
+                    .Reads(cpu)
+                    .Reads(sceneDepth)
+                    .Reads(targets.reflectionWeight)
+                    .Reads(targets.reflectionFiltered)
+                    .Reads(targets.reflectionHistory)
+                    .Writes(targets.reflectionHistory, RHI::TextureAccess::Storage)
+                    .Writes(sceneColor, RHI::TextureAccess::Storage)
+                    .Prepare([this] { frame.reflectionCopy = graph.GetWriteCopy(targets.reflectionHistory); })
+                    .Step("reflets en rayons", [this](RHI::CommandList& commands) {
+                        rayReflections->Resolve(commands, frame.index, meshes->GetRayShadowView().forward[3], frame.reflectionCopy);
+                    });
+            }
             auto scenePass = graph.AddPass("scène");
             if (rayShadows) {
                 scenePass.Writes(targets.sceneSun); // lumière du soleil à part, ombrée ensuite en rayons
@@ -1341,7 +1398,9 @@ namespace Flux {
                         if (!view->meshes->HasRayTracing()) {
                             return {};
                         }
-                        return take(view->rayShadows, RayShadowRenderer::Create(gpu, sceneFormat));
+                        return take(view->rayShadows, RayShadowRenderer::Create(gpu, sceneFormat)).and_then([&] {
+                            return take(view->rayReflections, RayReflectionRenderer::Create(gpu, *view->meshes));
+                        });
                     })
                     .and_then([&] {
                         return take(view->clouds, Planetology::CloudRenderer::Create(gpu, *view->meshes, sceneFormat,
