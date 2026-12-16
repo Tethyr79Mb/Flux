@@ -431,6 +431,8 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
         reflectedRay = float4(Radiance(traced), distance);
     }
 #endif
+    // Sous la mer, la lumière du jour s'éteint en descendant (couleur par couleur).
+    lit *= WaterDaylight(worldPosition);
     float3 transmittance;
     const float3 scattered = AirTo(worldPosition, transmittance);
     // Lumière propre déjà multipliée par l'exposition (Radiance) : seulement voilée par l'air ici.
