@@ -1,20 +1,27 @@
-#include "Core/QuickSave.hpp"
+#include "Flux/Core/GameSaves.hpp"
 
 #include "Flux/Platform/Filesystem.hpp"
 
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <fstream>
+#include <functional>
 #include <iterator>
 #include <optional>
 
 namespace Flux {
     namespace {
-        std::filesystem::path QuickSaveDirectory() {
+        constexpr std::string_view SceneSuffix = ".scene.json";
+
+        std::filesystem::path SaveDirectory() {
             return Platform::GetExecutableDirectory() / "Sauvegardes";
         }
-        std::filesystem::path QuickSavePlayerFile() {
-            return QuickSaveDirectory() / "rapide.joueur.json";
+        std::filesystem::path SaveFile(std::string_view slot, std::string_view suffix) {
+            return SaveDirectory() / Platform::PathFromUtf8(std::string(slot) + std::string(suffix));
+        }
+        std::filesystem::path PlayerFile(std::string_view slot) {
+            return SaveFile(slot, ".joueur.json");
         }
         std::optional<std::string> ReadText(const std::filesystem::path& path) {
             std::ifstream file(path, std::ios::binary);
@@ -24,49 +31,89 @@ namespace Flux {
             return std::string(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
         }
         // Fichier du joueur absent ou illisible : un JSON vide (pas un objet).
-        nlohmann::json ReadPlayerFile() {
+        nlohmann::json ReadPlayerFile(std::string_view slot) {
             nlohmann::json player;
-            if (std::ifstream file(QuickSavePlayerFile(), std::ios::binary); file) {
+            if (std::ifstream file(PlayerFile(slot), std::ios::binary); file) {
                 player = nlohmann::json::parse(file, nullptr, false);
             }
             return player;
         }
     }
 
-    void QuickSave::AddData(std::string name, Engine::SaveFunction save, Engine::LoadFunction load) {
+    void GameSaves::AddData(std::string name, Engine::SaveFunction save, Engine::LoadFunction load) {
         RemoveData(name);
         m_data.push_back({std::move(name), std::move(save), std::move(load)});
     }
 
-    void QuickSave::RemoveData(std::string_view name) {
+    void GameSaves::RemoveData(std::string_view name) {
         std::erase_if(m_data, [&](const Data& data) { return data.name == name; });
     }
 
-    void QuickSave::RequestLoad(bool resumes) {
-        m_requests.load = true;
-        m_requests.resumes = m_requests.resumes || resumes;
+    bool GameSaves::IsValidSlot(std::string_view slot) {
+        // ASCII seulement : le nom devient un nom de fichier, partout lisible (et jamais « .. » ni un chemin).
+        return !slot.empty() && slot.size() <= 64 && slot.front() != ' ' && slot.back() != ' '
+            && std::ranges::all_of(slot, [](char c) {
+                   return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == ' ' || c == '-'
+                       || c == '_';
+               });
     }
 
-    std::filesystem::path QuickSave::GetSceneFile() {
-        return QuickSaveDirectory() / "rapide.scene.json";
+    void GameSaves::RequestSave(std::string slot) {
+        m_requests.save = std::move(slot);
     }
 
-    std::filesystem::path QuickSave::GetBaseSceneFile() {
-        return QuickSaveDirectory() / "rapide.depart.json";
+    void GameSaves::RequestLoad(std::string slot) {
+        m_requests.load = std::move(slot);
+        m_requests.resumes = false;
     }
 
-    void QuickSave::SetScene(std::filesystem::path path, std::string text) {
+    void GameSaves::RequestResume() {
+        m_requests.load = std::string(QuickSlot);
+        m_requests.resumes = true;
+    }
+
+    std::filesystem::path GameSaves::GetSceneFile(std::string_view slot) {
+        return SaveFile(slot, SceneSuffix);
+    }
+
+    std::filesystem::path GameSaves::GetBaseSceneFile(std::string_view slot) {
+        return SaveFile(slot, ".depart.json");
+    }
+
+    std::vector<std::string> GameSaves::List() {
+        std::vector<std::pair<std::filesystem::file_time_type, std::string>> found;
+        std::error_code error;
+        for (const auto& entry : std::filesystem::directory_iterator(SaveDirectory(), error)) {
+            const std::string name = Platform::ToGenericUtf8(entry.path().filename());
+            if (!entry.is_regular_file(error) || !name.ends_with(SceneSuffix)) {
+                continue;
+            }
+            std::string slot = name.substr(0, name.size() - SceneSuffix.size());
+            if (IsValidSlot(slot)) {
+                found.emplace_back(entry.last_write_time(error), std::move(slot));
+            }
+        }
+        std::ranges::sort(found, std::greater{});
+        std::vector<std::string> slots;
+        slots.reserve(found.size());
+        for (auto& [time, slot] : found) {
+            slots.push_back(std::move(slot));
+        }
+        return slots;
+    }
+
+    void GameSaves::SetScene(std::filesystem::path path, std::string text) {
         m_scenePath = std::move(path);
         m_sceneText = std::move(text);
     }
 
-    void QuickSave::SetScene(const std::filesystem::path& path) {
+    void GameSaves::SetScene(const std::filesystem::path& path) {
         std::optional<std::string> text = ReadText(path);
         SetScene(text ? path : std::filesystem::path{}, text ? std::move(*text) : std::string{});
     }
 
-    std::optional<QuickSave::Source> QuickSave::ReadSource(const Project* project) {
-        const nlohmann::json player = ReadPlayerFile();
+    std::optional<GameSaves::Source> GameSaves::ReadSource(std::string_view slot, const Project* project) {
+        const nlohmann::json player = ReadPlayerFile(slot);
         if (!player.is_object() || !player.contains("scene") || !player["scene"].is_string()) {
             return std::nullopt; // sauvegarde du mode Jouer de l'éditeur, ou d'avant la fusion
         }
@@ -74,7 +121,7 @@ namespace Flux {
         if (path.is_relative() && project) {
             path = project->assetsDirectory / path;
         }
-        std::optional<std::string> text = ReadText(GetBaseSceneFile());
+        std::optional<std::string> text = ReadText(GetBaseSceneFile(slot));
         if (!text) {
             return std::nullopt;
         }
@@ -84,24 +131,27 @@ namespace Flux {
         return Source{.path = std::move(path), .text = std::move(*text), .changed = changed};
     }
 
-    bool QuickSave::Exists() {
+    bool GameSaves::Exists(std::string_view slot) {
         std::error_code error;
-        return std::filesystem::exists(GetSceneFile(), error);
+        return IsValidSlot(slot) && std::filesystem::exists(GetSceneFile(slot), error);
     }
 
-    bool QuickSave::Delete() {
+    bool GameSaves::Delete(std::string_view slot) {
+        if (!IsValidSlot(slot)) {
+            return false;
+        }
         std::error_code error;
-        const bool removed = std::filesystem::remove(GetSceneFile(), error);
-        std::filesystem::remove(QuickSavePlayerFile(), error);
-        std::filesystem::remove(GetBaseSceneFile(), error);
+        const bool removed = std::filesystem::remove(GetSceneFile(slot), error);
+        std::filesystem::remove(PlayerFile(slot), error);
+        std::filesystem::remove(GetBaseSceneFile(slot), error);
         return removed;
     }
 
-    std::expected<void, std::string> QuickSave::Write(Engine& engine, Entity player) const {
+    std::expected<void, std::string> GameSaves::Write(std::string_view slot, Engine& engine, Entity player) const {
         Scene& scene = engine.GetScene();
         std::error_code error;
-        std::filesystem::create_directories(QuickSaveDirectory(), error);
-        if (auto saved = SceneSerializer::Save(scene, engine.GetComponents(), GetSceneFile(), engine.GetPrefabReader()); !saved) {
+        std::filesystem::create_directories(SaveDirectory(), error);
+        if (auto saved = SceneSerializer::Save(scene, engine.GetComponents(), GetSceneFile(slot), engine.GetPrefabReader()); !saved) {
             return saved;
         }
         // Assis, il le reste au chargement (en vol, sinon il tomberait de son siège). Un siège en train de s'asseoir
@@ -123,7 +173,7 @@ namespace Flux {
         // Scène de départ telle qu'au chargement (même si l'éditeur l'a modifiée depuis) : la fusion compare la partie
         // à elle. Chemin relatif aux assets : le dossier du jeu peut être déplacé.
         if (!m_scenePath.empty()) {
-            if (auto copied = SceneSerializer::WriteFile(GetBaseSceneFile(), m_sceneText); !copied) {
+            if (auto copied = SceneSerializer::WriteFile(GetBaseSceneFile(slot), m_sceneText); !copied) {
                 return copied;
             }
             const Project* project = engine.GetProject();
@@ -132,15 +182,15 @@ namespace Flux {
             const bool inAssets = !relative.empty() && *relative.begin() != "..";
             file["scene"] = Platform::ToGenericUtf8(inAssets ? relative : m_scenePath);
         } else {
-            std::filesystem::remove(GetBaseSceneFile(), error);
+            std::filesystem::remove(GetBaseSceneFile(slot), error);
         }
-        return SceneSerializer::WriteFile(QuickSavePlayerFile(), file.dump(2));
+        return SceneSerializer::WriteFile(PlayerFile(slot), file.dump(2));
     }
 
-    void QuickSave::Restore(Engine& engine, Entity player) const {
+    void GameSaves::Restore(std::string_view slot, Engine& engine, Entity player) const {
         Scene& scene = engine.GetScene();
         // Fichier du joueur absent ou illisible : il est debout là où il était, rien de plus.
-        const nlohmann::json file = ReadPlayerFile();
+        const nlohmann::json file = ReadPlayerFile(slot);
         auto* character = scene.IsValid(player) ? scene.TryGet<CharacterComponent>(player) : nullptr;
         if (character && file.is_object() && file.contains("seat") && file["seat"].is_string()) {
             const std::optional<Uuid> id = Uuid::Parse(file["seat"].get<std::string>());

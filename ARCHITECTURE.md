@@ -751,7 +751,7 @@ cube-sphère, qui inclut `PlanetRelief.slang` et `PlanetTrees.slang`), `PlanetCl
 | `*.fluxanim` | graphe d'animation (`flux.anim` v1 : paramètres, couches, états, transitions) |
 | `Game.fluxproject` | projet : nom, assets, scène de démarrage |
 | `Touches.json` | touches réassignées (à côté de l'exe) |
-| `Sauvegardes/rapide.scene.json`, `rapide.joueur.json`, `rapide.depart.json` | sauvegarde rapide (à côté de l'exe) : la scène en cours, ouvrable dans l'éditeur, et le siège du joueur ; reprise au lancement du jeu (`Engine::ResumeQuickSave`), effacée par F7. `rapide.depart.json` est la scène d'où la partie était partie, telle qu'au chargement : si l'éditeur l'a modifiée depuis, sa version actuelle est chargée et fusionnée avec la partie (`SceneMerge::ApplyChanges`). `rapide.joueur.json` garde aussi l'état des systèmes du jeu (`Engine::AddGameSaveData` : la mission en cours, par identifiants) |
+| `Sauvegardes/<emplacement>.scene.json`, `.joueur.json`, `.depart.json` | parties sauvegardées (`GameSaves`, à côté de l'exe), une par emplacement nommé par le jeu ; `rapide` = sauvegarde rapide : la scène en cours, ouvrable dans l'éditeur, et le siège du joueur ; reprise au lancement du jeu (`Engine::ResumeQuickSave`), effacée par F7. `rapide.depart.json` est la scène d'où la partie était partie, telle qu'au chargement : si l'éditeur l'a modifiée depuis, sa version actuelle est chargée et fusionnée avec la partie (`SceneMerge::ApplyChanges`). `rapide.joueur.json` garde aussi l'état des systèmes du jeu (`Engine::AddGameSaveData` : la mission en cours, par identifiants) |
 | `FluxEditor.layout.v3.json`, `FluxEditor.settings.json` | disposition et réglages de l'éditeur |
 
 ## Compilation

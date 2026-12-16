@@ -52,7 +52,7 @@ namespace Flux {
     class Input;
     class PlayerCamera;
     struct InjectedCommand;
-    class QuickSave;
+    class GameSaves;
     class Renderer;
     class TransformInterpolation;
     class Window;
@@ -262,6 +262,8 @@ namespace Flux {
         // avec ce que la partie y avait changé (vaisseaux, joueur ; voir SceneMerge). Effacée par DeleteQuickSave (F7).
         bool ResumeQuickSave();
         void DeleteQuickSave();
+        // Parties sauvegardées par emplacement nommé (la sauvegarde rapide en est un) : voir GameSaves.
+        GameSaves& GetGameSaves() { return *m_gameSaves; }
         // Mode Jouer de l'éditeur, après SetGameState : fichier de la scène éditée et son texte au lancement (format
         // d'un fichier de scène). Une sauvegarde rapide faite pendant ce jeu, reprise plus tard par le jeu, prend alors
         // les modifications faites depuis dans l'éditeur. Chemin vide (scène jamais enregistrée) : pas de fusion.
@@ -272,6 +274,11 @@ namespace Flux {
         PhysicsWorld* GetPhysics() { return m_simulation.GetPhysics(); }
         // Son : volume général, sons lancés par le jeu. Voir AudioSystem.
         AudioSystem& GetAudio() { return *m_audio; }
+        // Caméra du joueur pendant le jeu (suivi du personnage, cockpit, vue extérieure, manche du pilote) : le
+        // moteur l'appelle à chaque image (HandleInput, Place), le jeu peut la lire et la régler. Voir PlayerCamera.
+        PlayerCamera& GetPlayerCamera() { return *m_playerCamera; }
+        // Message court en haut de l'écran (« Partie sauvegardée »), quelques secondes. Voir Notice.
+        Notice& GetNotice() { return *m_notice; }
 
         // Actions d'entrée (« Avancer », « Sauter »...) : le moteur déclare les siennes, le jeu ajoute les siennes
         // (et les retire au déchargement). Les touches choisies par le joueur sont gardées dans Touches.json, à côté
@@ -308,7 +315,7 @@ namespace Flux {
         void RemoveGameSystem(std::string_view name);
         // Retire aussi les données de sauvegarde (AddGameSaveData).
         void ClearGameSystems();
-        // Sauvegarde rapide : l'état propre d'un système du jeu (mission en cours...), que la scène ne garde pas. save
+        // Sauvegardes (GameSaves) : l'état propre d'un système du jeu (mission en cours...), que la scène ne garde pas. save
         // le donne en texte (son format ; vide : rien à garder), load le reçoit au chargement, après la scène et
         // l'étape Reset (ses entités sont là, retrouvées par Scene::FindById). Remplace celles du même nom.
         using SaveFunction = std::function<std::string(Engine& engine)>;
@@ -393,12 +400,13 @@ namespace Flux {
         std::unique_ptr<AudioSystem> m_audio;
         std::unique_ptr<InterfaceLibrary> m_interfaces;
         std::unique_ptr<InputActions> m_inputActions;
-        // Services privés du moteur (src/Core) : leur détail ne recompile ni l'éditeur ni le jeu.
+        // Services du moteur, publics (PlayerCamera, Notice, GameSaves) ou privés (src/Core) : derrière un pointeur,
+        // leur détail ne recompile pas tout ce qui inclut Engine.hpp.
         std::unique_ptr<InterfaceBindings> m_interfaceBindings; // valeurs, fonctions et actions des interfaces
         std::unique_ptr<PlayerCamera> m_playerCamera;           // caméra qui suit le joueur, cockpit, vue extérieure
         std::unique_ptr<Notice> m_notice;                       // message court en haut de l'écran
         std::unique_ptr<LoadingScreen> m_loadingScreen;
-        std::unique_ptr<QuickSave> m_quickSave;                 // F7 / F8 / F9
+        std::unique_ptr<GameSaves> m_gameSaves;                 // F7 / F8 / F9 et parties nommées
         std::unique_ptr<FrameStats> m_frameStats;               // temps moyens du panneau Moteur
         std::unique_ptr<InjectedCommand> m_injected; // commande ajoutée par l'éditeur (InjectCommand)
         std::unique_ptr<Input> m_stepInput; // touches retenues pour le prochain pas (Input::Accumulate)
@@ -436,13 +444,13 @@ namespace Flux {
         // Avant chaque pas : commande du joueur de cet écran d'après les touches retenues, la souris et la caméra.
         void SampleLocalCommand();
         void LoadRequestedScene();
-        // Sauvegarde et chargement rapides demandés pendant l'image (F8 / F9), faits à la fin.
-        void RunQuickSave();
-        // Recharge la sauvegarde rapide, joueur remis sur son siège s'il y était.
-        void QuickLoad(bool resumes);
+        // Sauvegarde et chargement demandés pendant l'image (F8 / F9, GameSaves), faits à la fin.
+        void RunGameSaves();
+        // Recharge une sauvegarde, joueur remis sur son siège s'il y était.
+        void LoadGameSave(const std::string& slot, bool resumes);
         // Scène modifiée depuis la sauvegarde : sa version actuelle fusionnée avec la partie (scène en cours intacte
         // en cas d'erreur).
-        std::expected<void, std::string> LoadMergedQuickSave(const std::filesystem::path& scenePath);
+        std::expected<void, std::string> LoadMergedSave(std::string_view slot, const std::filesystem::path& scenePath);
         // Nouvelle scène en place : ancien monde physique, projectiles et état du jeu oubliés, nouveau monde préparé.
         void SceneLoaded();
         // Personnage suivi par la caméra (celui du joueur), NullEntity sans jeu en cours ou sans personnage.

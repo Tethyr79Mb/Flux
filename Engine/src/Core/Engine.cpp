@@ -2,8 +2,11 @@
 
 #include "Flux/Animation/Animator.hpp"
 #include "Flux/Audio/AudioSystem.hpp"
+#include "Flux/Core/GameSaves.hpp"
 #include "Flux/Core/JobSystem.hpp"
 #include "Flux/Core/Log.hpp"
+#include "Flux/Core/Notice.hpp"
+#include "Flux/Core/PlayerCamera.hpp"
 #include "Flux/Core/Version.hpp"
 #include "Flux/Input/InputActions.hpp"
 #include "Flux/Interface/Interface.hpp"
@@ -29,13 +32,10 @@
 #include "Flux/UI/Context.hpp"
 #include "Flux/UI/DrawList.hpp"
 #include "Core/EnginePanel.hpp"
-#include "Core/Notice.hpp"
 #include "Core/InterfaceBindings.hpp"
 #include "Core/LoadingScreen.hpp"
 #include "Core/LocalPlayerCommand.hpp"
 #include "Core/Measurements.hpp"
-#include "Core/PlayerCamera.hpp"
-#include "Core/QuickSave.hpp"
 #include "Core/TransformInterpolation.hpp"
 #include "Interface/InterfaceLibrary.hpp"
 
@@ -80,7 +80,7 @@ namespace Flux {
           m_playerCamera(std::make_unique<PlayerCamera>()),
           m_notice(std::make_unique<Notice>()),
           m_loadingScreen(std::make_unique<LoadingScreen>(config.loadingScreen)),
-          m_quickSave(std::make_unique<QuickSave>()),
+          m_gameSaves(std::make_unique<GameSaves>()),
           m_frameStats(std::make_unique<FrameStats>()),
           m_injected(std::make_unique<InjectedCommand>()),
           m_stepInput(std::make_unique<Input>()),
@@ -626,7 +626,7 @@ namespace Flux {
             // Avant le changement de scène : une fonction peut en demander un.
             m_interfaceBindings->RunActions(*this, m_gameQuitHandler);
             LoadRequestedScene();
-            RunQuickSave(); // après le changement de scène : F9 l'emporte sur une scène demandée à la même image
+            RunGameSaves(); // après le changement de scène : F9 l'emporte sur une scène demandée à la même image
         }
         return 0;
     }
@@ -656,10 +656,10 @@ namespace Flux {
         if (!m_loadingScreen->IsActive()) { // pendant le chargement, la scène n'est pas encore celle que voit le joueur
             const PlayerCommand& command = m_simulation.GetPlayerCommand(m_simulation.GetPlayer());
             if (command.WasPressed(m_actions.quickSave)) {
-                m_quickSave->RequestSave();
+                m_gameSaves->RequestSave(std::string(GameSaves::QuickSlot));
             }
             if (command.WasPressed(m_actions.quickLoad)) {
-                m_quickSave->RequestLoad(false);
+                m_gameSaves->RequestLoad(std::string(GameSaves::QuickSlot));
             }
             if (command.WasPressed(m_actions.deleteSave)) {
                 DeleteQuickSave();
@@ -690,7 +690,7 @@ namespace Flux {
         if (auto loaded = SceneSerializer::Load(GetScene(), GetComponents(), path, GetPrefabReader()); !loaded) {
             return loaded;
         }
-        m_quickSave->SetScene(path);
+        m_gameSaves->SetScene(path);
         m_scenePath = path;
         SceneLoaded();
         return {};
@@ -722,7 +722,7 @@ namespace Flux {
             m_interfaces->ClearInstances(); // cases cochées, fenêtres déplacées : le prochain jeu repart du fichier
             m_interfaceBindings->ClearActions();
             m_interfacePaused = m_interfacePausedNow = m_interfaceCovered = m_interfaceCoversNow = false;
-            m_quickSave->SetScene({}, {}); // la scène éditée reprend (SetPlayedScene au prochain lancement)
+            m_gameSaves->SetScene({}, {}); // la scène éditée reprend (SetPlayedScene au prochain lancement)
         }
     }
 
@@ -750,10 +750,10 @@ namespace Flux {
     }
 
     bool Engine::ResumeQuickSave() {
-        if (!QuickSave::Exists()) {
+        if (!GameSaves::Exists(GameSaves::QuickSlot)) {
             return false;
         }
-        m_quickSave->RequestLoad(true); // à la fin de la première image, comme F9
+        m_gameSaves->RequestResume(); // à la fin de la première image, comme F9
         return true;
     }
 
@@ -761,44 +761,48 @@ namespace Flux {
         if (path.empty()) {
             text.clear();
         }
-        m_quickSave->SetScene(std::move(path), std::move(text));
+        m_gameSaves->SetScene(std::move(path), std::move(text));
     }
 
     void Engine::DeleteQuickSave() {
-        m_notice->Show(QuickSave::Delete() ? "Sauvegarde effacée : le prochain lancement repart du début"
+        m_notice->Show(GameSaves::Delete(GameSaves::QuickSlot) ? "Sauvegarde effacée : le prochain lancement repart du début"
                                                     : "Aucune sauvegarde rapide");
     }
 
-    void Engine::RunQuickSave() {
-        const QuickSave::Requests requests = m_quickSave->TakeRequests();
+    void Engine::RunGameSaves() {
+        const GameSaves::Requests requests = m_gameSaves->TakeRequests();
         if (m_gameState == GameState::Stopped) {
             return; // jeu arrêté dans l'éditeur à la même image : la scène éditée est déjà restaurée
         }
-        if (requests.save) {
-            if (auto saved = m_quickSave->Write(*this, m_simulation.GetPlayer()); !saved) {
-                Log::Error("sauvegarde rapide : {}", saved.error());
+        if (requests.save && !GameSaves::IsValidSlot(*requests.save)) {
+            Log::Error("sauvegarde : nom « {} » refusé (lettres, chiffres, espace, - et _)", *requests.save);
+            m_notice->Show("Sauvegarde impossible : nom refusé");
+        } else if (requests.save) {
+            if (auto saved = m_gameSaves->Write(*requests.save, *this, m_simulation.GetPlayer()); !saved) {
+                Log::Error("sauvegarde {} : {}", *requests.save, saved.error());
                 m_notice->Show("Sauvegarde impossible : " + saved.error());
             } else {
-                Log::Info("partie sauvegardée dans {}", Platform::ToGenericUtf8(QuickSave::GetSceneFile()));
+                Log::Info("partie sauvegardée dans {}", Platform::ToGenericUtf8(GameSaves::GetSceneFile(*requests.save)));
                 m_notice->Show("Partie sauvegardée");
             }
         }
         if (requests.load) {
-            QuickLoad(requests.resumes);
+            LoadGameSave(*requests.load, requests.resumes);
         }
     }
 
-    void Engine::QuickLoad(bool resumes) {
-        if (!QuickSave::Exists()) {
-            m_notice->Show("Aucune sauvegarde rapide");
+    void Engine::LoadGameSave(const std::string& slot, bool resumes) {
+        const bool quick = slot == GameSaves::QuickSlot;
+        if (!GameSaves::Exists(slot)) {
+            m_notice->Show(quick ? "Aucune sauvegarde rapide" : "Aucune sauvegarde « " + slot + " »");
             return;
         }
         // Scène modifiée dans l'éditeur depuis la sauvegarde (puis recopiée à côté du jeu par la génération) : la
         // scène actuelle, avec ce que la partie avait changé. La sauvegarde seule cacherait la modification.
-        const std::optional<QuickSave::Source> source = QuickSave::ReadSource(GetProject());
+        const std::optional<GameSaves::Source> source = GameSaves::ReadSource(slot, GetProject());
         const bool merges = source && source->changed;
-        if (auto loaded = merges ? LoadMergedQuickSave(source->path) : LoadScene(QuickSave::GetSceneFile()); !loaded) {
-            Log::Error("chargement rapide : {}", loaded.error());
+        if (auto loaded = merges ? LoadMergedSave(slot, source->path) : LoadScene(GameSaves::GetSceneFile(slot)); !loaded) {
+            Log::Error("chargement de la sauvegarde {} : {}", slot, loaded.error());
             // Sauvegarde d'une version du moteur qui ne la lit plus, par exemple : la partie continue sur la scène
             // en cours (rien n'a été touché).
             m_notice->Show("Sauvegarde non chargée : " + loaded.error());
@@ -806,33 +810,34 @@ namespace Flux {
         }
         // Une prochaine sauvegarde part de la même scène que celle-ci (pas du fichier de la sauvegarde).
         if (merges) {
-            m_quickSave->SetScene(source->path);
+            m_gameSaves->SetScene(source->path);
         } else if (source) {
-            m_quickSave->SetScene(source->path, source->text);
+            m_gameSaves->SetScene(source->path, source->text);
         } else {
-            m_quickSave->SetScene({}, {});
+            m_gameSaves->SetScene({}, {});
         }
         m_audio->StopAll();
         m_playerCamera->Snap();
-        m_quickSave->Restore(*this, m_simulation.GetPlayer());
+        m_gameSaves->Restore(slot, *this, m_simulation.GetPlayer());
         // Sauvegarde sans sa scène de départ (faite avant la fusion, ou dans une scène jamais enregistrée) : les
-        // modifications de l'éditeur ne peuvent pas y entrer ; le dire, sinon elles semblent ignorées.
-        m_notice->Show(merges    ? "Partie reprise dans la scène modifiée (F7 : effacer la sauvegarde)"
-                                : !source ? "Partie reprise telle que sauvegardée, sans les modifications de l'éditeur "
-                                            "(F7 : effacer la sauvegarde)"
-                                : resumes ? "Partie reprise (F7 : effacer la sauvegarde)"
-                                          : "Partie chargée");
+        // modifications de l'éditeur ne peuvent pas y entrer ; le dire, sinon elles semblent ignorées. F7 n'efface
+        // que la sauvegarde rapide : les autres messages ne le proposent pas.
+        const std::string_view erase = quick ? " (F7 : effacer la sauvegarde)" : "";
+        m_notice->Show(merges    ? std::format("Partie reprise dans la scène modifiée{}", erase)
+                       : !source ? std::format("Partie reprise telle que sauvegardée, sans les modifications de l'éditeur{}", erase)
+                       : resumes ? std::format("Partie reprise{}", erase)
+                                 : std::string("Partie chargée"));
         if (!source) {
-            Log::Warning("sauvegarde rapide sans scène de départ : les modifications faites dans l'éditeur n'y sont pas "
-                         "reprises (F7 l'efface)");
+            Log::Warning("sauvegarde {} sans scène de départ : les modifications faites dans l'éditeur n'y sont pas "
+                         "reprises", slot);
         }
     }
 
-    std::expected<void, std::string> Engine::LoadMergedQuickSave(const std::filesystem::path& scenePath) {
+    std::expected<void, std::string> Engine::LoadMergedSave(std::string_view slot, const std::filesystem::path& scenePath) {
         // Toutes lues avant la fusion : une erreur laisse la scène en cours intacte.
         Scene base;
         Scene saved;
-        for (auto [scene, path] : {std::pair{&base, QuickSave::GetBaseSceneFile()}, std::pair{&saved, QuickSave::GetSceneFile()},
+        for (auto [scene, path] : {std::pair{&base, GameSaves::GetBaseSceneFile(slot)}, std::pair{&saved, GameSaves::GetSceneFile(slot)},
                                    std::pair{&GetScene(), scenePath}}) {
             if (auto loaded = SceneSerializer::Load(*scene, GetComponents(), path, GetPrefabReader()); !loaded) {
                 return std::unexpected(std::format("{} : {}", Platform::ToGenericUtf8(path.filename()), loaded.error()));
@@ -920,15 +925,15 @@ namespace Flux {
     void Engine::ClearGameSystems() {
         m_hudSystems.clear();
         m_simulation.ClearSystems();
-        m_quickSave->ClearData();
+        m_gameSaves->ClearData();
     }
 
     void Engine::AddGameSaveData(std::string name, SaveFunction save, LoadFunction load) {
-        m_quickSave->AddData(std::move(name), std::move(save), std::move(load));
+        m_gameSaves->AddData(std::move(name), std::move(save), std::move(load));
     }
 
     void Engine::RemoveGameSaveData(std::string_view name) {
-        m_quickSave->RemoveData(name);
+        m_gameSaves->RemoveData(name);
     }
 
     void Engine::RunHudSystems(double deltaSeconds) {

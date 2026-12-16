@@ -5,6 +5,7 @@
 // molette). Aux commandes, la souris déplace un pointeur virtuel, un manche : son écart au centre de l'écran est la
 // vitesse de rotation demandée au vaisseau (curseur caché ; Alt maintenu ou un menu de pause le libère).
 
+#include "Flux/Export.hpp"
 #include "Flux/Math/Quaternion.hpp"
 #include "Flux/Math/Vector2.hpp"
 #include "Flux/Math/Vector3.hpp"
@@ -15,7 +16,9 @@ namespace Flux {
     class Engine;
     class Scene;
 
-    class PlayerCamera {
+    // Le moteur en possède une (Engine::GetPlayerCamera) et l'appelle à chaque image pendant le jeu (HandleInput,
+    // Place) ; le jeu la lit (manche, vue) et la règle (vue cockpit, replacement).
+    class FLUX_API PlayerCamera {
         public:
         // Souris et molette, avant la mise à jour du jeu (rotation demandée au vaisseau piloté : GetSteerYaw...).
         void HandleInput(Engine& engine, Entity player);
@@ -34,6 +37,9 @@ namespace Flux {
         // Pointeur virtuel, pour l'afficher : -1 à 1 (bord du cercle), x vers la droite, y vers le bas ; nul sans pilote.
         Math::Vector2f GetSteerPointer() const { return m_pointer; }
         void ToggleCockpitView() { m_cockpitView = !m_cockpitView; }
+        void SetCockpitView(bool cockpit) { m_cockpitView = cockpit; }
+        bool IsCockpitView() const { return m_cockpitView; }
+        bool IsFirstPerson() const { return m_firstPerson; }
         // Avant et droite de la caméra, ramenés à l'horizontale de l'endroit (sur une planète : tangente au sol).
         Math::Vector3f GetWalkForward() const;
         Math::Vector3f GetWalkRight() const;
