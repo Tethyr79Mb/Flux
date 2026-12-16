@@ -5,7 +5,9 @@
 #include "GameSim.hpp"
 #include "HandWeapons.hpp"
 #include "MissionGiver.hpp"
+#include "Missions.hpp"
 #include "SpawnPoint.hpp"
+#include "Wallet.hpp"
 
 #include "Flux/Animation/AnimationGraph.hpp"
 #include "Flux/Animation/AnimationLibrary.hpp"
@@ -17,6 +19,8 @@
 #include <cmath>
 #include <filesystem>
 #include <fstream>
+#include <limits>
+#include <vector>
 
 using namespace Flux;
 
@@ -156,6 +160,43 @@ namespace {
         Game::UnregisterSimulation(simulation);
         return true;
     }
+
+    // Mission accomplie : la récompense du donneur va au portefeuille du joueur, créé à la première.
+    bool MissionReward() {
+        Simulation simulation;
+        const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
+        Scene& scene = simulation.GetScene();
+        const Entity station = scene.CreateEntity("Station");
+        scene.Add<ShipComponent>(station, ShipComponent{.maxSpeed = 0.0f, .fallsWithoutPilot = false});
+        const Entity giver = scene.CreateEntity("Donneur", station);
+        scene.Add<Game::MissionGiverComponent>(giver, Game::MissionGiverComponent{.enemyCount = 2, .reward = 1500, .distance = 5000.0f});
+        const Entity player = scene.CreateEntity("Joueur", station);
+        scene.Add<CharacterComponent>(player);
+        CHECK(Game::Wallet::GetCredits(scene, player) == 0 && !scene.TryGet<Game::WalletComponent>(player));
+
+        simulation.Start();
+        CHECK(Game::Missions::Accept(simulation, player, giver));
+        const std::vector<Entity> enemies = Game::GetPlayerState(scene, player).missions.mission->enemies;
+        CHECK(enemies.size() == 2);
+        scene.DestroyEntity(enemies[0]);
+        simulation.Step(SimulationClock::StepSeconds);
+        CHECK(Game::Wallet::GetCredits(scene, player) == 0); // un ennemi reste
+        scene.DestroyEntity(enemies[1]);
+        simulation.Step(SimulationClock::StepSeconds);
+        CHECK(Game::Wallet::GetCredits(scene, player) == 1500);
+        const Game::MissionState& missions = Game::GetPlayerState(scene, player).missions;
+        CHECK(!missions.mission && missions.message.find("1\u00a0500\u00a0cr") != std::string::npos);
+
+        // Le solde ne passe ni sous 0 ni au-delà d'un int32.
+        CHECK(Game::Wallet::Add(scene, player, -5000) == 0);
+        CHECK(Game::Wallet::Add(scene, player, 2'000'000'000) == 2'000'000'000);
+        CHECK(Game::Wallet::Add(scene, player, 2'000'000'000) == std::numeric_limits<std::int32_t>::max());
+        CHECK(Game::Wallet::Format(0) == "0\u00a0cr" && Game::Wallet::Format(999) == "999\u00a0cr"
+              && Game::Wallet::Format(1234567) == "1\u00a0234\u00a0567\u00a0cr");
+        simulation.Stop();
+        Game::UnregisterSimulation(simulation);
+        return true;
+    }
 }
 
 bool RunGameSimTests() {
@@ -205,5 +246,5 @@ bool RunGameSimTests() {
     // Retirés : les systèmes ne gardent plus l'état.
     Game::UnregisterSimulation(first);
     CHECK(state.use_count() == 1);
-    return SpawnPoints() && HandWeapon() && StartupScene();
+    return SpawnPoints() && HandWeapon() && StartupScene() && MissionReward();
 }

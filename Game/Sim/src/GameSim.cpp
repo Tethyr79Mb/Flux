@@ -6,6 +6,7 @@
 #include "HandWeapons.hpp"
 #include "MissionGiver.hpp"
 #include "SpawnPoint.hpp"
+#include "Wallet.hpp"
 #include "Warp.hpp"
 #include "Weapons.hpp"
 
@@ -90,6 +91,7 @@ namespace Game {
         RegisterWarpDrive(components);
         RegisterCombatAI(components);
         RegisterMissionGiver(components);
+        RegisterWallet(components);
         RegisterSpawnPoint(components);
         HandWeapons::Register(components);
 

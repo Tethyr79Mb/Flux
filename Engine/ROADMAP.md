@@ -436,8 +436,9 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
 ### Gameplay
 - 🔨 Version jouable en solo (Bruno, 2026-12-16), une PR par étape : boucle « missions de combat payées » au départ de
   la station orbitale. Fait (1) : scène de partie `scenes/Partie.scene.json` (copie d'Espace), scène de démarrage du
-  projet, donneur de missions dans le hangar près du point d'apparition. À faire : (2) crédits et récompenses, gardés
-  par la sauvegarde ; (3) vaisseau du joueur destructible, barres de vie, réapparition à la station ; (4) ennemis en
+  projet, donneur de missions dans le hangar près du point d'apparition. Fait (2) : crédits (composant « Portefeuille »
+  du personnage, répliqué, gardé par la sauvegarde avec la scène), récompense du donneur versée à la mission accomplie,
+  solde en haut à droite. À faire : (3) vaisseau du joueur destructible, barres de vie, réapparition à la station ; (4) ennemis en
   vrais vaisseaux, missions de patrouille et de livraison sur Sol ; (5) terminal de la station (réparer, réarmer,
   améliorer) ; (6) menu principal et sauvegarde complète ; (7) objectifs guidés de la première mission. Ensuite :
   départ dans la base de Sol quand elle sera posée sur la planète.
@@ -500,7 +501,8 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   il reste bloqué contre un obstacle sur son chemin), éviter les autres vaisseaux.
 - 🔧 Missions : un PNJ de la station (Placer > Station, boutique 1) donne une mission « détruire un groupe
   d'ennemis » (F pour parler, Accepter / Refuser / Abandonner) ; groupe à 500 km par défaut, marqueur et distance à
-  l'écran, « Mission accomplie » quand tout est détruit. À améliorer : pas de récompense (voir plus bas) ; mission en cours gardée par la sauvegarde rapide.
+  l'écran, « Mission accomplie » et récompense en crédits quand tout est détruit ; mission en cours gardée par la
+  sauvegarde rapide. À améliorer : une seule sorte de mission.
 - ✅ Warp pour les grandes distances (J vers la destination visée : station, planète, objectif de mission ; le mode
   voyage, Tab, reste un déplacement accéléré).
 - ⬜ Rétrofusées vers l'avant (demande de Bruno) : freinage net, flammes visibles à l'avant, et dérive en virage
@@ -509,7 +511,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   du vaisseau. Missions sans prefab : drones cubes armés. À améliorer : pas de factions ni de formations (voir plus bas).
 - ⬜ IA : factions (qui attaque qui), escortes, formations, appels de renforts ; arbres de comportement si besoin.
 - ⬜ Mort du joueur : son vaisseau ne peut pas être détruit aujourd'hui (Game::Weapons::ApplyHits le protège).
-- ⬜ Missions : récompenses, autres sortes (sur les planètes et dans l'espace), par le graphe de nœuds (voir plus haut).
+- ⬜ Missions : autres sortes (sur les planètes et dans l'espace), par le graphe de nœuds (voir plus haut).
 - ⬜ Station, étape 3 : trafic de vaisseaux PNJ qui viennent s'amarrer aux quais libres, puis repartent.
 - ⬜ Station, étape 4 : marchands derrière les comptoirs et terminaux qui ouvrent une fenêtre ; vrai modèle Blender.
 - 🔨 Station orbitale (vrai modèle Blender, `Modeles/Station`, demande de Bruno du 2026-10-26) : tour de 4 km, anneau haut
