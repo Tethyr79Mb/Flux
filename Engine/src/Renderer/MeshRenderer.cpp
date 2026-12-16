@@ -116,7 +116,7 @@ namespace Flux {
             std::array<float, 4> cameraRight;
             std::array<float, 4> cameraUp;
             std::array<std::uint32_t, 4> lightCount; // x : lumières ; y : volumes intérieurs ; z : planètes ; w : TemporalView::noiseFrame
-            std::array<float, 8> groundRotations; // GroundTextures::GetMaxAngles, une par GroundLayer ; [6] : fondu des échelles
+            std::array<float, 8> groundRotations; // GroundTextures::GetMaxAngles, une par GroundLayer ; [7] : fondu des échelles
             std::array<InteriorData, MaxInteriors> interiors;
             std::array<Planetology::PlanetGpu, MaxPlanets> planets;
             Planetology::AtmosphereGpu atmosphere;
@@ -2167,7 +2167,7 @@ namespace Flux {
         std::ranges::copy(m_ground.GetMaxAngles(), frame.groundRotations.begin());
         // Part de chaque échelle des textures du sol où elle passe en fondu à la suivante (deux lectures) : moitié
         // en configuration recommandée, un quart sans mesh shaders (repli GTX 1060), transitions plus courtes.
-        frame.groundRotations[6] = m_device.HasMeshShaders() ? 0.5f : 0.25f;
+        frame.groundRotations[7] = m_device.HasMeshShaders() ? 0.5f : 0.25f;
         std::ranges::copy(m_planetData, frame.planets.begin());
         frame.atmosphere = sky.atmosphere;
         if (m_planetMesh || m_modelMesh.opaque) {
