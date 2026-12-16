@@ -1824,7 +1824,8 @@ namespace Flux {
 
                 JPH::Vec3 wanted = JPH::Vec3::sZero();
                 bool jump = false;
-                if (const CharacterInput* input = component.player ? FindInput(entity) : nullptr) {
+                JPH::Vec3 face = JPH::Vec3::sZero();
+                if (const CharacterInput* input = FindInput(entity)) {
                     // Commande dans le repère du monde, ramenée dans celui du vaisseau.
                     wanted = ToJolt(grid.frame == NullEntity ? input->move : grid.frameRotation.Conjugate().Rotate(input->move));
                     wanted -= up * wanted.Dot(up); // dans le plan du sol
@@ -1833,6 +1834,8 @@ namespace Flux {
                     }
                     wanted *= input->run && component.canRun ? component.runSpeed * component.runFactor : component.walkSpeed;
                     jump = jumpStep && input->jump;
+                    face = ToJolt(grid.frame == NullEntity ? input->face : grid.frameRotation.Conjugate().Rotate(input->face));
+                    face -= up * face.Dot(up);
                 }
                 // La marche rejoint la commande à l'accélération voulue, pour démarrer comme pour s'arrêter : les pas
                 // de l'animation suivent groundSpeed, ils restent ainsi en accord avec le chemin parcouru. Ramenée
@@ -1870,10 +1873,11 @@ namespace Flux {
                 velocity += fall * StepSeconds + walk; // la direction reste pilotable en l'air
                 body.SetLinearVelocity(velocity);
 
-                // Le personnage se tourne peu à peu vers où il marche, autour du haut de l'endroit.
-                if (wanted.LengthSq() > 1.0e-4f) {
+                // Le personnage se tourne peu à peu vers où il marche (à l'arrêt, vers face), autour du haut de l'endroit.
+                const JPH::Vec3 heading = wanted.LengthSq() > 1.0e-4f ? wanted : face;
+                if (heading.LengthSq() > 1.0e-4f) {
                     const JPH::Vec3 forward = rotation.RotateAxisZ();
-                    const JPH::Vec3 target = wanted.Normalized();
+                    const JPH::Vec3 target = heading.Normalized();
                     const float difference = std::atan2(forward.Cross(target).Dot(up), forward.Dot(target));
                     constexpr float TurnSpeed = 12.0f; // rad/s
                     const float turn = std::clamp(difference, -TurnSpeed * StepSeconds, TurnSpeed * StepSeconds);
@@ -2180,6 +2184,13 @@ namespace Flux {
     void PhysicsWorld::Update(Scene& scene, double deltaSeconds, const CharacterInput& input) {
         const std::pair<Entity, CharacterInput> player{m_impl->player, input};
         m_impl->Update(scene, deltaSeconds, std::span(&player, m_impl->player != NullEntity ? 1 : 0));
+    }
+
+    void PhysicsWorld::ResetCharacter(Entity character) {
+        for (const auto& grid : m_impl->grids) {
+            grid->characters.erase(character);
+        }
+        m_impl->carriedWalk.erase(character);
     }
 
     void PhysicsWorld::SetGravity(const Math::Vector3f& gravity) {

@@ -1,0 +1,52 @@
+{
+  "format": "flux.prefab",
+  "version": 2,
+  "entities": [
+    {
+      "id": "c41e7b2a90f35d68",
+      "name": "Pillard",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "models/Personnage-Anime (2).glb",
+        "tint": [0.85, 0.3, 0.25, 1.0],
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0
+      },
+      "character": {
+        "radius": 0.3,
+        "height": 1.8,
+        "walkSpeed": 2.0,
+        "runSpeed": 4.5,
+        "jumpSpeed": 4.5,
+        "acceleration": 10.0,
+        "player": false
+      },
+      "animator": {
+        "graph": "Animations/Personnage.fluxanim",
+        "speed": 1.0,
+        "loop": true
+      },
+      "health": {
+        "health": 60.0,
+        "maxHealth": 60.0
+      },
+      "raider": {
+        "sightRange": 90.0,
+        "fireRange": 50.0,
+        "keepDistance": 15.0,
+        "fireRate": 1.2,
+        "damage": 7.0,
+        "projectileSpeed": 250.0,
+        "spread": 1.2,
+        "color": [1.0, 0.25, 0.2, 1.0]
+      }
+    }
+  ]
+}

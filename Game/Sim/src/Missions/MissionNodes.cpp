@@ -43,21 +43,47 @@ namespace Game {
         {
         };
 
-        // Fait apparaître un groupe d'ennemis, que les autres étapes retrouvent par son nom.
-        struct SpawnNode final : MissionNode
+        // Étape qui fait apparaître un groupe d'ennemis, que les autres retrouvent par son nom.
+        struct GroupNode : MissionNode
         {
             std::string group = "ennemis";
             std::string prefab;
             std::int32_t count = 3;
+
+            // Où, dans la fenêtre du donneur : « à 500 km de la station ».
+            virtual std::string DescribeArea() const = 0;
+
+            std::expected<void, std::string> CheckPrefab(const MissionSite& site) const {
+                if (!prefab.empty()) {
+                    if (const auto text = site.prefabs ? site.prefabs(prefab) : std::unexpected(std::string("aucun projet ouvert")); !text) {
+                        return std::unexpected("ennemis introuvables (" + text.error() + ")");
+                    }
+                }
+                return {};
+            }
+
+            std::string FindProblem(const MissionGraph& graph) const override {
+                if (group.empty()) {
+                    return "le groupe doit avoir un nom";
+                }
+                const auto same = std::ranges::count_if(graph.steps, [&](const MissionStep& step) {
+                    const auto* other = dynamic_cast<const GroupNode*>(step.node.get());
+                    return other && other->group == group;
+                });
+                return same > 1 ? std::format("un autre groupe s'appelle « {} »", group) : std::string{};
+            }
+        };
+
+        // Dans l'espace, devant un lieu, dès que l'étape s'active.
+        struct SpawnNode final : GroupNode
+        {
             std::string place;
             float distance = 500000.0f;
             float spread = 60.0f;
 
             std::expected<Entity, std::string> Resolve(const MissionSite& site) const override {
-                if (!prefab.empty()) {
-                    if (const auto text = site.prefabs ? site.prefabs(prefab) : std::unexpected(std::string("aucun projet ouvert")); !text) {
-                        return std::unexpected("ennemis introuvables (" + text.error() + ")");
-                    }
+                if (const auto checked = CheckPrefab(site); !checked) {
+                    return std::unexpected(checked.error());
                 }
                 return FindPlace(site, place);
             }
@@ -78,21 +104,77 @@ namespace Game {
                 return 0;
             }
 
-            std::string FindProblem(const MissionGraph& graph) const override {
-                if (group.empty()) {
-                    return "le groupe doit avoir un nom";
+            std::string DescribeArea() const override { return "à " + Kilometers(distance) + " " + DescribePlace(place); }
+        };
+
+        // Au sol d'une planète : ils apparaissent quand le joueur arrive au-dessus d'eux, et l'étape se termine.
+        struct GroundSpawnNode final : GroupNode
+        {
+            std::string planet;
+            float spread = 25.0f;
+
+            std::expected<Entity, std::string> Resolve(const MissionSite& site) const override {
+                if (const auto checked = CheckPrefab(site); !checked) {
+                    return std::unexpected(checked.error());
                 }
-                const auto same = std::ranges::count_if(graph.steps, [&](const MissionStep& step) {
-                    const auto* spawn = dynamic_cast<const SpawnNode*>(step.node.get());
-                    return spawn && spawn->group == group;
-                });
-                return same > 1 ? std::format("un autre groupe s'appelle « {} »", group) : std::string{};
+                const Entity found = Missions::FindPlanet(site.scene, planet);
+                if (found == NullEntity) {
+                    return std::unexpected("destination introuvable (planète « " + planet + " »)");
+                }
+                return found;
+            }
+
+            Result Start(MissionRun&, MissionStepState&) const override { return Waiting; }
+            Result Update(MissionRun& run, MissionStepState& state) const override {
+                Scene& scene = run.simulation.GetScene();
+                if (!scene.IsValid(state.place) || !scene.IsValid(run.mission.giver)) {
+                    return std::unexpected(std::format("le lieu où faire apparaître « {} » n'existe plus", group));
+                }
+                const Entity station = Missions::GetStation(scene, run.mission.giver);
+                if (!Missions::IsNearGroundEnemies(scene, run.player, state.place, station)) {
+                    return Waiting;
+                }
+                auto spawned = Missions::SpawnGroundEnemies(scene, run.simulation.GetComponents(), run.simulation.GetPrefabReader(), state.place,
+                                                            station, {.prefab = prefab, .count = count, .spread = spread});
+                if (!spawned) {
+                    return std::unexpected("ennemis introuvables (" + spawned.error() + ")");
+                }
+                const auto total = static_cast<std::int32_t>(spawned->size());
+                run.mission.groups.push_back({.name = group, .members = std::move(*spawned), .total = total,
+                                              .area = Missions::GetApproach(scene, state.place, station)});
+                return 0;
+            }
+
+            std::optional<MissionObjective> Describe(const Scene& scene, const ActiveMission& mission, const MissionStepState& state,
+                                                     const Math::WorldPosition& eye) const override {
+                if (!scene.IsValid(state.place) || !scene.IsValid(mission.giver)) {
+                    return std::nullopt;
+                }
+                const Math::WorldPosition ground = Missions::GetLandingPoint(scene, state.place, Missions::GetStation(scene, mission.giver));
+                return MissionObjective{.text = "rejoindre les ennemis au sol", .distance = Math::Length(Math::Delta(eye, ground)), .marker = ground};
+            }
+
+            std::optional<Math::WorldPosition> GetWarpPoint(const Scene& scene, const ActiveMission& mission,
+                                                            const MissionStepState& state) const override {
+                if (!scene.IsValid(state.place) || !scene.IsValid(mission.giver)) {
+                    return std::nullopt;
+                }
+                return Missions::GetApproach(scene, state.place, Missions::GetStation(scene, mission.giver));
+            }
+
+            std::string DescribeArea() const override { return "au sol de " + planet; }
+
+            std::string FindProblem(const MissionGraph& graph) const override {
+                if (planet.empty()) {
+                    return "choisir une planète";
+                }
+                return prefab.empty() ? "choisir le prefab des ennemis" : GroupNode::FindProblem(graph);
             }
         };
 
-        const SpawnNode* FindSpawn(const MissionGraph& graph, std::string_view group) {
+        const GroupNode* FindSpawn(const MissionGraph& graph, std::string_view group) {
             for (const MissionStep& step : graph.steps) {
-                if (const auto* spawn = dynamic_cast<const SpawnNode*>(step.node.get()); spawn && spawn->group == group) {
+                if (const auto* spawn = dynamic_cast<const GroupNode*>(step.node.get()); spawn && spawn->group == group) {
                     return spawn;
                 }
             }
@@ -142,12 +224,11 @@ namespace Game {
             }
 
             std::string Summarize(const MissionGraph& graph) const override {
-                const SpawnNode* spawn = FindSpawn(graph, group);
+                const GroupNode* spawn = FindSpawn(graph, group);
                 if (!spawn) {
                     return {};
                 }
-                return std::format("Cible : {} ennemi{}, à {} {}", spawn->count, spawn->count > 1 ? "s" : "", Kilometers(spawn->distance),
-                                   DescribePlace(spawn->place));
+                return std::format("Cible : {} ennemi{}, {}", spawn->count, spawn->count > 1 ? "s" : "", spawn->DescribeArea());
             }
 
             std::string FindProblem(const MissionGraph& graph) const override {
@@ -299,6 +380,15 @@ namespace Game {
             type.settings = [](MissionNode& node) -> void* { return static_cast<T*>(&node); };
             return ComponentBuilder<T>(type.info);
         }
+
+        // Une étape qui fait apparaître un groupe, avec les réglages de GroupNode.
+        template <typename T>
+        ComponentBuilder<T> AddGroup(std::vector<MissionNodeType>& types, std::string key, std::string label, MissionFamily family) {
+            return Add<T>(types, std::move(key), std::move(label), family)
+                .Field("group", "Groupe", static_cast<std::string T::*>(&T::group))
+                .Asset("prefab", "Ennemis (prefab)", static_cast<std::string T::*>(&T::prefab), AssetType::Prefab)
+                .Field("count", "Nombre", static_cast<std::int32_t T::*>(&T::count), {.speed = 0.1, .min = 1.0, .max = 50.0, .decimals = 0});
+        }
     }
 
     const std::vector<MissionNodeType>& GetMissionNodeTypes() {
@@ -314,10 +404,10 @@ namespace Game {
                 .Field("distance", "Distance devant (m)", &ReachNode::distance, meters)
                 .Field("arrival", "Rayon d'arrivée (m)", &ReachNode::arrival, {.speed = 10.0, .min = 10.0, .max = 1.0e6, .decimals = 0});
             Add<LandNode>(list, "land", "Se poser sur une planète", Objective).Field("planet", "Planète", &LandNode::planet);
-            Add<SpawnNode>(list, "spawn", "Faire apparaître des ennemis", Action)
-                .Field("group", "Groupe", &SpawnNode::group)
-                .Asset("prefab", "Ennemis (prefab)", &SpawnNode::prefab, AssetType::Prefab)
-                .Field("count", "Nombre", &SpawnNode::count, {.speed = 0.1, .min = 1.0, .max = 50.0, .decimals = 0})
+            AddGroup<GroundSpawnNode>(list, "groundSpawn", "Rejoindre des ennemis au sol", Objective)
+                .Field("planet", "Planète", &GroundSpawnNode::planet)
+                .Field("spread", "Écart (m)", &GroundSpawnNode::spread, {.speed = 0.5, .min = 0.0, .max = 1.0e4, .decimals = 1});
+            AddGroup<SpawnNode>(list, "spawn", "Faire apparaître des ennemis", Action)
                 .Field("place", "Lieu (vide : la station)", &SpawnNode::place)
                 .Field("distance", "Distance devant (m)", &SpawnNode::distance, meters)
                 .Field("spread", "Écart (m)", &SpawnNode::spread, {.speed = 0.5, .min = 0.0, .max = 1.0e4, .decimals = 1});

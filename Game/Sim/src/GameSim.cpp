@@ -5,6 +5,7 @@
 #include "Combat/Combat.hpp"
 #include "Combat/CombatAI.hpp"
 #include "Navigation/Docking.hpp"
+#include "Combat/GroundCombat.hpp"
 #include "Combat/HandWeapons.hpp"
 #include "Missions/MissionGiver.hpp"
 #include "Player/Rescue.hpp"
@@ -75,12 +76,14 @@ namespace Game {
         constexpr std::string_view FireSystem = "Armes du joueur : tir";
         constexpr std::string_view HandWeaponSystem = "Arme de poing : tir";
         constexpr std::string_view EnemyFireSystem = "Combat : tirs des ennemis";
+        constexpr std::string_view RaiderMoveSystem = "Combat à pied : marche des pillards";
+        constexpr std::string_view RaiderFireSystem = "Combat à pied : tirs des pillards";
         constexpr std::string_view SpinSystem = "Démo : rotations";
         constexpr std::string_view ResetSystem = "Jeu : oubli";
         constexpr std::array Systems{PilotSystem, MissionSystem, TravelSystem,    SteerSystem, DamageSystem,
                                      FireSystem,  HandWeaponSystem, EnemyFireSystem, SpinSystem, ResetSystem,
                                      GearSystem,  RemoteGearSystem, RemoteTurretSystem, LiftCallSystem, LiftSystem,
-                                     AttributesSystem, TerminalSystem};
+                                     AttributesSystem, TerminalSystem, RaiderMoveSystem, RaiderFireSystem};
     }
 
     PlayerStateComponent& GetPlayerState(Scene& scene, Entity player) {
@@ -117,6 +120,7 @@ namespace Game {
         RegisterSpawnPoint(components);
         RegisterFaceZone(components);
         HandWeapons::Register(components);
+        RegisterGroundCombat(components);
 
         auto state = std::make_shared<SimState>();
         CommandActions& actions = simulation.GetActions();
@@ -148,6 +152,7 @@ namespace Game {
                              [](Simulation& s, double dt) { Turrets::Animate(s.GetScene(), dt); });
         simulation.AddSystem(Stage::BeforePhysics, std::string(SteerSystem),
                              [state](Simulation& s, double dt) { Combat::Steer(s, state->combatTargets, dt); });
+        simulation.AddSystem(Stage::BeforePhysics, std::string(RaiderMoveSystem), GroundCombat::Move);
         // Les dégâts du pas avant les nouveaux tirs ; le joueur tire avant les ennemis.
         simulation.AddSystem(Stage::AfterPhysics, std::string(DamageSystem), [state](Simulation& s, double) { Damage(s, *state); });
         simulation.AddSystem(Stage::AfterPhysics, std::string(FireSystem),
@@ -156,6 +161,7 @@ namespace Game {
         simulation.AddSystem(Stage::AfterPhysics, std::string(HandWeaponSystem),
                              [state](Simulation& s, double dt) { HandWeapons::Update(s, state->handWeapons, dt); });
         simulation.AddSystem(Stage::AfterPhysics, std::string(EnemyFireSystem), Combat::Fire);
+        simulation.AddSystem(Stage::AfterPhysics, std::string(RaiderFireSystem), GroundCombat::Fire);
         simulation.AddSystem(Stage::AfterPhysics, std::string(SpinSystem),
                              [state](Simulation& s, double dt) { Spin(s, state->spinSpeed, dt); });
         simulation.AddSystem(Stage::Reset, std::string(ResetSystem), [state](Simulation& s, double) {
@@ -166,6 +172,7 @@ namespace Game {
             LandingGear::Reset(s.GetScene());
             Lifts::Reset(s.GetScene());
             Turrets::Reset(s.GetScene());
+            GroundCombat::Reset(s.GetScene());
         });
         return state;
     }

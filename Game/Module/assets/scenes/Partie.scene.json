@@ -458,6 +458,29 @@
       }
     },
     {
+      "id": "5d0a7e3c91b24f6d",
+      "name": "Pistolet",
+      "parent": "9e97a0512f9fead4",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "handWeapon": {
+        "fireRate": 4.0,
+        "projectileSpeed": 350.0,
+        "range": 150.0,
+        "damage": 20.0,
+        "muzzle": 0.12,
+        "color": [1.0, 0.8, 0.45, 1.0]
+      },
+      "boneAttachment": {
+        "bone": "RightHand",
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0]
+      }
+    },
+    {
       "id": "41942d6563017c6c",
       "name": "Point d'apparition",
       "parent": "a6da4e6a283a5949",
@@ -1053,6 +1076,57 @@
       },
       "worldLabel": {
         "text": "Intendante",
+        "size": 20.0,
+        "color": [1.0, 0.85, 0.4, 1.0],
+        "height": 2.1,
+        "maxDistance": 40.0,
+        "background": true
+      }
+    },
+    {
+      "id": "5d0a7e3c91b24f6c",
+      "name": "Capitaine de la milice",
+      "parent": "a6da4e6a283a5949",
+      "transform": {
+        "position": [52.0, -0.5, 41.0],
+        "rotation": [0.0, -0.3654025, 0.0, 0.9308496],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "models/Personnage-Anime (2).glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0
+      },
+      "character": {
+        "radius": 0.3,
+        "height": 1.8,
+        "walkSpeed": 2.0,
+        "runSpeed": 5.0,
+        "jumpSpeed": 4.5,
+        "acceleration": 10.0,
+        "player": false
+      },
+      "animator": {
+        "animation": "Marche",
+        "idleAnimation": "Repos",
+        "runAnimation": "Course",
+        "airAnimation": "Chute",
+        "sitDownAnimation": "S'asseoir",
+        "seatedAnimation": "Assis",
+        "standUpAnimation": "Se lever",
+        "speed": 1.0,
+        "loop": true
+      },
+      "missionGiver": {
+        "mission": "Missions/Pillards.fluxmission",
+        "reach": 2.5
+      },
+      "worldLabel": {
+        "text": "Capitaine de la milice",
         "size": 20.0,
         "color": [1.0, 0.85, 0.4, 1.0],
         "height": 2.1,

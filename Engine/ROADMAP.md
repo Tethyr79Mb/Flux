@@ -484,7 +484,17 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   `Interfaces/MenuPrincipal.fluxui`) : Continuer (la plus récente des sauvegardes automatique et rapide), Nouvelle
   partie (charge Partie ; l'ancienne reste jusqu'à la sauvegarde suivante), Options, Rejoindre un serveur, Quitter ; sauvegarde automatique (emplacement
   « auto ») à chaque changement des crédits ; plus de reprise automatique au lancement ; le serveur charge Partie par
-  défaut. Limites : le client en réseau sauvegarde aussi ce qu'il voit ; pas de liste des sauvegardes. À faire : (7) objectifs guidés de la première mission. Ensuite :
+  défaut. Limites : le client en réseau sauvegarde aussi ce qu'il voit ; pas de liste des sauvegardes. Fait (7) :
+  combat à pied (choix de Bruno) : pillards menés par le jeu (« Pillard (IA à pied) », `Prefabs/Pillard.prefab.json`) :
+  ils voient le joueur à pied à 90 m, courent, marchent à portée de tir (50 m), s'arrêtent à 15 m et tirent de la
+  poitrine (coups un peu écartés) ; étape de mission « Rejoindre des
+  ennemis au sol » (posés sur le relief, du côté de la station, seulement à l'approche du joueur), `Missions/Pillards.fluxmission`,
+  4e donneur de Partie ; 100 points de vie du joueur à pied
+  (barre « Santé », récupérés après 6 s sans coup), évacué au point d'apparition à 0 (1 000 cr de frais, mission
+  perdue) ; pistolet du joueur dans Partie et le prefab Joueur. Moteur : personnages non joueurs pilotables par le jeu
+  (`Simulation::AddCharacterInput`, `CharacterInput::face`), `PhysicsWorld::ResetCharacter`. Limites : pas de couvert
+  ni de recherche de chemin (marche droit vers le joueur), pas de modèle de pistolet dans le dépôt. À faire : (8)
+  objectifs guidés de la première mission. Ensuite :
   départ dans la base de Sol quand elle sera posée sur la planète.
 - 🔧 Gameplay hors du moteur (Bruno, 2026-10-19 : « pour les missions, le jeu pourrait s'en charger » ; audit : `/mnt/project-files/Recherche/audit-moteur-2026-10-19.md`). Fait : systèmes du jeu enregistrables à une étape de l'image (`Engine::AddGameSystem` : Interaction, BeforePhysics, AfterPhysics, Hud, Reset) ; missions, choix de la cible de l'IA de combat et commandes des armes du joueur (verrou, groupes, tir auto, leur affichage) dans GameModule.dll. Socle (2026-11-01) : code du jeu en bibliothèque `GameLogic` testée par FluxTests (2026-11-08 : coupée en `GameSim`, `Game/Sim/src`, et `GameClient` ; 2026-12-26 : fichiers rangés par domaine, `Combat`, `Navigation`, `Ship`, `Missions`, `Player`), objets du jeu dans Placer déclarés par le jeu (`Engine::GetEditorExtensions`). Missions sorties : `MissionGiverComponent` et ses briques (`Game/Module/src/MissionGiver.cpp`). IA de combat sortie (`Game/Module/src/CombatAI.cpp`, `Steering.hpp` devient une brique publique du moteur). Amarrage et warp sortis (`Game/Module/src/Docking.cpp`, `Warp.cpp`, `Navigation.cpp` pour les touches L et J et leur affichage) : `ShipComponent` ne garde que deux drapeaux génériques (`autopilot` : mené par le jeu ; `passThrough` : sans collision), la vitesse de warp devient le composant « Moteur de warp » du jeu, ajouté à la lecture des anciennes scènes (`ComponentRegistry::AddMovedField`). Armes sorties : emports, armes et points de vie au jeu (`Game/Module/src/Weapons.cpp`, dégâts dans un système du jeu, aimant de l'éditeur déclaré par le jeu), le moteur garde les projectiles et leurs traçantes (`Projectiles.hpp`). Commandes du vaisseau et infos de vol sorties (choix de Bruno : le modèle de vol `Ships::Update` reste une brique du moteur, comme le personnage) : `Game/Module/src/Piloting.cpp` lit les touches et les donne au moteur (`Engine::SetPilotInput`), `FlightInfo.cpp` dessine les infos de vol (`Engine::GetFlightState`) ; l'étape `Hud` du jeu tourne aussi en pause (temps arrêté). Reste à voir : `Seats`, la caméra du joueur (touche V) et le pimpl d'`Engine`.
 - ✅ Prefabs : exemplaires qui suivent leur prefab, différences gardées champ par champ.
@@ -581,7 +591,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
 - 🔧 IA de combat des ennemis (composant « IA de combat ») : patrouille, attaque, rupture, fuite ; tir avec les armes
   du vaisseau. Missions sans prefab : drones cubes armés. À améliorer : pas de factions ni de formations (voir plus bas).
 - ⬜ IA : factions (qui attaque qui), escortes, formations, appels de renforts ; arbres de comportement si besoin.
-- 🔧 Mort du joueur : son vaisseau tombé à 0 est remorqué à la station (`Rescue.cpp`). À faire : mort à pied, épave visible.
+- 🔧 Mort du joueur : son vaisseau tombé à 0 est remorqué à la station, lui-même à pied évacué au point d'apparition (`Rescue.cpp`). À faire : épave visible, écran de mort.
 - ⬜ Missions : autres sortes (sur les planètes et dans l'espace), par le graphe de nœuds (voir plus haut).
 - ⬜ Station, étape 3 : trafic de vaisseaux PNJ qui viennent s'amarrer aux quais libres, puis repartent.
 - ⬜ Station, étape 4 : marchands derrière les comptoirs et terminaux qui ouvrent une fenêtre ; vrai modèle Blender.

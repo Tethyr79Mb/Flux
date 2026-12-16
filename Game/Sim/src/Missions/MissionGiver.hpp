@@ -82,6 +82,17 @@ namespace Game {
                                                                            const Flux::SceneSerializer::PrefabReader& prefabs,
                                                                            Flux::Entity frame, const EnemyGroup& group);
 
+        // Ennemis au sol d'une planète, sous le point de GetApproach. Ils n'apparaissent qu'à l'approche du joueur : à moins
+        // de GroundSpawnDistance mètres de l'axe et de GroundSpawnAltitude mètres au-dessus du plus haut relief.
+        inline constexpr double GroundSpawnDistance = 3000.0;
+        inline constexpr double GroundSpawnAltitude = 20000.0;
+        bool IsNearGroundEnemies(const Flux::Scene& scene, Flux::Entity player, Flux::Entity planet, Flux::Entity station);
+        // Pose le groupe (distance ne sert pas) sur le relief, en cercle ; chacun reçoit RaiderComponent et des points de
+        // vie s'il n'en a pas. Un prefab illisible : rien n'apparaît, et le message d'erreur.
+        std::expected<std::vector<Flux::Entity>, std::string> SpawnGroundEnemies(Flux::Scene& scene, const Flux::ComponentRegistry& components,
+                                                                                 const Flux::SceneSerializer::PrefabReader& prefabs,
+                                                                                 Flux::Entity planet, Flux::Entity station, const EnemyGroup& group);
+
         // Ennemis encore là (pas détruits).
         int CountAlive(const Flux::Scene& scene, std::span<const Flux::Entity> enemies);
     }
