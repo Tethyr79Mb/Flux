@@ -303,7 +303,7 @@ namespace Flux {
         // F5 / F6 servent déjà à l'éditeur (jouer, pause).
         m_actions.quickSave = actions.Add("Sauvegarde rapide", "Partie", Key::F8);
         m_actions.quickLoad = actions.Add("Chargement rapide", "Partie", Key::F9);
-        // Repartir du début au prochain lancement (la sauvegarde est sinon reprise, voir ResumeQuickSave).
+        // Oublier la sauvegarde rapide (« Continuer » du menu ne la reprend plus).
         m_actions.deleteSave = actions.Add("Effacer la sauvegarde", "Partie", Key::F7);
         m_impacts.reserve(ReservedImpacts);
         if (std::ifstream file(InputActionsFile(), std::ios::binary); file) {
