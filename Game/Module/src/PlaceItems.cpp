@@ -183,8 +183,9 @@ namespace Game {
             component.reach = 10.0f;
             // En se relevant, le pilote se retrouve au sol devant le nez, côté gauche (sous l'aile, il n'y a que 1,3 m).
             component.exit = {-1.0f, -1.66f, -4.5f};
-            // Même œil que le Chasseur : le nez plonge pour qu'il voie 14° sous l'horizon par-dessus le tableau de bord.
-            component.eye = {0.0f, 1.15f, 0.2f};
+            // Œil sur les yeux du personnage assis (pose « Assis ») : vue 15° sous l'horizon au centre, 20° sur les côtés ;
+            // les écrans du tableau de bord, plus bas, se voient en baissant la tête.
+            component.eye = {0.0f, 1.21f, -0.15f};
             const Entity engines = scene.CreateEntity("Moteurs", ship);
             scene.Get<TransformComponent>(engines).position = {0.0, 0.1, 9.5};
             SoundComponent& sound = scene.Add<SoundComponent>(engines);

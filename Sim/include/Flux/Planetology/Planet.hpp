@@ -279,6 +279,7 @@ namespace Flux::Planetology {
         Math::Vector3d center;
         double radius = 0.0;
         double edge = 0.0;
+        double skirt = 0.0; // profondeur des jupes (m), comme les sommets de la tuile
     };
     // Sans hauteurs connues : du plus bas au plus haut de tout le relief de la planète (très prudent pour une petite
     // tuile). lowest, highest : distances au centre de la planète entre lesquelles est sa surface (les jupes, plus

@@ -349,6 +349,10 @@ namespace Flux {
         bool ocean = true;
         float seaLevel = 0.0f;
         Math::LinearColor waterColor{0.01f, 0.045f, 0.07f};
+        // Dégradé de l'eau : shallowWaterColor près du bord, waterColor au large ; à shallowWaterDepth m de fond, l'eau
+        // a fait les deux tiers du chemin vers waterColor.
+        Math::LinearColor shallowWaterColor{0.03f, 0.16f, 0.16f};
+        float shallowWaterDepth = 12.0f;
         // Vue sous la mer : distance où l'on ne voit presque plus rien (m) et teinte de la lumière qui porte le plus loin
         // (le reste s'éteint plus vite : le rouge d'abord dans l'eau de mer).
         float waterClarity = 30.0f;

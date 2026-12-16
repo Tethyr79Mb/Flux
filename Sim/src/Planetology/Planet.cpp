@@ -932,7 +932,8 @@ namespace Flux::Planetology {
         TileBounds bounds;
         bounds.edge = Math::Length(at(full, 0) - at(0, 0)) * R;
         // Les jupes descendent sous le bord de la tuile.
-        lowest -= SkirtDepth(terrain, terrain.GetOctaves(key.level), bounds.edge);
+        bounds.skirt = SkirtDepth(terrain, terrain.GetOctaves(key.level), bounds.edge);
+        lowest -= bounds.skirt;
         bounds.origin = at(half, half) * R;
         bounds.center = at(half, half) * (0.5 * (lowest + highest));
         // Les coins et les milieux des bords, au plus bas et au plus haut.
