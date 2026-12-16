@@ -123,6 +123,7 @@ namespace Flux {
         std::unique_ptr<TracerRenderer> tracers;
         std::span<const Projectile> projectiles; // tableaux de l'appelant (Renderer::SetProjectiles)
         std::span<const Impact> impacts;
+        std::span<const DebugLine> debugLines; // de même (Renderer::SetDebugLines)
         std::unique_ptr<PostRenderer> post;
         std::unique_ptr<Planetology::CloudRenderer> clouds;
         std::unique_ptr<LightingRenderer> lighting;    // modèles opaques, après la passe « G-buffer »
@@ -472,7 +473,7 @@ namespace Flux {
             // Les traçantes ne lisent que leurs projectiles : préparées sur un autre fil pendant les objets.
             JobCounter tracersDone;
             const auto prepareTracers = [this, &camera, aspect, renderHeight, frameIndex] {
-                tracers->Prepare(projectiles, impacts, camera, aspect, renderHeight, frame.temporal.jitter, frame.preExposure,
+                tracers->Prepare(projectiles, impacts, debugLines, camera, aspect, renderHeight, frame.temporal.jitter, frame.preExposure,
                                  frameIndex);
             };
             if (workers) {
@@ -1701,6 +1702,10 @@ namespace Flux {
         // Les projectiles sont ceux de la scène du jeu : vue principale seulement.
         m_impl->MainView().projectiles = projectiles;
         m_impl->MainView().impacts = impacts;
+    }
+
+    void Renderer::SetDebugLines(std::span<const DebugLine> lines) {
+        m_impl->MainView().debugLines = lines;
     }
 
     void Renderer::SetClearColor(Math::LinearColor color) {

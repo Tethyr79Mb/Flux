@@ -33,6 +33,7 @@ namespace Flux {
     class Window;
     struct Camera;
     class Scene;
+    struct DebugLine;
     struct Projectile;
     struct Impact;
     class AnimationLibrary;
@@ -179,6 +180,9 @@ namespace Flux {
         // Projectiles à dessiner en traçantes, et éclats d'impact, aux prochains Render (Projectiles). Les tableaux
         // ne sont pas copiés : ils doivent rester valides jusqu'au prochain appel (vides : rien).
         void SetProjectiles(std::span<const Projectile> projectiles, std::span<const Impact> impacts = {});
+        // Traits de débogage (DebugDraw), dessinés avec les traçantes dans la vue principale ; non copiés, comme
+        // SetProjectiles.
+        void SetDebugLines(std::span<const DebugLine> lines);
         // Animations lues par la simulation (celles venues des fichiers des graphes), pour poser les personnages ;
         // doit vivre plus longtemps que le rendu, ou être remise à nullptr.
         void SetAnimations(const AnimationLibrary* animations);

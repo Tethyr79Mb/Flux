@@ -196,7 +196,7 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
 
 ### Outillage
 - ✅ Module du jeu en DLL rechargeable à chaud ; compatibilité vérifiée par l'empreinte des en-têtes publics du moteur (plus de numéro d'API à tenir).
-- 🔨 Accès du jeu au moteur façon Unreal (Bruno, 2026-12-16) : empreinte automatique faite ; caméra du joueur (`PlayerCamera`), message à l'écran (`Notice`) et sauvegardes nommées (`GameSaves`) publics ; à suivre : autres classes à la demande, dessin pour le jeu (lignes, formes, maillages), boucle plus ouverte (étapes, événements).
+- 🔨 Accès du jeu au moteur façon Unreal (Bruno, 2026-12-16) : empreinte automatique faite ; caméra du joueur (`PlayerCamera`), message à l'écran (`Notice`) et sauvegardes nommées (`GameSaves`) publics ; traits de débogage dans la scène (`Engine::GetDebugDraw` : lignes, flèches, boîtes, sphères, pour une image ou quelques secondes, dessinés avec les traçantes) ; à suivre : autres classes à la demande, boucle plus ouverte (étapes, événements).
 - 🔧 Tests (FluxTests), CI MSVC Debug + Release, tests GPU sur GPU logiciel (lavapipe). Limites : lavapipe compile un gros shader au premier envoi de chaque pipeline (1 à 3 min selon la machine de GitHub) ; « tuiles de planète » crée encore 4 jeux de pipelines (5 min sur machine lente) ; les deux gros tests GPU ne tournent qu'en Release.
 - ✅ Debug utilisable : Jolt optimisé en Debug, préréglage « Release + débogage », petits mondes physiques sans fils.
 - ⬜ Validation Vulkan à la demande dans les versions optimisées (Bruno, 2026-11-01, quand le jeu et le moteur seront

@@ -41,6 +41,7 @@
 
 namespace Flux {
     class AudioSystem;
+    class DebugDraw;
     class Notice;
     class InputActions;
     class InterfaceBindings;
@@ -279,6 +280,9 @@ namespace Flux {
         PlayerCamera& GetPlayerCamera() { return *m_playerCamera; }
         // Message court en haut de l'écran (« Partie sauvegardée »), quelques secondes. Voir Notice.
         Notice& GetNotice() { return *m_notice; }
+        // Traits de débogage dans la scène (lignes, flèches, boîtes, sphères), pour cette image ou quelques secondes ;
+        // vidés au changement de scène et au déchargement du jeu. Voir DebugDraw.
+        DebugDraw& GetDebugDraw() { return *m_debugDraw; }
 
         // Actions d'entrée (« Avancer », « Sauter »...) : le moteur déclare les siennes, le jeu ajoute les siennes
         // (et les retire au déchargement). Les touches choisies par le joueur sont gardées dans Touches.json, à côté
@@ -407,6 +411,7 @@ namespace Flux {
         std::unique_ptr<Notice> m_notice;                       // message court en haut de l'écran
         std::unique_ptr<LoadingScreen> m_loadingScreen;
         std::unique_ptr<GameSaves> m_gameSaves;                 // F7 / F8 / F9 et parties nommées
+        std::unique_ptr<DebugDraw> m_debugDraw;                 // traits de débogage
         std::unique_ptr<FrameStats> m_frameStats;               // temps moyens du panneau Moteur
         std::unique_ptr<InjectedCommand> m_injected; // commande ajoutée par l'éditeur (InjectCommand)
         std::unique_ptr<Input> m_stepInput; // touches retenues pour le prochain pas (Input::Accumulate)
