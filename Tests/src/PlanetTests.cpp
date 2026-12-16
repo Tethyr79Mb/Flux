@@ -131,7 +131,7 @@ bool RunPlanetTests() {
         }
         CHECK(moreMountainsCount > mountains + mountains / 4);
         CHECK(smallCoastChanges > coastChanges);
-        CHECK(undulationGap > 1.0 && undulationGap < 60.0); // 60 m entre creux et bosses : moins de 60 m d'écart
+        CHECK(undulationGap > 1.0 && undulationGap < 120.0); // 120 m entre creux et bosses : moins de 120 m d'écart
     }
 
     // Deux tuiles voisines d'une même face : bords confondus, normales égales (calculées avec une rangée de plus).

@@ -291,7 +291,7 @@ namespace Flux {
         float warp = 1.0f;
         // Ondulations douces des plaines (pas des collines) : écart en mètres entre creux et bosses (0 : aucune), et
         // longueur d'onde de la plus grande (les deux suivantes font sa moitié et son quart). Effacées dans les montagnes.
-        float undulationHeight = 60.0f;
+        float undulationHeight = 120.0f;
         float undulationWidth = 6000.0f;
         std::int32_t seed = 1;
         // Sol, choisi au pixel (shaders/Mesh.slang, fragmentPlanet) : roche dans les pentes (color, roughness), plage
