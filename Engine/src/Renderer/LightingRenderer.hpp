@@ -42,6 +42,9 @@ namespace Flux {
             const RHI::Texture* sun = nullptr;
             const RHI::Texture* ambientOcclusion = nullptr; // lissée (AmbientOcclusionRenderer::WorkFormat)
             const RHI::Texture* contactShadows = nullptr;   // ContactShadowRenderer::MaskFormat
+            // Ray tracing seulement : rayon des reflets et son poids, lissés ensuite (RayReflectionRenderer::WorkFormat).
+            const RHI::Texture* reflectionRays = nullptr;
+            const RHI::Texture* reflectionWeight = nullptr;
         };
         // Après chaque changement de taille des textures (GPU à l'arrêt).
         void Bind(const Targets& targets);
