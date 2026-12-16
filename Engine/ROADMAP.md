@@ -442,8 +442,10 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   solde en haut à droite. Fait (3) : vaisseau du joueur à 0 point de vie remorqué sur un quai de la station (celui
   qu'il avait réservé, sinon le libre le plus proche) et réparé, 2 000 cr de remorquage, mission perdue ; points de vie
   max (« 0 : ceux du début ») et répliqués ; barre de coque du vaisseau piloté, barre de vie de la cible verrouillée.
-  À faire : (4) ennemis en
-  vrais vaisseaux, missions de patrouille et de livraison sur Sol ; (5) terminal de la station (réparer, réarmer,
+  Fait (4) : pirates en vrais vaisseaux armés (`Prefabs/Pirate.prefab.json`, Chasseur rouge au Gatling) ; trois
+  donneurs dans le hangar de Partie, un par sorte de mission (« Sorte » du donneur) : détruire un groupe,
+  reconnaissance (atteindre un point devant la station), livraison (se poser sur la planète nommée, ici Sol ; le warp
+  mène à 15 km au-dessus de ses montagnes). À faire : (5) terminal de la station (réparer, réarmer,
   améliorer) ; (6) menu principal et sauvegarde complète ; (7) objectifs guidés de la première mission. Ensuite :
   départ dans la base de Sol quand elle sera posée sur la planète.
 - 🔧 Gameplay hors du moteur (Bruno, 2026-10-19 : « pour les missions, le jeu pourrait s'en charger » ; audit : `/mnt/project-files/Recherche/audit-moteur-2026-10-19.md`). Fait : systèmes du jeu enregistrables à une étape de l'image (`Engine::AddGameSystem` : Interaction, BeforePhysics, AfterPhysics, Hud, Reset) ; missions, choix de la cible de l'IA de combat et commandes des armes du joueur (verrou, groupes, tir auto, leur affichage) dans GameModule.dll. Socle (2026-11-01) : code du jeu en bibliothèque `GameLogic` testée par FluxTests (2026-11-08 : coupée en `GameSim`, `Game/Sim/src`, et `GameClient`), objets du jeu dans Placer déclarés par le jeu (`Engine::GetEditorExtensions`). Missions sorties : `MissionGiverComponent` et ses briques (`Game/Module/src/MissionGiver.cpp`). IA de combat sortie (`Game/Module/src/CombatAI.cpp`, `Steering.hpp` devient une brique publique du moteur). Amarrage et warp sortis (`Game/Module/src/Docking.cpp`, `Warp.cpp`, `Navigation.cpp` pour les touches L et J et leur affichage) : `ShipComponent` ne garde que deux drapeaux génériques (`autopilot` : mené par le jeu ; `passThrough` : sans collision), la vitesse de warp devient le composant « Moteur de warp » du jeu, ajouté à la lecture des anciennes scènes (`ComponentRegistry::AddMovedField`). Armes sorties : emports, armes et points de vie au jeu (`Game/Module/src/Weapons.cpp`, dégâts dans un système du jeu, aimant de l'éditeur déclaré par le jeu), le moteur garde les projectiles et leurs traçantes (`Projectiles.hpp`). Commandes du vaisseau et infos de vol sorties (choix de Bruno : le modèle de vol `Ships::Update` reste une brique du moteur, comme le personnage) : `Game/Module/src/Piloting.cpp` lit les touches et les donne au moteur (`Engine::SetPilotInput`), `FlightInfo.cpp` dessine les infos de vol (`Engine::GetFlightState`) ; l'étape `Hud` du jeu tourne aussi en pause (temps arrêté). Reste à voir : `Seats`, la caméra du joueur (touche V) et le pimpl d'`Engine`.
@@ -503,10 +505,10 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   autres (copies cinématiques dans le monde) comme sur le décor immobile.
 - ⬜ Pilote automatique : chercher un trajet libre (aujourd'hui par-dessus ou par-dessous la station, en ligne droite :
   il reste bloqué contre un obstacle sur son chemin), éviter les autres vaisseaux.
-- 🔧 Missions : un PNJ de la station (Placer > Station, boutique 1) donne une mission « détruire un groupe
+- 🔧 Missions (trois sortes : détruire un groupe, reconnaissance, livraison sur une planète) : un PNJ de la station (Placer > Station, boutique 1) donne une mission « détruire un groupe
   d'ennemis » (F pour parler, Accepter / Refuser / Abandonner) ; groupe à 500 km par défaut, marqueur et distance à
   l'écran, « Mission accomplie » et récompense en crédits quand tout est détruit ; mission en cours gardée par la
-  sauvegarde rapide. À améliorer : une seule sorte de mission.
+  sauvegarde rapide. À améliorer : une mission par donneur, pas de liste.
 - ✅ Warp pour les grandes distances (J vers la destination visée : station, planète, objectif de mission ; le mode
   voyage, Tab, reste un déplacement accéléré).
 - ⬜ Rétrofusées vers l'avant (demande de Bruno) : freinage net, flammes visibles à l'avant, et dérive en virage
