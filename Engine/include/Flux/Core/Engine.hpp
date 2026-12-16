@@ -313,6 +313,10 @@ namespace Flux {
             Hud,         // indications à l'écran, après la scène et les infos de vol (jeu en cours, joueur présent)
             Reset,       // scène chargée ou jeu arrêté : oublier ce qui tenait à l'ancienne scène (deltaSeconds = 0)
             Replication, // monde répliqué (Simulation::SetReplicated) : seule étape d'un pas, l'état du serveur arrive
+            // À chaque image pendant le jeu (deltaSeconds = durée de l'image, 0 en pause), après les pas et la caméra du
+            // joueur, avant le son et le rendu : ce qui suit l'affichage et non la simulation (caméra réglée par le jeu,
+            // effets, traits de débogage). Avec ou sans personnage du joueur, pas pendant l'écran de chargement.
+            Frame,
         };
         // Remplace le système du même nom.
         void AddGameSystem(GameStage stage, std::string name, UpdateFunction function);
@@ -384,7 +388,7 @@ namespace Flux {
             std::string name;
             UpdateFunction function;
         };
-        std::vector<GameSystem> m_hudSystems; // étape Hud ; les autres tournent dans la simulation
+        std::vector<GameSystem> m_frameSystems; // étapes Hud et Frame ; les autres tournent dans la simulation
         GameState m_gameState = GameState::Running;
         UpdateFunction m_editorUpdate;
         CloseFunction m_closeRequestHandler;
@@ -460,7 +464,7 @@ namespace Flux {
         void SceneLoaded();
         // Personnage suivi par la caméra (celui du joueur), NullEntity sans jeu en cours ou sans personnage.
         Entity GetFollowedPlayer() const;
-        void RunHudSystems(double deltaSeconds);
+        void RunFrameSystems(GameStage stage, double deltaSeconds);
         std::optional<std::pair<Math::Vector2f, Math::Vector2f>> DrawInterface(const ScreenUi::InterfaceRequest& request);
         // owner : l'entité dont c'est l'interface, ou NullEntity pour le menu du projet (sa copie en jeu). inScene :
         // sur un écran de la scène (WorldScreenComponent), ni souris ni clavier, et sans effet sur la vue (pause, menu

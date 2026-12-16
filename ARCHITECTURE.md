@@ -56,7 +56,8 @@ travail, voir `CLAUDE.md` ; pour ce qui reste à faire, `Engine/ROADMAP.md` et `
   (`Docking.cpp`, `Warp.cpp`, touches L et J dans `Navigation.cpp`), armes, emports et points de vie (`Weapons.cpp`),
   armes du joueur (`PlayerWeapons.cpp`) et commandes du vaisseau (`Piloting.cpp`, données par
   `Simulation::SetPilotInput`). `GameClient` (`Game/Module/src`, avec FluxEngine) est ce que voit et touche le joueur :
-  touches par défaut des actions (`Game.cpp`), affichages à l'étape `Hud` du moteur (`FlightInfo.cpp`,
+  touches par défaut des actions (`Game.cpp`), ce qui suit l'image et non la simulation à l'étape `Frame` du moteur
+  (après les pas et la caméra du joueur, avant le rendu), affichages à l'étape `Hud` (`FlightInfo.cpp`,
   `NavigationHud.cpp`, `MissionsHud.cpp`, `PlayerWeaponsHud.cpp`, qui lisent le `SimState` et ne changent la
   simulation que par les fonctions de GameSim), objets du panneau Placer de l'éditeur et aimant des armes
   (`PlaceItems.cpp`, `Engine::GetEditorExtensions`) : l'éditeur ne connaît pas les composants du jeu, ce qui évite qu'il

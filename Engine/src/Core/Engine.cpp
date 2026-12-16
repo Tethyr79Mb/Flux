@@ -555,6 +555,9 @@ namespace Flux {
             } else {
                 m_playerCamera->Reset();
             }
+            if (m_gameState != GameState::Stopped && !m_loadingScreen->IsActive()) {
+                RunFrameSystems(GameStage::Frame, m_gameState == GameState::Running && !m_interfacePaused ? deltaSeconds : 0.0);
+            }
             // Sons des entités, à la caméra de cette image (qui suit le joueur ou vole librement).
             m_audio->SetAssetsDirectory(GetProject() ? GetProject()->assetsDirectory : std::filesystem::path{});
             m_audio->Update(GetScene(), m_camera, m_gameState != GameState::Stopped,
@@ -573,7 +576,7 @@ namespace Flux {
             if (const Entity player = GetFollowedPlayer();
                 player != NullEntity && (m_drawScreenUi || m_hudView) && !m_interfaceCovered) {
                 // Aussi en pause (infos de vol, destinations), avec le temps du jeu : arrêté, les messages attendent.
-                RunHudSystems(m_gameState == GameState::Running && !m_interfacePaused ? deltaSeconds : 0.0);
+                RunFrameSystems(GameStage::Hud, m_gameState == GameState::Running && !m_interfacePaused ? deltaSeconds : 0.0);
             }
             m_hudView.reset();
             if (m_drawScreenUi) {
@@ -904,8 +907,8 @@ namespace Flux {
 
     void Engine::AddGameSystem(GameStage stage, std::string name, UpdateFunction function) {
         RemoveGameSystem(name);
-        if (stage == GameStage::Hud) {
-            m_hudSystems.push_back({stage, std::move(name), std::move(function)});
+        if (stage == GameStage::Hud || stage == GameStage::Frame) {
+            m_frameSystems.push_back({stage, std::move(name), std::move(function)});
             return;
         }
         // Les étapes d'un pas tournent dans la simulation ; le jeu reçoit encore le moteur.
@@ -923,12 +926,12 @@ namespace Flux {
     }
 
     void Engine::RemoveGameSystem(std::string_view name) {
-        std::erase_if(m_hudSystems, [&](const GameSystem& system) { return system.name == name; });
+        std::erase_if(m_frameSystems, [&](const GameSystem& system) { return system.name == name; });
         m_simulation.RemoveSystem(name);
     }
 
     void Engine::ClearGameSystems() {
-        m_hudSystems.clear();
+        m_frameSystems.clear();
         m_simulation.ClearSystems();
         m_gameSaves->ClearData();
         m_debugDraw->Clear();
@@ -942,11 +945,11 @@ namespace Flux {
         m_gameSaves->RemoveData(name);
     }
 
-    void Engine::RunHudSystems(double deltaSeconds) {
+    void Engine::RunFrameSystems(GameStage stage, double deltaSeconds) {
         // Par indice : un système peut en ajouter ou en retirer un autre.
-        for (std::size_t i = 0; i < m_hudSystems.size(); ++i) {
-            if (m_hudSystems[i].function) {
-                const UpdateFunction function = m_hudSystems[i].function;
+        for (std::size_t i = 0; i < m_frameSystems.size(); ++i) {
+            if (m_frameSystems[i].stage == stage && m_frameSystems[i].function) {
+                const UpdateFunction function = m_frameSystems[i].function;
                 function(*this, deltaSeconds);
             }
         }
