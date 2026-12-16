@@ -349,6 +349,10 @@ namespace Flux {
         bool ocean = true;
         float seaLevel = 0.0f;
         Math::LinearColor waterColor{0.01f, 0.045f, 0.07f};
+        // Vue sous la mer : distance où l'on ne voit presque plus rien (m) et teinte de la lumière qui porte le plus loin
+        // (le reste s'éteint plus vite : le rouge d'abord dans l'eau de mer).
+        float waterClarity = 30.0f;
+        Math::LinearColor waterTint{0.25f, 0.8f, 1.0f};
         // Vagues (Flux/Planetology/OceanWaves.hpp) : une mer levée par un vent de waveWind (m/s) soufflant vers
         // waveDirection (degrés depuis l'est, vers le nord) sur waveFetch (km, la distance sur laquelle il souffle :
         // plus elle est longue, plus la houle est haute et longue). waveChoppiness : crêtes pointues (0 : vagues rondes) ;

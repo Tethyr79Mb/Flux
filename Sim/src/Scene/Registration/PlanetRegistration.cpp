@@ -182,6 +182,9 @@ namespace Flux {
             .Field("seaLevel", "Niveau de la mer (% du relief)", &PlanetComponent::seaLevel,
                    {.speed = 0.1, .min = -100.0, .max = 100.0, .decimals = 2})
             .Field("waterColor", "Couleur de l'eau", &PlanetComponent::waterColor, {.alpha = false})
+            .Field("waterClarity", "Visibilité sous l'eau (m)", &PlanetComponent::waterClarity,
+                   {.speed = 0.5, .min = 1.0, .max = 500.0, .decimals = 1})
+            .Field("waterTint", "Teinte sous l'eau", &PlanetComponent::waterTint, {.alpha = false})
             .Field("waveWind", "Vent des vagues (m/s)", &PlanetComponent::waveWind,
                    {.speed = 0.1, .min = 0.5, .max = 40.0, .decimals = 1})
             .Field("waveDirection", "Direction du vent (°)", &PlanetComponent::waveDirection,

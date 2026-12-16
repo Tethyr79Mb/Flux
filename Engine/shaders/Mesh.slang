@@ -134,6 +134,12 @@ struct FrameData
     float4 waveEast;
     float4 waveNorth;
     float4 waveOffsets[2];
+    // Caméra sous la mer (MeshRenderer::PrepareUnderwater) : waterUp.xyz, la verticale à la caméra ; w, sa profondeur
+    // (m, 0 hors de l'eau : rien de ce qui suit n'est lu). waterOptics.rgb, absorption par mètre ; w, rayon de la mer
+    // (m). waterColor.rgb : couleur de l'eau (PlanetComponent::waterColor).
+    float4 waterUp;
+    float4 waterOptics;
+    float4 waterColor;
 };
 
 // Doit correspondre à LightData dans MeshRenderer.cpp : une lumière de la scène.
@@ -1939,9 +1945,69 @@ float3 LightSurface(Surface surface, float3 geometryNormal, float3 worldPosition
 // Caméra dans l'air : lu dans la table de l'air (deux tranches de distance mélangées), la phase calculée ici. Sinon,
 // ou pour un point hors de la table (derrière la caméra, loin hors du champ) : 16 pas fixes, sans bruit par pixel
 // (ce bruit dessinait un damier fin sur le sol, et 8 pas fixes des bandes).
+// --- Sous la mer (caméra sous la sphère de la mer, FrameData::waterUp) ---
+
+bool CameraUnderwater()
+{
+    return frame[0].waterUp.w > 0.0;
+}
+
+// Profondeur sous la mer d'un point relatif à la caméra (négative au-dessus). |c + p| - |c| = (2 c·p + p²) / (|c + p|
+// + |c|) reste précis au mm à des milliers de km du centre, où length(c + p) en float ne garde que 0,5 m.
+float WaterDepthAt(float3 worldPosition)
+{
+    const FrameData f = frame[0];
+    const float3 c = f.waterUp.xyz * (f.waterOptics.w - f.waterUp.w);
+    const float rise = (2.0 * dot(c, worldPosition) + dot(worldPosition, worldPosition)) / (length(c + worldPosition) + length(c));
+    return f.waterUp.w - rise;
+}
+
+// Lumière du jour qui entre dans la mer au-dessus de la caméra : soleil (rougi par l'air) et ciel, comme l'eau vue de
+// dessus (fragmentOcean).
+float3 WaterSurfaceLight()
+{
+    const FrameData f = frame[0];
+    const float3 up = f.waterUp.xyz;
+    float3 sun = f.sunColor.rgb * saturate(dot(up, f.toSun.xyz));
+    float3 sky = float3(f.environment.x * 0.05);
+    if (HasAtmosphere(f.atmosphere)) {
+        const float3 surface = up * f.waterUp.w - f.atmosphere.center.xyz;
+        sun *= AtmosphereSunTransmittance(f.atmosphere, surface, f.toSun.xyz);
+        sky += AtmosphereAmbient(f.atmosphere, surface, up, f.toSun.xyz);
+    }
+    return sun + sky;
+}
+
+// Part de la lumière du jour qui descend jusqu'à un point sous la mer (1 au-dessus, ou caméra hors de l'eau). Selon la
+// verticale, quelle que soit la hauteur du soleil ; les lampes de la scène, éclairées avec le reste, baissent aussi.
+float3 WaterDaylight(float3 worldPosition)
+{
+    if (!CameraUnderwater()) {
+        return float3(1.0);
+    }
+    return exp(-frame[0].waterOptics.rgb * max(WaterDepthAt(worldPosition), 0.0));
+}
+
+// Ce que l'eau ajoute et laisse passer entre la caméra et un point sous la mer : absorption par canal selon la distance,
+// et la lumière renvoyée par l'eau (sa couleur, éclairée par le jour descendu à la profondeur moyenne du trajet).
+// Au loin, tout prend la couleur de l'eau vue de dessus à cette profondeur.
+float3 WaterTo(float3 worldPosition, out float3 transmittance)
+{
+    const FrameData f = frame[0];
+    const float3 absorption = f.waterOptics.rgb;
+    transmittance = exp(-absorption * length(worldPosition));
+    const float depth = 0.5 * (max(WaterDepthAt(worldPosition), 0.0) + f.waterUp.w);
+    return f.waterColor.rgb * WaterSurfaceLight() * exp(-absorption * depth) * (1.0 - transmittance);
+}
+
 float3 AirTo(float3 worldPosition, out float3 transmittance)
 {
     const FrameData f = frame[0];
+    // Caméra sous la mer : ce qui est dans l'eau en est voilé, pas par l'air. Ce qui est au-dessus se voit à travers la
+    // surface (fragmentOcean voile), avec l'air du trajet.
+    if (CameraUnderwater() && WaterDepthAt(worldPosition) >= 0.0) {
+        return WaterTo(worldPosition, transmittance);
+    }
     transmittance = float3(1.0);
     if (!HasAtmosphere(f.atmosphere)) {
         return float3(0.0);
@@ -2884,6 +2950,23 @@ float4 WaveSlopesAt(float2 plane, float2 planeDx, float2 planeDy, out float foam
     return sum;
 }
 
+// Indice de réfraction de l'eau (de l'air vers l'eau).
+static const float WaterIndex = 1.333;
+
+// Part de la lumière renvoyée par la surface vue d'en dessous (Fresnel exact, non polarisé ; cosI : incidence côté eau).
+// 1 au-delà de l'angle critique (48,6°) : réflexion totale, hors du cône de Snell.
+float WaterToAirFresnel(float cosI)
+{
+    const float sinT2 = WaterIndex * WaterIndex * (1.0 - cosI * cosI);
+    if (sinT2 >= 1.0) {
+        return 1.0;
+    }
+    const float cosT = sqrt(1.0 - sinT2);
+    const float rs = (WaterIndex * cosI - cosT) / (WaterIndex * cosI + cosT);
+    const float rp = (cosI - WaterIndex * cosT) / (cosI + WaterIndex * cosT);
+    return 0.5 * (rs * rs + rp * rp);
+}
+
 // Ce que l'eau lit des tuiles de planète : la position, le glissement et la surface d'un lac au-dessus du sommet
 // (MorphVertex::lake, NoLakeDepth loin des lacs).
 static const float NoLakeDepth = -1.0e4; // Planetology::NoLakeDepth
@@ -2942,6 +3025,12 @@ OceanVertexOutput vertexOcean(PlanetVertexInput packed, uint drawIndex : SV_Vulk
         const float3 worldUp = normalize(draw.normal[0].xyz * up.x + draw.normal[1].xyz * up.y + draw.normal[2].xyz * up.z);
         float3 reflected = reflect(normalize(output.base.worldPosition), worldUp);
         reflected = normalize(reflected + worldUp * max(0.02 - dot(reflected, worldUp), 0.0)); // pas sous l'horizon
+        if (CameraUnderwater()) {
+            // Vu d'en dessous : le ciel au-dessus, par la direction réfractée (la verticale hors du cône de Snell, où
+            // la surface renvoie l'eau).
+            const float3 refracted = refract(normalize(output.base.worldPosition), -worldUp, WaterIndex);
+            reflected = dot(refracted, refracted) > 0.0 ? normalize(refracted + worldUp * max(0.02 - dot(refracted, worldUp), 0.0)) : worldUp;
+        }
         output.seaSky = AtmosphereScatterFrom(f.atmosphere, atmosphereMultiple, output.base.worldPosition - f.atmosphere.center.xyz, reflected,
                                               1.0e9, f.toSun.xyz, f.sunColor.rgb, 6, 0.5, output.seaSkyThrough);
     }
@@ -2969,6 +3058,44 @@ struct OceanOutput
     float4 sun   : SV_Target2;
 #endif
 };
+
+// Surface de la mer vue d'en dessous (caméra sous l'eau), opaque : dans le cône de Snell (48,6° autour de la
+// verticale), le ciel au-dessus par la direction réfractée, qui y resserre tout le ciel ; au-delà, réflexion totale :
+// l'eau elle-même, de sa couleur. Ce qui est dans l'air au-dessus (vaisseaux) n'est pas vu à travers. L'eau entre la
+// caméra et la surface voile le tout (WaterTo).
+OceanOutput OceanFromBelow(OceanVertexOutput input, float3 normal, float3 worldUp, float foam)
+{
+    const OceanSurface v = input.base;
+    const FrameData f = frame[0];
+    const float3 view = normalize(v.worldPosition);
+    const float reflectance = WaterToAirFresnel(saturate(dot(view, normal)));
+    const float3 daylight = WaterSurfaceLight();
+    float3 sky = float3(0.0);
+    if (reflectance < 1.0) {
+        float3 refracted = refract(view, -normal, WaterIndex);
+        refracted = normalize(refracted + worldUp * max(0.02 - dot(refracted, worldUp), 0.0));
+        sky = environmentMap.SampleLevel(refracted, 0.05 * f.environment.z).rgb * f.environment.x;
+        if (HasAtmosphere(f.atmosphere)) {
+            sky = input.seaSky + sky * input.seaSkyThrough;
+        }
+        // Le soleil dans la fenêtre : une tache (le disque, élargi par les vaguelettes), rougie par l'air.
+        float3 sun = f.sunColor.rgb * (pow(saturate(dot(refracted, f.toSun.xyz)), 2000.0) * 40.0);
+        if (HasAtmosphere(f.atmosphere)) {
+            sun *= AtmosphereSunTransmittance(f.atmosphere, v.worldPosition - f.atmosphere.center.xyz, f.toSun.xyz);
+        }
+        sky += sun;
+    }
+    const float3 mirrored = f.waterColor.rgb * daylight;
+    const float3 lit = (sky * (1.0 - reflectance) + mirrored * reflectance) * (1.0 - foam) + 0.85 * foam * daylight;
+    float3 transmittance;
+    const float3 scattered = WaterTo(v.worldPosition, transmittance);
+    OceanOutput output;
+    output.color = float4(Radiance(lit * transmittance + scattered), 1.0);
+#ifdef FLUX_RAY_QUERY
+    output.sun = float4(0.0, 0.0, 0.0, 1.0);
+#endif
+    return output;
+}
 
 [shader("fragment")]
 OceanOutput fragmentOcean(OceanVertexOutput input)
@@ -3025,6 +3152,9 @@ OceanOutput fragmentOcean(OceanVertexOutput input)
                        * smoothstep(0.35, 0.6, PlanetNoise(local * (1.0 / 1.7) + float3(time * 0.15, 0.0, -time * 0.11)) + 0.25)
                        * saturate(1.5 - distance / 400.0);
     foam = max(foam, 0.8 * fringe);
+    if (CameraUnderwater()) {
+        return OceanFromBelow(input, normal, worldUp, foam);
+    }
     Surface surface;
     surface.normal = normal;
     surface.toEye = normalize(-v.worldPosition);

@@ -134,10 +134,12 @@ namespace Flux {
             std::array<std::uint32_t, 4> probeOptions; // x : sondes dans probes
             // Vagues (MeshRenderer::m_waveFrame) : waveOrigin, waveEast, waveNorth, waveOffsets[2].
             std::array<std::array<float, 4>, 5> waves;
+            // Sous la mer (MeshRenderer::m_underwaterFrame) : waterUp, waterOptics, waterColor.
+            std::array<std::array<float, 4>, 3> underwater;
         };
         static_assert(sizeof(FrameData) == 576 + 4 * 64 + 3 * 16 + MaxInteriors * sizeof(InteriorData) + MaxPlanets * sizeof(Planetology::PlanetGpu)
                                                + sizeof(Planetology::AtmosphereGpu) + 128
-                                               + ReflectionProbes::MaxProbes * sizeof(ProbeData) + 6 * 64 + 32 + 5 * 16
+                                               + ReflectionProbes::MaxProbes * sizeof(ProbeData) + 6 * 64 + 32 + 5 * 16 + 3 * 16
                       && ShadowCascadeCount == 4 && TerrainShadowCascadeCount == 2);
 
 
@@ -672,8 +674,14 @@ namespace Flux {
                 desc.fragmentEntryPoint = kind.fragment;
             }
             if (!kind.materials) {
-                return kind.transparent ? createMain(pipelines.transparent, RHI::CullMode::Back, true)
-                                        : std::expected<void, std::string>{};
+                if (!kind.transparent) {
+                    return {};
+                }
+                // L'eau : vue d'en dessous (caméra sous la mer), ce sont les faces arrière de sa surface.
+                if (auto result = createMain(pipelines.transparent, RHI::CullMode::Back, true); !result) {
+                    return result;
+                }
+                return createMain(pipelines.transparentBack, RHI::CullMode::Front, true);
             }
             if (auto result = createMain(pipelines.opaqueDoubleSided, RHI::CullMode::None, false); !result) {
                 return result;
@@ -1569,6 +1577,27 @@ namespace Flux {
         m_waveFrame[4] = {fractions[4], fractions[5], static_cast<float>(m_waves->GetCascadeCount()), 0.0f};
     }
 
+    // Caméra sous la mer retenue par AddPlanet (sa sphère, sans les vagues : la ligne de flottaison n'est pas encore
+    // suivie) : ce que l'eau voile et absorbe (FrameData::waterUp et suivants, AirTo et fragmentOcean).
+    void MeshRenderer::PrepareUnderwater() {
+        m_underwaterFrame = {};
+        const WaveCandidate& sea = m_waveCandidate;
+        const double depth = sea.entity == NullEntity ? 0.0 : sea.sea - Math::Length(sea.camera);
+        m_underwater = depth > 0.0;
+        if (!m_underwater) {
+            return;
+        }
+        // Absorption par canal : la couleur la plus forte de la teinte s'éteint à 5 % (exp(-3)) à la distance de
+        // visibilité, les autres jusqu'à trois fois plus vite (le rouge disparaît en premier dans l'eau de mer).
+        const float clarity = std::max(sea.clarity, 0.5f);
+        const float strongest = std::max({sea.tint.r, sea.tint.g, sea.tint.b, 1.0e-3f});
+        const auto absorb = [&](float tint) { return 3.0f / clarity * (1.0f + 2.0f * (1.0f - std::clamp(tint / strongest, 0.0f, 1.0f))); };
+        const Math::Vector3f up(sea.rotation.Rotate(Math::Normalize(sea.camera)));
+        m_underwaterFrame[0] = ToArray(up, static_cast<float>(depth));
+        m_underwaterFrame[1] = {absorb(sea.tint.r), absorb(sea.tint.g), absorb(sea.tint.b), static_cast<float>(sea.sea)};
+        m_underwaterFrame[2] = {sea.color.r, sea.color.g, sea.color.b, 0.0f};
+    }
+
     void MeshRenderer::SimulateOcean(RHI::CommandList& commands) {
         const double time = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_start).count();
         const float seconds = m_waveTime >= 0.0 ? static_cast<float>(time - m_waveTime) : 0.0f;
@@ -1736,7 +1765,8 @@ namespace Flux {
                                                 .fetch = std::clamp(planet.waveFetch, 1.0f, 2000.0f) * 1000.0f,
                                                 .spread = std::clamp(planet.waveSpread, 0.2f, 4.0f),
                                                 .choppiness = std::clamp(planet.waveChoppiness, 0.0f, 2.0f),
-                                                .seed = std::bit_cast<std::uint32_t>(planet.seed)}};
+                                                .seed = std::bit_cast<std::uint32_t>(planet.seed)},
+                                   .clarity = planet.waterClarity, .tint = planet.waterTint, .color = planet.waterColor};
             }
         }
         // Ce que les vagues soulèvent au-dessus de la mer : celles de l'image d'avant (une seule mer en a).
@@ -2053,8 +2083,10 @@ namespace Flux {
         frame.forestCascade = {m_forestStart, m_forestSplit, m_forestEnd, m_forestShadows ? 1.0f : 0.0f};
         // w : secondes écoulées (vagues des océans), repartent de 0 toutes les heures pour garder leur précision.
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_start).count();
+        PrepareUnderwater();
         PrepareWaves();
         frame.waves = m_waveFrame;
+        frame.underwater = m_underwaterFrame;
         frame.cameraForward = ToArray(camera.GetForward(), static_cast<float>(std::fmod(seconds, 3600.0)));
         // w : tangente du rayon apparent du soleil, la pénombre d'une ombre par mètre entre l'obstacle et le sol.
         frame.toSun = ToArray(sky.toSun, std::tan(sky.sunRadius));
@@ -3276,11 +3308,12 @@ namespace Flux {
 
     void MeshRenderer::DrawOcean(RHI::CommandList& commands, std::uint32_t frameIndex) const {
         BindState state;
-        DrawTiles(commands, state, frameIndex, OceanPass, *m_ocean.transparent);
+        const RHI::Pipeline& pipeline = m_underwater ? *m_ocean.transparentBack : *m_ocean.transparent;
+        DrawTiles(commands, state, frameIndex, OceanPass, pipeline);
         // Eau des rivières : le même programme, ses propres sommets, un appel (après les tuiles : leur eau est derrière
         // ou ailleurs).
         if (m_riverData != NoRiverData) {
-            BindPipeline(commands, state, frameIndex, *m_ocean.transparent);
+            BindPipeline(commands, state, frameIndex, pipeline);
             const RHI::BindGroup* group = m_groundGroup ? m_groundGroup : &m_models->GetWhiteGroup();
             if (group != state.group) {
                 state.group = group;
