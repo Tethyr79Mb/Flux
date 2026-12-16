@@ -370,7 +370,9 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   Haven, CC0, désaturée : la roche-mère donne la couleur) ; hauteur des images (`-hauteur`, alpha des normales) dans
   le mélange de deux matières : bosses de la roche devant, neige, herbe ou terre dans ses creux ; fissures presque
   verticales de 8 et 32 m (sombres, en creux de leur largeur), par zones, jusqu'à 2 km, lues sur les coordonnées du sol
-  (précises au mm) ; relief des bancs et des fissures mêlé selon la part de roche (plus de fausse falaise à son bord). À venir : litière sous les forêts, relief
+  (précises au mm) ; relief des bancs et des fissures mêlé selon la part de roche (plus de fausse falaise à son bord). Éboulis (2026-12-16) :
+  matière à part (« Rock Ground », Poly Haven, CC0), en taches de ~50 m sur la roche sous 40°, le haut des talus et l'étage
+  rocheux ; pas encore de relief (cônes à 33° avec la carte à 250 m), ni de vrais couloirs. À venir : litière sous les forêts, relief
   creusé (parallaxe) de la roche de près, hauteur des autres matières.
   À améliorer : pas de sécheresse au cœur des continents ni d'ombre de
   pluie derrière les montagnes ; espacement arrondi à la case du semis (environ 6 m), et quelques arbres d'espèces
