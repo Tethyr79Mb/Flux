@@ -4,10 +4,12 @@
 
 #include "GameSim.hpp"
 #include "HandWeapons.hpp"
+#include "MissionGiver.hpp"
 #include "SpawnPoint.hpp"
 
 #include "Flux/Animation/AnimationGraph.hpp"
 #include "Flux/Animation/AnimationLibrary.hpp"
+#include "Flux/Core/Project.hpp"
 #include "Flux/Core/Simulation.hpp"
 #include "Flux/Scene/Scene.hpp"
 #include "Flux/Scene/SceneSerializer.hpp"
@@ -123,6 +125,37 @@ namespace {
         Game::UnregisterSimulation(simulation);
         return true;
     }
+
+    // La partie que lance Ars Solaris.exe : on y trouve, près du point d'apparition et dans la même station, un donneur
+    // de missions (pas un joueur : il reste quand le serveur retire les personnages posés).
+    bool StartupScene() {
+        const auto project = ProjectFile::Load(std::filesystem::path(FLUX_GAME_ASSETS).parent_path() / "Game.fluxproject");
+        CHECK(project.has_value());
+        Simulation simulation;
+        const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
+        simulation.SetProject(*project);
+        Scene& scene = simulation.GetScene();
+        CHECK(SceneSerializer::Load(scene, simulation.GetComponents(), project->GetStartupScenePath(), simulation.GetPrefabReader()));
+
+        Entity point = NullEntity;
+        for (const auto [entity, spawn] : scene.GetRegistry().view<const Game::SpawnPointComponent>().each()) {
+            point = entity;
+        }
+        CHECK(point != NullEntity);
+        int givers = 0;
+        for (const auto [giver, mission, character] :
+             scene.GetRegistry().view<const Game::MissionGiverComponent, const CharacterComponent>().each()) {
+            ++givers;
+            CHECK(!character.player);
+            CHECK(scene.GetParent(giver) == scene.GetParent(point));
+            CHECK(Math::Length(Math::Delta(scene.GetWorldPosition(point), scene.GetWorldPosition(giver))) < 40.0);
+        }
+        CHECK(givers == 1);
+        Game::SpawnPoints::RemovePlacedPlayers(scene);
+        CHECK(scene.GetRegistry().view<const Game::MissionGiverComponent>().size() == 1);
+        Game::UnregisterSimulation(simulation);
+        return true;
+    }
 }
 
 bool RunGameSimTests() {
@@ -172,5 +205,5 @@ bool RunGameSimTests() {
     // Retirés : les systèmes ne gardent plus l'état.
     Game::UnregisterSimulation(first);
     CHECK(state.use_count() == 1);
-    return SpawnPoints() && HandWeapon();
+    return SpawnPoints() && HandWeapon() && StartupScene();
 }
