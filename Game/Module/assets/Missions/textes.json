@@ -120,6 +120,306 @@
     "done": "Le signal de la barge s'est éteint. Il ne restera rien à ramasser."
   },
   {
+    "id": "le-cargo-captif",
+    "type": "destroy",
+    "faction": "halcyon",
+    "title": "Le cargo captif",
+    "briefing": "Des Écorcheurs remorquent un de nos cargos, évacué par son équipage. S'ils arrivent chez eux, ils le démonteront. Rejoignez leur groupe en warp et détruisez-le.",
+    "done": "Le cargo dérive, mais il est entier. Nos remorqueurs partent."
+  },
+  {
+    "id": "secours-pieges",
+    "type": "destroy",
+    "faction": "concorde",
+    "title": "Secours piégés",
+    "briefing": "Une de nos patrouilles est tombée dans une embuscade. Les Écorcheurs attendent maintenant les secours. Arrivez en warp avant eux et détruisez le groupe.",
+    "done": "La voie est libre. Les secours décollent à l'instant."
+  },
+  {
+    "id": "routes-connues",
+    "type": "destroy",
+    "faction": "colonies",
+    "title": "Routes connues",
+    "briefing": "Les Écorcheurs ont recruté d'anciens colons, qui connaissent toutes nos routes. Rejoignez leur groupe en warp et détruisez-le.",
+    "done": "Nous connaissions certains d'entre eux. N'en parlons plus."
+  },
+  {
+    "id": "la-route-des-fragments",
+    "type": "destroy",
+    "faction": "aube",
+    "title": "La route des fragments",
+    "briefing": "Des vaisseaux du Cartel de Vesper attendent un de nos chargements, des fragments tirés des ruines. Rejoignez-les en warp et détruisez leur groupe.",
+    "done": "Le chargement peut partir. Les fragments resteront entre de bonnes mains."
+  },
+  {
+    "id": "le-prix-de-la-protection",
+    "type": "destroy",
+    "faction": "halcyon",
+    "title": "Le prix de la protection",
+    "briefing": "Le Cartel de Vesper vend sa protection aux minéraliers et attaque ceux qui refusent de payer. Rejoignez son groupe en warp et détruisez-le.",
+    "done": "Un minéralier vous remercie. Il préfère ne pas donner son nom."
+  },
+  {
+    "id": "defenses-testees",
+    "type": "destroy",
+    "faction": "concorde",
+    "title": "Défenses testées",
+    "briefing": "Depuis plusieurs nuits, un groupe d'Écorcheurs teste les défenses de la station. Nous préférons ne pas attendre la suite. Rejoignez-le en warp et détruisez-le.",
+    "done": "Les alarmes se sont tues. L'équipe de nuit vous remercie."
+  },
+  {
+    "id": "les-remorqueurs-pris",
+    "type": "destroy",
+    "faction": "colonies",
+    "title": "Les remorqueurs pris",
+    "briefing": "Des Écorcheurs attaquent les remorqueurs qui vont chercher les vaisseaux en panne. Rejoignez leur groupe en warp et détruisez-le.",
+    "done": "Les remorqueurs acceptent de ressortir. C'est tout ce qu'on voulait."
+  },
+  {
+    "id": "le-chef-se-montre",
+    "type": "destroy",
+    "faction": "concorde",
+    "title": "Le chef se montre",
+    "briefing": "Un chef écorcheur se montre enfin, avec son escorte. Il ne restera pas longtemps visible. Rejoignez-le en warp et détruisez tout le groupe.",
+    "done": "Ils se chercheront un autre chef. Cela nous laisse un peu de temps."
+  },
+  {
+    "id": "l-epave-brouillee",
+    "type": "destroy",
+    "faction": "halcyon",
+    "title": "L'épave brouillée",
+    "briefing": "Des Écorcheurs ont entouré de brouilleurs une épave de valeur et tirent sur nos récupérateurs. Rejoignez leur groupe en warp et détruisez-le.",
+    "done": "Le brouillage est levé. L'épave est de nouveau accessible."
+  },
+  {
+    "id": "tirs-d-entrainement",
+    "type": "destroy",
+    "faction": "aube",
+    "title": "Tirs d'entraînement",
+    "briefing": "Des Écorcheurs se servent de nos sondes comme cibles d'entraînement. Rejoignez leur groupe en warp et détruisez-le tant qu'il reste des sondes.",
+    "done": "Les sondes restantes émettent toujours. Nous les avons comptées deux fois."
+  },
+  {
+    "id": "les-vivres-de-ce-soir",
+    "type": "destroy",
+    "faction": "colonies",
+    "title": "Les vivres de ce soir",
+    "briefing": "Un convoi de vivres part ce soir, et les Écorcheurs sont déjà sur sa route. Rejoignez leur groupe en warp et détruisez-le avant le départ.",
+    "done": "La route est dégagée. Le convoi partira à l'heure."
+  },
+  {
+    "id": "escorte-armee",
+    "type": "destroy",
+    "faction": "concorde",
+    "title": "Escorte armée",
+    "briefing": "Des chasseurs du Cartel de Vesper escortent un transport d'armes vers la ceinture. Il ne doit pas arriver. Rejoignez-les en warp et détruisez tout le groupe.",
+    "done": "Ces armes ne serviront à personne. C'est déjà ça."
+  },
+  {
+    "id": "mineurs-sous-le-feu",
+    "type": "destroy",
+    "faction": "halcyon",
+    "title": "Mineurs sous le feu",
+    "briefing": "Des mineurs en grève ont été attaqués par des Écorcheurs, et quelqu'un les a payés pour ça. Rejoignez leur groupe en warp et détruisez-le.",
+    "done": "Les mineurs demandent qui a payé. Nous aussi."
+  },
+  {
+    "id": "le-rassemblement-lunaire",
+    "type": "destroy",
+    "faction": "colonies",
+    "title": "Le rassemblement lunaire",
+    "briefing": "Les Écorcheurs se regroupent près de la Lune pour un raid contre les colons. Rejoignez leur formation en warp et détruisez-la avant qu'elle ne parte.",
+    "done": "Il n'y aura pas de raid. Les colons dormiront cette nuit."
+  },
+  {
+    "id": "l-ombre-du-cartel",
+    "type": "destroy",
+    "faction": "aube",
+    "title": "L'ombre du Cartel",
+    "briefing": "Un vaisseau du Cartel de Vesper et son escorte suivent chacune de nos expéditions. Ils ont ignoré nos avertissements. Rejoignez-les en warp et détruisez-les.",
+    "done": "Plus personne derrière nous. L'expédition peut reprendre."
+  },
+  {
+    "id": "guetteurs-en-foret",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "concorde",
+    "title": "Guetteurs en forêt",
+    "briefing": "Des Écorcheurs se sont posés dans la forêt, près de la base de Sol, et surveillent nos patrouilles. Posez-vous à l'écart, approchez à pied et éliminez-les tous.",
+    "done": "Les patrouilles reprennent. Elles changeront quand même d'itinéraire."
+  },
+  {
+    "id": "la-ferme-occupee",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "colonies",
+    "title": "La ferme occupée",
+    "briefing": "Des Écorcheurs occupent une ferme de colons, sur Sol. La famille a pu fuir. Posez-vous à distance, entrez à pied et éliminez-les tous.",
+    "done": "La famille rentre chez elle. Elle n'oubliera pas votre nom."
+  },
+  {
+    "id": "la-mine-abandonnee",
+    "type": "assault",
+    "destination": "Sarm",
+    "faction": "halcyon",
+    "title": "La mine abandonnée",
+    "briefing": "Des Écorcheurs tiennent une de nos mines de fer, sur Sarm. Les mineurs sont sortis à temps. Posez-vous près du site, entrez à pied et éliminez-les tous.",
+    "done": "La mine est à nous. La prochaine équipe descend demain."
+  },
+  {
+    "id": "le-site-pille",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "aube",
+    "title": "Le site pillé",
+    "briefing": "Le Cartel de Vesper pille un de nos sites de fouilles, sur Sol. Chaque heure nous coûte des années de travail. Posez-vous à distance, approchez à pied et éliminez les pillards.",
+    "done": "Le site est à nous. Il faudra tout recenser."
+  },
+  {
+    "id": "le-depot-de-la-vallee",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "concorde",
+    "title": "Le dépôt de la vallée",
+    "briefing": "Le Cartel de Vesper cache un dépôt d'armes dans une vallée de Sol. Il est gardé. Posez-vous à l'écart, approchez à pied et éliminez tous les gardes.",
+    "done": "Nos artificiers prennent la suite. Ne restez pas trop près."
+  },
+  {
+    "id": "le-puits-occupe",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "colonies",
+    "title": "Le puits occupé",
+    "briefing": "Des Écorcheurs tiennent le puits d'un village, sur Sol, et font payer l'eau. Posez-vous à distance, entrez à pied et éliminez-les tous.",
+    "done": "L'eau coule librement. Le village vous remercie à sa façon, en silence."
+  },
+  {
+    "id": "la-raffinerie-demontee",
+    "type": "assault",
+    "destination": "Lune",
+    "faction": "halcyon",
+    "title": "La raffinerie démontée",
+    "briefing": "Des pillards démontent une de nos raffineries de gaz, sur la Lune. Posez-vous près du site, entrez à pied et éliminez-les tous.",
+    "done": "Le chantier peut reprendre. Il manque surtout des boulons."
+  },
+  {
+    "id": "l-epave-retranchee",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "concorde",
+    "title": "L'épave retranchée",
+    "briefing": "Un vaisseau écorcheur s'est écrasé sur Sol, et les survivants se retranchent autour de l'épave. Posez-vous à distance, approchez à pied et éliminez-les tous.",
+    "done": "La zone est sûre. Nos enquêteurs veulent voir l'épave."
+  },
+  {
+    "id": "les-gardiens-des-ruines",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "aube",
+    "title": "Les gardiens des ruines",
+    "briefing": "Des machines très anciennes gardent des ruines, sur Sol, et tirent sur nos chercheurs. Posez-vous à distance, approchez à pied et éliminez-les toutes.",
+    "done": "Le site est calme. Nous aurions préféré comprendre avant de tirer."
+  },
+  {
+    "id": "le-camp-sur-la-riviere",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "colonies",
+    "title": "Le camp sur la rivière",
+    "briefing": "Des Écorcheurs ont dressé un camp au bord d'une rivière de Sol et rançonnent les bateaux. Posez-vous à l'écart, approchez à pied et éliminez-les tous.",
+    "done": "Les bateaux passent de nouveau. On vous gardera du poisson."
+  },
+  {
+    "id": "l-entrepot-de-sarm",
+    "type": "assault",
+    "destination": "Sarm",
+    "faction": "halcyon",
+    "title": "L'entrepôt de Sarm",
+    "briefing": "Des saboteurs du Cartel de Vesper se cachent dans un de nos entrepôts, sur Sarm. Posez-vous en dehors de la zone, entrez à pied et éliminez-les tous.",
+    "done": "Nous avons verrouillé les accès. On ne veut plus de surprises."
+  },
+  {
+    "id": "le-relais-ecoute",
+    "type": "assault",
+    "destination": "Lune",
+    "faction": "concorde",
+    "title": "Le relais écouté",
+    "briefing": "Des Écorcheurs ont pris un relais radio sur la Lune et écoutent nos messages. Posez-vous à distance, entrez à pied et éliminez-les tous.",
+    "done": "Le relais est à nous. Nous changeons quand même tous les codes."
+  },
+  {
+    "id": "l-observatoire-oublie",
+    "type": "assault",
+    "destination": "Lune",
+    "faction": "aube",
+    "title": "L'observatoire oublié",
+    "briefing": "Le Cartel de Vesper occupe un de nos observatoires, abandonné sur la Lune. Posez-vous à proximité, entrez à pied et éliminez-les tous.",
+    "done": "L'observatoire est vide. Reste à savoir ce qu'ils regardaient."
+  },
+  {
+    "id": "la-piste-menacee",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "colonies",
+    "title": "La piste menacée",
+    "briefing": "Des contrebandiers du Cartel de Vesper utilisent une piste de colons, sur Sol, et menacent les témoins. Posez-vous à l'écart, approchez à pied et éliminez-les tous.",
+    "done": "La piste est libre. Les témoins ont retrouvé la mémoire."
+  },
+  {
+    "id": "la-foreuse-sabotee",
+    "type": "assault",
+    "destination": "Sarm",
+    "faction": "halcyon",
+    "title": "La foreuse sabotée",
+    "briefing": "Des Écorcheurs ont saboté une foreuse, sur Sarm, et attendent l'équipe de réparation. Posez-vous à distance, approchez à pied et éliminez-les tous.",
+    "done": "L'équipe est en route. Elle a demandé deux fois si c'était sûr."
+  },
+  {
+    "id": "l-avant-poste-perdu",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "concorde",
+    "title": "L'avant-poste perdu",
+    "briefing": "Des déserteurs passés aux Écorcheurs tiennent un ancien avant-poste militaire, sur Sol. Posez-vous à distance, entrez à pied et éliminez-les tous.",
+    "done": "L'avant-poste est repris. Certains avaient porté notre uniforme."
+  },
+  {
+    "id": "la-galerie-reveillee",
+    "type": "assault",
+    "destination": "Sarm",
+    "faction": "aube",
+    "title": "La galerie réveillée",
+    "briefing": "Une machine s'est réveillée dans une galerie que nous fouillions, sur Sarm. L'équipe est sortie à temps. Posez-vous près du site, entrez à pied et éliminez-la.",
+    "done": "Elle ne bouge plus. Personne n'est pressé de redescendre."
+  },
+  {
+    "id": "la-grotte-aux-semences",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "colonies",
+    "title": "La grotte aux semences",
+    "briefing": "Des Écorcheurs gardent dans une grotte de Sol les semences volées à une colonie. Posez-vous près du site, entrez à pied et éliminez-les tous.",
+    "done": "Les colons vont chercher leurs semences. Il est encore temps de semer."
+  },
+  {
+    "id": "le-laboratoire-pris",
+    "type": "assault",
+    "destination": "Lune",
+    "faction": "halcyon",
+    "title": "Le laboratoire pris",
+    "briefing": "Le Cartel de Vesper occupe un de nos laboratoires, sur la Lune, et copie nos dossiers. Posez-vous à proximité, entrez à pied et éliminez-les tous.",
+    "done": "Le laboratoire est à nous. Vous n'avez rien lu, bien entendu."
+  },
+  {
+    "id": "le-canon-sur-la-crete",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "concorde",
+    "title": "Le canon sur la crête",
+    "briefing": "Sur une crête de Sol, des Écorcheurs montent un canon au-dessus de la route des navettes. Posez-vous à l'écart, approchez à pied et éliminez-les tous.",
+    "done": "La route est libre. Le canon finira à la ferraille."
+  },
+  {
     "id": "lumieres-inconnues",
     "type": "reach",
     "faction": "concorde",
