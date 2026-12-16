@@ -2,12 +2,13 @@
 // (Game/Module/src), que FluxTests lie aussi pour tester le jeu.
 #include "Game.hpp"
 
+#include <Flux/Core/EngineInterfaceId.hpp>
 #include <Flux/Core/GameModule.hpp>
 
 #include <cstdint>
 
-FLUX_GAME_MODULE_EXPORT std::uint32_t FluxGameApiVersion() {
-    return Flux::GameModuleApiVersion;
+FLUX_GAME_MODULE_EXPORT std::uint64_t FluxGameEngineInterface() {
+    return Flux::EngineInterfaceId;
 }
 
 FLUX_GAME_MODULE_EXPORT void FluxRegisterGame(Flux::Engine& engine) {

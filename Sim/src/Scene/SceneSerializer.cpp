@@ -1,5 +1,5 @@
 #include "Flux/Scene/SceneSerializer.hpp"
-#include "Flux/Core/ApiVersion.hpp"
+#include "Flux/Core/SceneVersion.hpp"
 #include "Flux/Core/Log.hpp"
 
 #include "Flux/Platform/Filesystem.hpp"
@@ -32,7 +32,7 @@ namespace Flux::SceneSerializer {
         constexpr std::string_view SnapshotFormatName = "flux.entity";
         constexpr std::string_view PrefabFormatName = "flux.prefab";
 
-        // Version du moteur qui a écrit le fichier : GameModuleApiVersion, augmentée à chaque PR qui change un
+        // Version du moteur qui a écrit le fichier : SceneFormatVersion, augmentée à chaque PR qui change un
         // composant. Un fichier plus récent que ce moteur peut avoir des composants ou des champs qu'il ne connaît pas :
         // lu avec un avertissement, ces composants gardés tels quels. Absente (fichiers d'avant son ajout) : plus ancien,
         // lu et converti.
@@ -74,10 +74,10 @@ namespace Flux::SceneSerializer {
                 throw IncompatibleError(std::format("Fichier au format {}, ce moteur lit jusqu'au format {}.", version, FormatVersion));
             }
             const auto found = document.find(EngineVersionKey);
-            if (found != document.end() && found->get<std::int64_t>() > static_cast<std::int64_t>(GameModuleApiVersion)) {
+            if (found != document.end() && found->get<std::int64_t>() > static_cast<std::int64_t>(SceneFormatVersion)) {
                 Warn(warnings, std::format("fichier enregistré par la version {} du moteur, celui-ci est en version {} : "
                                            "ce qu'il ne sait pas lire est gardé tel quel",
-                                           found->get<std::int64_t>(), GameModuleApiVersion));
+                                           found->get<std::int64_t>(), SceneFormatVersion));
             }
         }
 
@@ -977,7 +977,7 @@ namespace Flux::SceneSerializer {
         Json document;
         document["format"] = FormatName;
         document["version"] = FormatVersion;
-        document[EngineVersionKey] = GameModuleApiVersion;
+        document[EngineVersionKey] = SceneFormatVersion;
         document["entities"] = std::move(entities);
         return CompactNumberArrays(document.dump(2)) + '\n';
     }
@@ -1192,7 +1192,7 @@ namespace Flux::SceneSerializer {
         Json document;
         document["format"] = PrefabFormatName;
         document["version"] = FormatVersion;
-        document[EngineVersionKey] = GameModuleApiVersion;
+        document[EngineVersionKey] = SceneFormatVersion;
         document["entities"] = std::move(entities);
         return CompactNumberArrays(document.dump(2)) + '\n';
     }
