@@ -238,6 +238,8 @@ namespace Flux {
         // Une planète de l'image a des nuages (dessinés par Planetology::CloudRenderer).
         // Sous la mer, les nuages ne se voient pas : la surface, qui n'écrit pas la profondeur, ne les cacherait pas.
         bool HasClouds() const { return m_hasClouds && !m_underwater; }
+        // Caméra sous la mer : ce que le fond du ciel en reprend (SkyRenderer::SetUnderwater), FrameData::waterUp et suivants.
+        const std::array<std::array<float, 4>, 3>& GetUnderwater() const { return m_underwaterFrame; }
         // Hauteur de la caméra au-dessus du haut de la couche de nuages la plus proche (m), négative dedans ou dessous ;
         // très grande sans nuages (Planetology::CloudRenderer::SetCameraHeight).
         float GetCloudHeight() const { return m_cloudHeight; }
@@ -249,7 +251,7 @@ namespace Flux {
 
         private:
         void PrepareWaves();
-        void PrepareUnderwater();
+        void PrepareUnderwater(float ambient);
         // Une entité à dessiner : son modèle et ses matrices, calculées pour l'image.
         struct MeshDraw
         {

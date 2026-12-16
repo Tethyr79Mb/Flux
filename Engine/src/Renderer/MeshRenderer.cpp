@@ -1579,7 +1579,7 @@ namespace Flux {
 
     // Caméra sous la mer retenue par AddPlanet (sa sphère, sans les vagues : la ligne de flottaison n'est pas encore
     // suivie) : ce que l'eau voile et absorbe (FrameData::waterUp et suivants, AirTo et fragmentOcean).
-    void MeshRenderer::PrepareUnderwater() {
+    void MeshRenderer::PrepareUnderwater(float ambient) {
         m_underwaterFrame = {};
         const WaveCandidate& sea = m_waveCandidate;
         const double depth = sea.entity == NullEntity ? 0.0 : sea.sea - Math::Length(sea.camera);
@@ -1595,7 +1595,7 @@ namespace Flux {
         const Math::Vector3f up(sea.rotation.Rotate(Math::Normalize(sea.camera)));
         m_underwaterFrame[0] = ToArray(up, static_cast<float>(depth));
         m_underwaterFrame[1] = {absorb(sea.tint.r), absorb(sea.tint.g), absorb(sea.tint.b), static_cast<float>(sea.sea)};
-        m_underwaterFrame[2] = {sea.color.r, sea.color.g, sea.color.b, 0.0f};
+        m_underwaterFrame[2] = {sea.color.r, sea.color.g, sea.color.b, ambient * 0.05f};
     }
 
     void MeshRenderer::SimulateOcean(RHI::CommandList& commands) {
@@ -2086,7 +2086,7 @@ namespace Flux {
         frame.forestCascade = {m_forestStart, m_forestSplit, m_forestEnd, m_forestShadows ? 1.0f : 0.0f};
         // w : secondes écoulées (vagues des océans), repartent de 0 toutes les heures pour garder leur précision.
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_start).count();
-        PrepareUnderwater();
+        PrepareUnderwater(sky.ambient);
         PrepareWaves();
         frame.waves = m_waveFrame;
         frame.underwater = m_underwaterFrame;
