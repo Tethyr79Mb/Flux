@@ -512,6 +512,10 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   du vaisseau. Missions sans prefab : drones cubes armés. À améliorer : pas de factions ni de formations (voir plus bas).
 - ⬜ IA : factions (qui attaque qui), escortes, formations, appels de renforts ; arbres de comportement si besoin.
 - ⬜ Mort du joueur : son vaisseau ne peut pas être détruit aujourd'hui (Game::Weapons::ApplyHits le protège).
+- 🔨 Textes des missions (`Game/Module/assets/Missions/textes.json`) : 80 textes, surtout du combat (Bruno, 2026-12-16) :
+  30 en vaisseau (`destroy`), 20 à pied (`assault`), 15 reconnaissances (`reach`), 15 livraisons (`deliver`), avec l'ordre
+  de mission et la phrase du donneur au retour. Écrits hors ligne par un modèle local, relus et corrigés. Le jeu ne lit pas
+  encore ce fichier ; `assault` demande des ennemis à pied, qui n'existent pas encore.
 - ⬜ Missions : autres sortes (sur les planètes et dans l'espace), par le graphe de nœuds (voir plus haut).
 - ⬜ Station, étape 3 : trafic de vaisseaux PNJ qui viennent s'amarrer aux quais libres, puis repartent.
 - ⬜ Station, étape 4 : marchands derrière les comptoirs et terminaux qui ouvrent une fenêtre ; vrai modèle Blender.

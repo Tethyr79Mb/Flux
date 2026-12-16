@@ -1,0 +1,677 @@
+[
+  {
+    "id": "les-epaves-du-convoi",
+    "type": "destroy",
+    "faction": "concorde",
+    "title": "Les épaves du convoi",
+    "briefing": "Les Écorcheurs dépouillent les épaves d'un convoi, et nos enquêteurs ne sont pas encore partis. Rejoignez leur groupe en warp et détruisez-le.",
+    "done": "Les enquêteurs sont en route. Il leur reste de quoi travailler."
+  },
+  {
+    "id": "navettes-sans-defense",
+    "type": "destroy",
+    "faction": "colonies",
+    "title": "Navettes sans défense",
+    "briefing": "Des Écorcheurs guettent les navettes de colons sur la route de Sol. Elles ne sont pas armées. Allez à leur rencontre en warp et détruisez tout le groupe.",
+    "done": "La première navette a repris sa course. Ils ont dit merci."
+  },
+  {
+    "id": "frequences-brouillees",
+    "type": "destroy",
+    "faction": "halcyon",
+    "title": "Fréquences brouillées",
+    "briefing": "Les vaisseaux du Cartel de Vesper brouillent les fréquences de nos convois pour faire passer leurs propres cargaisons. Rejoignez leur groupe en warp et détruisez-le.",
+    "done": "Le brouillage a cessé. Nos convois se parlent de nouveau."
+  },
+  {
+    "id": "le-cartel-attend",
+    "type": "destroy",
+    "faction": "aube",
+    "title": "Le Cartel attend",
+    "briefing": "Le Cartel de Vesper attend un de nos vaisseaux de recherche pour lui prendre ses échantillons. Rejoignez le groupe en warp et détruisez-le avant qu'il n'arrive.",
+    "done": "Notre vaisseau peut passer. Le Cartel n'aura rien."
+  },
+  {
+    "id": "transpondeur-vole",
+    "type": "destroy",
+    "faction": "concorde",
+    "title": "Transpondeur volé",
+    "briefing": "Des Écorcheurs utilisent un transpondeur militaire volé pour approcher les cargos. Rejoignez-les en warp et détruisez leur groupe.",
+    "done": "Le signal a cessé. Les cargos ont reçu une alerte."
+  },
+  {
+    "id": "la-citerne-volee",
+    "type": "destroy",
+    "faction": "colonies",
+    "title": "La citerne volée",
+    "briefing": "Des Écorcheurs ont pris la citerne d'eau d'un camp de prospecteurs et bloquent la route. Rejoignez leur groupe en warp et détruisez-le.",
+    "done": "La route est libre. Une autre citerne part ce soir."
+  },
+  {
+    "id": "l-ancien-pilote",
+    "type": "destroy",
+    "faction": "halcyon",
+    "title": "L'ancien pilote",
+    "briefing": "Un ancien pilote du Consortium vend les horaires de nos cargos aux Écorcheurs. Ils attendent le prochain. Rejoignez leur groupe en warp et détruisez-le.",
+    "done": "Le cargo est passé à l'heure. Pour le pilote, nous nous en chargeons."
+  },
+  {
+    "id": "le-vaisseau-hopital",
+    "type": "destroy",
+    "faction": "concorde",
+    "title": "Le vaisseau-hôpital",
+    "briefing": "Des Écorcheurs ont ouvert le feu sur un vaisseau-hôpital. La Concorde ne peut pas dégarnir la Porte. Rejoignez leur groupe en warp et détruisez-le.",
+    "done": "Le silence est revenu sur les fréquences médicales. C'était nécessaire."
+  },
+  {
+    "id": "les-capteurs-disparus",
+    "type": "destroy",
+    "faction": "aube",
+    "title": "Les capteurs disparus",
+    "briefing": "Des Écorcheurs démontent les balises de l'Ordre pour revendre leurs capteurs. Trouvez leur groupe en warp et détruisez-le.",
+    "done": "Il nous reste une balise intacte. C'est une de plus que prévu."
+  },
+  {
+    "id": "la-part-du-cartel",
+    "type": "destroy",
+    "faction": "colonies",
+    "title": "La part du Cartel",
+    "briefing": "Le Cartel de Vesper exige une part de chaque récolte transportée par les colons. Rejoignez ses vaisseaux en warp et détruisez tout le groupe.",
+    "done": "Cette récolte arrivera entière. Les colons vous en sont reconnaissants."
+  },
+  {
+    "id": "le-couloir-de-la-lune",
+    "type": "destroy",
+    "faction": "halcyon",
+    "title": "Le couloir de la Lune",
+    "briefing": "Les assureurs refusent de couvrir nos cargos tant que les Écorcheurs tiennent le couloir de la Lune. Rejoignez leur groupe en warp et détruisez-le.",
+    "done": "Le couloir est libre. Les assureurs ont déjà rappelé."
+  },
+  {
+    "id": "faux-ravitailleurs",
+    "type": "destroy",
+    "faction": "concorde",
+    "title": "Faux ravitailleurs",
+    "briefing": "Le Cartel de Vesper transporte des armes sous les couleurs d'une entreprise de ravitaillement. Rejoignez ces vaisseaux en warp et détruisez-les.",
+    "done": "L'entreprise nie tout. Nous nous y attendions."
+  },
+  {
+    "id": "appels-trompeurs",
+    "type": "destroy",
+    "faction": "colonies",
+    "title": "Appels trompeurs",
+    "briefing": "Les Écorcheurs diffusent de faux appels de détresse pour piéger ceux qui s'arrêtent. Rejoignez leur groupe en warp et détruisez-le.",
+    "done": "Les faux appels ont cessé. On pourra de nouveau croire aux vrais."
+  },
+  {
+    "id": "le-point-d-observation",
+    "type": "destroy",
+    "faction": "aube",
+    "title": "Le point d'observation",
+    "briefing": "Les Écorcheurs occupent le point d'où l'Ordre observe la Porte de la Faille. Rejoignez leur groupe en warp et détruisez-le.",
+    "done": "Le point est libre. L'observation reprend."
+  },
+  {
+    "id": "la-barge-volee",
+    "type": "destroy",
+    "faction": "halcyon",
+    "title": "La barge volée",
+    "briefing": "Les Écorcheurs ont détourné une barge de carburant pour ravitailler leur groupe. Rejoignez-le en warp et détruisez-le.",
+    "done": "Le signal de la barge s'est éteint. Il ne restera rien à ramasser."
+  },
+  {
+    "id": "le-cargo-captif",
+    "type": "destroy",
+    "faction": "halcyon",
+    "title": "Le cargo captif",
+    "briefing": "Des Écorcheurs remorquent un de nos cargos, évacué par son équipage. S'ils arrivent chez eux, ils le démonteront. Rejoignez leur groupe en warp et détruisez-le.",
+    "done": "Le cargo dérive, mais il est entier. Nos remorqueurs partent."
+  },
+  {
+    "id": "secours-pieges",
+    "type": "destroy",
+    "faction": "concorde",
+    "title": "Secours piégés",
+    "briefing": "Une de nos patrouilles est tombée dans une embuscade. Les Écorcheurs attendent maintenant les secours. Arrivez en warp avant eux et détruisez le groupe.",
+    "done": "La voie est libre. Les secours décollent à l'instant."
+  },
+  {
+    "id": "routes-connues",
+    "type": "destroy",
+    "faction": "colonies",
+    "title": "Routes connues",
+    "briefing": "Les Écorcheurs ont recruté d'anciens colons, qui connaissent toutes nos routes. Rejoignez leur groupe en warp et détruisez-le.",
+    "done": "Nous connaissions certains d'entre eux. N'en parlons plus."
+  },
+  {
+    "id": "la-route-des-fragments",
+    "type": "destroy",
+    "faction": "aube",
+    "title": "La route des fragments",
+    "briefing": "Des vaisseaux du Cartel de Vesper attendent un de nos chargements, des fragments tirés des ruines. Rejoignez-les en warp et détruisez leur groupe.",
+    "done": "Le chargement peut partir. Les fragments resteront entre de bonnes mains."
+  },
+  {
+    "id": "le-prix-de-la-protection",
+    "type": "destroy",
+    "faction": "halcyon",
+    "title": "Le prix de la protection",
+    "briefing": "Le Cartel de Vesper vend sa protection aux minéraliers et attaque ceux qui refusent de payer. Rejoignez son groupe en warp et détruisez-le.",
+    "done": "Un minéralier vous remercie. Il préfère ne pas donner son nom."
+  },
+  {
+    "id": "defenses-testees",
+    "type": "destroy",
+    "faction": "concorde",
+    "title": "Défenses testées",
+    "briefing": "Depuis plusieurs nuits, un groupe d'Écorcheurs teste les défenses de la station. Nous préférons ne pas attendre la suite. Rejoignez-le en warp et détruisez-le.",
+    "done": "Les alarmes se sont tues. L'équipe de nuit vous remercie."
+  },
+  {
+    "id": "les-remorqueurs-pris",
+    "type": "destroy",
+    "faction": "colonies",
+    "title": "Les remorqueurs pris",
+    "briefing": "Des Écorcheurs attaquent les remorqueurs qui vont chercher les vaisseaux en panne. Rejoignez leur groupe en warp et détruisez-le.",
+    "done": "Les remorqueurs acceptent de ressortir. C'est tout ce qu'on voulait."
+  },
+  {
+    "id": "le-chef-se-montre",
+    "type": "destroy",
+    "faction": "concorde",
+    "title": "Le chef se montre",
+    "briefing": "Un chef écorcheur se montre enfin, avec son escorte. Il ne restera pas longtemps visible. Rejoignez-le en warp et détruisez tout le groupe.",
+    "done": "Ils se chercheront un autre chef. Cela nous laisse un peu de temps."
+  },
+  {
+    "id": "l-epave-brouillee",
+    "type": "destroy",
+    "faction": "halcyon",
+    "title": "L'épave brouillée",
+    "briefing": "Des Écorcheurs ont entouré de brouilleurs une épave de valeur et tirent sur nos récupérateurs. Rejoignez leur groupe en warp et détruisez-le.",
+    "done": "Le brouillage est levé. L'épave est de nouveau accessible."
+  },
+  {
+    "id": "tirs-d-entrainement",
+    "type": "destroy",
+    "faction": "aube",
+    "title": "Tirs d'entraînement",
+    "briefing": "Des Écorcheurs se servent de nos sondes comme cibles d'entraînement. Rejoignez leur groupe en warp et détruisez-le tant qu'il reste des sondes.",
+    "done": "Les sondes restantes émettent toujours. Nous les avons comptées deux fois."
+  },
+  {
+    "id": "les-vivres-de-ce-soir",
+    "type": "destroy",
+    "faction": "colonies",
+    "title": "Les vivres de ce soir",
+    "briefing": "Un convoi de vivres part ce soir, et les Écorcheurs sont déjà sur sa route. Rejoignez leur groupe en warp et détruisez-le avant le départ.",
+    "done": "La route est dégagée. Le convoi partira à l'heure."
+  },
+  {
+    "id": "escorte-armee",
+    "type": "destroy",
+    "faction": "concorde",
+    "title": "Escorte armée",
+    "briefing": "Des chasseurs du Cartel de Vesper escortent un transport d'armes vers la ceinture. Il ne doit pas arriver. Rejoignez-les en warp et détruisez tout le groupe.",
+    "done": "Ces armes ne serviront à personne. C'est déjà ça."
+  },
+  {
+    "id": "mineurs-sous-le-feu",
+    "type": "destroy",
+    "faction": "halcyon",
+    "title": "Mineurs sous le feu",
+    "briefing": "Des mineurs en grève ont été attaqués par des Écorcheurs, et quelqu'un les a payés pour ça. Rejoignez leur groupe en warp et détruisez-le.",
+    "done": "Les mineurs demandent qui a payé. Nous aussi."
+  },
+  {
+    "id": "le-rassemblement-lunaire",
+    "type": "destroy",
+    "faction": "colonies",
+    "title": "Le rassemblement lunaire",
+    "briefing": "Les Écorcheurs se regroupent près de la Lune pour un raid contre les colons. Rejoignez leur formation en warp et détruisez-la avant qu'elle ne parte.",
+    "done": "Il n'y aura pas de raid. Les colons dormiront cette nuit."
+  },
+  {
+    "id": "l-ombre-du-cartel",
+    "type": "destroy",
+    "faction": "aube",
+    "title": "L'ombre du Cartel",
+    "briefing": "Un vaisseau du Cartel de Vesper et son escorte suivent chacune de nos expéditions. Ils ont ignoré nos avertissements. Rejoignez-les en warp et détruisez-les.",
+    "done": "Plus personne derrière nous. L'expédition peut reprendre."
+  },
+  {
+    "id": "guetteurs-en-foret",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "concorde",
+    "title": "Guetteurs en forêt",
+    "briefing": "Des Écorcheurs se sont posés dans la forêt, près de la base de Sol, et surveillent nos patrouilles. Posez-vous à l'écart, approchez à pied et éliminez-les tous.",
+    "done": "Les patrouilles reprennent. Elles changeront quand même d'itinéraire."
+  },
+  {
+    "id": "la-ferme-occupee",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "colonies",
+    "title": "La ferme occupée",
+    "briefing": "Des Écorcheurs occupent une ferme de colons, sur Sol. La famille a pu fuir. Posez-vous à distance, entrez à pied et éliminez-les tous.",
+    "done": "La famille rentre chez elle. Elle n'oubliera pas votre nom."
+  },
+  {
+    "id": "la-mine-abandonnee",
+    "type": "assault",
+    "destination": "Sarm",
+    "faction": "halcyon",
+    "title": "La mine abandonnée",
+    "briefing": "Des Écorcheurs tiennent une de nos mines de fer, sur Sarm. Les mineurs sont sortis à temps. Posez-vous près du site, entrez à pied et éliminez-les tous.",
+    "done": "La mine est à nous. La prochaine équipe descend demain."
+  },
+  {
+    "id": "le-site-pille",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "aube",
+    "title": "Le site pillé",
+    "briefing": "Le Cartel de Vesper pille un de nos sites de fouilles, sur Sol. Chaque heure nous coûte des années de travail. Posez-vous à distance, approchez à pied et éliminez les pillards.",
+    "done": "Le site est à nous. Il faudra tout recenser."
+  },
+  {
+    "id": "le-depot-de-la-vallee",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "concorde",
+    "title": "Le dépôt de la vallée",
+    "briefing": "Le Cartel de Vesper cache un dépôt d'armes dans une vallée de Sol. Il est gardé. Posez-vous à l'écart, approchez à pied et éliminez tous les gardes.",
+    "done": "Nos artificiers prennent la suite. Ne restez pas trop près."
+  },
+  {
+    "id": "le-puits-occupe",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "colonies",
+    "title": "Le puits occupé",
+    "briefing": "Des Écorcheurs tiennent le puits d'un village, sur Sol, et font payer l'eau. Posez-vous à distance, entrez à pied et éliminez-les tous.",
+    "done": "L'eau coule librement. Le village vous remercie à sa façon, en silence."
+  },
+  {
+    "id": "la-raffinerie-demontee",
+    "type": "assault",
+    "destination": "Lune",
+    "faction": "halcyon",
+    "title": "La raffinerie démontée",
+    "briefing": "Des pillards démontent une de nos raffineries de gaz, sur la Lune. Posez-vous près du site, entrez à pied et éliminez-les tous.",
+    "done": "Le chantier peut reprendre. Il manque surtout des boulons."
+  },
+  {
+    "id": "l-epave-retranchee",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "concorde",
+    "title": "L'épave retranchée",
+    "briefing": "Un vaisseau écorcheur s'est écrasé sur Sol, et les survivants se retranchent autour de l'épave. Posez-vous à distance, approchez à pied et éliminez-les tous.",
+    "done": "La zone est sûre. Nos enquêteurs veulent voir l'épave."
+  },
+  {
+    "id": "les-gardiens-des-ruines",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "aube",
+    "title": "Les gardiens des ruines",
+    "briefing": "Des machines très anciennes gardent des ruines, sur Sol, et tirent sur nos chercheurs. Posez-vous à distance, approchez à pied et éliminez-les toutes.",
+    "done": "Le site est calme. Nous aurions préféré comprendre avant de tirer."
+  },
+  {
+    "id": "le-camp-sur-la-riviere",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "colonies",
+    "title": "Le camp sur la rivière",
+    "briefing": "Des Écorcheurs ont dressé un camp au bord d'une rivière de Sol et rançonnent les bateaux. Posez-vous à l'écart, approchez à pied et éliminez-les tous.",
+    "done": "Les bateaux passent de nouveau. On vous gardera du poisson."
+  },
+  {
+    "id": "l-entrepot-de-sarm",
+    "type": "assault",
+    "destination": "Sarm",
+    "faction": "halcyon",
+    "title": "L'entrepôt de Sarm",
+    "briefing": "Des saboteurs du Cartel de Vesper se cachent dans un de nos entrepôts, sur Sarm. Posez-vous en dehors de la zone, entrez à pied et éliminez-les tous.",
+    "done": "Nous avons verrouillé les accès. On ne veut plus de surprises."
+  },
+  {
+    "id": "le-relais-ecoute",
+    "type": "assault",
+    "destination": "Lune",
+    "faction": "concorde",
+    "title": "Le relais écouté",
+    "briefing": "Des Écorcheurs ont pris un relais radio sur la Lune et écoutent nos messages. Posez-vous à distance, entrez à pied et éliminez-les tous.",
+    "done": "Le relais est à nous. Nous changeons quand même tous les codes."
+  },
+  {
+    "id": "l-observatoire-oublie",
+    "type": "assault",
+    "destination": "Lune",
+    "faction": "aube",
+    "title": "L'observatoire oublié",
+    "briefing": "Le Cartel de Vesper occupe un de nos observatoires, abandonné sur la Lune. Posez-vous à proximité, entrez à pied et éliminez-les tous.",
+    "done": "L'observatoire est vide. Reste à savoir ce qu'ils regardaient."
+  },
+  {
+    "id": "la-piste-menacee",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "colonies",
+    "title": "La piste menacée",
+    "briefing": "Des contrebandiers du Cartel de Vesper utilisent une piste de colons, sur Sol, et menacent les témoins. Posez-vous à l'écart, approchez à pied et éliminez-les tous.",
+    "done": "La piste est libre. Les témoins ont retrouvé la mémoire."
+  },
+  {
+    "id": "la-foreuse-sabotee",
+    "type": "assault",
+    "destination": "Sarm",
+    "faction": "halcyon",
+    "title": "La foreuse sabotée",
+    "briefing": "Des Écorcheurs ont saboté une foreuse, sur Sarm, et attendent l'équipe de réparation. Posez-vous à distance, approchez à pied et éliminez-les tous.",
+    "done": "L'équipe est en route. Elle a demandé deux fois si c'était sûr."
+  },
+  {
+    "id": "l-avant-poste-perdu",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "concorde",
+    "title": "L'avant-poste perdu",
+    "briefing": "Des déserteurs passés aux Écorcheurs tiennent un ancien avant-poste militaire, sur Sol. Posez-vous à distance, entrez à pied et éliminez-les tous.",
+    "done": "L'avant-poste est repris. Certains avaient porté notre uniforme."
+  },
+  {
+    "id": "la-galerie-reveillee",
+    "type": "assault",
+    "destination": "Sarm",
+    "faction": "aube",
+    "title": "La galerie réveillée",
+    "briefing": "Une machine s'est réveillée dans une galerie que nous fouillions, sur Sarm. L'équipe est sortie à temps. Posez-vous près du site, entrez à pied et éliminez-la.",
+    "done": "Elle ne bouge plus. Personne n'est pressé de redescendre."
+  },
+  {
+    "id": "la-grotte-aux-semences",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "colonies",
+    "title": "La grotte aux semences",
+    "briefing": "Des Écorcheurs gardent dans une grotte de Sol les semences volées à une colonie. Posez-vous près du site, entrez à pied et éliminez-les tous.",
+    "done": "Les colons vont chercher leurs semences. Il est encore temps de semer."
+  },
+  {
+    "id": "le-laboratoire-pris",
+    "type": "assault",
+    "destination": "Lune",
+    "faction": "halcyon",
+    "title": "Le laboratoire pris",
+    "briefing": "Le Cartel de Vesper occupe un de nos laboratoires, sur la Lune, et copie nos dossiers. Posez-vous à proximité, entrez à pied et éliminez-les tous.",
+    "done": "Le laboratoire est à nous. Vous n'avez rien lu, bien entendu."
+  },
+  {
+    "id": "le-canon-sur-la-crete",
+    "type": "assault",
+    "destination": "Sol",
+    "faction": "concorde",
+    "title": "Le canon sur la crête",
+    "briefing": "Sur une crête de Sol, des Écorcheurs montent un canon au-dessus de la route des navettes. Posez-vous à l'écart, approchez à pied et éliminez-les tous.",
+    "done": "La route est libre. Le canon finira à la ferraille."
+  },
+  {
+    "id": "lumieres-inconnues",
+    "type": "reach",
+    "faction": "concorde",
+    "title": "Lumières inconnues",
+    "briefing": "Un cargo a signalé des lumières en orbite lunaire, là où aucun vaisseau n'est enregistré. Rendez-vous au point indiqué et observez ce qui s'y trouve.",
+    "done": "Vos images ont bien été reçues. Nous ne les commenterons pas."
+  },
+  {
+    "id": "la-trace-du-prospecteur",
+    "type": "reach",
+    "faction": "colonies",
+    "title": "La trace du prospecteur",
+    "briefing": "Un prospecteur n'est pas rentré de la ceinture. Sa sœur connaît sa dernière position. Rendez-vous à cet endroit et observez ce qui s'y trouve.",
+    "done": "Pas d'épave, donc de l'espoir. Je vais prévenir sa sœur."
+  },
+  {
+    "id": "l-anneau-qui-chauffe",
+    "type": "reach",
+    "faction": "aube",
+    "title": "L'anneau qui chauffe",
+    "briefing": "Un côté de l'anneau de la Porte de la Faille est plus chaud que l'autre. Nous voulons un regard humain. Rendez-vous au point indiqué et observez son état.",
+    "done": "Votre rapport confirme une asymétrie. On ne comprend pas encore pourquoi."
+  },
+  {
+    "id": "la-barge-muette",
+    "type": "reach",
+    "faction": "halcyon",
+    "title": "La barge muette",
+    "briefing": "Une barge automatique s'est arrêtée en pleine route et ne répond plus. Rendez-vous à sa position et observez ce qui s'y trouve.",
+    "done": "Elle est intacte, mais sa navigation est coupée. Quelqu'un l'a arrêtée."
+  },
+  {
+    "id": "le-silence-du-relais",
+    "type": "reach",
+    "faction": "concorde",
+    "title": "Le silence du relais",
+    "briefing": "Un relais de communication se tait chaque jour à la même heure. Nous ne savons pas pourquoi. Rendez-vous à sa position et observez ce qui se passe.",
+    "done": "Le relais est intact. Ce n'est pas la réponse que nous espérions."
+  },
+  {
+    "id": "signal-oublie",
+    "type": "reach",
+    "faction": "colonies",
+    "title": "Signal oublié",
+    "briefing": "Un signal de détresse très faible vient d'une balise dont on ne fabrique plus le modèle. Rendez-vous à sa position et observez ce qui s'y trouve.",
+    "done": "Sa batterie aurait dû mourir depuis longtemps. Et pourtant elle appelle."
+  },
+  {
+    "id": "l-etoile-absente",
+    "type": "reach",
+    "faction": "aube",
+    "title": "L'étoile absente",
+    "briefing": "Nos télescopes voient une étoile disparaître quelques secondes, toujours au même endroit. Quelque chose passe devant. Rendez-vous au point indiqué et observez.",
+    "done": "Vous avez vu l'étoile s'éteindre. Nous ne sommes donc pas fous."
+  },
+  {
+    "id": "le-conteneur-retrouve",
+    "type": "reach",
+    "faction": "halcyon",
+    "title": "Le conteneur retrouvé",
+    "briefing": "Un conteneur perdu depuis des mois vient de réapparaître sur les radars. Nous ne savons pas pourquoi. Rendez-vous à sa position et observez ce qui s'y trouve.",
+    "done": "Il est intact, mais il n'aurait pas dû être là. Nous allons enquêter."
+  },
+  {
+    "id": "le-vaisseau-fantome",
+    "type": "reach",
+    "faction": "concorde",
+    "title": "Le vaisseau fantôme",
+    "briefing": "Un vaisseau abandonné dérive vers une route fréquentée. Nous devons confirmer qu'il est bien vide. Rendez-vous à sa position et observez son état.",
+    "done": "Aucun signe de vie. Un remorqueur s'en occupera."
+  },
+  {
+    "id": "un-couloir-pour-les-familles",
+    "type": "reach",
+    "faction": "colonies",
+    "title": "Un couloir pour les familles",
+    "briefing": "Les colons veulent être sûrs qu'un couloir de navigation est dégagé avant d'y envoyer des familles. Rendez-vous au point indiqué et observez les environs.",
+    "done": "Le couloir est dégagé. Les familles peuvent embarquer."
+  },
+  {
+    "id": "la-sonde-errante",
+    "type": "reach",
+    "faction": "aube",
+    "title": "La sonde errante",
+    "briefing": "Une de nos sondes a changé d'orbite toute seule. Nous voulons un regard humain avant d'intervenir. Rendez-vous à sa position et observez son état.",
+    "done": "Elle est intacte. Alors qui lui a donné l'ordre de bouger ?"
+  },
+  {
+    "id": "bouees-interdites",
+    "type": "reach",
+    "faction": "halcyon",
+    "title": "Bouées interdites",
+    "briefing": "Un concurrent affirme avoir posé des bouées sur une zone réservée au Consortium. Rendez-vous au point indiqué et observez ce qui s'y trouve.",
+    "done": "Vos images iront à nos avocats. Ils seront ravis."
+  },
+  {
+    "id": "la-mine-perdue",
+    "type": "reach",
+    "faction": "concorde",
+    "title": "La mine perdue",
+    "briefing": "Une mine d'un ancien exercice militaire manque à l'inventaire. Nous pensons savoir où elle est. Rendez-vous au point indiqué et observez, sans la toucher.",
+    "done": "Position confirmée. Une équipe de déminage prend la suite."
+  },
+  {
+    "id": "des-debris-sans-accident",
+    "type": "reach",
+    "faction": "colonies",
+    "title": "Des débris sans accident",
+    "briefing": "Des prospecteurs ont vu un champ de débris récent, sans qu'aucun accident soit déclaré. Rendez-vous au point indiqué et observez ce qui s'y trouve.",
+    "done": "Vous avez filmé les débris. Personne ne veut en parler."
+  },
+  {
+    "id": "l-echo-de-la-porte",
+    "type": "reach",
+    "faction": "aube",
+    "title": "L'écho de la Porte",
+    "briefing": "Un écho radar apparaît chaque fois que la Porte de la Faille change de température. Rendez-vous au point indiqué et observez ce qui s'y trouve.",
+    "done": "Rien de visible, dites-vous. L'écho, lui, est toujours là."
+  },
+  {
+    "id": "tourelle-silencieuse",
+    "type": "deliver",
+    "destination": "Sol",
+    "faction": "concorde",
+    "title": "Tourelle silencieuse",
+    "briefing": "À la base de Sol, une tour du mur d'enceinte est muette depuis une semaine. La caisse contient ses pièces de tourelle. Posez-vous à la base et livrez-la.",
+    "done": "La tour a répondu au premier test. On vous doit un verre."
+  },
+  {
+    "id": "carottes-de-glace",
+    "type": "deliver",
+    "destination": "Sol",
+    "faction": "aube",
+    "title": "Carottes de glace",
+    "briefing": "Le laboratoire de la base de Sol attend des carottes de glace, à garder au froid. Prenez la caisse à la station et livrez-la en vous posant à la base.",
+    "done": "Le laboratoire a confirmé la réception. La glace est intacte."
+  },
+  {
+    "id": "des-semences-pour-sol",
+    "type": "deliver",
+    "destination": "Sol",
+    "faction": "colonies",
+    "title": "Des semences pour Sol",
+    "briefing": "La saison des semis se termine, et la base de Sol n'a pas reçu son lot. Prenez la caisse à la station et livrez-la en vous posant à la base.",
+    "done": "Ils sèment dès ce soir. Vous avez sauvé une récolte."
+  },
+  {
+    "id": "injecteur-pour-navette",
+    "type": "deliver",
+    "destination": "Sol",
+    "faction": "halcyon",
+    "title": "Injecteur pour navette",
+    "briefing": "Une navette est clouée au sol à la base de Sol, faute d'injecteur de rechange. Prenez la caisse à la station et livrez-la en vous posant à la base.",
+    "done": "Le pilote vous remercie. Il demande aussi qu'on évite ses hangars."
+  },
+  {
+    "id": "le-courrier-en-retard",
+    "type": "deliver",
+    "destination": "Sol",
+    "faction": "concorde",
+    "title": "Le courrier en retard",
+    "briefing": "Le courrier des familles pour les recrues de Sol a un mois de retard. Prenez la caisse à la station et livrez-la en vous posant à la base.",
+    "done": "La première lettre est déjà ouverte dans le dortoir. Merci."
+  },
+  {
+    "id": "des-vaccins-pour-sol",
+    "type": "deliver",
+    "destination": "Sol",
+    "faction": "colonies",
+    "title": "Des vaccins pour Sol",
+    "briefing": "Une fièvre touche les enfants des familles installées près de la base de Sol. Prenez la caisse de vaccins et livrez-la en vous posant à la base.",
+    "done": "La première dose vient d'être administrée. Merci, pilote."
+  },
+  {
+    "id": "filtres-defectueux",
+    "type": "deliver",
+    "destination": "Sol",
+    "faction": "halcyon",
+    "title": "Filtres défectueux",
+    "briefing": "La base de Sol a reçu des filtres à air défectueux. Ils venaient de chez nous, inutile de l'ébruiter. Prenez la caisse de remplacement et livrez-la à la base.",
+    "done": "Ils ont vérifié chaque filtre. Je ne peux pas leur en vouloir."
+  },
+  {
+    "id": "caisse-fragile-pour-sol",
+    "type": "deliver",
+    "destination": "Sol",
+    "faction": "aube",
+    "title": "Caisse fragile pour Sol",
+    "briefing": "Ces instruments de mesure ont été étalonnés à la main pendant des semaines. Prenez la caisse à la station et livrez-la en vous posant doucement à la base de Sol.",
+    "done": "La base a vérifié les étalons : rien n'a bougé. Merci."
+  },
+  {
+    "id": "uniformes-pour-les-recrues",
+    "type": "deliver",
+    "destination": "Sol",
+    "faction": "concorde",
+    "title": "Uniformes pour les recrues",
+    "briefing": "À la base de Sol, la dernière promotion s'entraîne encore en tenue civile. Prenez la caisse d'uniformes et livrez-la en vous posant à la base.",
+    "done": "Les premiers l'ont déjà enfilé. Le reste suivra bientôt."
+  },
+  {
+    "id": "des-pieces-pour-le-puits",
+    "type": "deliver",
+    "destination": "Sol",
+    "faction": "colonies",
+    "title": "Des pièces pour le puits",
+    "briefing": "Le puits des colons voisins de la base de Sol est à sec, leur pompe a lâché. Prenez la caisse de pièces et livrez-la en vous posant à la base.",
+    "done": "L'eau coule à nouveau. On vous doit une tasse de café."
+  },
+  {
+    "id": "des-batteries-pour-sol",
+    "type": "deliver",
+    "destination": "Sol",
+    "faction": "halcyon",
+    "title": "Des batteries pour Sol",
+    "briefing": "La base de Sol coupe l'éclairage la nuit pour économiser ses batteries. Prenez la caisse à la station et livrez-la en vous posant à la base.",
+    "done": "Ils rallument un quartier après l'autre. On vous voit de loin."
+  },
+  {
+    "id": "livres-et-releves",
+    "type": "deliver",
+    "destination": "Sol",
+    "faction": "aube",
+    "title": "Livres et relevés",
+    "briefing": "Ces livres et ces relevés sont imprimés : l'Ordre refuse de les transmettre par radio. Prenez la caisse et livrez-la en vous posant à la base de Sol.",
+    "done": "La caisse est arrivée scellée. C'est tout ce que nous demandions."
+  },
+  {
+    "id": "le-bloc-chirurgical",
+    "type": "deliver",
+    "destination": "Sol",
+    "faction": "concorde",
+    "title": "Le bloc chirurgical",
+    "briefing": "L'infirmerie de la base de Sol opère avec du matériel de campagne. Prenez la caisse du bloc chirurgical portable et livrez-la en vous posant à la base.",
+    "done": "Le bloc est monté. La première opération commence dans une heure."
+  },
+  {
+    "id": "cadeaux-des-colons",
+    "type": "deliver",
+    "destination": "Sol",
+    "faction": "colonies",
+    "title": "Cadeaux des colons",
+    "briefing": "Les colons offrent du café et des épices à la garnison de Sol, pour son aide après la tempête. Prenez la caisse et livrez-la en vous posant à la base.",
+    "done": "Ça sent déjà le café jusque dans les couloirs. Merci pour eux."
+  },
+  {
+    "id": "un-coeur-pour-la-tour",
+    "type": "deliver",
+    "destination": "Sol",
+    "faction": "halcyon",
+    "title": "Un cœur pour la tour",
+    "briefing": "À la base de Sol, la tour de contrôle guide les atterrissages à la voix depuis trois jours. Prenez le cœur de calcul de rechange et livrez-le à la base.",
+    "done": "Le système répond. Les contrôleurs vont enfin dormir."
+  }
+]
