@@ -30,7 +30,7 @@ namespace Flux::Vk {
 
         // samplerAnisotropy activé : SamplerDesc::anisotropy permis.
         bool HasAnisotropy() const { return m_anisotropy; }
-        // textureCompressionBC activé : formats BC7 (sol des planètes).
+        // textureCompressionBC activé : formats BC7 et BC5 (sol des planètes, images des modèles).
         bool HasTextureCompressionBC() const { return m_textureCompressionBC; }
         // VK_EXT_mesh_shader activée (étapes de tâche et de maillage) : sol des planètes en mesh shaders.
         bool HasMeshShaders() const { return m_meshShaders; }

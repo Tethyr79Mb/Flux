@@ -1,0 +1,436 @@
+{
+  "format": "flux.ui",
+  "version": 1,
+  "nextId": 16,
+  "elements": [
+    {
+      "id": 1,
+      "type": "frame",
+      "name": "Fond",
+      "anchor": "stretch",
+      "position": [
+        0,
+        0
+      ],
+      "size": [
+        0,
+        0
+      ],
+      "background": [
+        0.01,
+        0.025,
+        0.04,
+        1.0
+      ],
+      "border": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "borderWidth": 0.0,
+      "radius": 0.0,
+      "children": [
+        {
+          "id": 2,
+          "type": "text",
+          "name": "Titre",
+          "anchor": "center",
+          "position": [
+            0,
+            -430
+          ],
+          "size": [
+            1300,
+            90
+          ],
+          "text": "VOL",
+          "fontSize": 70,
+          "textColor": [
+            0.55,
+            0.85,
+            1.0,
+            1.0
+          ],
+          "align": "center",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0
+        },
+        {
+          "id": 3,
+          "type": "frame",
+          "name": "Ligne",
+          "anchor": "center",
+          "position": [
+            0,
+            -360
+          ],
+          "size": [
+            1300,
+            4
+          ],
+          "background": [
+            0.55,
+            0.85,
+            1.0,
+            0.35
+          ],
+          "border": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "borderWidth": 0.0,
+          "radius": 0.0
+        },
+        {
+          "id": 4,
+          "type": "text",
+          "name": "Vitesse : nom",
+          "anchor": "center",
+          "position": [
+            -330,
+            -200
+          ],
+          "size": [
+            620,
+            90
+          ],
+          "text": "VITESSE",
+          "fontSize": 52,
+          "textColor": [
+            0.55,
+            0.85,
+            1.0,
+            0.6
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0
+        },
+        {
+          "id": 5,
+          "type": "text",
+          "name": "Vitesse",
+          "anchor": "center",
+          "position": [
+            310,
+            -200
+          ],
+          "size": [
+            640,
+            110
+          ],
+          "text": "{}",
+          "fontSize": 88,
+          "textColor": [
+            0.9,
+            0.97,
+            1.0,
+            1.0
+          ],
+          "align": "right",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": "Vol : vitesse"
+        },
+        {
+          "id": 6,
+          "type": "text",
+          "name": "Altitude : nom",
+          "anchor": "center",
+          "position": [
+            -330,
+            -50
+          ],
+          "size": [
+            620,
+            90
+          ],
+          "text": "ALTITUDE SOL",
+          "fontSize": 52,
+          "textColor": [
+            0.55,
+            0.85,
+            1.0,
+            0.6
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0
+        },
+        {
+          "id": 7,
+          "type": "text",
+          "name": "Altitude",
+          "anchor": "center",
+          "position": [
+            310,
+            -50
+          ],
+          "size": [
+            640,
+            110
+          ],
+          "text": "{}",
+          "fontSize": 88,
+          "textColor": [
+            0.9,
+            0.97,
+            1.0,
+            1.0
+          ],
+          "align": "right",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": "Vol : altitude"
+        },
+        {
+          "id": 8,
+          "type": "text",
+          "name": "Vertical : nom",
+          "anchor": "center",
+          "position": [
+            -330,
+            100
+          ],
+          "size": [
+            620,
+            90
+          ],
+          "text": "VITESSE VERTICALE",
+          "fontSize": 52,
+          "textColor": [
+            0.55,
+            0.85,
+            1.0,
+            0.6
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0
+        },
+        {
+          "id": 9,
+          "type": "text",
+          "name": "Vertical",
+          "anchor": "center",
+          "position": [
+            310,
+            100
+          ],
+          "size": [
+            640,
+            110
+          ],
+          "text": "{}",
+          "fontSize": 88,
+          "textColor": [
+            0.9,
+            0.97,
+            1.0,
+            1.0
+          ],
+          "align": "right",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": "Vol : vitesse verticale"
+        },
+        {
+          "id": 10,
+          "type": "text",
+          "name": "Air : nom",
+          "anchor": "center",
+          "position": [
+            -330,
+            250
+          ],
+          "size": [
+            620,
+            90
+          ],
+          "text": "AIR",
+          "fontSize": 52,
+          "textColor": [
+            0.55,
+            0.85,
+            1.0,
+            0.6
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0
+        },
+        {
+          "id": 11,
+          "type": "text",
+          "name": "Air",
+          "anchor": "center",
+          "position": [
+            310,
+            250
+          ],
+          "size": [
+            640,
+            110
+          ],
+          "text": "{}",
+          "fontSize": 88,
+          "textColor": [
+            0.9,
+            0.97,
+            1.0,
+            1.0
+          ],
+          "align": "right",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": "Vol : air"
+        },
+        {
+          "id": 12,
+          "type": "frame",
+          "name": "Ligne du bas",
+          "anchor": "center",
+          "position": [
+            0,
+            345
+          ],
+          "size": [
+            1300,
+            4
+          ],
+          "background": [
+            0.55,
+            0.85,
+            1.0,
+            0.35
+          ],
+          "border": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "borderWidth": 0.0,
+          "radius": 0.0
+        },
+        {
+          "id": 13,
+          "type": "text",
+          "name": "Mode",
+          "anchor": "center",
+          "position": [
+            0,
+            410
+          ],
+          "size": [
+            1300,
+            80
+          ],
+          "text": "{}",
+          "fontSize": 58,
+          "textColor": [
+            0.55,
+            0.85,
+            1.0,
+            1.0
+          ],
+          "align": "center",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": "Vol : mode"
+        },
+        {
+          "id": 14,
+          "type": "progressBar",
+          "name": "Voyage",
+          "anchor": "center",
+          "position": [
+            0.0,
+            475.0
+          ],
+          "size": [
+            1000.0,
+            10.0
+          ],
+          "background": [
+            1.0,
+            1.0,
+            1.0,
+            0.12
+          ],
+          "accent": [
+            0.55,
+            0.85,
+            1.0,
+            1.0
+          ],
+          "border": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "borderWidth": 0.0,
+          "radius": 5.0,
+          "binding": "Vol : voyage (0 à 1)",
+          "value": 0.0,
+          "minimum": 0.0,
+          "maximum": 1.0
+        }
+      ]
+    }
+  ]
+}

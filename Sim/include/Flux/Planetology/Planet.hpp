@@ -100,6 +100,8 @@ namespace Flux::Planetology {
         double GetErosionDepth() const {
             return m_erosion ? m_erosion->GetDepth() + (m_rivers.width > 0.0 ? ErosionMap::MaxRiverDepth : 0.0) : 0.0;
         }
+        // Ce que les dépôts de la carte montent au plus au-dessus du relief (m, positif ou nul).
+        double GetErosionRise() const { return m_erosion ? m_erosion->GetRise() : 0.0; }
         // Lit des rivières dans une direction (unitaire) : rien sans carte ; GetHeight y applique déjà ApplyRiver (HasRiverDetail).
         RiverPoint GetRiver(const Math::Vector3d& direction) const {
             return m_erosion && m_rivers.width > 0.0 ? m_erosion->GetRiver(direction, m_rivers) : RiverPoint{};
@@ -366,11 +368,14 @@ namespace Flux::Planetology {
         std::array<float, Columns * Columns + 3> lakeLevel{};
         std::array<float, Columns * Columns + 3> lakeGround{};
         std::array<float, Columns * Columns + 3> lakeWeight{};
+        // Part du sol lissé par les dépôts (ErosionMap::SampleDeposit) aux points de carve, si wetness.w a son bit 4 : le
+        // GPU y efface le détail fin du relief comme Terrain::GetShapedHeight.
+        std::array<float, Columns * Columns + 3> deposit{};
     };
     static_assert(sizeof(TileGpuInputs) == 96 + 96 + 16 * (TileGpuInputs::Columns + 2 * TileGpuInputs::Octaves) + 512
                                                + 4 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3) + 20 * TileGpuInputs::RiverWords
                                                + 4 * (TileSide * TileSide + 3)
-                                               + 12 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3));
+                                               + 16 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3));
     FLUX_SIM_API void PrepareTileGpu(const Terrain& terrain, TileKey key, TileGpuInputs& inputs);
     // Le sol des arbres en (u, v) de la tuile (direction : DirectionInTile), comme TreeGround (shaders/PlanetRelief.slang)
     // le calcule à partir de ces entrées : creusement, plaine, plafond et lac en bilinéaire entre les points de la grille,

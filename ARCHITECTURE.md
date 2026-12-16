@@ -153,7 +153,7 @@ faut en argument.
 `JobSystem` (`Core`) : fils de travail pour le travail court de chaque image, un par cœur moins un. Une file par fil,
 vol de tâches entre fils, et le fil qui attend un lot (`Wait`) exécute des tâches au lieu de dormir. Aucune
 allocation par tâche (case fixe de 48 octets, captures copiables seulement). Le travail long (lecture des modèles,
-compression des textures du sol) garde ses propres fils, pour ne jamais retenir une image. Jolt a encore son propre
+compression des textures) garde ses propres fils, pour ne jamais retenir une image. Jolt a encore son propre
 groupe de fils. `Engine` possède le `JobSystem` (privé au moteur) et le donne au `Renderer`, qui s'en sert pour préparer les
 entités (`MeshRenderer::ComputeEntity`) et enregistrer les passes.
 
@@ -162,7 +162,9 @@ entités (`MeshRenderer::ComputeEntity`) et enregistrer les passes.
 Couches, de la plus haute à la plus basse :
 
 ```
-Renderer           l'image décrite en graphe de rendu, mesures (CPU, attentes)
+Renderer           l'image : périphérique, interface, rythme des images, mesures (CPU, attentes) ; une liste de
+│                  vues de rendu (RenderView : renderers, graphe, textures et historiques d'une scène vue par
+│                  une caméra), la première compose la fenêtre
 ├─ RenderGraph     passes et étapes avec leurs lectures et écritures, vérifiées une fois (Compile) puis jouées à
 │                  chaque image ; repère de plantage GPU et heure du GPU (panneau Moteur ouvert) par étape
 │                  ; joué en deux temps : préparation et barrières prévues sur un fil (Prepare, PlanTextures),
@@ -179,6 +181,7 @@ Renderer           l'image décrite en graphe de rendu, mesures (CPU, attentes)
 ├─ ThrusterRenderer flammes des réacteurs : volume lumineux calculé au pixel dans une boîte, mélange additif
 ├─ TracerRenderer  traçantes des projectiles : bandes face à la caméra, un seul appel de dessin, mélange additif
 ├─ OverlayRenderer FluxUI : texte MSDF, formes SDF, images
+├─ WorldScreenRenderer écrans de la scène : interface dans une texture à mips, image émissive d'un rectangle
 ├─ ModelCache      modèles glTF chargés une fois (GpuModel), lus et rangés (PrepareModel) sur deux fils à part
 │                  (ModelLoader), envoyés au GPU un par image ; géométrie dans des pages partagées (GeometryPage,
 │                  RangeAllocator), images et matériaux en tables (groupe 2)
@@ -202,7 +205,7 @@ parallèles, prises sous verrou), `VulkanTimestamps` (heures du GPU),
 `VulkanRhiDevice` : création des ressources, et `VulkanRhiDeviceFrames.cpp` : images et soumissions). Les conversions
 entre types du RHI et de Vulkan sont toutes dans `VulkanTypes`.
 
-Le graphe de rendu (`Renderer/RenderGraph`) est décrit une fois dans `Renderer::Impl::BuildGraph` : calculs du GPU
+Le graphe de rendu (`Renderer/RenderGraph`) est décrit une fois par vue dans `RenderView::BuildGraph` (`Renderer.cpp`) : calculs du GPU
 (tuiles, arbres, objets cachés), tables de l'air, nébuleuse du ciel, ombres, G-buffer (modèles opaques, arbres, herbe, sol), litière et décalcomanies posées dessus, occlusion ambiante GTAO, ombres de contact, puis leur éclairage en compute, scène HDR (fond du ciel, océan), nuages en demi-résolution (pleine vus d'orbite)
 (marche, historique, composition), transparents, masque réactif (en FSR), pyramide de profondeur, anticrénelage ou FSR
 (mouvement complet puis agrandissement), bloom, image finale (scène, grille, interface). Chaque passe
@@ -252,7 +255,8 @@ la prochaine image n'attend pas. Leur partie graphique (prise des images, mipmap
 qui suit la fin des copies, relevée sans attendre (`vkGetSemaphoreCounterValue`) ; le numéro rendu dit ensuite quand
 les ressources peuvent servir (`IsUploadReady`). Les fils de lecture des modèles (`ModelLoader`) rangent eux-mêmes les
 pixels dans une mémoire d'envoi (`CreateStagingBuffer`, sûre entre fils grâce à VMA), copiée telle quelle dans les
-textures : le fil principal n'enregistre plus que les commandes. Une ressource remplacée (modèle rechargé, textures du
+textures : le fil principal n'enregistre plus que les commandes. Ils compressent aussi les images en BC7 avec leurs
+mips (`Assets/TextureCache`, fichiers gardés dans `bin/Cache/Modeles/` sous une empreinte des pixels). Une ressource remplacée (modèle rechargé, textures du
 sol) est confiée à `RHI::Device::Retire`, appelée quand les images en vol et les copies en cours sont finies (marques
 des deux sémaphores timeline), au début d'une image suivante : plus de `WaitIdle` au rechargement. Les places d'un
 modèle dans les pages de géométrie et les tables ne sont rendues qu'à ce moment-là, si bien qu'une place neuve s'écrit
@@ -725,8 +729,8 @@ cube-sphère, qui inclut `PlanetRelief.slang` et `PlanetTrees.slang`), `PlanetCl
 - `SceneDocument` : fichier ouvert, annuler / refaire (état avant/après par objet), titre de la fenêtre.
 - `Interface/` : éditeur des `.fluxui`.
 - `ViewTabs` : onglets au-dessus de la vue (scène, interfaces, modèles). `ModelViewer` : un modèle par onglet, avec sa
-  propre `Scene` (modèle, sol, ciel de studio `Engine/assets/editeur/Studio.png`) et sa caméra en orbite, dessinée à la
-  place de la scène ouverte (`Engine::SetViewScene` ; une seule scène dessinée par image).
+  propre `Scene` (modèle, sol, ciel de studio `Engine/assets/editeur/Studio.png`) et sa caméra en orbite, dessinée par
+  une vue de rendu à part (`Renderer::CreateView` / `DrawView`) dans une image posée sur la vue 3D.
 - `Mcp/` : serveur MCP pour Claude Code (`McpServer` : JSON-RPC sur `Platform::LocalHttpServer`, 127.0.0.1 seulement ;
   `EditorTools` : les outils de la scène, `ModelTools` : le visualiseur de modèles, `InterfaceTools` : ceux des interfaces, appliqués au JSON du document
   affiché puis relus, un pas d'annulation par appel). Les requêtes sont lues par des fils réseau, les outils tournent sur le fil principal au

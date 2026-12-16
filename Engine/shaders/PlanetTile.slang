@@ -39,7 +39,7 @@ struct TileInputs
     uint4 options; // x : octaves ; y : octaves de la parente ; z : niveau ; w : décalages des octaves (OctaveShift)
     uint4 wetness; // humidité du relief : x : octaves ; y : mailles de la grille par côté (0 : aucune) ; z : fondu (float) ;
                    // w : bit 0 si carve porte le creusement de l'érosion, bit 1 si river porte des rivières, bit 2 si
-                   // lake porte des lacs
+                   // lake porte des lacs, bit 3 si lakeLevel… la forme de leur rive, bit 4 si deposit porte des dépôts
     // Réglages de la forme (Terrain::ShapeConstants) : (chainStart, chainEnd, hillStart, hillEnd), (detailPlains,
     // detailHills, detailMountains, hillWeight), (gullyAmplitude, erosion, warpLarge, warpSmall), (peakChance,
     // craterChance, craterGain, tailles de cratères), (craterDepth, craterRim, craterWear, craterComplex).
@@ -66,6 +66,8 @@ struct TileInputs
     float lakeLevel[Columns * Columns + 3];
     float lakeGround[Columns * Columns + 3];
     float lakeWeight[Columns * Columns + 3];
+    // Part du sol lissé par les dépôts de la carte aux mêmes points, si wetness.w a son bit 4 (TileGpuInputs::deposit).
+    float deposit[Columns * Columns + 3];
 };
 
 struct Constants

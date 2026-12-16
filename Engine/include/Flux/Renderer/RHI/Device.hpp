@@ -96,8 +96,8 @@ namespace Flux::RHI {
         virtual std::expected<std::unique_ptr<Texture>, std::string> CreateTexture(Format format, Extent extent,
                                                                                    const StagingBuffer& source, std::uint64_t offset,
                                                                                    bool mipmaps = false) = 0;
-        // Texture RGBA8 et ses `levels` niveaux de mip déjà calculés (BuildMipChain : feuillage dont les mips gardent
-        // la couverture), à la suite, chacun moitié du précédent arrondi en dessous jusqu'à 1 ; dans pixels ou dans une
+        // Texture RGBA8 ou BC7 (si HasTextureCompressionBC) et ses `levels` niveaux de mip déjà calculés (BuildMipChain :
+        // feuillage dont les mips gardent la couverture ; images compressées des modèles), à la suite, chacun moitié du précédent arrondi en dessous jusqu'à 1 ; dans pixels ou dans une
         // mémoire d'envoi à `offset`.
         virtual std::expected<std::unique_ptr<Texture>, std::string> CreateTextureLevels(Format format, Extent extent,
                                                                                          std::uint32_t levels,

@@ -5,7 +5,6 @@
 // l'infini, la plus lointaine est la plus petite.
 
 #include "DepthPyramid.slang"
-#include "WaveAppend.slang"
 
 static const uint GroupSize = 64;
 static const uint MaxLevels = 16;
@@ -77,10 +76,11 @@ void cullMain(uint3 id : SV_DispatchThreadID)
     }
     const CullItem item = items[id.x];
     if (Occluded(item)) {
-        WaveAppend(stats, 0);
+        InterlockedAdd(stats[0], 1u);
         return;
     }
-    const uint slot = WaveAppend(commands, item.command * 5 + 1);
+    uint slot;
+    InterlockedAdd(commands[item.command * 5 + 1], 1u, slot);
     instances[commands[item.command * 5 + 4] + slot] = uint2(item.draw, item.material);
 }
 

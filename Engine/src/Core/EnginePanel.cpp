@@ -56,6 +56,9 @@ namespace Flux {
             ui.LabelText("Attente", std::format("GPU {:.2f}, écran {:.2f} ms", stats.Get(WaitGpuCost), stats.Get(WaitImageCost)));
             // Images obtenues du pilote : avec la V-Sync, chacune au-delà de 2 ajoute une période d'écran de retard.
             ui.LabelText("Présentation", std::format("{}, {} images", renderer.GetPresentModeName(), renderer.GetSwapchainImageCount()));
+            // Ce qui tourne vraiment : FSR 4.1 ou son repli 3.1 (choix de la DLL selon le GPU), ou Natif.
+            const std::string_view upscaler = renderer.GetActiveUpscaler();
+            ui.LabelText("Mise à l'échelle", upscaler.empty() ? std::string_view("Natif") : upscaler);
 
             // Une ligne par passe du graphe de rendu ; ses étapes à part, repliées (une vingtaine de lignes).
             double gpuTotal = 0.0;
@@ -122,6 +125,10 @@ namespace Flux {
                 if (ui.Checkbox("Sol et herbe sans pixels (mesure)", geometryOnly)) {
                     renderer.SetGroundGeometryOnly(geometryOnly);
                 }
+                bool lightShadowGround = renderer.IsLightShadowGround();
+                if (ui.Checkbox("Sol allégé dans les ombres", lightShadowGround)) {
+                    renderer.SetLightShadowGround(lightShadowGround);
+                }
                 bool cascades = renderer.IsShowingShadowCascades();
                 if (ui.Checkbox("Cartes d'ombre en couleur", cascades)) {
                     renderer.SetShowShadowCascades(cascades);
@@ -170,6 +177,11 @@ namespace Flux {
                 ui.LabelText("Sol dessiné par", render.groundMeshThreads > 0
                                                      ? std::format("mesh shaders ({} threads)", render.groundMeshThreads)
                                                      : std::string("sommets"));
+                // Par cascade proche (6, 20, 60, 200 m) ; 0 : cascade gardée à cette image.
+                ui.LabelText("Sol des ombres : tuiles", std::format("{}, {}, {}, {}", render.shadowTiles[0], render.shadowTiles[1],
+                                                                    render.shadowTiles[2], render.shadowTiles[3]));
+                ui.LabelText("  triangles", std::format("{}, {}, {}, {}", render.shadowTriangles[0], render.shadowTriangles[1],
+                                                        render.shadowTriangles[2], render.shadowTriangles[3]));
                 ui.LabelText("Herbe", std::format("{} tuiles, par {}", render.grassTiles,
                                                   render.grassMeshShaders ? "mesh shaders" : "les sommets"));
                 ui.LabelText("Arbres", std::format("{} près, {} simplifiés, {} loin", render.trees[0], render.trees[1], render.trees[2]));
@@ -248,6 +260,9 @@ namespace Flux {
                          {"planetPendingTiles", render.planetPendingTiles},
                          {"groundMeshThreads", render.groundMeshThreads},
                          {"grassTiles", render.grassTiles},
+                         {"shadowTiles", render.shadowTiles},
+                         {"shadowTriangles", render.shadowTriangles},
+                         {"lightShadowGround", renderer.IsLightShadowGround()},
                          {"trees", {{"near", render.trees[0]}, {"simplified", render.trees[1]}, {"far", render.trees[2]}}},
                          {"shadowTrees", render.shadowTrees},
                          {"hiddenTrees", render.hiddenTrees},
@@ -278,6 +293,7 @@ namespace Flux {
                             // Mode demandé ; un mode FSR sans FSR disponible tourne en Natif.
                             {"upscaling", UpscalingKeys[static_cast<std::size_t>(renderer.GetUpscaling())]},
                             {"fsrAvailable", renderer.IsUpscalingAvailable()},
+                            {"fsrActive", renderer.GetActiveUpscaler()},
                             {"temporalAA", renderer.IsTemporalAAEnabled()},
                             {"occlusionCulling", renderer.IsOcclusionCullingEnabled()},
                             {"bloom", renderer.GetBloom()}};

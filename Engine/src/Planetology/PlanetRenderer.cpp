@@ -178,7 +178,7 @@ namespace Flux::Planetology {
 
         const Terrain& terrain = *state.terrain;
         const Math::Vector3d camera = rotation.Conjugate().Rotate(-position);
-        const double maxRadius = terrain.GetRadius() + terrain.GetRelief() + terrain.GetCraterRise();
+        const double maxRadius = terrain.GetRadius() + terrain.GetRelief() + terrain.GetCraterRise() + terrain.GetErosionRise();
         // Rien n'est plus bas que le sol le plus bas possible ; avec un océan, caméra au-dessus de lui, rien n'est plus
         // bas que sa surface non plus : ce qui passe sous son horizon (eau, fond, îles basses) est caché. Le fond vu
         // au travers de l'eau ne l'est qu'en rasant la surface, où elle reflète tout (fresnel de fragmentOcean).

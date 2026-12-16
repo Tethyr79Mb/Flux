@@ -22,6 +22,7 @@
 namespace FluxEditor {
     using namespace Flux;
     using Math::Vector2f;
+    using Math::Vector2i;
     using Math::Vector3d;
     using Math::Vector3f;
 
@@ -75,6 +76,7 @@ namespace FluxEditor {
     }
 
     void ModelViewer::CloseTab(std::size_t index) {
+        m_closed.push_back(std::move(m_open[index]));
         m_open.erase(m_open.begin() + static_cast<std::ptrdiff_t>(index));
         const int closed = static_cast<int>(index);
         if (m_active == closed) {
@@ -271,11 +273,13 @@ namespace FluxEditor {
 
     void ModelViewer::Update(Engine& engine, const UI::Rect& view) {
         const bool active = IsActive();
+        m_closed.clear(); // le rendu de l'image précédente est enregistré : leur scène ne sert plus
+        if (m_viewId && m_open.empty()) {
+            engine.GetRenderer().DestroyView(*m_viewId);
+            m_viewId.reset();
+        }
         if (!active) {
             if (m_wasActive) {
-                engine.SetViewScene(nullptr, nullptr);
-                engine.GetRenderer().SetGridVisible(m_sceneGrid);
-                engine.GetRenderer().SetGBufferView(m_sceneView);
                 m_drag = 0;
             }
             m_wasActive = false;
@@ -289,21 +293,24 @@ namespace FluxEditor {
                 m_panelPlaced = true;
             }
             ui.FocusPanel(PanelTitle);
-            // La grille de la scène (à y = 0) couperait le modèle : cachée ici, rendue au retour à la scène.
-            m_sceneGrid = engine.GetRenderer().IsGridVisible();
-            engine.GetRenderer().SetGridVisible(false);
-            m_sceneView = engine.GetRenderer().GetGBufferView();
+        }
+        Renderer& renderer = engine.GetRenderer();
+        if (!m_viewId) {
+            // Sans grille (la grille de la scène, à y = 0, couperait le modèle).
+            m_viewId = renderer.CreateView();
         }
         m_wasActive = true;
-        // La vue montre le modèle : la caméra de la scène ne bouge pas, et la scène n'est pas dessinée.
+        // L'aperçu couvre la vue : la caméra de la scène ne bouge pas, et la scène n'est pas dessinée.
         engine.SetCameraInputEnabled(false);
-        engine.GetRenderer().SetSceneVisible(true);
+        renderer.SetSceneVisible(false);
         if (std::exchange(m_lightingChanged, false)) {
             for (const std::unique_ptr<OpenModel>& model : m_open) {
                 ApplyLighting(engine, *model);
             }
         }
-        engine.GetRenderer().SetGBufferView(m_view);
+        if (m_viewId) {
+            renderer.SetViewGBufferView(*m_viewId, m_view);
+        }
         if (open.pending.valid() && open.pending.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             open.details = open.pending.get();
             open.detailsReady = true;
@@ -314,7 +321,14 @@ namespace FluxEditor {
             open.lodLabelViews.assign(open.lodLabels.begin(), open.lodLabels.end());
         }
         UpdateCamera(engine, open, view);
-        engine.SetViewScene(&open.scene, &open.camera);
+        // Dessiné dans l'image de la vue d'aperçu, posée sur la zone de la vue 3D (sous les panneaux).
+        const Vector2f size = view.max - view.min;
+        const Vector2i pixels{static_cast<int>(std::round(size.x)), static_cast<int>(std::round(size.y))};
+        if (m_viewId) {
+            if (const std::optional<UI::TextureInfo> image = renderer.DrawView(*m_viewId, open.scene, open.camera, pixels)) {
+                renderer.GetOverlay().AddImage(view.min, view.max, image->id);
+            }
+        }
         DrawPanel(engine, open);
         if (!open.info.error.empty()) {
             UI::DrawList& list = engine.GetRenderer().GetOverlay();

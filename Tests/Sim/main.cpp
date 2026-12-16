@@ -23,6 +23,7 @@ int main() {
         {"fils de travail (JobSystem)", RunJobSystemTests},
         {"espèces et biomes des arbres", RunVegetationTests},
         {"cratères des planètes", RunCraterTests},
+        {"lumière renvoyée par les planètes", RunPlanetLightTests},
         {"carte d'érosion des planètes", RunErosionTests},
         {"érosion à la demande par tuile", RunTileErosionTests},
         {"spectre des vagues de l'océan", RunOceanWavesTests},

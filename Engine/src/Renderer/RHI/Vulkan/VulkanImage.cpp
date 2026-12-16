@@ -186,6 +186,7 @@ namespace Flux::Vk {
             switch (format) {
                 case VK_FORMAT_BC7_UNORM_BLOCK:
                 case VK_FORMAT_BC7_SRGB_BLOCK:
+                case VK_FORMAT_BC5_UNORM_BLOCK:
                     return std::uint64_t{(width + 3) / 4} * ((height + 3) / 4) * 16;
                 case VK_FORMAT_R8G8B8A8_UNORM:
                 case VK_FORMAT_R8G8B8A8_SRGB:

@@ -341,13 +341,6 @@ namespace Flux {
         HudView GetHudView() const;
         // Éditeur, à chaque image du mode Jouer : sa vue de la scène. Le HUD du jeu s'y dessine alors, comme dans le jeu.
         void SetHudView(Math::Vector2f viewMin, Math::Vector2f viewMax) { m_hudView = HudView{viewMin, viewMax, m_hudScale}; }
-        // Éditeur (visualiseur de modèles) : scène et caméra dessinées à la place de la scène ouverte, qui continue
-        // d'exister sans être dessinée ; nullptr : la scène ouverte. Les deux doivent vivre jusqu'au prochain appel.
-        // Une seule scène est dessinée par image : changer de scène vide les tuiles des planètes de l'autre.
-        void SetViewScene(const Scene* scene, const Camera* camera) {
-            m_viewScene = scene && camera ? scene : nullptr;
-            m_viewCamera = camera;
-        }
         // Planète la plus proche du vaisseau, altitude, air (aide au pilotage, infos de vol du jeu). Recrée le relief
         // seulement quand la planète change.
         FlightState GetFlightState(Entity ship);
@@ -394,8 +387,6 @@ namespace Flux {
         bool m_showDebugOverlay = true;
         bool m_drawScreenUi = true;
         std::optional<HudView> m_hudView; // donnée par l'éditeur pour cette image
-        const Scene* m_viewScene = nullptr; // SetViewScene
-        const Camera* m_viewCamera = nullptr;
         bool m_freeCamera = true;
         std::optional<std::string> m_requestedScene;
         std::filesystem::path m_scenePath;
@@ -458,10 +449,14 @@ namespace Flux {
         Entity GetFollowedPlayer() const;
         void RunHudSystems(double deltaSeconds);
         std::optional<std::pair<Math::Vector2f, Math::Vector2f>> DrawInterface(const ScreenUi::InterfaceRequest& request);
-        // owner : l'entité dont c'est l'interface, ou NullEntity pour le menu du projet (sa copie en jeu).
+        // owner : l'entité dont c'est l'interface, ou NullEntity pour le menu du projet (sa copie en jeu). inScene :
+        // sur un écran de la scène (WorldScreenComponent), ni souris ni clavier, et sans effet sur la vue (pause, menu
+        // couvrant).
         std::optional<std::pair<Math::Vector2f, Math::Vector2f>> DrawInterfaceFile(Entity owner, const std::string& file,
                                                                                     UI::DrawList& list, Math::Vector2f viewMin,
                                                                                     Math::Vector2f viewMax, bool placeholders,
-                                                                                    bool needsRect);
+                                                                                    bool needsRect, bool inScene = false);
+        // Interfaces des écrans de la scène dans leurs textures (Renderer::BeginWorldScreen).
+        void DrawWorldScreens();
     };
 }
