@@ -261,6 +261,21 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     const float3 direction = normalize(s.forward.xyz + s.right.xyz * input.clip.x - s.up.xyz * input.clip.y);
     const float pixelAngle = s.forward.w;
 
+    // Sous la mer, au-delà de tout ce qui est dessiné (entre la surface et le fond au loin) : l'eau seule, de la couleur
+    // de WaterTo (Mesh.slang) à une distance infinie, à la profondeur de la caméra. Le ciel y faisait une bande noire.
+    if (s.waterUp.w > 0.0) {
+        const float3 up = s.waterUp.xyz;
+        float3 light = s.sunColor.rgb * saturate(dot(up, s.toSun.xyz));
+        float3 ambient = float3(s.waterColor.w);
+        if (HasAtmosphere(s.atmosphere)) {
+            const float3 surface = up * s.waterUp.w - s.atmosphere.center.xyz;
+            light *= AtmosphereSunTransmittance(s.atmosphere, surface, s.toSun.xyz);
+            ambient += AtmosphereAmbient(s.atmosphere, surface, up, s.toSun.xyz);
+        }
+        const float3 water = s.waterColor.rgb * (light + ambient) * exp(-s.waterOptics.rgb * s.waterUp.w);
+        return float4(min(water * s.sunColor.w, float3(60000.0)), 1.0);
+    }
+
     // Air d'abord : de jour, il cache les étoiles et la nébuleuse, qui ne sont alors ni lues ni calculées (la boucle
     // des étoiles coûtait autant que le ciel au sol, pour être multipliée par presque rien).
     float3 transmittance = float3(1.0);

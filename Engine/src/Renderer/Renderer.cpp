@@ -485,6 +485,7 @@ namespace Flux {
             // rendu (1,7 fois plus petite en « Équilibré ») simplifiait les modèles trop près.
             meshes->SetViewHeight(static_cast<float>(frame.scene3d.height));
             meshes->Prepare(scene, camera, aspect, hidden, skyLighting, temporal, assetsDirectory, frameIndex);
+            sky->SetUnderwater(frameIndex, meshes->GetUnderwater());
             // Après les entités : elles disent quels écrans sont dans le champ.
             if (!worldScreens->Upload(frameIndex)) {
                 return false;

@@ -137,7 +137,7 @@ struct FrameData
     float4 waveOffsets[2];
     // Caméra sous la mer (MeshRenderer::PrepareUnderwater) : waterUp.xyz, la verticale à la caméra ; w, sa profondeur
     // (m, 0 hors de l'eau : rien de ce qui suit n'est lu). waterOptics.rgb, absorption par mètre ; w, rayon de la mer
-    // (m). waterColor.rgb : couleur de l'eau (PlanetComponent::waterColor).
+    // (m). waterColor.rgb : couleur de l'eau (PlanetComponent::waterColor) ; w, lumière du ciel sans atmosphère.
     float4 waterUp;
     float4 waterOptics;
     float4 waterColor;
@@ -1970,7 +1970,7 @@ float3 WaterSurfaceLight()
     const FrameData f = frame[0];
     const float3 up = f.waterUp.xyz;
     float3 sun = f.sunColor.rgb * saturate(dot(up, f.toSun.xyz));
-    float3 sky = float3(f.environment.x * 0.05);
+    float3 sky = float3(f.waterColor.w);
     if (HasAtmosphere(f.atmosphere)) {
         const float3 surface = up * f.waterUp.w - f.atmosphere.center.xyz;
         sun *= AtmosphereSunTransmittance(f.atmosphere, surface, f.toSun.xyz);
@@ -3013,7 +3013,8 @@ OceanVertexOutput vertexOcean(PlanetVertexInput packed, uint vertexIndex : SV_Vu
     // profondeur de la jupe : opaque et soulevée par les vagues entières là où le bord ne l'est presque pas (eau peu
     // profonde), elle traçait un trait bleu foncé le long du bord de chaque tuile. Le ruban des rivières n'a pas de
     // jupe (tint.x nul).
-    if (vertexIndex % TileAllVertices >= TileGridVertices && draw.tint.x > 0.0) {
+    const bool skirt = vertexIndex % TileAllVertices >= TileGridVertices && draw.tint.x > 0.0;
+    if (skirt) {
         input.position += normalize(draw.rim.xyz + input.position) * draw.tint.x;
         if (input.lake > NoLakeDepth * 0.5) {
             input.lake -= draw.tint.x;
@@ -3050,6 +3051,13 @@ OceanVertexOutput vertexOcean(PlanetVertexInput packed, uint vertexIndex : SV_Vu
             const float3 side = f.waveEast.xyz * d.x + f.waveNorth.xyz * d.z;
             position += float3(dot(side, draw.normal[0].xyz), dot(side, draw.normal[1].xyz), dot(side, draw.normal[2].xyz)) + up * d.y;
         }
+    }
+    // Vue d'en dessous, la jupe monte au-dessus de la surface : elle bouche, comme celle du sol vue de dessus, les
+    // fentes entre deux tuiles de finesse différente (vagues lues à un autre niveau de détail, coins en T), par
+    // lesquelles le ciel passait en traits clairs. En miroir de la jupe du sol, elle se voit de dehors avec les faces
+    // avant éliminées (transparentBack). Couchée sur la surface, elle ne gêne pas la vue de dessus.
+    if (skirt && !lake && CameraUnderwater()) {
+        position += up * draw.tint.x;
     }
     OceanVertexOutput output;
     output.base = ToOceanSurface(Output(drawIndex, position, up, float2(depth, lake ? 1.0 : 0.0)));
