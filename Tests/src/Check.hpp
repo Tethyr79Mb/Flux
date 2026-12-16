@@ -24,6 +24,7 @@ bool RunRenderGraphTests();
 bool RunUiTests();
 bool RunGameSettingsTests();
 bool RunGameSavesTests();
+bool RunDebugDrawTests();
 bool RunPickingTests();
 bool RunScreenUiTests();
 bool RunWorldScreenTests();

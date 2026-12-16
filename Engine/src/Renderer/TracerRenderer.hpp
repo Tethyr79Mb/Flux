@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Flux/Graphics/DebugDraw.hpp"
 #include "Flux/Math/Matrix4.hpp"
 #include "Flux/Math/Vector2.hpp"
 #include "Flux/Scene/Projectiles.hpp"
@@ -17,10 +18,12 @@ namespace Flux {
 
     // Traçantes des projectiles (Projectiles) : un trait lumineux par projectile (shaders/Tracer.slang), toutes en un
     // seul appel de dessin dans la passe de la scène, après les flammes. Au plus MaxTracers par image : au-delà,
-    // ceux du début de la liste ne sont pas dessinés.
+    // ceux du début de la liste ne sont pas dessinés. Les traits de débogage (DebugDraw) passent par le même dessin,
+    // en bandes unies.
     class TracerRenderer {
         public:
         static constexpr std::uint32_t MaxTracers = 4096;
+        static constexpr std::size_t Capacity = MaxTracers + DebugDraw::MaxLines; // traçantes, éclats et traits
 
         // `motionFormat` : seconde cible de la passe de la scène (PostRenderer::MotionFormat), laissée telle quelle ;
         // `reactiveFormat` : celui du masque réactif de FSR (PostRenderer::ReactiveFormat).
@@ -33,8 +36,10 @@ namespace Flux {
         // TemporalView::jitter ; `height` : hauteur de la vue en pixels (largeur minimale d'une traçante).
         // `impacts` : un éclat rond par impact, qui pâlit en s'éteignant.
         // `preExposure` : multiplie la lumière écrite dans l'image de la scène (Radiance dans shaders/Mesh.slang).
-        void Prepare(std::span<const Projectile> projectiles, std::span<const Impact> impacts, const Camera& camera, float aspect, float height,
-                     Math::Vector2f jitter, float preExposure, std::uint32_t frameIndex);
+        // `lines` : traits de débogage, unis, de la couleur donnée telle qu'affichée (sans la pré-exposition).
+        void Prepare(std::span<const Projectile> projectiles, std::span<const Impact> impacts, std::span<const DebugLine> lines,
+                     const Camera& camera, float aspect, float height, Math::Vector2f jitter, float preExposure,
+                     std::uint32_t frameIndex);
         // Dans la passe de la scène, après les transparents.
         void Draw(RHI::CommandList& commands) const;
         // En FSR, dans la passe du masque réactif : les mêmes traçantes, leur éclat ajouté au masque.

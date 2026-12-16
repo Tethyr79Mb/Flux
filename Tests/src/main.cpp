@@ -16,6 +16,7 @@ int main() {
         {"interface (FluxUI) et rotations", RunUiTests},
         {"réglages du jeu", RunGameSettingsTests},
         {"emplacements de sauvegarde", RunGameSavesTests},
+        {"traits de débogage", RunDebugDrawTests},
         {"sélection dans la vue 3D", RunPickingTests},
         {"images et textures", RunImageTests},
         {"textures compressées (BC7)", RunTextureCompressionTests},

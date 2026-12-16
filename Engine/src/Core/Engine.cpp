@@ -8,6 +8,7 @@
 #include "Flux/Core/Notice.hpp"
 #include "Flux/Core/PlayerCamera.hpp"
 #include "Flux/Core/Version.hpp"
+#include "Flux/Graphics/DebugDraw.hpp"
 #include "Flux/Input/InputActions.hpp"
 #include "Flux/Interface/Interface.hpp"
 #include "Flux/Physics/PhysicsContext.hpp"
@@ -81,6 +82,7 @@ namespace Flux {
           m_notice(std::make_unique<Notice>()),
           m_loadingScreen(std::make_unique<LoadingScreen>(config.loadingScreen)),
           m_gameSaves(std::make_unique<GameSaves>()),
+          m_debugDraw(std::make_unique<DebugDraw>()),
           m_frameStats(std::make_unique<FrameStats>()),
           m_injected(std::make_unique<InjectedCommand>()),
           m_stepInput(std::make_unique<Input>()),
@@ -618,10 +620,12 @@ namespace Flux {
             // Menu opaque plein écran (dessiné plus haut, à cette image) : la scène derrière ne coûte plus rien au GPU.
             m_renderer->SetSceneCovered(m_interfaceCoversNow);
             m_renderer->SetProjectiles(m_simulation.GetProjectiles(), m_impacts);
+            m_renderer->SetDebugLines(m_debugDraw->GetLines());
             if (!m_renderer->BeginFrame() || !m_renderer->Render(GetScene(), m_camera, m_playerCamera->GetHiddenPlayer())
                 || !m_renderer->EndFrame()) {
                 return 1;
             }
+            m_debugDraw->Advance(deltaSeconds); // après le rendu : un trait d'une image a été dessiné une fois
             m_loadingScreen->Update(m_renderer->GetTimings(), deltaSeconds);
             // Avant le changement de scène : une fonction peut en demander un.
             m_interfaceBindings->RunActions(*this, m_gameQuitHandler);
@@ -698,6 +702,7 @@ namespace Flux {
 
     void Engine::SceneLoaded() {
         m_interpolation->Clear(); // entités de l'ancienne scène
+        m_debugDraw->Clear();
         m_impacts.clear();
         m_simulation.SceneReplaced();
         if (m_gameState != GameState::Stopped) {
@@ -926,6 +931,7 @@ namespace Flux {
         m_hudSystems.clear();
         m_simulation.ClearSystems();
         m_gameSaves->ClearData();
+        m_debugDraw->Clear();
     }
 
     void Engine::AddGameSaveData(std::string name, SaveFunction save, LoadFunction load) {
