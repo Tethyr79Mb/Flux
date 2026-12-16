@@ -1696,6 +1696,8 @@ namespace Flux {
                                         static_cast<float>(transform.position.z), static_cast<float>(lowest)};
             m_planetData[index].light = {albedo.r, albedo.g, albedo.b,
                                          planet.atmosphere > 0.0f ? std::max(planet.atmosphereHeight, 100.0f) : 0.0f};
+            m_planetData[index].shallowWater = {planet.shallowWaterColor.r, planet.shallowWaterColor.g, planet.shallowWaterColor.b,
+                                                std::max(planet.shallowWaterDepth, 0.5f)};
             if (vegetation && !biomes.biomes.empty()) {
                 // Les forêts sur le sol à partir de la moitié de la portée, entières à la portée, où les arbres
                 // finissent de rapetisser (voir computeCull) : elles prennent leur relais au loin. Selon les biomes ;
@@ -1782,7 +1784,8 @@ namespace Flux {
                                    // Altitude du centre en double : un float à des milliers de km du centre ne garde
                                    // que 0,5 m, trop peu pour des strates de 1 m (StrataCoordinate).
                                    static_cast<float>(Math::Length(tile.local) - static_cast<double>(planet.radius))},
-                                  TileBoxColumns(tile.tile), {}, {}, {}});
+                                  // tint.x : profondeur des jupes, que l'eau remonte au bord (vertexOcean).
+                                  TileBoxColumns(tile.tile), {tile.skirt, 0.0f, 0.0f, 0.0f}, {}, {}});
         }
         // Mer retenue pour les vagues : celle-ci, si une autre plus proche ne la remplace pas ensuite.
         if (ocean && m_waveCandidate.entity == transform.entity) {
