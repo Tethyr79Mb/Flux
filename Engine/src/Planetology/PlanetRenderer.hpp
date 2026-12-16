@@ -53,8 +53,10 @@ namespace Flux::Planetology {
         // sur laquelle le rebond du sol d'avant passe à cet albédo.
         std::array<float, 4> body{};
         std::array<float, 4> light{};
+        // Eau près du bord (PlanetComponent::shallowWaterColor) ; w : profondeur du dégradé vers water (m).
+        std::array<float, 4> shallowWater{};
     };
-    static_assert(sizeof(PlanetGpu) == 320 + 96 * VegetationSet::MaxBiomes);
+    static_assert(sizeof(PlanetGpu) == 336 + 96 * VegetationSet::MaxBiomes);
 
     // Tuiles des planètes (PlanetComponent) : pour chaque image, parcourt l'arbre de tuiles de chaque face et retient
     // celles à dessiner, plus fines près de la caméra (Flux/Planetology/Planet.hpp). Les tuiles manquantes sont calculées

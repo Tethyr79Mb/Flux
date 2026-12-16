@@ -68,6 +68,7 @@ struct PlanetData
     Biome biomes[MaxBiomes];  // où vont les forêts, et leur couleur
     float4 body;              // xyz : centre de la planète relatif à la caméra ; w : rayon du sol le plus bas (m, cache le soleil)
     float4 light;             // rgb : albédo vu de l'espace ; w : hauteur de l'air (m, 0 : sans air), voir PlanetBounce
+    float4 shallowWater;      // rgb : couleur de l'eau près du bord (linéaire) ; w : profondeur du dégradé vers water (m)
 };
 
 static const uint MaxPlanets = 4;
@@ -3066,9 +3067,11 @@ OceanOutput fragmentOcean(OceanVertexOutput input)
         sky = input.seaSky + sky * input.seaSkyThrough;
         skyLight = AtmosphereAmbient(f.atmosphere, center, worldUp, f.toSun.xyz);
     }
-    // Sous la surface : la couleur de l'eau, éclairée par le soleil et le ciel.
+    // Sous la surface : la couleur de l'eau, claire près du bord et foncée au large (dégradé selon le fond), éclairée
+    // par le soleil et le ciel.
     const float3 ambient = skyLight + f.environment.x * 0.05;
-    const float3 body = planet.water.rgb * (sunLight * saturate(sunFacing) + ambient);
+    const float3 water = lerp(planet.shallowWater.rgb, planet.water.rgb, 1.0 - exp(-depth / planet.shallowWater.w));
+    const float3 body = water * (sunLight * saturate(sunFacing) + ambient);
     const float3 lit = Shade(surface, f.toSun.xyz, sunLight) + (sky * fresnel + body * (1.0 - fresnel)) * (1.0 - foam)
                      + surface.diffuse * ambient + SceneLights(v.worldPosition, surface);
 

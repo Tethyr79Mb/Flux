@@ -1696,6 +1696,8 @@ namespace Flux {
                                         static_cast<float>(transform.position.z), static_cast<float>(lowest)};
             m_planetData[index].light = {albedo.r, albedo.g, albedo.b,
                                          planet.atmosphere > 0.0f ? std::max(planet.atmosphereHeight, 100.0f) : 0.0f};
+            m_planetData[index].shallowWater = {planet.shallowWaterColor.r, planet.shallowWaterColor.g, planet.shallowWaterColor.b,
+                                                std::max(planet.shallowWaterDepth, 0.5f)};
             if (vegetation && !biomes.biomes.empty()) {
                 // Les forêts sur le sol à partir de la moitié de la portée, entières à la portée, où les arbres
                 // finissent de rapetisser (voir computeCull) : elles prennent leur relais au loin. Selon les biomes ;
