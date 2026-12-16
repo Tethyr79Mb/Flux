@@ -461,6 +461,7 @@ namespace Flux::Vk {
         vkDesc.additiveBlend = desc.blend == RHI::BlendMode::Additive;
         vkDesc.premultipliedBlend = desc.blend == RHI::BlendMode::Premultiplied;
         vkDesc.decalBlend = desc.blend == RHI::BlendMode::Decal;
+        vkDesc.transmissionBlend = desc.blend == RHI::BlendMode::Transmission;
         vkDesc.depthBiasConstant = desc.depthBiasConstant;
         vkDesc.depthBiasSlope = desc.depthBiasSlope;
         vkDesc.depthClamp = desc.depthClamp;

@@ -319,6 +319,25 @@ namespace Flux {
                     } else if (source.alpha_mode == cgltf_alpha_mode_blend) {
                         material.blend = true;
                     }
+                    // Verre : Transmission du Principled BSDF de Blender (son image n'est pas lue : le facteur seul).
+                    if (source.has_transmission && source.transmission.transmission_factor > 0.0f) {
+                        material.transmission = std::clamp(source.transmission.transmission_factor, 0.0f, 1.0f);
+                        material.blend = true;
+                        material.alphaCutoff = 0.0f;
+                        if (source.has_ior) {
+                            material.ior = std::clamp(source.ior.ior, 1.0f, 3.0f);
+                        }
+                        if (source.has_volume) {
+                            const cgltf_volume& volume = source.volume;
+                            material.thickness = std::max(volume.thickness_factor, 0.0f);
+                            // Distance infinie (valeur par défaut de cgltf) : pas d'absorption.
+                            if (volume.attenuation_distance > 0.0f && volume.attenuation_distance < 1.0e30f) {
+                                material.attenuationDistance = volume.attenuation_distance;
+                                material.attenuationColor = {volume.attenuation_color[0], volume.attenuation_color[1],
+                                                             volume.attenuation_color[2], 1.0f};
+                            }
+                        }
+                    }
                     material.doubleSided = source.double_sided;
                     model.materials.push_back(std::move(material));
                 }
@@ -843,6 +862,8 @@ namespace Flux {
             // Extensions sans effet sur ce qu'on lit, ou lues directement par cgltf (entiers normalisés).
             if (extension != "KHR_mesh_quantization" && extension != "KHR_texture_transform"
                 && extension != "KHR_materials_unlit" && extension != "KHR_materials_emissive_strength"
+                && extension != "KHR_materials_transmission" && extension != "KHR_materials_ior"
+                && extension != "KHR_materials_volume"
                 && extension != "EXT_meshopt_compression") {
                 return std::unexpected("« " + fileName + " » : extension " + std::string(extension)
                                        + " non gérée (réexporter sans elle)");
@@ -883,7 +904,8 @@ namespace Flux {
         auto MaterialKey(const ModelMaterial& m) {
             return std::tie(m.baseColor, m.baseColorImage, m.emissive, m.emissiveImage, m.metallic, m.roughness,
                             m.metallicRoughnessImage, m.normalImage, m.normalScale, m.parallaxDepth, m.occlusionImage, m.occlusionStrength,
-                            m.alphaCutoff, m.doubleSided, m.blend, m.layers, m.layerMaskImage);
+                            m.alphaCutoff, m.doubleSided, m.blend, m.transmission, m.ior, m.attenuationColor,
+                            m.attenuationDistance, m.thickness, m.layers, m.layerMaskImage);
         }
 
         // Ordre des triangles dans un bloc : opaques à une face, opaques à deux faces (ces deux sortes font chacune une

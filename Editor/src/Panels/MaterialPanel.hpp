@@ -56,6 +56,8 @@ namespace FluxEditor {
 
         bool DrawMaterial(Flux::Engine& engine, Flux::UI::Context& ui);
         bool DrawLayer(Flux::Engine& engine, Flux::UI::Context& ui, Flux::LayeredMaterialLayer& layer);
+        // Partie « glass » du .fluxmat : case « Verre » et ses réglages.
+        static bool DrawGlass(Flux::UI::Context& ui, Flux::LayeredMaterial& material);
         // Image d'une couche ou du masque ; vide permis (« Sans »).
         bool DrawImage(Flux::Engine& engine, Flux::UI::Context& ui, const char* label, std::string& value);
 

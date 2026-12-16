@@ -142,6 +142,23 @@ namespace {
         CHECK(glassModel->materials[0].blend && glassModel->materials[0].alphaCutoff == 0.0f);
         CHECK(glassModel->materials[0].baseColor.a == 0.25f && glassModel->warnings.empty());
         CHECK(glassModel->materials[0].emissive.r == 0.0f && glassModel->materials[0].emissiveImage == -1);
+        CHECK(glassModel->materials[0].transmission == 0.0f);
+
+        // Verre de Blender (Transmission, indice, volume) : transmis, donc mélangé ; distance infinie : pas d'absorption.
+        const std::string clear = R"(, "extensionsUsed": ["KHR_materials_transmission", "KHR_materials_ior", "KHR_materials_volume"],
+            "materials": [{"name": "Verriere", "pbrMetallicRoughness": {"baseColorFactor": [1, 0.5, 0.2, 1], "roughness": 0.05},
+                "extensions": {"KHR_materials_transmission": {"transmissionFactor": 0.9},
+                               "KHR_materials_ior": {"ior": 1.45},
+                               "KHR_materials_volume": {"thicknessFactor": 0.02, "attenuationDistance": 0.5,
+                                                        "attenuationColor": [0.8, 0.9, 1]}}}])";
+        const std::string clearJson = TriangleJson(true, buffer.size(), R"(, "uri": "donn%C3%A9es%20%C3%A9.bin")", "", clear);
+        WriteFile(directory / "verriere.gltf", clearJson.data(), clearJson.size());
+        const auto clearModel = LoadModelFile(directory / "verriere.gltf");
+        CHECK(clearModel && clearModel->materials.size() == 1);
+        const ModelMaterial& canopy = clearModel->materials[0];
+        CHECK(canopy.blend && std::abs(canopy.transmission - 0.9f) < 1.0e-6f && std::abs(canopy.ior - 1.45f) < 1.0e-6f);
+        CHECK(std::abs(canopy.thickness - 0.02f) < 1.0e-6f && std::abs(canopy.attenuationDistance - 0.5f) < 1.0e-6f);
+        CHECK(std::abs(canopy.attenuationColor.g - 0.9f) < 1.0e-6f && clearModel->warnings.empty());
         CHECK(skin.emissive.r == 0.0f && skin.emissive.g == 0.0f && skin.emissive.b == 0.0f);
 
         // Émissif : facteur multiplié par KHR_materials_emissive_strength.
