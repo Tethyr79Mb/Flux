@@ -639,13 +639,12 @@ namespace Flux {
             desc.depthClamp = false;
             // scenePass : dessiné dans la passe de la scène (l'eau, mélangée, y est aussi), sinon dans celle des transparents.
             const auto createMain = [&](std::unique_ptr<RHI::Pipeline>& pipeline, RHI::CullMode cullMode, bool transparent,
-                                        bool scenePass = true) {
+                                        bool scenePass = true, RHI::BlendMode transparentBlend = RHI::BlendMode::Premultiplied) {
                 desc.cullMode = cullMode;
                 // Transparents : mélangés à ce qui est déjà dessiné, cachés par les opaques plus proches, mais sans
                 // écrire la profondeur (un transparent ne doit pas masquer ce qui est derrière lui).
                 desc.depthWrite = !transparent;
-                // Prémultiplié : les reflets d'un verre s'ajoutent entiers, quel que soit son alpha (Mesh.slang).
-                desc.blend = transparent ? RHI::BlendMode::Premultiplied : RHI::BlendMode::Opaque;
+                desc.blend = transparent ? transparentBlend : RHI::BlendMode::Opaque;
                 if (kind.gbuffer && !transparent) {
                     setGBufferTargets(desc);
                     return create(pipeline, desc);
@@ -750,7 +749,15 @@ namespace Flux {
             if (auto result = createMain(pipelines.transparent, RHI::CullMode::Back, true, false); !result) {
                 return result;
             }
-            return createMain(pipelines.transparentBack, RHI::CullMode::Front, true, false);
+            if (auto result = createMain(pipelines.transparentBack, RHI::CullMode::Front, true, false); !result) {
+                return result;
+            }
+            // Verre : sa seule sortie est la couleur (deux sources, une cible) ; la cible du mouvement reste sans écriture.
+            desc.fragmentEntryPoint = "fragmentGlass";
+            if (auto result = createMain(pipelines.glass, RHI::CullMode::Back, true, false, RHI::BlendMode::Transmission); !result) {
+                return result;
+            }
+            return createMain(pipelines.glassBack, RHI::CullMode::Front, true, false, RHI::BlendMode::Transmission);
         };
         if (auto result = createAll(m_static, {staticBuffers, staticAttributes, staticShadow, "vertexMain", "vertexShadow",
                                                "fragmentGBuffer", "fragmentGBufferMasked", true, true, true, nullptr, nullptr, true});
@@ -2704,9 +2711,9 @@ namespace Flux {
                 AddToBatch(pipeline, page, merge);
             };
             if (material.doubleSided) {
-                add(*pipelines.transparentBack, !first);
+                add(material.glass ? *pipelines.glassBack : *pipelines.transparentBack, !first);
             }
-            add(*pipelines.transparent, !first || material.doubleSided);
+            add(material.glass ? *pipelines.glass : *pipelines.transparent, !first || material.doubleSided);
         }
 
         // Ombres : toutes les entités qui en font une dans la cascade, même hors champ ou cachées (le personnage vu

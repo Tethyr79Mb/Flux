@@ -213,8 +213,11 @@ struct MaterialData
     uint layerCount;
     uint maskImage;
     float parallaxDepth; // en unités d'UV, hauteur dans l'alpha de la carte de normales ; 0 : pas de relief creusé
-    uint padding1;
-    uint padding2;
+    // Verre (fragmentGlass) : part transmise (0 : verre d'un ancien modèle, son alpha la donne), indice de réfraction ;
+    // absorption : rgb, coefficient par mètre (loi de Beer) ; a, épaisseur traversée de face (m).
+    float transmission;
+    float ior;
+    float4 absorption;
 };
 
 // Doit correspondre à MaterialLayerData dans ModelCache.cpp : une couche d'un matériau multicouche, matière répétée
@@ -1816,8 +1819,6 @@ float3 Radiance(float3 color)
 // intérieur, lumières de la scène. inside : poids du volume intérieur où elle se trouve.
 // Albédo moyen du sol des planètes, pour la lumière qu'il renvoie (herbe, roche et terre autour de 0,15 à 0,3).
 static const float GroundBounceAlbedo = 0.2;
-// Rugosité au-dessous de laquelle un transparent est un verre (MeshColor) ; plus rugueux, il diffuse (fumée, plastique dépoli).
-static const float GlassRoughness = 0.2;
 
 // Lumière renvoyée par les planètes : mêmes calculs que Flux/Planetology/PlanetLight.hpp (PlanetLightTests), toute
 // modification des deux côtés. Voir PlanetLitShare, SphereIrradiance et SunOutsidePlanet là-bas.
@@ -2522,6 +2523,14 @@ struct TransparentOutput
     float2 motion : SV_Target1;
 };
 
+// Verre (RHI::BlendMode::Transmission, mélange à deux sources) : fond x transmittance + couleur. Le mouvement n'est
+// pas écrit (celui du fond reste).
+struct GlassOutput
+{
+    [[vk::location(0)]] float4 color : SV_Target0;                   // reflets, lumière propre, air devant le verre
+    [[vk::location(0), vk::index(1)]] float4 transmittance : SV_Target1; // rgb : part du fond qui traverse
+};
+
 // Sortie d'un pixel de la scène : couleur, mouvement et, avec le ray tracing, la lumière du soleil à part.
 SceneOutput SceneResult(float4 color, float2 motion)
 {
@@ -3089,6 +3098,66 @@ TransparentOutput fragmentTransparent(VertexOutput input, bool frontFacing : SV_
     return output;
 }
 
+// Verre (GpuMaterial::glass : Transmission du glTF, ou transparent lisse d'un ancien modèle) : ses reflets s'ajoutent
+// au fond, qu'il laisse passer teinté de sa couleur, moins ce qu'il reflète (Fresnel : presque tout en rasant) et ce
+// que son épaisseur absorbe. Le mélange à deux sources multiplie le fond par une couleur : deux verres l'un derrière
+// l'autre, ou les deux faces d'une bulle, se composent sans copie de l'image. Pas encore de réfraction ni de flou.
+[shader("fragment")]
+GlassOutput fragmentGlass(VertexOutput input, bool frontFacing : SV_IsFrontFace)
+{
+    traceSunHere = true;
+    shadowPixel = input.position.xy;
+    const MaterialData material = materials[input.material];
+    const MeshMaterial m = ReadMeshMaterial(input, frontFacing, true);
+    // Ancien modèle (alphaMode BLEND, sans Transmission) : son alpha est l'opacité, sa couleur de base la teinte (à
+    // pleine clarté : l'alpha seul assombrit), il ne diffuse rien.
+    // Avec Transmission : l'alpha (fondu de l'entité) couvre le verre entier.
+    const bool transmissive = material.transmission > 0.0;
+    const float transmission = transmissive ? material.transmission : 1.0 - m.base.a;
+    const float coverage = transmissive ? m.base.a : 1.0;
+    Surface surface;
+    surface.normal = m.normal;
+    surface.toEye = normalize(-input.worldPosition);
+    // Reflet de face d'après l'indice : ((n - 1) / (n + 1))², 4 % pour 1,5. Un verre d'un ancien modèle reste un
+    // diélectrique quel que soit son métal (0,5 pour la Raie en faisait un miroir orange à 22 %).
+    const float ior = transmissive ? max(material.ior, 1.0) : 1.5;
+    const float r = (ior - 1.0) / (ior + 1.0);
+    const float metallic = transmissive ? m.metallic : 0.0;
+    surface.f0 = lerp(float3(r * r), m.base.rgb, metallic);
+    // La part qui ne traverse pas diffuse comme un matériau ordinaire (verre teinté dans la masse, peint en partie).
+    surface.diffuse = transmissive ? m.base.rgb * (1.0 - metallic) * (1.0 - transmission) : float3(0.0);
+    surface.roughness = m.roughness;
+    // Vu de sa face arrière (de l'intérieur d'une verrière ou d'un hublot, normales tournées vers l'extérieur), son reflet
+    // est l'habitacle, sombre et absent du cube du ciel : on n'y garde que le soleil et les lampes.
+    const float occlusion = frontFacing ? m.occlusion : 0.0;
+    float inside;
+    float3 lit = LightSurface(surface, m.geometryNormal, input.worldPosition, occlusion, CloudShadow(input.worldPosition), inside);
+    lit += MeshUnlit(input, m.normal, surface.toEye, inside);
+
+    // Transmise : 1 - Fresnel (Schlick, du côté de l'œil), teinte de la couleur de base, absorption le long du trajet
+    // réfracté dans l'épaisseur (plus long en biais : Snell).
+    const float nv = saturate(dot(m.normal, surface.toEye));
+    const float3 fresnel = surface.f0 + (1.0 - surface.f0) * pow(1.0 - nv, 5.0);
+    const float3 tint = transmissive ? m.base.rgb * (1.0 - metallic) : m.base.rgb / max(max(m.base.r, max(m.base.g, m.base.b)), 1.0e-4);
+    float3 transmittance = transmission * (1.0 - fresnel) * tint;
+    const float thickness = material.absorption.w;
+    if (thickness > 0.0 && any(material.absorption.rgb > 0.0)) {
+        const float cosRefracted = sqrt(max(1.0 - (1.0 - nv * nv) / (ior * ior), 1.0e-4));
+        transmittance *= exp(-material.absorption.rgb * (thickness / cosRefracted));
+    }
+    // Entité en fondu : le verre ne couvre qu'une part du pixel.
+    transmittance = lerp(float3(1.0), transmittance, coverage);
+    // L'air entre l'œil et le verre est déjà dans le fond : il n'en reste devant que ce que le verre ne laisse pas passer.
+    float3 airTransmittance;
+    const float3 scattered = AirTo(input.worldPosition, airTransmittance);
+    lit = lit * coverage * airTransmittance + scattered * (1.0 - transmittance);
+    sunRadiance = float3(0.0);
+    GlassOutput output;
+    output.color = float4(Radiance(lit), 1.0);
+    output.transmittance = float4(transmittance, 1.0);
+    return output;
+}
+
 // Matériau opaque sans seuil : aucun pixel jeté. Un programme qui peut jeter des pixels oblige le GPU à attendre sa
 // fin pour tester la profondeur ; sans, il écarte avant tout calcul les pixels cachés par un objet plus proche.
 [shader("fragment")]
@@ -3290,36 +3359,16 @@ float4 MeshColor(VertexOutput input, bool frontFacing, bool alphaTest)
     surface.diffuse = base.rgb * (1.0 - metallic);
     surface.f0 = lerp(float3(0.04), base.rgb, metallic);
     surface.roughness = m.roughness;
-    // Verre : un transparent lisse (verrière, hublot). Il ne diffuse presque rien : sa couleur de base peinte sur 30 %
-    // de la surface, éclairée par le soleil, voilait l'écran plus fort que tout ce qu'on voyait à travers (et réglait
-    // l'exposition sur elle). Il ne garde que ses reflets (soleil, ciel, lampes), entiers quel que soit son alpha,
-    // et assombrit le fond de son alpha (mélange prémultiplié, comme le mode « transparent » de Filament). Une ombre
-    // n'y efface que le reflet du soleil : plus de silhouette du pilote peinte sur la verrière.
+    // Transparent rugueux (fumée, plastique dépoli ; les verres passent par fragmentGlass) : mélange prémultiplié, sa
+    // lumière pèse son alpha ; l'air devant lui aussi (derrière, le fond a déjà le sien).
     const bool transparent = params.transparent != 0;
-    // Un verre est un diélectrique : 4 % de reflet de face, quel que soit son métal. Celui du modèle (0,5 pour la Raie,
-    // pour la teinter) en faisait un miroir orange à 22 %, voilant tout ce qu'on voyait à travers.
-    // Vu de sa face arrière (de l'intérieur d'une verrière ou d'un hublot, normales tournées vers l'extérieur), son reflet
-    // est l'habitacle, sombre et absent du cube du ciel : on n'y garde que le soleil et les lampes. Sinon le ciel derrière
-    // le pilote s'étalait sur toute la verrière dès la sortie d'un intérieur.
-    float occlusion = m.occlusion;
-    const bool glass = transparent && surface.roughness <= GlassRoughness;
-    if (glass) {
-        surface.diffuse = float3(0.0);
-        surface.f0 = float3(0.04);
-        if (!frontFacing) {
-            occlusion = 0.0; // n'éteint que le ciel et l'ambiance : le verre n'a plus de diffus
-        }
-    }
-
     float inside;
-    float3 lit = LightSurface(surface, geometryNormal, input.worldPosition, occlusion, CloudShadow(input.worldPosition), inside);
+    float3 lit = LightSurface(surface, geometryNormal, input.worldPosition, m.occlusion, CloudShadow(input.worldPosition), inside);
     lit += MeshUnlit(input, normal, surface.toEye, inside);
-    // Mélange prémultiplié (transparents) : la lumière de la surface pèse son alpha, sauf les reflets d'un verre ;
-    // l'air devant elle aussi (derrière, le fond a déjà le sien).
     const float alpha = transparent ? base.a : 1.0;
     float3 transmittance;
     const float3 scattered = AirTo(input.worldPosition, transmittance);
-    lit = lit * (glass ? 1.0 : alpha) * transmittance + scattered * alpha;
+    lit = lit * alpha * transmittance + scattered * alpha;
     sunRadiance = transparent ? float3(0.0) : Radiance(sunDirect * transmittance);
     // Sonde : la lumière telle quelle, à l'échelle du ciel qu'elle remplace (environmentMap x environment.x).
     return float4(probeCapture ? min(lit, float3(60000.0)) : Radiance(lit), alpha);
