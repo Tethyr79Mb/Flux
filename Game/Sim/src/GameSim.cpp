@@ -5,6 +5,7 @@
 #include "Docking.hpp"
 #include "HandWeapons.hpp"
 #include "MissionGiver.hpp"
+#include "Rescue.hpp"
 #include "SpawnPoint.hpp"
 #include "Wallet.hpp"
 #include "Warp.hpp"
@@ -45,7 +46,10 @@ namespace Game {
 
         void Damage(Simulation& simulation, SimState& state) {
             state.destroyed.clear();
-            Weapons::ApplyHits(simulation.GetScene(), simulation.GetProjectileHits(), simulation.GetPlayers(), &state.destroyed);
+            state.wrecked.clear();
+            Weapons::ApplyHits(simulation.GetScene(), simulation.GetProjectileHits(), simulation.GetPlayers(), &state.destroyed,
+                               &state.wrecked);
+            Rescue::Tow(simulation, state.wrecked);
             for (const std::string& name : state.destroyed) {
                 Log::Info("« {} » détruit", name);
             }

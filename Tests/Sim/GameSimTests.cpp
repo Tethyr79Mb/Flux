@@ -6,6 +6,9 @@
 #include "HandWeapons.hpp"
 #include "MissionGiver.hpp"
 #include "Missions.hpp"
+#include "Docking.hpp"
+#include "Rescue.hpp"
+#include "Weapons.hpp"
 #include "SpawnPoint.hpp"
 #include "Wallet.hpp"
 
@@ -16,6 +19,7 @@
 #include "Flux/Scene/Scene.hpp"
 #include "Flux/Scene/SceneSerializer.hpp"
 
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -197,6 +201,56 @@ namespace {
         Game::UnregisterSimulation(simulation);
         return true;
     }
+
+    // Vaisseau d'un joueur à 0 : pas détruit, remorqué sur le quai libre de la station, réparé ; le joueur à bord paie
+    // le remorquage et perd sa mission.
+    bool TowWreck() {
+        Simulation simulation;
+        const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
+        Scene& scene = simulation.GetScene();
+        const Entity station = scene.CreateEntity("Station");
+        scene.Add<ShipComponent>(station, ShipComponent{.maxSpeed = 0.0f, .fallsWithoutPilot = false});
+        const Entity dock = scene.CreateEntity("Quai", station);
+        scene.Get<TransformComponent>(dock).position = {0.0, 2.0, 50.0};
+        scene.Add<Game::DockComponent>(dock);
+        const Entity giver = scene.CreateEntity("Donneur", station);
+        scene.Add<Game::MissionGiverComponent>(giver, Game::MissionGiverComponent{.enemyCount = 1, .distance = 5000.0f});
+        const Entity ship = scene.CreateEntity("Vaisseau");
+        scene.Get<TransformComponent>(ship).position = {3000.0, 0.0, 0.0};
+        scene.Add<ShipComponent>(ship, ShipComponent{.velocity = {50.0f, 0.0f, 0.0f}});
+        scene.Add<Game::HealthComponent>(ship, Game::HealthComponent{.health = 400.0f}); // scène d'avant maxHealth
+        const Entity player = scene.CreateEntity("Joueur", ship);
+        scene.Add<CharacterComponent>(player);
+        simulation.Start();
+        simulation.Step(SimulationClock::StepSeconds);
+        Game::Wallet::Add(scene, player, 3000);
+        CHECK(Game::Missions::Accept(simulation, player, giver));
+        const Entity enemy = Game::GetPlayerState(scene, player).missions.mission->enemies.front();
+
+        // Premier coup : les points de vie du début deviennent le maximum.
+        const std::array<ProjectileHit, 1> graze{ProjectileHit{.entity = ship, .damage = 100.0f}};
+        std::vector<Entity> wrecked;
+        Game::Weapons::ApplyHits(scene, graze, simulation.GetPlayers(), nullptr, &wrecked);
+        const Game::HealthComponent& health = scene.Get<Game::HealthComponent>(ship);
+        CHECK(health.health == 300.0f && health.maxHealth == 400.0f && wrecked.empty());
+        const std::array<ProjectileHit, 2> kill{ProjectileHit{.entity = ship, .damage = 500.0f}, ProjectileHit{.entity = ship, .damage = 5.0f}};
+        Game::Weapons::ApplyHits(scene, kill, simulation.GetPlayers(), nullptr, &wrecked);
+        CHECK(scene.IsValid(ship) && wrecked.size() == 1 && wrecked.front() == ship); // une fois
+
+        Game::Rescue::Tow(simulation, wrecked);
+        CHECK(scene.GetParent(ship) == station && Game::Docking::IsDocked(scene, ship));
+        CHECK(scene.Get<Game::HealthComponent>(ship).health == 400.0f);
+        CHECK(Math::Length(scene.Get<ShipComponent>(ship).velocity) == 0.0f);
+        CHECK(Game::Wallet::GetCredits(scene, player) == 3000 - Game::Rescue::TowFee);
+        CHECK(!Game::GetPlayerState(scene, player).missions.mission && !scene.IsValid(enemy));
+        // Sans assez de crédits : tout ce qu'il a, jamais en dessous de 0.
+        Game::Wallet::Add(scene, player, -3000);
+        Game::Rescue::Tow(simulation, wrecked);
+        CHECK(Game::Wallet::GetCredits(scene, player) == 0);
+        simulation.Stop();
+        Game::UnregisterSimulation(simulation);
+        return true;
+    }
 }
 
 bool RunGameSimTests() {
@@ -246,5 +300,5 @@ bool RunGameSimTests() {
     // Retirés : les systèmes ne gardent plus l'état.
     Game::UnregisterSimulation(first);
     CHECK(state.use_count() == 1);
-    return SpawnPoints() && HandWeapon() && StartupScene() && MissionReward();
+    return SpawnPoints() && HandWeapon() && StartupScene() && MissionReward() && TowWreck();
 }

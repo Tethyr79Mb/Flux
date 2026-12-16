@@ -271,7 +271,7 @@ namespace Game::Weapons {
     }
 
     void ApplyHits(Scene& scene, std::span<const ProjectileHit> hits, std::span<const Entity> protectedEntities,
-                   std::vector<std::string>* destroyed) {
+                   std::vector<std::string>* destroyed, std::vector<Entity>* wrecked) {
         for (const ProjectileHit& hit : hits) {
             const Entity target = FindTarget(scene, hit.entity);
             if (target == NullEntity) {
@@ -280,6 +280,9 @@ namespace Game::Weapons {
             HealthComponent& health = scene.Get<HealthComponent>(target);
             if (health.health <= 0.0f) {
                 continue; // déjà à 0 (porte le joueur)
+            }
+            if (health.maxHealth <= 0.0f) {
+                health.maxHealth = health.health; // intacte jusqu'ici
             }
             health.health = std::max(health.health - std::max(hit.damage, 0.0f), 0.0f);
             if (health.health > 0.0f) {
@@ -292,6 +295,9 @@ namespace Game::Weapons {
                 }
             }
             if (carriesProtected) {
+                if (wrecked) {
+                    wrecked->push_back(target);
+                }
                 continue;
             }
             if (destroyed) {
@@ -329,6 +335,9 @@ namespace Game {
             .Field("guidance", "Missiles : virage (°/s)", &WeaponComponent::guidance, {.speed = 1.0, .min = 0.0, .max = 3600.0, .decimals = 0})
             .Field("lockAngle", "Verrouillage (°)", &WeaponComponent::lockAngle, {.speed = 0.1, .min = 0.0, .max = 90.0, .decimals = 1});
         registry.Register<HealthComponent>("health", "Points de vie")
-            .Field("health", "Points de vie", &HealthComponent::health, {.speed = 1.0, .min = 0.0, .max = 1.0e9, .decimals = 0});
+            .Field("health", "Points de vie", &HealthComponent::health, {.speed = 1.0, .min = 0.0, .max = 1.0e9, .decimals = 0})
+            .Replicated() // barres de vie sur les clients
+            .Field("maxHealth", "Points de vie max (0 : ceux du début)", &HealthComponent::maxHealth, {.speed = 1.0, .min = 0.0, .max = 1.0e9, .decimals = 0})
+            .Replicated();
     }
 }
