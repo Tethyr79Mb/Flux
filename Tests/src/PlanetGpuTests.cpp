@@ -216,7 +216,7 @@ namespace {
             renderer.BeginFrame(0, time);
             renderer.Collect(static_cast<Entity>(1), planet, nullptr, nullptr, -camera, Math::Quaternionf{}, everywhere, tiles);
             renderer.EndFrame(0);
-            return device.Submit([&](RHI::CommandList& commands) { renderer.Compute(commands, 0); }).has_value();
+            return device.Submit([&](RHI::CommandList& commands) { renderer.Compute(commands, 0); });
         };
         constexpr std::uint32_t Capacity = Planetology::PlanetTileCompute::MaxPages * Planetology::PlanetTileCompute::TilesPerPage;
         // Sauts de la caméra à 30 m du sol, d'un point à l'autre, jusqu'à ce que toutes les cases soient prises.
