@@ -484,6 +484,17 @@ float ReflectionLumaWeight(float3 color)
     return 1.0 / (1.0 + dot(color, float3(0.2126, 0.7152, 0.0722)));
 }
 
+float3 ReflectionCompress(float3 color)
+{
+    return color * ReflectionLumaWeight(color);
+}
+
+// Inverse de ReflectionCompress (luminance comprimée < 1 ; bornée pour ne pas diviser par zéro).
+float3 ReflectionExpand(float3 color)
+{
+    return color / max(1.0 - dot(color, float3(0.2126, 0.7152, 0.0722)), 1.0e-3);
+}
+
 [shader("compute")]
 [numthreads(LightingGroupSize, LightingGroupSize, 1)]
 void computeReflectionFilter(uint3 id : SV_DispatchThreadID)
@@ -503,6 +514,7 @@ void computeReflectionFilter(uint3 id : SV_DispatchThreadID)
     const float alpha = roughness * roughness;
     const float viewDepth = ReflectionViewDepth(pixel);
     const float3 normal = DecodeOctahedron(gbufferNormals.Load(int3(pixel, 0)).xy);
+    const float3 position = ReflectionPosition(id.xy, size, viewDepth);
     // Flou du reflet vu de la caméra : le lobe (alpha, en radians à peu près) ouvert sur la distance du point touché,
     // vu à la distance de l'image réfléchie (pixel + point touché), en pixels. Un ciel manqué compte pour loin.
     const float pixelAngle = 2.0 * length(frame[0].cameraUp.xyz) / float(size.y);
@@ -526,10 +538,13 @@ void computeReflectionFilter(uint3 id : SV_DispatchThreadID)
         if (tapWeight.a < 0.0) {
             continue;
         }
-        const float tapDepth = ReflectionViewDepth(tap);
+        const float3 tapPosition = ReflectionPosition(uint2(tap), size, ReflectionViewDepth(tap));
         const float3 tapNormal = DecodeOctahedron(gbufferNormals.Load(int3(tap, 0)).xy);
         const float4 value = reflectionRaysRead.Load(int3(tap, 0));
-        const float w = saturate(1.0 - abs(tapDepth - viewDepth) / (0.03 * viewDepth))
+        // Même surface : le voisin est dans le plan du pixel (écart le long de la normale). L'écart de profondeur
+        // rejetait presque tous les voisins d'un sol vu en rasant (la profondeur y change vite d'un pixel à l'autre) :
+        // le rayon seul du pixel restait, d'où le grain qui scintille.
+        const float w = saturate(1.0 - abs(dot(tapPosition - position, normal)) / (0.03 * viewDepth))
                       * pow(saturate(dot(tapNormal, normal)), normalPower)
                       * saturate(1.0 - abs(tapWeight.a - roughness) * 8.0)
                       * ReflectionLumaWeight(value.rgb);
@@ -556,17 +571,20 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
     }
     const FrameData f = frame[0];
     const float roughness = weight.a;
-    const float4 current = reflectionFilteredRead.Load(int3(pixel, 0));
+    // Mélange fait en valeurs comprimées (Karis 2014, c / (1 + luminance)) : un rayon qui touche une lampe ou une
+    // bande lumineuse vaut des centaines de fois le reste ; même pour un dixième en valeurs linéaires, il faisait une
+    // paillette qui clignote d'image en image. Comprimé, il ne peut plus dépasser de beaucoup ses voisins.
+    const float3 current = ReflectionCompress(reflectionFilteredRead.Load(int3(pixel, 0)).rgb);
     // Boîte des voisins 3 x 3 de cette image (mêmes surfaces seulement) où ramener l'historique.
-    float3 low = current.rgb;
-    float3 high = current.rgb;
+    float3 low = current;
+    float3 high = current;
     [unroll]
     for (int y = -1; y <= 1; ++y) {
         [unroll]
         for (int x = -1; x <= 1; ++x) {
             const int2 tap = clamp(pixel + int2(x, y), int2(0), int2(size) - 1);
             if ((x != 0 || y != 0) && reflectionWeightRead.Load(int3(tap, 0)).a >= 0.0) {
-                const float3 value = reflectionFilteredRead.Load(int3(tap, 0)).rgb;
+                const float3 value = ReflectionCompress(reflectionFilteredRead.Load(int3(tap, 0)).rgb);
                 low = min(low, value);
                 high = max(high, value);
             }
@@ -575,7 +593,7 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
     // Part de cette image : toute sur un miroir (son reflet bouge avec la caméra, l'historique le traînerait), un
     // dixième sur une surface rugueuse (le bruit d'un seul rayon s'y moyenne sur une dizaine d'images).
     float part = lerp(1.0, 0.1, smoothstep(0.05, 0.3, roughness));
-    float3 result = current.rgb;
+    float3 result = current;
     if (params.color.w > 0.0 && part < 1.0) {
         // Le point de la surface à l'image précédente (caméra seulement : les modèles tracés sont fixes ; y vers le
         // bas, comme le clip de Vulkan).
@@ -585,11 +603,12 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
         if (all(previousUv >= 0.0) && all(previousUv <= 1.0)) {
             const float4 old = reflectionHistory.SampleLevel(previousUv, 0.0);
             if (old.a > 0.0) {
-                const float3 clamped = clamp(old.rgb * f.environment.y, low, high);
-                result = lerp(clamped, current.rgb, part);
+                const float3 clamped = clamp(ReflectionCompress(old.rgb * f.environment.y), low, high);
+                result = lerp(clamped, current, part);
             }
         }
     }
+    result = ReflectionExpand(result);
     reflectionHistoryWrite[id.xy] = float4(result, 1.0);
     lightingColor[id.xy] = float4(min(lightingColor[id.xy].rgb + weight.rgb * result, float3(60000.0)), 1.0);
 }
