@@ -485,6 +485,13 @@ namespace Flux::Planetology {
         } else {
             auto created = m_compute->CreateTile();
             if (!created) {
+                // Cases rendues mais encore lues par le GPU (forme de la planète changée, carte d'érosion arrivée,
+                // planète retirée, toutes les cases prises) : libres dans quelques images, les tuiles attendent jusque-là.
+                // Ce n'était pas un manque, mais le message s'affichait : seul un vrai manque est signalé.
+                if (!m_freeTiles.empty()) {
+                    return false;
+                }
+                m_poolExhausted = true;
                 if (!std::exchange(m_poolFullLogged, true))
                     Log::Error("Planète : {}", created.error());
                 return false;

@@ -169,6 +169,8 @@ namespace Flux::Planetology {
         // Tuiles demandées à la dernière image et pas encore prêtes (0 : le sol est au détail voulu partout où on le
         // voit). Sert à l'écran de chargement.
         std::uint32_t GetPendingTileCount() const { return m_pendingTiles; }
+        // Une tuile demandée n'a pas trouvé de case, aucune ne devant se libérer (« trop de tuiles de planète »).
+        bool HasRunOutOfTiles() const { return m_poolExhausted; }
         // Tuiles confiées au GPU à la dernière image (au plus PlanetTileCompute::MaxTilesPerFrame), pour le panneau Moteur.
         std::uint32_t GetScheduledTileCount() const { return m_scheduledTiles; }
 
@@ -276,6 +278,7 @@ namespace Flux::Planetology {
         GroundDetail m_groundDetail = DefaultGroundDetail;
         double m_splitFactor = GetSplitFactor(DefaultGroundDetail);
         bool m_poolFullLogged = false; // « trop de tuiles » signalé une seule fois
+        bool m_poolExhausted = false;  // une tuile n'a pas eu de case, sans case rendue à attendre
         std::uint32_t m_pendingTiles = 0;
         std::uint32_t m_scheduledTiles = 0;
         // Cases libérées, réutilisables quand le GPU ne les lit plus (image `frame` + FramesInFlight).
