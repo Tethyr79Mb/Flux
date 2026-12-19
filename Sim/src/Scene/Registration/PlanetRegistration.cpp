@@ -160,6 +160,10 @@ namespace Flux {
                    {.speed = 50.0, .min = 1000.0, .max = 50000.0, .decimals = 0})
             .Field("groundMacroTint", "Variations de teinte du sol", &PlanetComponent::groundMacroTint,
                    {.speed = 0.01, .min = 0.0, .max = 2.0, .decimals = 2})
+            .Field("litter", "Litière sous les forêts", &PlanetComponent::litter,
+                   {.speed = 0.01, .min = 0.0, .max = 2.0, .decimals = 2})
+            .Field("dryGround", "Terre sèche craquelée", &PlanetComponent::dryGround,
+                   {.speed = 0.01, .min = 0.0, .max = 2.0, .decimals = 2})
             .Group("climate", "Climat")
             .Field("temperature", "Température à l'équateur (°C)", &PlanetComponent::temperature,
                    {.speed = 0.5, .min = -200.0, .max = 200.0, .decimals = 1})

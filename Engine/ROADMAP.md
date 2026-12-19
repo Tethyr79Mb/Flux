@@ -373,8 +373,11 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   verticales de 8 et 32 m (sombres, en creux de leur largeur), par zones, jusqu'à 2 km, lues sur les coordonnées du sol
   (précises au mm) ; relief des bancs et des fissures mêlé selon la part de roche (plus de fausse falaise à son bord). Éboulis (2026-12-16) :
   matière à part (« Rock Ground », Poly Haven, CC0), en taches de ~50 m sur la roche sous 40°, le haut des talus et l'étage
-  rocheux ; pas encore de relief (cônes à 33° avec la carte à 250 m), ni de vrais couloirs. À venir : litière sous les forêts, relief
-  creusé (parallaxe) de la roche de près, hauteur des autres matières.
+  rocheux ; pas encore de relief (cônes à 33° avec la carte à 250 m), ni de vrais couloirs. Litière et terre sèche
+  (2026-12-19) : matières à part, litière (Ground023, ambientCG) partout où poussent les arbres (même part de forêt que
+  le semis, l'herbe en brins s'y raréfie), terre sèche craquelée (Mud Cracked Dry 03, Poly Haven) par plaques de ~100 m
+  sur le plat des régions sèches ; réglages « Litière sous les forêts » et « Terre sèche craquelée » (0 à 2). À venir :
+  berges boueuses et galets des rivières, relief creusé (parallaxe) de la roche de près, hauteur des autres matières.
   À améliorer : pas de sécheresse au cœur des continents ni d'ombre de
   pluie derrière les montagnes ; espacement arrondi à la case du semis (environ 6 m), et quelques arbres d'espèces
   différentes encore proches au bord d'un biome ; semis du CPU (collision) 20 % plus long ; humidité du relief
@@ -434,7 +437,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   par le GPU, avec ses mips ; 2) ✅ rendu en demi-résolution avec reprojection, 64 pas, ombre interne
   vers le soleil, diffusion multiple, cumulus et stratus ; 3) ✅ pas allongés dans le vide (environ 45 % de
   calcul en moins) et réglage « Qualité des nuages » (Bas 32/4 pas, Moyen 48/5, Élevé 64/6).
-- ✅ Texture de sable remplacée (Coast Sand 04, Poly Haven, CC0 : sable et débris de coquillages, désaturé pour la teinte de la roche-mère) ; neige moins bleue (le ciel la teinte), relief des normales x1,6 ; terre (Farm Soil) désaturée de moitié, moins rouge.
+- ✅ Texture de sable remplacée (Coast Sand 04, Poly Haven, CC0 : sable et débris de coquillages, désaturé pour la teinte de la roche-mère) ; neige moins bleue (le ciel la teinte), relief des normales x1,6 ; terre (Farm Soil) désaturée de moitié, moins rouge. Herbe remplacée (2026-12-19, Grass004, ambientCG, CC0) : pré dense, sans les taches beiges de l'ancienne image.
 - ⬜ 2 ou 3 textures par matière, pour varier davantage le sol de près.
 
 ### Gameplay
