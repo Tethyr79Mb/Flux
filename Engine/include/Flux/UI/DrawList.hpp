@@ -11,6 +11,7 @@
 
 namespace Flux::UI {
     class Font;
+    struct Glyph;
 
     // Forme arrondie dessinée par le shader (champ de distance) : rectangle aux coins arrondis, cercle, contour, ombre.
     // halfSize.x 0 : pas de forme, le quad est dessiné tel quel (texte, rectangles droits, images).
@@ -105,6 +106,8 @@ namespace Flux::UI {
         // topLeft : coin haut-gauche de la première ligne ; '\n' passe à la ligne. Retourne la taille du texte.
         Math::Vector2f AddText(Math::Vector2f topLeft, std::string_view utf8, float pixelSize, Math::LinearColor color);
         Math::Vector2f MeasureText(std::string_view utf8, float pixelSize) const;
+        // Un glyphe de la police de la liste (pictogramme, Font::FindIcon), sa ligne de base commençant à origin.
+        void AddGlyph(const Glyph& glyph, Math::Vector2f origin, float pixelSize, Math::LinearColor color);
         // Idem dans une autre police (font.font non nul). Son atlas est une autre texture : le texte coupe la
         // commande en cours, un appel de dessin de plus par changement de police.
         Math::Vector2f AddText(const FontRef& font, Math::Vector2f topLeft, std::string_view utf8, float pixelSize,

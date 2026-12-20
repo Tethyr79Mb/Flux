@@ -83,7 +83,7 @@ namespace Flux::UI {
         const float height = std::max(textSize.y, iconSize);
         const Vector2f min = ui.ItemRect({iconSize + gap + textSize.x, height}, style.itemSpacing * 2.0f);
         if (iconSize > 0.0f) {
-            DrawIcon(ui.panel->content, icon, {min.x, std::round(min.y + 0.5f * (height - iconSize))}, iconSize);
+            DrawIcon(ui.panel->content, icon, {min.x, std::round(min.y + 0.5f * (height - iconSize))}, iconSize, style.text);
         }
         ui.panel->content.AddText({min.x + iconSize + gap, std::round(min.y + 0.5f * (height - textSize.y))}, text, size,
                                   style.text);
@@ -194,7 +194,7 @@ namespace Flux::UI {
         ui.FrameRect(min, max, color);
         const float left = fullWidth ? std::round(0.5f * (min.x + max.x - contentWidth)) : min.x + style.framePadding.x;
         if (iconSize > 0.0f) {
-            DrawIcon(ui.panel->content, icon, {left, std::round(0.5f * (min.y + max.y - iconSize))}, iconSize);
+            DrawIcon(ui.panel->content, icon, {left, std::round(0.5f * (min.y + max.y - iconSize))}, iconSize, style.text);
         }
         ui.panel->content.AddText({left + iconSize + gap, min.y + style.framePadding.y}, visible, style.fontSize, style.text);
         return interaction.clicked;
@@ -217,7 +217,7 @@ namespace Flux::UI {
         float x = min.x + style.framePadding.x;
         if (icon != Icon::None) {
             const float iconSize = std::round(style.fontSize);
-            DrawIcon(ui.panel->content, icon, {x, std::round(0.5f * (min.y + max.y - iconSize))}, iconSize);
+            DrawIcon(ui.panel->content, icon, {x, std::round(0.5f * (min.y + max.y - iconSize))}, iconSize, style.text);
             x += iconSize + style.framePadding.x;
         }
         ui.ClippedText({x, min.y + style.framePadding.y + 1.0f}, max.x - style.framePadding.x, VisibleLabel(label), style.text);
@@ -298,7 +298,7 @@ namespace Flux::UI {
         }
         if (iconSize > 0.0f) {
             DrawIcon(ui.panel->content, icon, {min.x + style.framePadding.x, std::round(0.5f * (min.y + max.y - iconSize))},
-                     iconSize);
+                     iconSize, style.text);
         }
         ui.panel->content.AddText({min.x + style.framePadding.x + iconSize + gap, min.y + style.framePadding.y}, visible,
                                   style.fontSize, value ? style.text : style.textDisabled);
@@ -366,7 +366,7 @@ namespace Flux::UI {
             const Vector2f at{std::floor(centerX - size.x * 0.5f), std::floor(y0 + (side - size.y) * 0.5f)};
             list.AddImage(at, at + size, image->id);
         } else {
-            DrawIcon(list, icon, {x0, y0}, side);
+            DrawIcon(list, icon, {x0, y0}, side, style.text);
         }
         // Bande du type : « 3D », « Image »..., à la largeur du texte.
         if (!badge.empty()) {
@@ -444,7 +444,7 @@ namespace Flux::UI {
         }
         const float iconSize = std::round(side * 0.6f);
         const float offset = std::round(0.5f * (side - iconSize));
-        DrawIcon(ui.panel->content, icon, min + Vector2f{offset, offset}, iconSize);
+        DrawIcon(ui.panel->content, icon, min + Vector2f{offset, offset}, iconSize, style.text);
         SetItemTooltip(VisibleLabel(label));
         return interaction.clicked;
     }
@@ -597,7 +597,7 @@ namespace Flux::UI {
         float textX = min.x + style.framePadding.x * 0.5f + arrowWidth + 2.0f;
         if (icon != Icon::None) {
             const float iconSize = std::round(style.fontSize);
-            DrawIcon(list, icon, {textX, std::round(centerY - iconSize * 0.5f)}, iconSize);
+            DrawIcon(list, icon, {textX, std::round(centerY - iconSize * 0.5f)}, iconSize, style.text);
             textX += iconSize + style.framePadding.x * 0.75f;
         }
         ui.ClippedText({textX, std::round(centerY - ui.LineHeight() * 0.5f)}, max.x - removeSize - 2.0f, VisibleLabel(label),

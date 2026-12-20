@@ -8,8 +8,10 @@
 #include "Flux/Platform/Input.hpp"
 #include "Flux/UI/Context.hpp"
 #include "Flux/UI/DrawList.hpp"
+#include "Flux/UI/Icons.hpp"
 
 #include <cmath>
+#include <filesystem>
 #include <functional>
 #include <numbers>
 #include <string>
@@ -971,6 +973,27 @@ namespace {
         CHECK(std::abs(vertical.x * again.x + vertical.y * again.y + vertical.z * again.z + vertical.w * again.w) > 0.9999f);
         return true;
     }
+
+    // Police d'icônes livrée avec le moteur : une icône pour chaque valeur de UI::Icon (MakeIconFont.py suit
+    // l'énumération), dessinée dans son carré.
+    bool RunIconFontTests() {
+        const std::filesystem::path fonts = Platform::GetExecutableDirectory() / "assets" / "fonts";
+        auto font = UI::Font::Load(fonts / "Arimo.ttf", {.icons = fonts / "Icons.ttf"});
+        CHECK(font.has_value());
+        CHECK((*font)->FindIcon(static_cast<int>(UI::Icon::None)) == nullptr);
+        for (int icon = static_cast<int>(UI::Icon::Folder); icon <= static_cast<int>(UI::Icon::Keyboard); ++icon) {
+            CHECK((*font)->FindIcon(icon) != nullptr);
+        }
+        CHECK((*font)->FindIcon(static_cast<int>(UI::Icon::Keyboard) + 1) == nullptr); // icône ajoutée sans la police
+        UI::DrawList list(**font);
+        UI::DrawIcon(list, UI::Icon::Ship, {10.0f, 20.0f}, 16.0f);
+        CHECK(list.GetVertices().size() == 6);
+        for (const UI::Vertex& vertex : list.GetVertices()) {
+            CHECK(vertex.position.x >= 8.0f && vertex.position.x <= 28.0f); // carré de l'icône et marge du champ de distance
+            CHECK(vertex.position.y >= 18.0f && vertex.position.y <= 38.0f);
+        }
+        return true;
+    }
 }
 
 bool RunUiTests() {
@@ -981,5 +1004,6 @@ bool RunUiTests() {
     }
     return RunRotationTests() && RunWidgetTests(**font) && RunTreeTests(**font) && RunMenuTests(**font)
         && RunChoiceTests(**font) && RunPopupTests(**font) && RunColorPickerTests(**font) && RunDockTests(**font) && RunTileTests(**font)
-        && RunIconTabTests(**font) && RunSettingsWidgetTests(**font) && RunWindowTests(**font) && RunShapeTests(**font) && RunDockFocusTests(**font) && RunHelperTests(**font);
+        && RunIconTabTests(**font) && RunSettingsWidgetTests(**font) && RunWindowTests(**font) && RunShapeTests(**font) && RunDockFocusTests(**font) && RunHelperTests(**font)
+        && RunIconFontTests();
 }

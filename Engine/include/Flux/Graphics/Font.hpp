@@ -29,6 +29,9 @@ namespace Flux::UI {
         float pixelsPerEm = 32.0f;   // résolution des glyphes dans l'atlas
         float distanceRange = 4.0f;  // étendue du champ de distance, en pixels d'atlas
         int atlasWidth = 512;
+        // Police des pictogrammes (Icons.ttf : icône n° i = U+E000 + i), rendue dans le même atlas ; vide : aucune.
+        std::filesystem::path icons;
+        float iconPixelsPerEm = 48.0f; // plus fin que le texte : traits de 1/12 em
     };
 
     // Police chargée par FreeType et convertie en atlas MSDF (texte net à toutes les tailles).
@@ -43,6 +46,12 @@ namespace Flux::UI {
 
         // nullptr si le caractère n'est pas couvert.
         const Glyph* FindGlyph(char32_t codepoint) const;
+
+        static constexpr char32_t FirstIconCodepoint = 0xE000;
+        static constexpr int MaxIcons = 256;
+        // Pictogramme n° index (FontAtlasSettings::icons), métriques en em dans le carré [0, 1] x [-1, 0] (y vers le
+        // bas, ligne de base en 0) ; nullptr sans police d'icônes ou sans ce numéro.
+        const Glyph* FindIcon(int index) const;
 
         float GetAscender() const { return m_ascender; }
         float GetLineHeight() const { return m_lineHeight; }
@@ -59,6 +68,7 @@ namespace Flux::UI {
 
         std::array<Glyph, LastCodepoint + 1> m_glyphs{};
         std::array<bool, LastCodepoint + 1> m_hasGlyph{};
+        std::array<Glyph, MaxIcons> m_icons{};
         float m_ascender = 0.0f;
         float m_lineHeight = 0.0f;
 
