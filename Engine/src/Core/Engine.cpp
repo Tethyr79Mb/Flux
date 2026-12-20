@@ -249,7 +249,7 @@ namespace Flux {
         actions.Add(std::string(CharacterActions::Jump), "Déplacement", Key::Space);
         actions.Add(std::string(CharacterActions::Interact), "Déplacement", Key::F);
         // Vue du cockpit ou de dehors : la caméra est au moteur ; les commandes du vaisseau sont au jeu (Simulation::SetPilotInput).
-        m_actions.changeView = actions.Add("Changer de vue", "Vaisseau", Key::V);
+        m_actions.changeView = actions.Add("Changer de vue", "Vaisseau", Key::V, Key::GamepadRightThumb);
         // F5 / F6 servent déjà à l'éditeur (jouer, pause).
         m_actions.quickSave = actions.Add("Sauvegarde rapide", "Partie", Key::F8);
         m_actions.quickLoad = actions.Add("Chargement rapide", "Partie", Key::F9);

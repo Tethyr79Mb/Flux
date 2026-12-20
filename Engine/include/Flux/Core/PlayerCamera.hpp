@@ -69,6 +69,7 @@ namespace Flux {
         // Pointeur virtuel, dans le disque unité : il reste où la souris l'a laissé, le vaisseau continue donc à
         // tourner tant qu'il n'est pas ramené au centre.
         Math::Vector2f m_pointer;
+        bool m_padSteering = false; // le stick droit de la manette tient le pointeur
         // Tête du pilote en vue cockpit : vitesse de rotation du vaisseau lissée (°/s, ses axes) ; la tête est en
         // retard sur les changements de rotation, puis se recale.
         Math::Vector3f m_headTurn;
