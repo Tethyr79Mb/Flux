@@ -55,7 +55,8 @@ struct PlanetData
     float4 beach;             // x : altitude du niveau de la mer (m) ; y : hauteur de la plage au-dessus (m) ; z : 1 sans zones ; w : couleurs de la roche-mère (0 à 1)
     float4 rim;               // rgb : couleur x intensité de la lumière de contour ; w : finesse (0 : aucune)
     float4 strata;            // strates de la roche : x force (0 : aucune), y épaisseur d'un banc (m), z hauteur des plis (m)
-    float4 rocks;             // x : altitude de l'étage rocheux (m) ; y : cosinus de la pente où la roche commence (RockStart)
+    float4 rocks;             // x : altitude de l'étage rocheux (m) ; y : cosinus de la pente où la roche commence (RockStart) ;
+                              // z, w : part de la litière des forêts et de la terre sèche (GetGroundCover)
     float4 ground;            // textures du sol : x plus petite échelle (m), y sa distance (m), z début de la couleur moyenne (m), w teinte macro
     float4 clouds;            // xyz : centre de la planète relatif à la caméra ; w : rayon de la couche de nuages (0 : aucune)
     float4 cloudRotation;     // rotation de la planète (quaternion xyzw)
@@ -103,10 +104,10 @@ struct FrameData
     // x : nombre de lumières dans lights ; y : nombre de volumes intérieurs ; z : de planètes ; w : numéro de l'image
     // pour les bruits qui changent à chaque image (0 : fixes, sans anticrénelage temporel)
     uint4 lightCount;
-    // Rotation maximale de l'image de chaque matière du sol (radians, GroundRock et suivantes : [0].xyzw puis [1].xy) :
-    // pi, tournée au hasard ; moins, toutes dans à peu près le même sens (rides du sable). Voir GroundTextures.hpp.
-    // [1].z : part de chaque échelle du sol fondue avec la suivante (SampleGroundScales).
-    float4 groundRotations[2];
+    // Rotation maximale de l'image de chaque matière du sol (radians, GroundRock et suivantes : [0].xyzw, [1].xyzw puis
+    // [2].x) : pi, tournée au hasard ; moins, toutes dans à peu près le même sens (rides du sable). Voir GroundTextures.hpp.
+    // [2].w : part de chaque échelle du sol fondue avec la suivante (SampleGroundScales).
+    float4 groundRotations[3];
     InteriorData interiors[MaxInteriors];
     PlanetData planets[MaxPlanets];
     AtmosphereData atmosphere;
@@ -925,6 +926,40 @@ float3 BumpNormal(float3 normal, float3 worldPosition, float height)
     return normalize(abs(determinant) * normal - gradient);
 }
 
+// Part de la forêt en un point du sol (0 à 1) et sa couleur moyenne : comme computeTrees, sans le hasard de chaque arbre,
+// chaque biome selon son poids, sa forêt et sa densité. zones et ground : uv.x et uv.y du sommet (UnpackZones,
+// UnpackGround) ; climate et geology : ceux du sol (PlanetClimate, Lithology et SoilDepth). Lue par le sol (couleur des
+// forêts au loin, litière) et par l'herbe (pas de pré sous les arbres).
+float PlanetForest(uint planetIndex, float3 planetPosition, float2 zones, float3 ground, float2 climate, float4 geology,
+                   float distance, out float3 color)
+{
+    color = float3(0.0);
+    const PlanetData planet = frame[0].planets[planetIndex];
+    if (planet.forest.y <= 0.0) {
+        return 0.0;
+    }
+    // Les sommets s'espacent avec la distance (quelques pixels à l'écran) : les taches de 150 m puis de 600 m
+    // s'effacent avant de tomber entre deux sommets.
+    const float2 blur = saturate(float2(distance / 3000.0, distance / 12000.0) - 1.0);
+    const float noise = ForestNoise(normalize(planetPosition) * planet.shape.x, blur);
+    const float3 zoneShares = ZoneShares(zones);
+    const float altitude = (length(planetPosition) - planet.shape.x) / max(planet.shape.y, 1.0);
+    const uint count = min(uint(planet.forest.x), MaxBiomes);
+    float remaining = 1.0;
+    float forest = 0.0;
+    for (uint b = 0; b < count; ++b) {
+        const Biome biome = frame[0].planets[planetIndex].biomes[b];
+        const float weight = BiomeFit(biome, zoneShares, altitude, climate, geology) * remaining;
+        remaining -= weight;
+        const float amount = weight * ForestMask(noise, biome.zones.w + ReliefForest * ground.x + RiverForest * ground.z, blur)
+                           * saturate(biome.humidity.z * 1.5) * (1.0 - ground.y);
+        forest += amount;
+        color += biome.color.rgb * amount;
+    }
+    color /= max(forest, 1.0e-6);
+    return forest;
+}
+
 // Sommet d'une tuile de planète, glissé vers la forme parente selon sa distance : vertexPlanet, ou meshPlanet
 // (shaders/PlanetMesh.slang) qui lit ses sommets lui-même.
 PlanetVertexOutput PlanetVertex(uint draw, TileVertexData input)
@@ -947,34 +982,8 @@ PlanetVertexOutput PlanetVertex(uint draw, TileVertexData input)
     const float3 lithology = Lithology(normalize(output.planetPosition) * planet.shape.x, zones.y);
     output.geology = float4(lithology, SoilDepth(wet, lithology));
     output.strata = StrataCoordinate(planet, draws[draw], position);
-    output.forest = 0.0;
-    output.forestColor = float3(0.0);
-    if (planet.forest.y > 0.0) {
-        // Les sommets s'espacent avec la distance (quelques pixels à l'écran) : les taches de 150 m puis de 600 m
-        // s'effacent avant de tomber entre deux sommets.
-        const float distance = length(output.base.worldPosition);
-        const float2 blur = saturate(float2(distance / 3000.0, distance / 12000.0) - 1.0);
-        const float noise = ForestNoise(normalize(output.planetPosition) * planet.shape.x, blur);
-        // Comme computeTrees, sans le hasard de chaque arbre : chaque biome selon son poids, sa forêt et sa densité.
-        // Les zones du relief sont dans uv.x (PlanetTile.slang, Write).
-        const float3 zoneShares = ZoneShares(zones);
-        const float altitude = (length(output.planetPosition) - planet.shape.x) / max(planet.shape.y, 1.0);
-        const uint count = min(uint(planet.forest.x), MaxBiomes);
-        float remaining = 1.0;
-        float forest = 0.0;
-        float3 color = float3(0.0);
-        for (uint b = 0; b < count; ++b) {
-            const Biome biome = frame[0].planets[planetIndex].biomes[b];
-            const float weight = BiomeFit(biome, zoneShares, altitude, output.climate, output.geology) * remaining;
-            remaining -= weight;
-            const float amount = weight * ForestMask(noise, biome.zones.w + ReliefForest * wet + RiverForest * ground.z, blur)
-                               * saturate(biome.humidity.z * 1.5) * (1.0 - ground.y);
-            forest += amount;
-            color += biome.color.rgb * amount;
-        }
-        output.forest = forest;
-        output.forestColor = color / max(forest, 1.0e-6);
-    }
+    output.forest = PlanetForest(planetIndex, output.planetPosition, zones, ground, output.climate, output.geology,
+                                 length(output.base.worldPosition), output.forestColor);
     return output;
 }
 
@@ -2161,7 +2170,9 @@ static const uint GroundSand = 3;
 static const uint GroundSnow = 4;
 static const uint GroundMoon = 5; // sol des planètes sans zones (lunes) : régolithe, ou la roche sans son image
 static const uint GroundScree = 6; // éboulis : cailloux tombés des parois, ou la roche sans son image
-static const uint GroundLayers = 7;
+static const uint GroundLitter = 7; // litière des forêts (feuilles, brindilles), ou la terre sans son image
+static const uint GroundDry = 8;    // terre sèche craquelée, ou la terre sans son image
+static const uint GroundLayers = 9;
 // Le sol lit chaque image à quatre tailles, PlanetData::ground.x puis x4, x16 et x64 (m), de près à loin : la
 // répétition se voit moins et l'image garde à peu près la même taille à l'écran pendant une descente. GroundPeriod
 // (1024 m) en est un multiple pair (voir GroundTriangleSide).
@@ -2343,7 +2354,7 @@ GroundSample LerpGround(GroundSample a, GroundSample b, float t)
 
 // La matière à l'échelle de sa distance (GroundScaleCount tailles, x4 de l'une à l'autre) : la plus petite jusqu'à
 // ground.y, chaque suivante à une distance 4 fois plus grande. Chaque échelle passe à la suivante en fondu sur la
-// dernière part de sa plage (groundRotations[1].w, en distance logarithmique) : deux lectures là seulement, et jamais
+// dernière part de sa plage (groundRotations[2].w, en distance logarithmique) : deux lectures là seulement, et jamais
 // de saut (l'ancien passage de 4 à 32 m se voyait en anneau autour du vaisseau qui descend). Au-delà de ground.z,
 // la couleur moyenne (plus petit mip) : de très haut, les cellules du pavage dessinaient un motif régulier de points
 // sombres ; les taches (macro, GroundMacroTint) gardent le sol varié.
@@ -2357,7 +2368,7 @@ GroundSample SampleGroundScales(PlanetData planet, uint layer, float3 p, float3 
     }
     // Rang continu de l'échelle (log en base 4 de la distance), décalé pour que le fondu de la plus petite commence à
     // ground.y.
-    const float band = frame[0].groundRotations[1].w;
+    const float band = frame[0].groundRotations[2].w;
     const float rank = clamp(0.5 * log2(max(distance, 1.0e-3) / planet.ground.y) + 1.0 - band, 0.0,
                              float(GroundScaleCount - 1));
     const float lower = floor(rank);
@@ -2397,7 +2408,9 @@ float3 GroundTint(PlanetData planet, uint layer)
         case GroundMoon:
         case GroundScree: tint = planet.rock.rgb; break;
         case GroundGrass: tint = planet.grass.rgb; break;
-        case GroundSoil: tint = planet.soil.rgb; break;
+        case GroundSoil:
+        case GroundLitter:
+        case GroundDry: tint = planet.soil.rgb; break;
         case GroundSand: tint = planet.sand.rgb; break;
         default: tint = planet.snow.rgb; break;
     }
@@ -2406,16 +2419,17 @@ float3 GroundTint(PlanetData planet, uint layer)
 
 // Couleur que la roche-mère (Lithology, le reste basalte) donne à une matière, à multiplier par sa teinte : granit
 // gris-rosé, calcaire clair, grès ocre, basalte sombre ; le sable en garde la couleur (blanc sur calcaire, roux sur
-// grès, noir sur basalte), la terre un peu ; l'herbe et la neige rien.
+// grès, noir sur basalte), la terre (et la terre sèche) un peu ; l'herbe, la litière et la neige rien.
 float3 LithologyTint(float3 lithology, uint layer)
 {
-    if (layer != GroundRock && layer != GroundMoon && layer != GroundScree && layer != GroundSand && layer != GroundSoil) {
+    if (layer != GroundRock && layer != GroundMoon && layer != GroundScree && layer != GroundSand && layer != GroundSoil
+        && layer != GroundDry) {
         return float3(1.0);
     }
     const float basalt = saturate(1.0 - lithology.x - lithology.y - lithology.z);
     const float3 tint = lithology.x * float3(1.06, 0.97, 0.93) + lithology.y * float3(1.3, 1.25, 1.12)
                       + lithology.z * float3(1.35, 0.92, 0.62) + basalt * float3(0.42, 0.42, 0.45);
-    return layer == GroundSoil ? lerp(float3(1.0), tint, 0.3) : tint;
+    return layer == GroundSoil || layer == GroundDry ? lerp(float3(1.0), tint, 0.3) : tint;
 }
 
 // Sans zones (beach.z, une lune) : la roche-mère ne garde que sa clarté (mers sombres de basalte, hautes terres
@@ -2455,9 +2469,13 @@ struct GroundCover
     float snow;
     float alpine;      // étage rocheux (PlanetData::rocks.x), 0 à 1
     float scree;       // éboulis : cailloux au pied des parois (déjà retirés de rock)
+    float litter;      // litière sous les forêts, à la place de l'herbe
+    float dry;         // terre sèche craquelée, sur le plat des régions sèches
 };
 
-GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, float altitude, float3 climate, float riverBed, float distance)
+// forest : part de la forêt au point (PlanetForest), pour la litière.
+GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, float altitude, float3 climate, float riverBed,
+                           float forest, float distance)
 {
     GroundCover cover;
     // Taches de 20 à 400 m (déplacent les limites des zones), grain de 30 cm à 3 m.
@@ -2529,6 +2547,19 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
     cover.scree = saturate(max(max(onRock, onBank), onAlpine)) * (1.0 - cover.beach);
     cover.rock *= 1.0 - cover.scree;
     cover.foot *= 1.0 - cover.scree;
+    // Litière : feuilles, brindilles et aiguilles là où poussent les arbres (même part de forêt que leur semis), à la
+    // place de l'herbe et de la terre du plat ; mêlée à l'herbe aux lisières et dans les clairières (les taches
+    // déplacent le seuil). Ni sur la roche, les éboulis, les plages ni l'étage rocheux ; les talus la recouvrent.
+    cover.litter = smoothstep(0.2, 0.55, forest * planet.rocks.z + macro * 0.3)
+                 * (1.0 - cover.alpine) * (1.0 - cover.rock) * (1.0 - cover.scree) * (1.0 - cover.beach);
+    // Terre sèche craquelée : sur le plat des régions sèches sans être désertiques (humidité de 0,15 à 0,45, entre le
+    // sable et la prairie, là où la terre est nue), par plaques de ~100 m mêlées à la terre. Pas dans le froid (sol
+    // gelé), ni dans le lit des rivières ; au loin, une part moyenne (les plaques s'effacent avant de scintiller).
+    const float dryBand = smoothstep(0.1, 0.2, humidity) * smoothstep(0.48, 0.36, humidity);
+    const float platesNear = saturate(2.0 - distance / 6000.0);
+    const float plates = lerp(0.45, smoothstep(0.4, 0.6, PlanetNoise(local * (1.0 / 113.0) + 89.0) + macro * 0.4), platesNear);
+    cover.dry = saturate(dryBand * plates * planet.rocks.w) * smoothstep(0.9, 0.96, flatness)
+              * smoothstep(2.0, 8.0, cover.temperature) * (1.0 - riverBed) * (1.0 - cover.rock);
     const float frozen = smoothstep(planet.dry.y, planet.dry.y - 6.0, cover.temperature);
     cover.snow = max(smoothstep(planet.shape.z - 0.0375 * relief, planet.shape.z + 0.0375 * relief, altitude + macro * 0.19 * relief), frozen)
                * smoothstep(0.5, 0.65, flatness);
@@ -2545,16 +2576,19 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
         cover.snow = 0.0;
         cover.alpine = 0.0;
         cover.scree = 0.0;
+        cover.litter = 0.0;
+        cover.dry = 0.0;
     }
     return cover;
 }
 
 // Part de l'herbe dans le sol, comme les couches de CoverGround dans PlanetColor : posée sur la terre, puis recouverte
-// par le sable, la terre des pieds de pente, la roche, les éboulis et la neige.
+// par la terre sèche, le sable, la litière (quelques brins la traversent), la terre des pieds de pente, la roche, les
+// éboulis et la neige.
 float GrassShare(GroundCover cover)
 {
-    return cover.grassy * (1.0 - cover.patches) * (1.0 - max(cover.desert, cover.beach)) * (1.0 - cover.foot)
-         * (1.0 - cover.rock) * (1.0 - cover.scree) * (1.0 - cover.snow);
+    return cover.grassy * (1.0 - cover.patches) * (1.0 - cover.dry) * (1.0 - max(cover.desert, cover.beach))
+         * (1.0 - 0.85 * cover.litter) * (1.0 - cover.foot) * (1.0 - cover.rock) * (1.0 - cover.scree) * (1.0 - cover.snow);
 }
 
 // Horizons du sol (teinte de la terre, sans image de plus) : humus sombre sous l'herbe, plus sombre encore là où c'est
@@ -2706,7 +2740,8 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
     const float flatness = dot(localNormal, up);
 
     const float distance = length(v.worldPosition);
-    const GroundCover cover = GetGroundCover(planet, local, flatness, altitude, float3(input.climate, input.geology.w), input.riverBed, distance);
+    const GroundCover cover = GetGroundCover(planet, local, flatness, altitude, float3(input.climate, input.geology.w), input.riverBed,
+                                             input.forest, distance);
     const float macro = cover.macro;
     const float rock = cover.rock;
     const float beach = cover.beach;
@@ -2728,9 +2763,11 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
     surface.f0 = float3(0.04);
     float occlusion = 1.0;
     if (planet.climate.w > 0.0) {
-        float weights[GroundLayers] = { 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0 };
+        float weights[GroundLayers] = { 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
         CoverGround(weights, GroundGrass, grassy * (1.0 - patches));
+        CoverGround(weights, GroundDry, cover.dry);
         CoverGround(weights, GroundSand, max(desert, beach));
+        CoverGround(weights, GroundLitter, cover.litter);
         CoverGround(weights, GroundSoil, foot);
         // Sans zones (une lune), la roche partout est l'image de la lune.
         CoverGround(weights, planet.beach.z > 0.0 ? GroundMoon : GroundRock, rock);
@@ -2808,7 +2845,7 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
         occlusion = occlusionRoughness.x;
     } else {
         surface.diffuse = UntexturedGround(v, planet, local, normal, distance, macro, rock, beach, grassy, desert, patches,
-                                           temperature, foot, cover.scree, snow, input.geology.xyz, strata,
+                                           temperature, foot, cover.scree, cover.litter, cover.dry, snow, input.geology.xyz, strata,
                                            SoilHorizonTint(cover, input.climate.y), surface.roughness);
     }
     // Sous l'herbe en brins (Grass.slang, avec la végétation) : la couleur moyenne du pré, la même de près et au loin (pas
@@ -2869,7 +2906,8 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
 // couleur diffuse ; `normal` reçoit le petit relief.
 float3 UntexturedGround(PlanetSurface v, PlanetData planet, float3 local, inout float3 normal, float distance, float macro,
                         float rock, float beach, float grassy, float desert, float patches, float temperature, float foot,
-                        float scree, float snow, float3 lithology, Strata strata, float3 horizonTint, out float roughness)
+                        float scree, float litter, float dryGround, float snow, float3 lithology, Strata strata, float3 horizonTint,
+                        out float roughness)
 {
     const float near = saturate(1.0 - distance / 120.0);
     const float fine = PlanetNoise(local * (1.0 / 3.1)) * 0.55 + PlanetNoise(local * (1.0 / 0.93)) * 0.3 * near
@@ -2880,7 +2918,10 @@ float3 UntexturedGround(PlanetSurface v, PlanetData planet, float3 local, inout 
     const float4 soil = planet.soil * float4(LithologyTint(lithology, GroundSoil) * horizonTint, 1.0);
     float4 ground = soil * float4(float3(0.9 + macro * 0.4), 1.0);
     ground = lerp(ground, float4(grassColor, planet.grass.w), grassy * (1.0 - patches));
+    // Terre sèche : la terre plus claire et plus grise (poussière) ; litière : la terre plus sombre et plus rousse.
+    ground = lerp(ground, planet.soil * float4(LithologyTint(lithology, GroundDry) * float3(1.5, 1.42, 1.32), 1.0), dryGround);
     ground = lerp(ground, planet.sand * float4(LithologyTint(lithology, GroundSand), 1.0), max(desert, beach));
+    ground = lerp(ground, planet.soil * float4(0.85, 0.7, 0.55, 1.0), litter);
     ground = lerp(ground, soil, foot);
     ground = lerp(ground, planet.rock * float4(PlanetLithologyTint(planet, lithology, GroundRock) * strata.tint * (0.85 + macro * 0.5), 1.0), rock);
     // Éboulis : la couleur de la roche sans ses strates, un peu plus claire (cailloux cassés, poussière).
