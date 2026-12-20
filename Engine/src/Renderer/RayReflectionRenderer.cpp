@@ -88,6 +88,7 @@ namespace Flux {
         for (std::uint32_t target = 0; target < 2; ++target) {
             RHI::BindGroup& group = *m_resolveGroups[target];
             group.SetTexture(DepthSlot, *targets.depth, *m_pointSampler);
+            group.SetTexture(NormalSlot, *targets.normals, *m_pointSampler);
             group.SetTexture(WeightSlot, *targets.weight, *m_pointSampler);
             group.SetTexture(FilteredReadSlot, *targets.filtered, *m_pointSampler);
             group.SetTexture(HistorySlot, *targets.history[1 - target], *m_linearSampler);

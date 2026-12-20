@@ -940,6 +940,7 @@ namespace Flux {
                     .When(reflections)
                     .Reads(cpu)
                     .Reads(sceneDepth)
+                    .Reads(gbufferNormals)
                     .Reads(targets.reflectionWeight)
                     .Reads(targets.reflectionFiltered)
                     .Reads(targets.reflectionHistory)

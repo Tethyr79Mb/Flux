@@ -574,13 +574,13 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
     // Mélange fait en valeurs comprimées (Karis 2014, c / (1 + luminance)) : un rayon qui touche une lampe ou une
     // bande lumineuse vaut des centaines de fois le reste ; même pour un dixième en valeurs linéaires, il faisait une
     // paillette qui clignote d'image en image. Comprimé, il ne peut plus dépasser de beaucoup ses voisins.
-    const float3 current = ReflectionCompress(reflectionFilteredRead.Load(int3(pixel, 0)).rgb);
+    const float3 center = ReflectionCompress(reflectionFilteredRead.Load(int3(pixel, 0)).rgb);
     // Boîte des voisins 3 x 3 de cette image (mêmes surfaces seulement) où ramener l'historique.
-    float3 low = current;
-    float3 high = current;
-    float3 mean = current;
-    float3 square = current * current;
-    float count = 1.0;
+    float3 low = center;
+    float3 high = center;
+    float3 mean = center;
+    float3 square = center * center;
+    float neighbors = 1.0;
     [unroll]
     for (int y = -1; y <= 1; ++y) {
         [unroll]
@@ -592,41 +592,82 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
                 high = max(high, value);
                 mean += value;
                 square += value * value;
-                count += 1.0;
+                neighbors += 1.0;
             }
         }
     }
     // Boîte resserrée autour de la moyenne (écart type, Salvi 2016) : le min/max d'un voisinage bruité est large et
     // laissait passer un historique périmé (reflet ou silhouette d'une image passée) qui traînait.
-    mean /= count;
-    const float3 deviation = sqrt(max(square / count - mean * mean, float3(0.0)));
+    mean /= neighbors;
+    const float3 deviation = sqrt(max(square / neighbors - mean * mean, float3(0.0)));
     low = max(low, mean - 1.25 * deviation);
     high = min(high, mean + 1.25 * deviation);
-    // Part de cette image : toute sur un miroir (son reflet bouge avec la caméra, l'historique le traînerait), un
-    // dixième sur une surface rugueuse (le bruit d'un seul rayon s'y moyenne sur une dizaine d'images).
-    float part = lerp(1.0, 0.1, smoothstep(0.05, 0.3, roughness));
-    float3 result = current;
-    if (params.color.w > 0.0 && part < 1.0) {
-        // Le point de la surface à l'image précédente (caméra seulement : les modèles tracés sont fixes ; y vers le
-        // bas, comme le clip de Vulkan).
+    // Historique au même point de la surface à l'image précédente (caméra seulement : les modèles tracés sont fixes ;
+    // y vers le bas, comme le clip de Vulkan). Son alpha compte les images déjà mêlées (0 : pas de reflet là).
+    float3 history = float3(0.0);
+    float frames = 0.0;
+    if (params.color.w > 0.0) {
         const float3 position = ReflectionPosition(id.xy, size, ReflectionViewDepth(pixel));
         const float4 clip = Transform(f.previousViewProjection, position + f.cameraDelta.xyz);
         const float2 previousUv = clip.w > 0.0 ? clip.xy / clip.w * 0.5 + 0.5 : float2(-1.0);
         if (all(previousUv >= 0.0) && all(previousUv <= 1.0)) {
-            // a = part des 4 texels lus qui avaient un reflet (0 sous un personnage, un modèle sans reflet, le ciel).
-            // Au bord d'une silhouette, le filtrage bilinéaire mêle ces zéros au reflet : la couleur lue était
-            // assombrie, puis gardée à 90 % image après image, d'où la silhouette sombre qui traînait derrière le
-            // personnage en tournant la caméra. On ramène la couleur à sa vraie valeur (divisée par a) et on fait
-            // moins confiance à un historique à moitié vide.
-            const float4 old = reflectionHistory.SampleLevel(previousUv, 0.0);
-            if (old.a > 0.5) {
-                const float3 clamped = clamp(ReflectionCompress(old.rgb / old.a * f.environment.y), low, high);
-                result = lerp(clamped, current, lerp(1.0, part, saturate(old.a * 2.0 - 1.0)));
+            // Les 4 texels du filtrage bilinéaire : ceux sans reflet (sous le personnage à l'image précédente, ou un
+            // modèle sans reflet) valent 0 et sont retirés de la moyenne, sinon ils l'assombrissaient au bord.
+            const float2 texel = previousUv * float2(size) - 0.5;
+            const float2 t = frac(texel);
+            const float4 lengths = reflectionHistory.GatherAlpha(previousUv); // (0,1) (1,1) (1,0) (0,0)
+            const float4 bilinear = float4((1.0 - t.x) * t.y, t.x * t.y, t.x * (1.0 - t.y), (1.0 - t.x) * (1.0 - t.y));
+            const float valid = dot(bilinear, float4(lengths > 0.0));
+            if (valid > 0.5) {
+                history = reflectionHistory.SampleLevel(previousUv, 0.0).rgb / valid;
+                frames = dot(bilinear, lengths) / valid;
             }
         }
     }
+    // Sol découvert (derrière un personnage qui passe, au bord de l'écran) : sans historique, le reflet n'est que le
+    // rayon de cette image, lissé sur la largeur du flou : granuleux, il mettait une demi-seconde à se calmer et
+    // traçait une silhouette derrière le personnage en tournant la caméra. Les premières images, il est moyenné plus
+    // large (mêmes surfaces seulement), puis l'historique prend le relais.
+    const float fresh = saturate(1.0 - frames / 4.0) * smoothstep(0.05, 0.3, roughness);
+    float3 current = center;
+    if (fresh > 0.0) {
+        const float viewDepth = ReflectionViewDepth(pixel);
+        const float3 position = ReflectionPosition(id.xy, size, viewDepth);
+        const float3 normal = DecodeOctahedron(gbufferNormals.Load(int3(pixel, 0)).xy);
+        const float radius = 12.0 * fresh;
+        const float rotation = ReflectionNoise(id.xy, f.lightCount.w).y * 2.0 * Pi;
+        float3 sum = center;
+        float total = 1.0;
+        for (int i = 0; i < 12; ++i) {
+            const float r = radius * sqrt((float(i) + 0.5) / 12.0);
+            const float angle = rotation + float(i) * 2.39996;
+            const int2 tap = clamp(pixel + int2(round(float2(cos(angle), sin(angle)) * r)), int2(0), int2(size) - 1);
+            const float4 tapWeight = reflectionWeightRead.Load(int3(tap, 0));
+            if (tapWeight.a < 0.0) {
+                continue;
+            }
+            const float3 tapPosition = ReflectionPosition(uint2(tap), size, ReflectionViewDepth(tap));
+            const float3 tapNormal = DecodeOctahedron(gbufferNormals.Load(int3(tap, 0)).xy);
+            const float w = saturate(1.0 - abs(dot(tapPosition - position, normal)) / (0.03 * viewDepth))
+                          * pow(saturate(dot(tapNormal, normal)), 16.0)
+                          * saturate(1.0 - abs(tapWeight.a - roughness) * 8.0);
+            sum += ReflectionCompress(reflectionFilteredRead.Load(int3(tap, 0)).rgb) * w;
+            total += w;
+        }
+        current = sum / total;
+    }
+    // Part de cette image : toute sur un miroir (son reflet bouge avec la caméra, l'historique le traînerait), un
+    // dixième sur une surface rugueuse (le bruit d'un seul rayon s'y moyenne sur une dizaine d'images). Un historique
+    // court compte moins : moyenne exacte des images déjà vues (1 / nombre), plus vite calmée qu'un dixième fixe.
+    const float part = lerp(1.0, 0.1, smoothstep(0.05, 0.3, roughness));
+    const float count = min(frames + 1.0, 32.0);
+    float3 result = current;
+    if (frames > 0.0 && part < 1.0) {
+        const float3 clamped = clamp(ReflectionCompress(history * f.environment.y), low, high);
+        result = lerp(clamped, current, max(part, 1.0 / count));
+    }
     result = ReflectionExpand(result);
-    reflectionHistoryWrite[id.xy] = float4(result, 1.0);
+    reflectionHistoryWrite[id.xy] = float4(result, count);
     lightingColor[id.xy] = float4(min(lightingColor[id.xy].rgb + weight.rgb * result, float3(60000.0)), 1.0);
 }
 #endif
