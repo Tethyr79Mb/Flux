@@ -242,6 +242,12 @@ bool RunVegetationTests() {
                   && Math::Dot(Math::Vector3d(placed.ground), Math::Normalize(placed.position)) > 0.0);
         }
         CHECK(plantCount == young);
+        // Climat sec (Mars) : rien ne pousse, ni arbre ni sous-bois, sur la même plaine.
+        PlanetComponent dry = planet;
+        dry.dryClimate = true;
+        std::vector<Planetology::SownTree> none;
+        Planetology::SowPlain(world, Planetology::GetSowSettings(world, dry), forest, plain, none);
+        CHECK(none.empty());
     }
     const std::uint32_t octaves = terrain.GetOctaves(terrain.GetMaxLevel());
     int mountains = 0;

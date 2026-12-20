@@ -69,6 +69,7 @@ struct PlanetData
     float4 body;              // xyz : centre de la planète relatif à la caméra ; w : rayon du sol le plus bas (m, cache le soleil)
     float4 light;             // rgb : albédo vu de l'espace ; w : hauteur de l'air (m, 0 : sans air), voir PlanetBounce
     float4 shallowWater;      // rgb : couleur de l'eau près du bord (linéaire) ; w : profondeur du dégradé vers water (m)
+    float4 dry;               // x : 1 climat sec (PlanetComponent::dryClimate) ; y : neige sous cette température (°C)
 };
 
 static const uint MaxPlanets = 4;
@@ -723,7 +724,7 @@ float3 PlanetRim(PlanetData planet, float3 worldUp, float3 toEye)
 
 float2 PlanetClimate(PlanetData planet, float3 local)
 {
-    return ClimateAt(planet.shape.x, planet.shape.y, planet.climate.xyz, planet.water.w, local);
+    return ClimateAt(planet.shape.x, planet.shape.y, planet.climate.xyz, planet.water.w, local, planet.dry.x);
 }
 
 // --- Strates de la roche ---
@@ -2496,8 +2497,9 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
 
     // Biomes : terre nue entre désert et prairie ; sable là où il fait chaud et sec ; herbe là où c'est humide, avec
     // des taches de terre ; l'herbe jaunit dans le froid (toundra) ; neige quand il gèle, comme au-dessus de snowLevel.
-    cover.grassy = smoothstep(0.38, 0.55, humidity) * (1.0 - cover.alpine);
-    cover.desert = smoothstep(0.3, 0.15, humidity) * smoothstep(8.0, 18.0, cover.temperature);
+    // Climat sec (PlanetData::dry.x) : ni herbe, et le sable sans condition de chaleur.
+    cover.grassy = smoothstep(0.38, 0.55, humidity) * (1.0 - cover.alpine) * (1.0 - planet.dry.x);
+    cover.desert = smoothstep(0.3, 0.15, humidity) * max(smoothstep(8.0, 18.0, cover.temperature), planet.dry.x);
     cover.patches = smoothstep(0.55, 0.68, PlanetNoise(local * (1.0 / 31.0) + 3.0) + macro * 0.3) * 0.85
                   * saturate(2.0 - distance / 4000.0);
     // Talus : la terre nue entre l'herbe et la roche, d'autant plus large que la terre est épaisse (de 0,05 à 0,14 de
@@ -2527,7 +2529,7 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
     cover.scree = saturate(max(max(onRock, onBank), onAlpine)) * (1.0 - cover.beach);
     cover.rock *= 1.0 - cover.scree;
     cover.foot *= 1.0 - cover.scree;
-    const float frozen = smoothstep(-2.0, -8.0, cover.temperature);
+    const float frozen = smoothstep(planet.dry.y, planet.dry.y - 6.0, cover.temperature);
     cover.snow = max(smoothstep(planet.shape.z - 0.0375 * relief, planet.shape.z + 0.0375 * relief, altitude + macro * 0.19 * relief), frozen)
                * smoothstep(0.5, 0.65, flatness);
     if (planet.beach.z > 0.0) {

@@ -392,11 +392,13 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   changé de place). À améliorer : environ 20 ms de fil par plaine semée (mesuré sur un Xeon à 2,1 GHz, 600 arbres) ;
   troncs droits sans branches (un vaisseau passe dans les cimes) ; arbres qu'on ne peut ni couper ni planter (le jour
   venu : enregistrer seulement les changements, plaine + place, façon Minecraft, lus par les deux semis).
-- ⬜ Types de planète (demande de Bruno du 2026-11-07) : rocheuse (celle d'aujourd'hui), martienne (sol rouge, air
+- 🔨 Types de planète (demande de Bruno du 2026-11-07) : rocheuse (celle d'aujourd'hui), martienne (sol rouge, air
   mince et poussiéreux, sans eau, cratères et canyons), gelée (glace et neige, mers gelées, crevasses), de lave
   (roche sombre, lave lumineuse dans les creux, fumées, air chargé). Un préréglage choisi dans l'inspecteur règle
   relief, matières du sol, climat et biomes, atmosphère et surface liquide (eau, glace, lave émissive) ; chaque
-  réglage reste modifiable ensuite. Voir l'étape 8 de `PLANETOLOGY.md`.
+  réglage reste modifiable ensuite. Voir l'étape 8 de `PLANETOLOGY.md`. Fait pour Mars (2026-12-20) : réglage « Climat
+  sec » (ni ceintures de pluie, ni herbe, ni arbres ; sable même dans le froid) et « Neige sous (°C) » (calottes
+  seulement aux pôles). À faire : air poussiéreux coloré (coucher bleu), matières rouges, préréglage.
 - ⬜ Canyons (demande de Bruno du 2026-10-21) : gorges creusées dans le relief, parois raides en strates, fond plat ou
   sinueux, sur les planètes sèches comme le long des rivières. À faire dans `Terrain::GetHeight` et `Height`
   (`PlanetRelief.slang`) ensemble ; les parois presque verticales demanderont plus de sommets ou une matière de falaise.
