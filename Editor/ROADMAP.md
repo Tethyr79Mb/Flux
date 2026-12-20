@@ -21,7 +21,7 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
 - ✅ Barre d'outils : nouvelle scène, ouvrir, enregistrer, annuler / rétablir, Jouer et Pause au milieu, Paramètres à droite.
 - 🔧 Paramètres : catégories à icônes à gauche (Graphiques, Son, Touches, Interface, Système), réglages en groupes
   titrés avec une aide sous chacun, préréglages Bas à Ultra, « Rétablir par défaut » par page, recherche des touches.
-  Limites : V-Sync non enregistrée ; pas de seconde touche ni de manette ; pas d'aperçu du thème avant de le choisir.
+  Limites : V-Sync non enregistrée ; pas de seconde touche (où sont les boutons de la manette) ; pas d'aperçu du thème avant de le choisir.
 - ✅ Console.
 - 🔧 Vue seule en plein écran (F11, Fenêtre > Vue seule ; Échap ou F11 pour sortir) : la vue 3D ou le jeu (F5) sur
   tout l'écran, sans panneaux ni aides ; Alt+Entrée garde le plein écran avec les panneaux. Capture F12 en PNG sans

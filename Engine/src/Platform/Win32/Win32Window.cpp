@@ -1,5 +1,7 @@
 #include "Flux/Platform/Window.hpp"
 
+#include "Flux/Input/Gamepad.hpp"
+
 #include "Platform/Win32/Win32Utf.hpp"
 
 #include <dwmapi.h>
@@ -24,6 +26,7 @@ namespace Flux {
         Math::Vector2i size;
         Math::Vector2i restoredSize; // taille hors agrandissement : celle à rendre quand la fenêtre est restaurée
         Input input;
+        Gamepad gamepad;
         bool focused = false;
         bool cursorLocked = false;
         bool closeRequested = false;
@@ -331,6 +334,9 @@ namespace Flux {
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
             TranslateMessage(&message);
             DispatchMessageW(&message);
+        }
+        if (m_impl) {
+            m_impl->gamepad.Update(m_impl->input, m_impl->focused);
         }
     }
 

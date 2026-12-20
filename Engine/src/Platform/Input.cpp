@@ -29,6 +29,7 @@ namespace Flux {
         m_mousePosition = frame.m_mousePosition;
         m_mouseDelta += frame.m_mouseDelta;
         m_wheelDelta += frame.m_wheelDelta;
+        m_gamepad = frame.m_gamepad; // comme les touches : l'état de la dernière image
     }
 
     void Input::ClearEdges() {
@@ -113,5 +114,6 @@ namespace Flux {
         m_buttons.fill(false);
         m_buttonPressed.fill(false);
         m_buttonReleased.fill(false);
+        m_gamepad = {};
     }
 }

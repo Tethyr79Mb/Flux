@@ -15,6 +15,24 @@ namespace Flux {
     namespace {
         // Caméra qui suit le personnage : un peu moins que la verticale, au-dessus comme en dessous.
         constexpr float FollowMaxPitch = 1.3f;
+
+        // Zone morte au centre : sans elle, un pointeur presque centré ferait dériver le vaisseau lentement.
+        constexpr float PointerDeadZone = 0.06f;
+
+        // Inclinaison du manche, zone morte retirée (de 0 à son bord, puis linéaire jusqu'à 1).
+        Math::Vector2f Stick(Math::Vector2f pointer) {
+            const float length = std::hypot(pointer.x, pointer.y);
+            if (length <= PointerDeadZone) {
+                return {};
+            }
+            return pointer * ((length - PointerDeadZone) / ((1.0f - PointerDeadZone) * length));
+        }
+
+        // Inverse de Stick : le pointeur qui donne cette inclinaison (non nulle), pour le stick de la manette.
+        Math::Vector2f PointerFor(Math::Vector2f stick) {
+            const float length = std::hypot(stick.x, stick.y);
+            return stick * ((PointerDeadZone + (1.0f - PointerDeadZone) * length) / length);
+        }
     }
 
     void PlayerCamera::HandleInput(Engine& engine, Entity player) {
@@ -37,8 +55,19 @@ namespace Flux {
         // La première image où le curseur se cache, son déplacement vient d'avant : ignoré.
         const bool wasLocked = window.IsCursorLocked();
         window.SetCursorLocked(m_followRotating || steering);
+        // Stick droit de la manette : il donne le manche tant qu'il est incliné (le réticule le suit), et le ramène
+        // au centre quand on le lâche, comme son ressort ; la souris reprend ensuite là.
+        const Math::Vector2f pad = input.GetGamepad().rightStick;
+        const bool padTilted = pad.x != 0.0f || pad.y != 0.0f;
         if (!steering) {
             m_pointer = {}; // le manche lâché revient au centre : le vaisseau arrête de tourner
+            m_padSteering = false;
+        } else if (padTilted) {
+            m_pointer = PointerFor({pad.x, -pad.y}); // stick vers le haut : nez vers le haut, comme la souris
+            m_padSteering = true;
+        } else if (m_padSteering) {
+            m_pointer = {};
+            m_padSteering = false;
         } else if (wasLocked) {
             // 400 points de souris du centre au bord : à peu près ce qu'on tournait d'un geste jusqu'ici.
             constexpr float PointerSensitivity = 1.0f / 400.0f;
@@ -243,20 +272,6 @@ namespace Flux {
         camera.position = target;
         camera.position += Math::Vector3d(back) * static_cast<double>(m_chaseShown);
         camera.SetRotation(rotation);
-    }
-
-    namespace {
-        // Zone morte au centre : sans elle, un pointeur presque centré ferait dériver le vaisseau lentement.
-        constexpr float PointerDeadZone = 0.06f;
-
-        // Inclinaison du manche, zone morte retirée (de 0 à son bord, puis linéaire jusqu'à 1).
-        Math::Vector2f Stick(Math::Vector2f pointer) {
-            const float length = std::hypot(pointer.x, pointer.y);
-            if (length <= PointerDeadZone) {
-                return {};
-            }
-            return pointer * ((length - PointerDeadZone) / ((1.0f - PointerDeadZone) * length));
-        }
     }
 
     float PlayerCamera::GetSteerYaw() const {

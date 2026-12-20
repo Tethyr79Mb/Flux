@@ -45,6 +45,33 @@ namespace Flux {
         MouseLeft = 0x1F0,
         MouseRight,
         MouseMiddle,
+        // Boutons de la manette (Gamepad), dans l'ordre des bits de GamepadReading::buttons ; les gâchettes y sont
+        // aussi, enfoncées au-delà de la moitié, pour en faire des touches d'action.
+        GamepadA = 0x200,
+        GamepadB,
+        GamepadX,
+        GamepadY,
+        GamepadLeftShoulder,  // LB
+        GamepadRightShoulder, // RB
+        GamepadBack,
+        GamepadStart,
+        GamepadLeftThumb,     // clic du stick gauche
+        GamepadRightThumb,
+        GamepadUp,            // croix directionnelle
+        GamepadDown,
+        GamepadLeft,
+        GamepadRight,
+        GamepadLeftTrigger,   // LT
+        GamepadRightTrigger,  // RT
+    };
+
+    // Sticks et gâchettes de la manette, zone morte retirée (Gamepad) : nuls sans manette.
+    struct GamepadAxes
+    {
+        Math::Vector2f leftStick;  // -1 à 1, x vers la droite, y vers le haut
+        Math::Vector2f rightStick;
+        float leftTrigger = 0.0f;  // 0 à 1
+        float rightTrigger = 0.0f;
     };
 
     enum class MouseButton : std::uint8_t { Left, Right, Middle, Count };
@@ -63,10 +90,10 @@ namespace Flux {
     // Key::Space « ESPACE ») ; vide pour Key::Unknown.
     FLUX_API std::string GetKeyName(Key key);
 
-    // État du clavier et de la souris, mis à jour par Window::HandleEvents.
+    // État du clavier, de la souris et de la manette, mis à jour par Window::HandleEvents.
     class FLUX_API Input {
         public:
-        static constexpr std::size_t KeyCount = 0x200;
+        static constexpr std::size_t KeyCount = 0x210;
 
         bool IsKeyDown(Key key) const { return m_keys[static_cast<std::size_t>(key) % KeyCount]; }
         // Vrai seulement à la frame où la touche vient d'être enfoncée (répétition automatique ignorée).
@@ -95,6 +122,8 @@ namespace Flux {
         Math::Vector2f GetMouseDelta() const { return m_mouseDelta; }
         // Crans de molette depuis la frame précédente, positif vers l'avant.
         float GetWheelDelta() const { return m_wheelDelta; }
+        // Sticks et gâchettes de la manette ; ses boutons sont des touches (Key::GamepadA...).
+        const GamepadAxes& GetGamepad() const { return m_gamepad; }
 
         // Caractères tapés depuis la frame précédente, en UTF-8, selon la disposition du clavier (AZERTY compris).
         // Les caractères de contrôle (retour arrière, entrée...) n'y sont pas : voir WasKeyTyped.
@@ -115,6 +144,7 @@ namespace Flux {
         void AddMouseDelta(float dx, float dy);
         void AddCharacter(char32_t codepoint);
         void AddWheelDelta(float notches);
+        void SetGamepad(const GamepadAxes& axes) { m_gamepad = axes; }
         // Perte du focus : on ne recevra pas les relâchements, donc tout est relâché.
         void ReleaseAll();
 
@@ -132,6 +162,7 @@ namespace Flux {
         Math::Vector2f m_mousePosition;
         Math::Vector2f m_mouseDelta;
         float m_wheelDelta = 0.0f;
+        GamepadAxes m_gamepad;
         std::string m_textInput;
     };
 }
