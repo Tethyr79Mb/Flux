@@ -22,8 +22,10 @@ namespace Flux {
     // l'interface, dessinés par-dessus la scène sur toute la fenêtre.
     class OverlayRenderer {
         public:
+        // fontPath : police de l'interface ; vide ou illisible, Arimo (livrée avec le moteur).
         static std::expected<std::unique_ptr<OverlayRenderer>, std::string> Create(RHI::Device& device, RHI::Format colorFormat,
-                                                                                    RHI::Format depthFormat);
+                                                                                    RHI::Format depthFormat,
+                                                                                    const std::filesystem::path& fontPath = {});
 
         UI::DrawList& GetDrawList() { return *m_drawList; }
         // Police par défaut des listes (celle de GetDrawList) : les écrans de la scène (WorldScreenRenderer) la prennent aussi.

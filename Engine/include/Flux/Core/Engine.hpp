@@ -82,6 +82,8 @@ namespace Flux {
         // Caméra vol libre (ZQSD + clic droit) quand aucun personnage n'est dirigé par le joueur : l'éditeur seulement.
         // Le jeu arrive directement sur le personnage ; sans personnage (écran titre), la caméra ne bouge pas.
         bool freeCamera = true;
+        // Police de l'interface, dans assets/fonts : FluxUI et textes à l'écran sans police choisie (Arimo si absente).
+        std::string uiFont = "Arimo.ttf";
         bool vsync = true;
         std::uint32_t swapchainImages = 3; // Renderer::SetSwapchainImages
         bool temporalAA = true; // anticrénelage temporel (TAA), en Natif

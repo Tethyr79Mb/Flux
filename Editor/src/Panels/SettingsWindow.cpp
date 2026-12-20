@@ -28,14 +28,16 @@ namespace FluxEditor {
     namespace {
         constexpr std::array<float, 8> ScaleSteps{0.8f, 0.9f, 1.0f, 1.1f, 1.25f, 1.5f, 1.75f, 2.0f};
         constexpr std::array<std::string_view, 8> ScaleNames{"80 %", "90 %", "100 %", "110 %", "125 %", "150 %", "175 %", "200 %"};
+        constexpr std::array<std::string_view, 2> DensityNames{"Compacte", "Confortable"};
         constexpr float MinScale = ScaleSteps.front();
         constexpr float MaxScale = ScaleSteps.back();
     }
 
     void SettingsWindow::Load(Engine& engine) {
+        ApplyStyle(engine); // premier lancement ou fichier abîmé : apparence par défaut (densité compacte, titre sombre)
         std::ifstream file(FilePath(), std::ios::binary);
         if (!file.is_open()) {
-            return; // premier lancement : thème par défaut
+            return;
         }
         const Json json = Json::parse(file, nullptr, false);
         if (json.is_discarded() || !json.is_object()) {
@@ -49,6 +51,9 @@ namespace FluxEditor {
         }
         if (const auto scale = json.find("uiScale"); scale != json.end() && scale->is_number()) {
             m_uiScale = std::clamp(scale->get<float>(), MinScale, MaxScale);
+        }
+        if (const auto compact = json.find("compact"); compact != json.end() && compact->is_boolean()) {
+            m_compact = compact->get<bool>();
         }
         ApplyStyle(engine);
         if (const auto volume = json.find("volume"); volume != json.end() && volume->is_number()) {
@@ -123,6 +128,7 @@ namespace FluxEditor {
                         {"version", 1},
                         {"theme", UI::GetThemeNames()[static_cast<std::size_t>(m_theme)]},
                         {"uiScale", m_uiScale},
+                        {"compact", m_compact},
                         {"volume", m_volume},
                         {"bloomEnabled", m_bloomEnabled},
                         {"bloom", m_bloom},
@@ -161,7 +167,9 @@ namespace FluxEditor {
     }
 
     void SettingsWindow::ApplyStyle(Engine& engine) const {
-        engine.GetUi().SetStyle(UI::Style::FromTheme(m_theme).Scaled(m_uiScale)); // visible dès la frame suivante
+        const UI::Style theme = UI::Style::FromTheme(m_theme);
+        engine.GetUi().SetStyle((m_compact ? theme.Compact() : theme).Scaled(m_uiScale)); // visible dès la frame suivante
+        engine.GetWindow().SetDarkTitleBar(m_theme != UI::Theme::Light);
     }
 
     std::filesystem::path SettingsWindow::FilePath() {
@@ -534,11 +542,19 @@ namespace FluxEditor {
             Save();
         }
         ui.HelpText("Texte, marges et boutons. La largeur des panneaux se règle à la souris.");
+        int density = m_compact ? 0 : 1;
+        if (ui.Choice("Densité", density, DensityNames)) {
+            m_compact = density == 0;
+            ApplyStyle(engine);
+            Save();
+        }
+        ui.HelpText("Compacte : texte plus petit et marges serrées, plus de réglages visibles à la fois.");
 
         ui.SectionTitle("");
         if (ui.Button("Rétablir l'interface par défaut", UI::Icon::Undo)) {
             m_theme = UI::Theme::Dark;
             m_uiScale = 1.0f;
+            m_compact = true;
             ApplyStyle(engine);
             Save();
         }

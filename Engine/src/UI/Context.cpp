@@ -10,33 +10,33 @@ namespace Flux::UI {
         static_assert(std::size(ThemeNames) == static_cast<std::size_t>(Theme::Count));
     }
 
-    // Gris neutres et accent bleu, comme les éditeurs professionnels (Unreal, Unity) : des champs plus sombres que les
-    // panneaux, des panneaux plus clairs que le fond qui les sépare, des coins à peine arrondis.
+    // Gris neutres légèrement bleutés et accent bleu, comme les éditeurs professionnels (Godot, Unreal) : trois niveaux,
+    // des champs plus sombres que les panneaux, des panneaux plus clairs que le fond qui les sépare.
     Style Style::Dark() {
         Style style;
-        style.panelRounding = 3.0f;
+        style.panelRounding = 4.0f;
         style.frameRounding = 3.0f;
-        style.text = C::FromSrgb8(218, 218, 220);
-        style.textDisabled = C::FromSrgb8(132, 133, 137);
-        style.windowBackground = C::FromSrgb8(16, 16, 17);
-        style.panelBackground = C::FromSrgb8(36, 36, 38, 0.98f);
+        style.text = C::FromSrgb8(215, 219, 227);
+        style.textDisabled = C::FromSrgb8(139, 147, 163);
+        style.windowBackground = C::FromSrgb8(18, 20, 25);
+        style.panelBackground = C::FromSrgb8(31, 34, 41, 0.98f);
         style.panelBorder = C::FromSrgb8(0, 0, 0, 0.6f);
-        style.titleBackground = C::FromSrgb8(26, 26, 28);
-        style.titleBackgroundActive = C::FromSrgb8(30, 64, 112);
-        style.frame = C::FromSrgb8(20, 20, 21);
-        style.frameHovered = C::FromSrgb8(56, 57, 60);
-        style.frameActive = C::FromSrgb8(66, 67, 71);
-        style.button = C::FromSrgb8(56, 57, 60);
-        style.buttonHovered = C::FromSrgb8(72, 73, 77);
-        style.buttonActive = C::FromSrgb8(44, 45, 48);
-        style.header = C::FromSrgb8(47, 47, 50);
-        style.headerHovered = C::FromSrgb8(58, 58, 62);
-        style.checkMark = C::FromSrgb8(56, 140, 245);
-        style.selection = C::FromSrgb8(22, 92, 186, 0.9f);
-        style.separator = C::FromSrgb8(22, 22, 24);
-        style.axisX = C::FromSrgb8(226, 76, 76);
-        style.axisY = C::FromSrgb8(110, 196, 76);
-        style.axisZ = C::FromSrgb8(76, 136, 236);
+        style.titleBackground = C::FromSrgb8(24, 26, 32);
+        style.titleBackgroundActive = C::FromSrgb8(36, 66, 108);
+        style.frame = C::FromSrgb8(21, 23, 28);
+        style.frameHovered = C::FromSrgb8(44, 49, 60);
+        style.frameActive = C::FromSrgb8(54, 60, 72);
+        style.button = C::FromSrgb8(44, 49, 60);
+        style.buttonHovered = C::FromSrgb8(57, 63, 76);
+        style.buttonActive = C::FromSrgb8(36, 40, 49);
+        style.header = C::FromSrgb8(39, 43, 52);
+        style.headerHovered = C::FromSrgb8(49, 54, 65);
+        style.checkMark = C::FromSrgb8(76, 152, 242);
+        style.selection = C::FromSrgb8(38, 82, 140, 0.9f);
+        style.separator = C::FromSrgb8(18, 20, 25);
+        style.axisX = C::FromSrgb8(224, 90, 90);
+        style.axisY = C::FromSrgb8(120, 194, 90);
+        style.axisZ = C::FromSrgb8(90, 140, 224);
         style.shadow = C::FromSrgb8(0, 0, 0, 0.5f);
         return style;
     }
@@ -97,35 +97,46 @@ namespace Flux::UI {
         return style;
     }
 
+    // Bleu nuit et accent cyan, sur les mêmes trois niveaux que Sombre : fond, panneaux un cran plus clairs, champs
+    // un cran plus sombres. Couleurs peu saturées : l'accent seul ressort.
     Style Style::ArsSolaris() {
         Style style;
-        style.text = C::FromSrgb8(212, 236, 246);
-        style.textDisabled = C::FromSrgb8(108, 138, 158);
-        style.windowBackground = C::FromSrgb8(4, 9, 18);
-        style.panelBackground = C::FromSrgb8(8, 16, 30, 0.93f);
-        style.panelBorder = C::FromSrgb8(40, 170, 220, 0.55f);
-        style.titleBackground = C::FromSrgb8(10, 22, 40);
-        style.titleBackgroundActive = C::FromSrgb8(14, 72, 104);
-        style.frame = C::FromSrgb8(14, 30, 50);
-        style.frameHovered = C::FromSrgb8(20, 44, 70);
-        style.frameActive = C::FromSrgb8(28, 60, 92);
-        style.button = C::FromSrgb8(16, 72, 100);
-        style.buttonHovered = C::FromSrgb8(22, 100, 136);
-        style.buttonActive = C::FromSrgb8(12, 56, 80);
-        style.header = C::FromSrgb8(12, 34, 56);
-        style.headerHovered = C::FromSrgb8(18, 48, 76);
-        style.checkMark = C::FromSrgb8(70, 220, 250);
-        style.selection = C::FromSrgb8(30, 140, 190, 0.7f);
-        style.separator = C::FromSrgb8(30, 70, 100);
-        style.axisX = C::FromSrgb8(230, 80, 80);
-        style.axisY = C::FromSrgb8(110, 200, 80);
-        style.axisZ = C::FromSrgb8(80, 140, 240);
+        style.text = C::FromSrgb8(214, 226, 236);
+        style.textDisabled = C::FromSrgb8(120, 140, 158);
+        style.windowBackground = C::FromSrgb8(9, 13, 21);
+        style.panelBackground = C::FromSrgb8(18, 25, 37, 0.97f);
+        style.panelBorder = C::FromSrgb8(94, 200, 232, 0.28f);
+        style.titleBackground = C::FromSrgb8(13, 19, 29);
+        style.titleBackgroundActive = C::FromSrgb8(24, 66, 92);
+        style.frame = C::FromSrgb8(11, 16, 25);
+        style.frameHovered = C::FromSrgb8(30, 42, 60);
+        style.frameActive = C::FromSrgb8(38, 54, 76);
+        style.button = C::FromSrgb8(28, 40, 58);
+        style.buttonHovered = C::FromSrgb8(37, 55, 79);
+        style.buttonActive = C::FromSrgb8(22, 32, 46);
+        style.header = C::FromSrgb8(26, 36, 52);
+        style.headerHovered = C::FromSrgb8(34, 47, 66);
+        style.checkMark = C::FromSrgb8(94, 200, 232);
+        style.selection = C::FromSrgb8(36, 90, 124, 0.85f);
+        style.separator = C::FromSrgb8(9, 13, 21);
+        style.axisX = C::FromSrgb8(230, 90, 90);
+        style.axisY = C::FromSrgb8(120, 200, 90);
+        style.axisZ = C::FromSrgb8(90, 145, 236);
         // Coins presque droits et halo cyan au lieu d'une ombre : une interface de vaisseau.
-        style.panelRounding = 2.0f;
-        style.frameRounding = 2.0f;
+        style.panelRounding = 4.0f;
+        style.frameRounding = 3.0f;
         style.shadowSize = 18.0f;
-        style.shadow = C::FromSrgb8(40, 190, 240, 0.22f);
+        style.shadow = C::FromSrgb8(40, 190, 240, 0.18f);
         return style;
+    }
+
+    Style Style::Compact() const {
+        Style compact = *this;
+        compact.fontSize = 13.0f;
+        compact.panelPadding = 6.0f;
+        compact.framePadding = {6.0f, 3.0f};
+        compact.itemSpacing = 3.0f;
+        return compact;
     }
 
     Style Style::Scaled(float scale) const {
