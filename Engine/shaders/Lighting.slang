@@ -578,9 +578,6 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
     // Boîte des voisins 3 x 3 de cette image (mêmes surfaces seulement) où ramener l'historique.
     float3 low = center;
     float3 high = center;
-    float3 mean = center;
-    float3 square = center * center;
-    float neighbors = 1.0;
     [unroll]
     for (int y = -1; y <= 1; ++y) {
         [unroll]
@@ -590,18 +587,9 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
                 const float3 value = ReflectionCompress(reflectionFilteredRead.Load(int3(tap, 0)).rgb);
                 low = min(low, value);
                 high = max(high, value);
-                mean += value;
-                square += value * value;
-                neighbors += 1.0;
             }
         }
     }
-    // Boîte resserrée autour de la moyenne (écart type, Salvi 2016) : le min/max d'un voisinage bruité est large et
-    // laissait passer un historique périmé (reflet ou silhouette d'une image passée) qui traînait.
-    mean /= neighbors;
-    const float3 deviation = sqrt(max(square / neighbors - mean * mean, float3(0.0)));
-    low = max(low, mean - 1.25 * deviation);
-    high = min(high, mean + 1.25 * deviation);
     // Historique au même point de la surface à l'image précédente (caméra seulement : les modèles tracés sont fixes ;
     // y vers le bas, comme le clip de Vulkan). Son alpha garde la profondeur du pixel (0 : pas de reflet là).
     const float viewDepth = ReflectionViewDepth(pixel);
