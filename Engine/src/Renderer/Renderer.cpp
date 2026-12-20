@@ -135,11 +135,11 @@ namespace Flux {
         std::unique_ptr<ContactShadowRenderer> contactShadows;      // de même, sans ombres en rayons
         // Après meshes (ses modèles) : détruit avant lui ; l'interface (sa police) est détruite après les vues.
         std::unique_ptr<WorldScreenRenderer> worldScreens;
-        // FSR : créé pour la taille de la vue au premier mode FSR choisi, gardé ensuite (Natif compris) tant que la vue
-        // garde sa taille. Le détruire et le recréer à chaque changement de mode plantait le pilote AMD (2026-12-20).
+        // FSR : créé pour une taille de vue et une taille de rendu (voir PrepareUpscaler).
         std::unique_ptr<RHI::Upscaler> upscaler;
         RHI::Extent upscalerExtent;
-        RHI::Extent upscalerRender; // taille de rendu de la dernière image agrandie par FSR, vide si elle était en Natif
+        RHI::Extent upscalerRender;
+        bool upscaled = false; // l'image précédente a été agrandie par FSR
         bool upscalerFailed = false; // DLL absente ou GPU refusé : Natif jusqu'à la fermeture, dit une fois
         // Réglages de la vue : Renderer les donne à toutes les vues (une vue d'aperçu pourra garder les siens).
         std::filesystem::path assetsDirectory;
@@ -298,12 +298,14 @@ namespace Flux {
                                .history = {graph.GetCopy(targets.history, 0), graph.GetCopy(targets.history, 1)}});
         }
 
-        // FSR prêt pour une vue de `view` si un mode FSR est choisi (créé, ou recréé quand la vue change de taille).
-        // false : Natif à cette image. En Natif, le contexte est gardé (sa mémoire vidéo ne manque pas) : un retour à FSR
-        // repart de son historique effacé (reset), sans rien recréer.
-        bool PrepareUpscaler(RHI::Extent view) {
+        // FSR prêt pour une vue de `view` dessinée à `render` si un mode FSR est choisi. false : Natif à cette image.
+        // Recréé quand l'une des deux tailles change : le graphe recrée alors les textures de rendu, et un contexte gardé
+        // à travers ce changement (mode FSR changé) finissait par planter le pilote AMD et par laisser des pixels faux en
+        // bas de l'image (2026-12-20 ; FSR garde sans doute des vues des anciennes images). En Natif, le contexte est
+        // gardé tant que la vue ne change pas : il ne sert à rien, mais le libérer et le recréer sans cesse est inutile.
+        bool PrepareUpscaler(RHI::Extent view, RHI::Extent render) {
             const bool wanted = IsFsr(upscaling) && !upscalerFailed;
-            if (upscaler && upscalerExtent != view) {
+            if (upscaler && (upscalerExtent != view || (wanted && upscalerRender != render))) {
                 device->WaitIdle(); // les images en vol s'en servent peut-être encore
                 upscaler.reset();
             }
@@ -318,6 +320,7 @@ namespace Flux {
             }
             upscaler = std::move(*created);
             upscalerExtent = view;
+            upscalerRender = render;
             return true;
         }
 
@@ -385,15 +388,17 @@ namespace Flux {
         void PrepareView() {
             frame.scene3d = SceneRect();
             const RHI::Extent view{frame.scene3d.width, frame.scene3d.height};
-            frame.fsr = sceneVisible && PrepareUpscaler(view);
             // Comme FSR la calcule : la vue divisée par le rapport du mode, arrondie en dessous.
-            const float scale = frame.fsr ? GetRenderScale(upscaling) : 1.0f;
-            frame.render = {std::max(1u, static_cast<std::uint32_t>(static_cast<float>(view.width) * scale)),
-                            std::max(1u, static_cast<std::uint32_t>(static_cast<float>(view.height) * scale))};
+            const auto renderSize = [&](float scale) {
+                return RHI::Extent{std::max(1u, static_cast<std::uint32_t>(static_cast<float>(view.width) * scale)),
+                                   std::max(1u, static_cast<std::uint32_t>(static_cast<float>(view.height) * scale))};
+            };
+            frame.fsr = sceneVisible && PrepareUpscaler(view, renderSize(GetRenderScale(upscaling)));
+            frame.render = frame.fsr ? upscalerRender : renderSize(1.0f);
             renderExtent = frame.render;
-            // Historique de FSR à effacer s'il n'a pas agrandi l'image précédente, ou à une autre taille (mode changé).
-            frame.upscaleContinuous = frame.fsr && upscalerRender == frame.render;
-            upscalerRender = frame.fsr ? frame.render : RHI::Extent{};
+            // Historique de FSR à effacer s'il n'a pas agrandi l'image précédente (Natif, ou contexte neuf).
+            frame.upscaleContinuous = frame.fsr && upscaled;
+            upscaled = frame.fsr;
             const Clock::time_point now = Clock::now();
             frame.upscale.renderSize = frame.render;
             frame.upscale.sharpness = sharpness;
