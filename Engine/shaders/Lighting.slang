@@ -603,36 +603,48 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
     low = max(low, mean - 1.25 * deviation);
     high = min(high, mean + 1.25 * deviation);
     // Historique au même point de la surface à l'image précédente (caméra seulement : les modèles tracés sont fixes ;
-    // y vers le bas, comme le clip de Vulkan). Son alpha compte les images déjà mêlées (0 : pas de reflet là).
+    // y vers le bas, comme le clip de Vulkan). Son alpha garde la profondeur du pixel (0 : pas de reflet là).
+    const float viewDepth = ReflectionViewDepth(pixel);
+    const float3 position = ReflectionPosition(id.xy, size, viewDepth);
     float3 history = float3(0.0);
-    float frames = 0.0;
+    float valid = 0.0;
     if (params.color.w > 0.0) {
-        const float3 position = ReflectionPosition(id.xy, size, ReflectionViewDepth(pixel));
         const float4 clip = Transform(f.previousViewProjection, position + f.cameraDelta.xyz);
         const float2 previousUv = clip.w > 0.0 ? clip.xy / clip.w * 0.5 + 0.5 : float2(-1.0);
         if (all(previousUv >= 0.0) && all(previousUv <= 1.0)) {
-            // Les 4 texels du filtrage bilinéaire : ceux sans reflet (sous le personnage à l'image précédente, ou un
-            // modèle sans reflet) valent 0 et sont retirés de la moyenne, sinon ils l'assombrissaient au bord.
-            const float2 texel = previousUv * float2(size) - 0.5;
-            const float2 t = frac(texel);
-            const float4 lengths = reflectionHistory.GatherAlpha(previousUv); // (0,1) (1,1) (1,0) (0,0)
+            // Les 4 texels du filtrage bilinéaire ne comptent que s'ils montraient la même surface : même profondeur
+            // que ce point vu de la caméra précédente (clip.w). Sans ce test, le sol découvert derrière le personnage
+            // reprenait l'historique du personnage (qui a aussi un reflet, à sa place à l'image précédente) : sa
+            // silhouette granuleuse traînait sur le sol en tournant la caméra.
+            const float2 t = frac(previousUv * float2(size) - 0.5);
+            const float4 depths = reflectionHistory.GatherAlpha(previousUv); // (0,1) (1,1) (1,0) (0,0)
             const float4 bilinear = float4((1.0 - t.x) * t.y, t.x * t.y, t.x * (1.0 - t.y), (1.0 - t.x) * (1.0 - t.y));
-            const float valid = dot(bilinear, float4(lengths > 0.0));
-            if (valid > 0.5) {
-                history = reflectionHistory.SampleLevel(previousUv, 0.0).rgb / valid;
-                frames = dot(bilinear, lengths) / valid;
+            // Écart toléré : 3 % plus la pente de la profondeur autour du pixel (d'un pixel au suivant, du côté le plus
+            // doux pour ignorer un bord) ; un sol vu en rasant change vite de profondeur d'un texel à l'autre.
+            const int2 last = int2(size) - 1;
+            const float slopeX = min(abs(ReflectionViewDepth(min(pixel + int2(1, 0), last)) - viewDepth),
+                                     abs(ReflectionViewDepth(max(pixel - int2(1, 0), int2(0))) - viewDepth));
+            const float slopeY = min(abs(ReflectionViewDepth(min(pixel + int2(0, 1), last)) - viewDepth),
+                                     abs(ReflectionViewDepth(max(pixel - int2(0, 1), int2(0))) - viewDepth));
+            const float tolerance = 0.03 * clip.w + 2.0 * max(slopeX, slopeY);
+            const float4 same = float4(depths > 0.0) * float4(abs(depths - clip.w) < tolerance);
+            valid = dot(bilinear, same);
+            if (valid > 0.01) {
+                // Couleur des seuls texels gardés, chacun lu à part (le filtrage mêlerait aussi les rejetés).
+                const float2 corner = (floor(previousUv * float2(size) - 0.5) + 0.5) / float2(size);
+                const float2 texelSize = 1.0 / float2(size);
+                history = (reflectionHistory.SampleLevel(corner + float2(0.0, texelSize.y), 0.0).rgb * (bilinear.x * same.x)
+                         + reflectionHistory.SampleLevel(corner + texelSize, 0.0).rgb * (bilinear.y * same.y)
+                         + reflectionHistory.SampleLevel(corner + float2(texelSize.x, 0.0), 0.0).rgb * (bilinear.z * same.z)
+                         + reflectionHistory.SampleLevel(corner, 0.0).rgb * (bilinear.w * same.w)) / valid;
             }
         }
     }
     // Sol découvert (derrière un personnage qui passe, au bord de l'écran) : sans historique, le reflet n'est que le
-    // rayon de cette image, lissé sur la largeur du flou : granuleux, il mettait une demi-seconde à se calmer et
-    // traçait une silhouette derrière le personnage en tournant la caméra. Les premières images, il est moyenné plus
-    // large (mêmes surfaces seulement), puis l'historique prend le relais.
-    const float fresh = saturate(1.0 - frames / 4.0) * smoothstep(0.05, 0.3, roughness);
+    // rayon de cette image : il est moyenné plus large (mêmes surfaces seulement) pour ne pas repartir granuleux.
+    const float fresh = saturate(1.0 - valid) * smoothstep(0.05, 0.3, roughness);
     float3 current = center;
     if (fresh > 0.0) {
-        const float viewDepth = ReflectionViewDepth(pixel);
-        const float3 position = ReflectionPosition(id.xy, size, viewDepth);
         const float3 normal = DecodeOctahedron(gbufferNormals.Load(int3(pixel, 0)).xy);
         const float radius = 12.0 * fresh;
         const float rotation = ReflectionNoise(id.xy, f.lightCount.w).y * 2.0 * Pi;
@@ -657,17 +669,16 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
         current = sum / total;
     }
     // Part de cette image : toute sur un miroir (son reflet bouge avec la caméra, l'historique le traînerait), un
-    // dixième sur une surface rugueuse (le bruit d'un seul rayon s'y moyenne sur une dizaine d'images). Un historique
-    // court compte moins : moyenne exacte des images déjà vues (1 / nombre), plus vite calmée qu'un dixième fixe.
+    // dixième sur une surface rugueuse (le bruit d'un seul rayon s'y moyenne sur une dizaine d'images) ; plus quand
+    // une partie seulement de l'historique montrait la même surface.
     const float part = lerp(1.0, 0.1, smoothstep(0.05, 0.3, roughness));
-    const float count = min(frames + 1.0, 32.0);
     float3 result = current;
-    if (frames > 0.0 && part < 1.0) {
+    if (valid > 0.01 && part < 1.0) {
         const float3 clamped = clamp(ReflectionCompress(history * f.environment.y), low, high);
-        result = lerp(clamped, current, max(part, 1.0 / count));
+        result = lerp(clamped, current, lerp(1.0, part, saturate(valid)));
     }
     result = ReflectionExpand(result);
-    reflectionHistoryWrite[id.xy] = float4(result, count);
+    reflectionHistoryWrite[id.xy] = float4(result, viewDepth);
     lightingColor[id.xy] = float4(min(lightingColor[id.xy].rgb + weight.rgb * result, float3(60000.0)), 1.0);
 }
 #endif
