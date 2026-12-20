@@ -135,9 +135,11 @@ namespace Flux {
         std::unique_ptr<ContactShadowRenderer> contactShadows;      // de même, sans ombres en rayons
         // Après meshes (ses modèles) : détruit avant lui ; l'interface (sa police) est détruite après les vues.
         std::unique_ptr<WorldScreenRenderer> worldScreens;
-        // FSR : créé pour la taille de la vue quand un mode FSR est choisi, libéré en Natif (sa mémoire vidéo).
+        // FSR : créé pour la taille de la vue au premier mode FSR choisi, gardé ensuite (Natif compris) tant que la vue
+        // garde sa taille. Le détruire et le recréer à chaque changement de mode plantait le pilote AMD (2026-12-20).
         std::unique_ptr<RHI::Upscaler> upscaler;
         RHI::Extent upscalerExtent;
+        RHI::Extent upscalerRender; // taille de rendu de la dernière image agrandie par FSR, vide si elle était en Natif
         bool upscalerFailed = false; // DLL absente ou GPU refusé : Natif jusqu'à la fermeture, dit une fois
         // Réglages de la vue : Renderer les donne à toutes les vues (une vue d'aperçu pourra garder les siens).
         std::filesystem::path assetsDirectory;
@@ -194,6 +196,7 @@ namespace Flux {
             std::uint32_t cloudCopy = 0; // exemplaire de l'historique des nuages écrit à cette image
             std::uint32_t reflectionCopy = 0; // de même pour l'historique des reflets en rayons
             bool fsr = false;           // FSR agrandit cette image (sinon anticrénelage, ou rien)
+            bool upscaleContinuous = false; // FSR a aussi agrandi l'image précédente, à la même taille de rendu
             RHI::UpscaleInputs upscale; // ses paramètres, textures remplies par sa passe
             AmbientOcclusionRenderer::Settings occlusion; // réglages du ciel de la scène
             ContactShadowRenderer::Settings contact;
@@ -295,11 +298,12 @@ namespace Flux {
                                .history = {graph.GetCopy(targets.history, 0), graph.GetCopy(targets.history, 1)}});
         }
 
-        // FSR prêt pour une vue de `view` si un mode FSR est choisi (créé, ou recréé quand la vue change de taille),
-        // libéré sinon. false : Natif à cette image.
+        // FSR prêt pour une vue de `view` si un mode FSR est choisi (créé, ou recréé quand la vue change de taille).
+        // false : Natif à cette image. En Natif, le contexte est gardé (sa mémoire vidéo ne manque pas) : un retour à FSR
+        // repart de son historique effacé (reset), sans rien recréer.
         bool PrepareUpscaler(RHI::Extent view) {
             const bool wanted = IsFsr(upscaling) && !upscalerFailed;
-            if (upscaler && (!wanted || upscalerExtent != view)) {
+            if (upscaler && upscalerExtent != view) {
                 device->WaitIdle(); // les images en vol s'en servent peut-être encore
                 upscaler.reset();
             }
@@ -387,6 +391,9 @@ namespace Flux {
             frame.render = {std::max(1u, static_cast<std::uint32_t>(static_cast<float>(view.width) * scale)),
                             std::max(1u, static_cast<std::uint32_t>(static_cast<float>(view.height) * scale))};
             renderExtent = frame.render;
+            // Historique de FSR à effacer s'il n'a pas agrandi l'image précédente, ou à une autre taille (mode changé).
+            frame.upscaleContinuous = frame.fsr && upscalerRender == frame.render;
+            upscalerRender = frame.fsr ? frame.render : RHI::Extent{};
             const Clock::time_point now = Clock::now();
             frame.upscale.renderSize = frame.render;
             frame.upscale.sharpness = sharpness;
@@ -427,7 +434,7 @@ namespace Flux {
                     frame.upscale.jitterY = jitterY;
                 }
             }
-            frame.upscale.reset = !temporal.continuous;
+            frame.upscale.reset = !temporal.continuous || !frame.upscaleContinuous;
             hasPrevious = sceneVisible;
             previousViewProjection = viewProjection;
             previousPosition = camera.position;
@@ -1767,8 +1774,9 @@ namespace Flux {
     }
 
     std::string_view Renderer::GetActiveUpscaler() const {
-        const RHI::Upscaler* upscaler = m_impl->MainView().upscaler.get();
-        return upscaler ? std::string_view(upscaler->GetName()) : std::string_view();
+        const RenderView& view = m_impl->MainView();
+        // Le contexte FSR reste créé en Natif : seulement s'il agrandit les images.
+        return view.upscaler && IsFsr(view.upscaling) ? std::string_view(view.upscaler->GetName()) : std::string_view();
     }
 
     void Renderer::SetSharpness(float sharpness) {
