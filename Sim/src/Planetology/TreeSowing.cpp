@@ -242,7 +242,9 @@ namespace Flux::Planetology {
         settings.seed = static_cast<std::uint32_t>(planet.seed) * 0x9e3779b1u;
         // Les arbres s'arrêtent un dixième du relief sous la neige, et à l'étage rocheux (le sol, Mesh.slang : treeLine).
         const float treeTop = std::min(planet.snowLevel * 0.01f * relief - 0.1f * relief, planet.rockLine * 0.01f * relief);
-        settings.shape = {static_cast<float>(terrain.GetRadius()), relief, treeTop, seaAltitude + std::max(planet.beachHeight, 0.0f)};
+        // Climat sec : rien ne pousse, la limite des arbres passe sous le plus bas des sols (GPU et CPU ensemble).
+        settings.shape = {static_cast<float>(terrain.GetRadius()), relief, planet.dryClimate ? -1.0e30f : treeTop,
+                          seaAltitude + std::max(planet.beachHeight, 0.0f)};
         settings.rockCosine = GetRockCosine(planet);
         settings.climate = {planet.temperature, planet.poleTemperature, std::clamp(planet.humidity, 0.0f, 1.0f),
                             planet.ocean ? static_cast<float>(terrain.GetRadius()) + seaAltitude : 0.0f};

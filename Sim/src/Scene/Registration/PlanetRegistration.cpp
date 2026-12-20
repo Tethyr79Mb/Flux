@@ -167,6 +167,9 @@ namespace Flux {
                    {.speed = 0.5, .min = -200.0, .max = 200.0, .decimals = 1})
             .Field("humidity", "Humidité", &PlanetComponent::humidity,
                    {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})
+            .Field("dryClimate", "Climat sec (sans vie)", &PlanetComponent::dryClimate)
+            .Field("frostTemperature", "Neige sous (°C)", &PlanetComponent::frostTemperature,
+                   {.speed = 0.5, .min = -200.0, .max = 50.0, .decimals = 1})
             .Field("beachHeight", "Plage au-dessus de la mer (m)", &PlanetComponent::beachHeight,
                    {.speed = 0.5, .min = 0.0, .max = 10000.0, .decimals = 1})
             .Field("snowLevel", "Neige à partir de (% du relief)", &PlanetComponent::snowLevel,

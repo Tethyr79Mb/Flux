@@ -346,6 +346,13 @@ namespace Flux {
         float temperature = 20.0f;      // °C à l'équateur, au niveau zéro
         float poleTemperature = -30.0f; // °C aux pôles
         float humidity = 0.5f;          // 0 : planète désertique, 1 : très humide
+        // Climat sec (Mars) : pas de ceintures de pluie selon la latitude (équateur humide, forêts tempérées), rien ne
+        // pousse (ni herbe, ni arbres, ni forêts au loin) ; le sable couvre le plus sec même quand il gèle, la terre nue
+        // le reste. Sur Terre, le sable ne vient qu'au chaud et la neige dès qu'il gèle.
+        bool dryClimate = false;
+        // °C sous lesquels le sol se couvre de neige (entièrement 6 °C plus bas) : -2 comme sur Terre ; bien plus bas
+        // pour une planète froide et sèche, dont seuls les pôles portent une calotte (Mars : -100 environ).
+        float frostTemperature = -2.0f;
         float beachHeight = 10.0f; // m au-dessus du niveau de la mer (seaLevel)
         float snowLevel = 65.0f;
         // Océan : une surface lisse au niveau de la mer (seaLevel, en % du relief comme le sable), au-dessus du fond qui
