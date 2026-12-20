@@ -643,7 +643,8 @@ namespace Flux {
                 targets.reflectionRays = graph.CreateTexture("reflets en rayons", Lifetime::Frame, reflection);
                 targets.reflectionWeight = graph.CreateTexture("poids des reflets en rayons", Lifetime::Frame, reflection);
                 targets.reflectionFiltered = graph.CreateTexture("reflets en rayons lissés", Lifetime::Frame, reflection);
-                targets.reflectionHistory = graph.CreateTexture("historique des reflets en rayons", Lifetime::Previous, reflection);
+                targets.reflectionHistory = graph.CreateTexture("historique des reflets en rayons", Lifetime::Previous,
+                                                                {RayReflectionRenderer::HistoryFormat, TextureSize::Render, true, true});
             }
             const auto sceneColor = targets.sceneColor;
             const auto motion = targets.motion;

@@ -32,13 +32,10 @@ namespace Flux {
         std::unique_ptr<RayReflectionRenderer> renderer(new RayReflectionRenderer(device, meshes));
         auto pointSampler = device.CreateSampler({.filter = RHI::Filter::Nearest, .mipFilter = RHI::Filter::Nearest,
                                                   .address = RHI::AddressMode::ClampToEdge});
-        auto linearSampler = device.CreateSampler({.filter = RHI::Filter::Linear, .mipFilter = RHI::Filter::Nearest,
-                                                   .address = RHI::AddressMode::ClampToEdge});
-        if (!pointSampler || !linearSampler) {
-            return std::unexpected(!pointSampler ? pointSampler.error() : linearSampler.error());
+        if (!pointSampler) {
+            return std::unexpected(pointSampler.error());
         }
         renderer->m_pointSampler = std::move(*pointSampler);
-        renderer->m_linearSampler = std::move(*linearSampler);
 
         constexpr RHI::ShaderStage compute = RHI::ShaderStage::Compute;
         constexpr std::array bindings{
@@ -91,7 +88,7 @@ namespace Flux {
             group.SetTexture(NormalSlot, *targets.normals, *m_pointSampler);
             group.SetTexture(WeightSlot, *targets.weight, *m_pointSampler);
             group.SetTexture(FilteredReadSlot, *targets.filtered, *m_pointSampler);
-            group.SetTexture(HistorySlot, *targets.history[1 - target], *m_linearSampler);
+            group.SetTexture(HistorySlot, *targets.history[1 - target], *m_pointSampler); // lu texel par texel
             group.SetStorageTexture(HistoryWriteSlot, *targets.history[target]);
             group.SetStorageTexture(ColorSlot, *targets.color);
         }

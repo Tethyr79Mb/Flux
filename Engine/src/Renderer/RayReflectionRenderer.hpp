@@ -21,6 +21,8 @@ namespace Flux {
         public:
         // Format des textures de travail (rayons, poids, lissé, historique), écrites par les compute shaders.
         static constexpr RHI::Format WorkFormat = RHI::Format::RGBA16Float;
+        // Historique : profondeur et nombre d'images mêlées rangés ensemble dans l'alpha (Lighting.slang).
+        static constexpr RHI::Format HistoryFormat = RHI::Format::RGBA32Float;
 
         // Les données de l'image (groupes 0 à 2) sont celles de `meshes`, qui doit vivre plus longtemps.
         static std::expected<std::unique_ptr<RayReflectionRenderer>, std::string> Create(RHI::Device& device, const MeshRenderer& meshes);
@@ -55,7 +57,6 @@ namespace Flux {
         const MeshRenderer& m_meshes;
         std::unique_ptr<RHI::BindGroupLayout> m_layout;
         std::unique_ptr<RHI::Sampler> m_pointSampler;
-        std::unique_ptr<RHI::Sampler> m_linearSampler;
         std::unique_ptr<RHI::Pipeline> m_filter;
         std::unique_ptr<RHI::Pipeline> m_resolve;
         std::unique_ptr<RHI::BindGroup> m_filterGroup;
