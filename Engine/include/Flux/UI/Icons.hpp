@@ -89,6 +89,8 @@ namespace Flux::UI {
         Eye,         // œil : objet visible
         EyeOff,      // œil barré : objet caché
         Filter,      // entonnoir de lignes : filtrer par type
+        Code,        // chevrons « </> » : ouvrir le code source
+        Build,       // marteau : recompiler
     };
 
     // Couleur propre à l'icône (famille d'objets, état d'une commande), ou neutral pour une icône sans famille.

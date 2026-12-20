@@ -472,6 +472,7 @@ namespace FluxEditor {
                                     static_cast<float>(engine.GetWindow().GetSize().y)};
         // Position sans ancrage (l'éditeur l'ancre à droite) : à droite de la vue. Hauteur fixe : la colonne
         // d'onglets et les réglages vont jusqu'en bas, chacun avec son défilement.
+        m_codeComponent.clear();
         ui.SetNextPanelIcon(UI::Icon::Inspector);
         if (ui.BeginPanel("Inspecteur", {std::max(316.0f, screen.x - 752.0f), 8.0f}, 368.0f, std::max(300.0f, screen.y - 16.0f))) {
             m_overrides = {};
@@ -529,6 +530,13 @@ namespace FluxEditor {
                         }
                         m_tabs.push_back({&info, component, group});
                     }
+                }
+
+                // Bouton « Code » : l'onglet affiché, ou sur l'onglet Objet le premier composant de l'objet.
+                if (m_tabs[shown].info) {
+                    m_codeComponent = m_tabs[shown].info->key;
+                } else if (m_tabs.size() > 1) {
+                    m_codeComponent = m_tabs[1].info->key;
                 }
 
                 if (!m_filter.empty()) {

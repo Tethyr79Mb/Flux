@@ -53,6 +53,8 @@ namespace FluxEditor {
         // d'eux a changé.
         bool DrawFields(Flux::Engine& engine, const Flux::ComponentInfo& info, void* component);
 
+        // Clé du composant montré par l'inspecteur (vide sans sélection) : celui qu'ouvre le bouton « Code ».
+        const std::string& GetInspectedComponent() const { return m_codeComponent; }
         // Entité sélectionnée (Uuid vide si aucune) ; Select(NullEntity) désélectionne.
         Flux::Uuid GetSelection() const { return m_selection; }
         // Déplie aussi ses ancêtres dans la hiérarchie, pour la montrer (sélection faite dans la vue 3D).
@@ -186,6 +188,7 @@ namespace FluxEditor {
         // Onglet choisi (clé du composant, clé du groupe ; vides : « Objet »). Gardé quand l'entité inspectée ne l'a
         // pas : en revenant à une planète, on retrouve son onglet « Atmosphère ».
         std::string m_tabComponent;
+        std::string m_codeComponent; // voir GetInspectedComponent
         std::string m_tabGroup;
     };
 }

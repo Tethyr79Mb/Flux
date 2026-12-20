@@ -89,6 +89,8 @@ ICONS = [
     "eye",                   # Eye
     "eye-off",               # EyeOff
     "list-filter",           # Filter
+    "code",                  # Code
+    "hammer",                # Build
 ]
 
 FIRST = 0xE000
