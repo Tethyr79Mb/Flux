@@ -214,6 +214,14 @@ namespace Flux {
             .Field("atmosphereHeight", "Hauteur de l'atmosphère (m)", &PlanetComponent::atmosphereHeight,
                    {.speed = 10.0, .min = 100.0, .max = 1.0e6, .decimals = 0})
             .Field("skyColor", "Couleur du ciel", &PlanetComponent::skyColor, {.alpha = false})
+            .Field("dust", "Poussières", &PlanetComponent::dust, {.speed = 0.1, .min = 0.0, .max = 1000.0, .decimals = 2})
+            .Field("dustColor", "Poussières : couleur", &PlanetComponent::dustColor, {.alpha = false})
+            .Field("dustHeight", "Poussières : hauteur", &PlanetComponent::dustHeight,
+                   {.speed = 0.05, .min = 0.05, .max = 6.6, .decimals = 2})
+            .Field("dustHalo", "Poussières : halo du soleil", &PlanetComponent::dustHalo,
+                   {.speed = 0.01, .min = 0.0, .max = 0.95, .decimals = 2})
+            .Field("dustBlueHalo", "Poussières : halo bleu", &PlanetComponent::dustBlueHalo,
+                   {.speed = 0.01, .min = -0.5, .max = 0.5, .decimals = 2})
             .Field("autoSpaceAlbedo", "Albédo vu de l'espace estimé", &PlanetComponent::autoSpaceAlbedo)
             .Field("spaceAlbedo", "Albédo vu de l'espace", &PlanetComponent::spaceAlbedo, {.alpha = false});
         registry.Register<CraterComponent>("craters", "Cratères")

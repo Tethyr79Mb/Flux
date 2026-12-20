@@ -382,6 +382,18 @@ namespace Flux {
         float atmosphere = 1.0f;          // densité : 0 aucune, 1 comme sur Terre
         float atmosphereHeight = 30000.0f; // m au-dessus du sol, là où elle s'arrête (presque tout est dans le bas)
         Math::LinearColor skyColor{0.175f, 0.41f, 1.0f}; // ce que l'air diffuse le plus : bleu sur Terre, orangé sur Mars
+        // Poussières de l'air (diffusion de Mie : la brume blanchâtre, le halo autour du soleil). dust : quantité (1 comme
+        // sur Terre ; Mars, à l'air mince mais chargé, des dizaines de fois plus). dustColor : ce qu'elles renvoient de
+        // chaque couleur plutôt que de l'absorber (gris clair sur Terre ; ocre sur Mars : le bleu absorbé teinte le ciel
+        // de jour en caramel). dustHeight : leur hauteur (1 : le bas de l'air comme sur Terre, jusqu'à ~6,7 : mêlées à
+        // tout l'air, comme sur Mars). dustHalo : la lumière qu'elles diffusent continue droit (0 : dans tous les sens,
+        // 0,95 : un halo serré autour du soleil) ; dustBlueHalo : le bleu plus droit que le rouge (sur Mars, ~0,15 :
+        // le coucher bleu, le reste du ciel ocre).
+        float dust = 1.0f;
+        Math::LinearColor dustColor{0.909091f, 0.909091f, 0.909091f};
+        float dustHeight = 1.0f;
+        float dustHalo = 0.76f;
+        float dustBlueHalo = 0.0f;
         // Couleur moyenne de la planète vue de l'espace (albédo), pour la lumière qu'elle renvoie sur les vaisseaux et
         // les lunes proches (Flux/Planetology/PlanetLight.hpp) : estimée depuis le sol, la mer, les nuages et l'air, ou
         // spaceAlbedo quand autoSpaceAlbedo est décoché (la Terre : 0,3 environ).

@@ -8,15 +8,16 @@
 
 static const uint AtmosphereAmbientSize = 16;
 static const float AtmospherePi = 3.14159265;
-static const float AtmosphereMieExtinction = 1.1;
 
 // Doit correspondre à AtmosphereGpu dans Planetology/AtmosphereGpu.hpp.
 struct AtmosphereData
 {
     float4 center;   // xyz : centre de la planète relatif à la caméra ; w : rayon du sol (m)
     float4 rayleigh; // rgb : diffusion de Rayleigh au sol (1/m) ; w : 1 / hauteur d'échelle
-    float4 mie;      // x : diffusion de Mie au sol ; y : 1 / hauteur d'échelle ; z : g ; w : rayon du haut (0 : aucune)
+    float4 mie;      // x : extinction des poussières (Mie) au sol ; y : 1 / hauteur d'échelle ; w : rayon du haut (0 : aucune)
     float4 scale;    // x : intensité de la lumière diffusée ; z : rayon du sol le plus bas (AtmosphereGround)
+    float4 mieScattering; // rgb : diffusion des poussières au sol (1/m), par couleur (le reste de l'extinction est absorbé)
+    float4 mieAnisotropy; // rgb : g de Henyey-Greenstein, par couleur
     float4 ambient[AtmosphereAmbientSize]; // lumière du ciel au sol selon le cosinus du soleil (de -1 à 1)
 };
 
@@ -47,7 +48,7 @@ float2 AtmosphereRaySphere(float3 origin, float3 direction, float radius)
 
 float3 AtmosphereExtinction(AtmosphereData a, float rayleighDepth, float mieDepth)
 {
-    return exp(-(a.rayleigh.rgb * rayleighDepth + a.mie.x * AtmosphereMieExtinction * mieDepth));
+    return exp(-(a.rayleigh.rgb * rayleighDepth + a.mie.x * mieDepth));
 }
 
 // Épaisseur d'air jusqu'à l'infini (fonction de Chapman approchée, comme Column dans Atmosphere.cpp).
@@ -178,14 +179,14 @@ AtmosphereSums AtmosphereMarch(AtmosphereData a, Sampler2D multiple, float3 orig
             sumRayleigh += light * rayleigh;
             sumMie += light * mie;
         }
-        const float3 scattering = a.rayleigh.rgb * rayleigh + a.mie.x * mie;
+        const float3 scattering = a.rayleigh.rgb * rayleigh + a.mieScattering.rgb * mie;
         sumMultiple += AtmosphereExtinction(a, viewRayleigh, viewMie) * scattering
                        * AtmosphereMultipleLight(a, multiple, radius - a.center.w, dot(p, toSun) / radius);
         viewRayleigh += 0.5 * rayleigh;
         viewMie += 0.5 * mie;
     }
     sums.rayleigh = sumRayleigh * a.rayleigh.rgb;
-    sums.mie = sumMie * a.mie.x;
+    sums.mie = sumMie * a.mieScattering.rgb;
     sums.multiple = sumMultiple;
     sums.rayleighDepth = viewRayleigh;
     sums.mieDepth = viewMie;
@@ -203,9 +204,9 @@ float3 AtmosphereLight(AtmosphereData a, AtmosphereSums sums, float3 direction, 
 {
     transmittance = AtmosphereExtinction(a, sums.rayleighDepth, sums.mieDepth);
     const float mu = dot(direction, toSun);
-    const float g = a.mie.z;
-    const float denominator = 1.0 + g * g - 2.0 * g * mu;
-    const float miePhase = (1.0 - g * g) / (4.0 * AtmospherePi * denominator * sqrt(denominator));
+    const float3 g = a.mieAnisotropy.rgb;
+    const float3 denominator = 1.0 + g * g - 2.0 * g * mu;
+    const float3 miePhase = (1.0 - g * g) / (4.0 * AtmospherePi * denominator * sqrt(denominator));
     return (sums.rayleigh * AtmosphereRayleighPhase(mu) + sums.mie * miePhase + sums.multiple) * sunColor * a.scale.x;
 }
 
