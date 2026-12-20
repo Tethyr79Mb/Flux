@@ -189,6 +189,7 @@ namespace Flux::UI {
         }
         ui.disabledStack.clear();
         ui.disabledDepth = 0;
+        ui.nextUnit.clear();
         ui.input = &input;
         ui.cursor = MouseCursor::Arrow;
         ui.screenSize = screenSize;

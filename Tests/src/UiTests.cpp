@@ -292,13 +292,15 @@ namespace {
         return true;
     }
 
-    // Menu ouvert par un bouton (OpenPopupMenu) et croix d'un titre de section (retirer un composant).
+    // Menu ouvert par un bouton (OpenPopupMenu) ; croix et trois points d'un titre de section (retirer un composant,
+    // son menu).
     bool RunPopupTests(const UI::Font& font) {
         Harness harness(font);
         const float row = font.GetLineHeight() * 15.0f + 10.0f;
         const float top = row + 10.0f;
         int added = 0;
         bool removed = false;
+        bool menu = false;
         bool open = true;
         const auto describe = [&](UI::Context& ui) {
             if (ui.BeginPanel("Test", {0.0f, 0.0f}, 400.0f)) {
@@ -311,7 +313,7 @@ namespace {
                     }
                     ui.EndMenu();
                 }
-                open = ui.CollapsingHeader("Composant", true, UI::Icon::Component, &removed); // ligne 1
+                open = ui.CollapsingHeader("Composant", true, UI::Icon::Component, &removed, &menu); // ligne 1
             }
             ui.EndPanel();
         };
@@ -331,7 +333,11 @@ namespace {
         harness.Click({100.0f, headerY}, describe);
         CHECK(open);
         harness.Click({390.0f - (row + 2.0f) * 0.5f, headerY}, describe);
-        CHECK(open && removed);
+        CHECK(open && removed && !menu);
+        // Les trois points, à gauche de la croix.
+        removed = false;
+        harness.Click({390.0f - (row + 2.0f) * 1.5f, headerY}, describe);
+        CHECK(open && menu && !removed);
         return true;
     }
 
@@ -976,15 +982,46 @@ namespace {
 
     // Police d'icônes livrée avec le moteur : une icône pour chaque valeur de UI::Icon (MakeIconFont.py suit
     // l'énumération), dessinée dans son carré.
+    // Unité d'un champ (SetNextUnit) : en plus de la valeur quand elle tient, pour ce champ seulement.
+    bool RunUnitTests(const UI::Font& font) {
+        Harness harness(font);
+        double a = 12.5;
+        double b = 3.0;
+        bool withUnit = false;
+        const auto describe = [&](UI::Context& ui) {
+            if (ui.BeginPanel("Test", {0.0f, 0.0f}, 400.0f)) {
+                if (withUnit) {
+                    ui.SetNextUnit("km");
+                }
+                ui.DragDouble("A", a);
+                ui.DragDouble("B", b);
+            }
+            ui.EndPanel();
+        };
+        harness.Move({600.0f, 600.0f}, describe);
+        const std::size_t plain = harness.GetOutput().GetVertices().size();
+        withUnit = true;
+        harness.Move({600.0f, 600.0f}, describe);
+        CHECK(harness.GetOutput().GetVertices().size() == plain + 12); // « k » et « m », une seule fois
+        // Valeur trop longue pour la place : l'unité cède.
+        a = 1.0e300;
+        harness.Move({600.0f, 600.0f}, describe);
+        const std::size_t crowded = harness.GetOutput().GetVertices().size();
+        withUnit = false;
+        harness.Move({600.0f, 600.0f}, describe);
+        CHECK(harness.GetOutput().GetVertices().size() == crowded);
+        return true;
+    }
+
     bool RunIconFontTests() {
         const std::filesystem::path fonts = Platform::GetExecutableDirectory() / "assets" / "fonts";
         auto font = UI::Font::Load(fonts / "Arimo.ttf", {.icons = fonts / "Icons.ttf"});
         CHECK(font.has_value());
         CHECK((*font)->FindIcon(static_cast<int>(UI::Icon::None)) == nullptr);
-        for (int icon = static_cast<int>(UI::Icon::Folder); icon <= static_cast<int>(UI::Icon::Keyboard); ++icon) {
+        for (int icon = static_cast<int>(UI::Icon::Folder); icon <= static_cast<int>(UI::Icon::Trash); ++icon) {
             CHECK((*font)->FindIcon(icon) != nullptr);
         }
-        CHECK((*font)->FindIcon(static_cast<int>(UI::Icon::Keyboard) + 1) == nullptr); // icône ajoutée sans la police
+        CHECK((*font)->FindIcon(static_cast<int>(UI::Icon::Trash) + 1) == nullptr); // icône ajoutée sans la police
         UI::DrawList list(**font);
         UI::DrawIcon(list, UI::Icon::Ship, {10.0f, 20.0f}, 16.0f);
         CHECK(list.GetVertices().size() == 6);
@@ -1005,5 +1042,5 @@ bool RunUiTests() {
     return RunRotationTests() && RunWidgetTests(**font) && RunTreeTests(**font) && RunMenuTests(**font)
         && RunChoiceTests(**font) && RunPopupTests(**font) && RunColorPickerTests(**font) && RunDockTests(**font) && RunTileTests(**font)
         && RunIconTabTests(**font) && RunSettingsWidgetTests(**font) && RunWindowTests(**font) && RunShapeTests(**font) && RunDockFocusTests(**font) && RunHelperTests(**font)
-        && RunIconFontTests();
+        && RunUnitTests(**font) && RunIconFontTests();
 }

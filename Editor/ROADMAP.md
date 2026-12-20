@@ -92,7 +92,9 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
 - ✅ Fondations : police, densité, couleurs des thèmes, barre de titre sombre.
 - ✅ Icônes Lucide (ISC) d'un seul style, dans l'atlas de la police (MSDF, un appel de dessin), teintées par famille
   d'objets ; `Engine/tools/MakeIconFont.py` refait `Icons.ttf` quand une icône s'ajoute.
-- ⬜ Inspecteur : en-tête de l'objet, filtre, unités dans les champs, menu par composant.
+- ✅ Inspecteur : en-tête de l'objet (icône, nom, genre), filtre des réglages sur tous les composants, unités en
+  grisé dans les champs (tirées du libellé « (m) »), menu ⋮ par composant (valeurs par défaut, copier, coller,
+  revenir au prefab, retirer).
 - ⬜ Panneau Scène en vraie hiérarchie ; scènes ouvertes en onglets au-dessus de la vue.
 - ⬜ Barres d'outils épurées, sélecteur Scène / Interface / Modèle, boutons Code et Recompiler le jeu.
 - ⬜ Contenu : chemin cliquable, vignettes plus petites, mode liste.
