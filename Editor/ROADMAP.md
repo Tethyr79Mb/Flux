@@ -90,7 +90,8 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
 
 ### Interface plus professionnelle (Bruno, 2026-12-16, plan en 6 étapes)
 - ✅ Fondations : police, densité, couleurs des thèmes, barre de titre sombre.
-- ⬜ Icônes vectorielles d'un seul style (Lucide, ISC), teintées par famille d'objets.
+- ✅ Icônes Lucide (ISC) d'un seul style, dans l'atlas de la police (MSDF, un appel de dessin), teintées par famille
+  d'objets ; `Engine/tools/MakeIconFont.py` refait `Icons.ttf` quand une icône s'ajoute.
 - ⬜ Inspecteur : en-tête de l'objet, filtre, unités dans les champs, menu par composant.
 - ⬜ Panneau Scène en vraie hiérarchie ; scènes ouvertes en onglets au-dessus de la vue.
 - ⬜ Barres d'outils épurées, sélecteur Scène / Interface / Modèle, boutons Code et Recompiler le jeu.

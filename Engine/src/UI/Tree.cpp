@@ -72,7 +72,7 @@ namespace Flux::UI {
         float textX = min.x + arrowWidth;
         if (icon != Icon::None) {
             const float iconSize = std::floor(rowHeight - 7.0f);
-            DrawIcon(list, icon, {textX, std::round(min.y + 0.5f * (rowHeight - iconSize))}, iconSize);
+            DrawIcon(list, icon, {textX, std::round(min.y + 0.5f * (rowHeight - iconSize))}, iconSize, style.text);
             textX += iconSize + 5.0f;
         }
         ui.ClippedText({textX, min.y + 3.0f}, max.x - 2.0f, VisibleLabel(label), style.text);

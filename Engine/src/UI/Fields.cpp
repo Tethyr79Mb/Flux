@@ -302,7 +302,7 @@ namespace Flux::UI {
         const bool stillEditing = ui.editingId == id;
         ui.FrameRect(min, max, stillEditing ? style.frameActive : hovered ? style.frameHovered : style.frame);
         DrawIcon(ui.panel->content, Icon::Search, {min.x + style.framePadding.x * 0.5f, std::round(0.5f * (min.y + max.y - iconSize))},
-                 iconSize);
+                 iconSize, style.text);
         if (stillEditing) {
             ui.DrawTextEdit(textMin, textMax);
         } else {
