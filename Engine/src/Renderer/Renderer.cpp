@@ -1556,7 +1556,7 @@ namespace Flux {
         // Attentes de BeginFrame et heures du GPU relues pour l'image qu'il vient de finir.
     };
 
-    std::expected<std::unique_ptr<Renderer>, std::string> Renderer::Create(Window& window) {
+    std::expected<std::unique_ptr<Renderer>, std::string> Renderer::Create(Window& window, const std::filesystem::path& uiFont) {
         auto impl = std::make_unique<Impl>(window);
 
         auto device = RHI::Device::Create(window.GetNativeHandle(), {impl->WindowExtent(), impl->vsync, impl->swapchainImages});
@@ -1564,7 +1564,7 @@ namespace Flux {
             return std::unexpected(device.error());
         }
         impl->device = std::move(*device);
-        auto overlay = OverlayRenderer::Create(*impl->device, impl->device->GetSwapchainFormat(), DepthFormat);
+        auto overlay = OverlayRenderer::Create(*impl->device, impl->device->GetSwapchainFormat(), DepthFormat, uiFont);
         if (!overlay) {
             return std::unexpected(overlay.error());
         }

@@ -131,7 +131,9 @@ namespace Flux {
     // Aucun type d'API graphique ici : le rendu passe par le RHI (src/Renderer/RHI), implémenté avec Vulkan.
     class FLUX_API Renderer {
         public:
-        static std::expected<std::unique_ptr<Renderer>, std::string> Create(Window& window);
+        // uiFont : police de l'interface (FluxUI, textes à l'écran sans police choisie) ; vide : Arimo.
+        static std::expected<std::unique_ptr<Renderer>, std::string> Create(Window& window,
+                                                                            const std::filesystem::path& uiFont = {});
 
         ~Renderer();
 

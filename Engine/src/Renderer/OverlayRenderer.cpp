@@ -31,10 +31,20 @@ namespace Flux {
     }
 
     std::expected<std::unique_ptr<OverlayRenderer>, std::string> OverlayRenderer::Create(RHI::Device& device, RHI::Format colorFormat,
-                                                                                         RHI::Format depthFormat) {
+                                                                                         RHI::Format depthFormat,
+                                                                                         const std::filesystem::path& fontPath) {
         std::unique_ptr<OverlayRenderer> overlay(new OverlayRenderer(device));
-        const std::filesystem::path fontPath = Platform::GetExecutableDirectory() / "assets" / "fonts" / "Arimo.ttf";
-        auto font = UI::Font::Load(fontPath);
+        // Police choisie par le programme, sinon (absente ou abîmée) Arimo : une police manquante ne bloque jamais.
+        std::expected<std::unique_ptr<UI::Font>, std::string> font = std::unexpected(std::string());
+        if (!fontPath.empty()) {
+            font = UI::Font::Load(fontPath);
+            if (!font) {
+                Log::Warning("police de l'interface illisible ({}) : Arimo à la place", font.error());
+            }
+        }
+        if (!font) {
+            font = UI::Font::Load(Platform::GetExecutableDirectory() / "assets" / "fonts" / "Arimo.ttf");
+        }
         if (!font) {
             return std::unexpected(font.error());
         }

@@ -2,6 +2,8 @@
 
 #include "Platform/Win32/Win32Utf.hpp"
 
+#include <dwmapi.h>
+
 #include <utility>
 
 namespace Flux {
@@ -348,6 +350,15 @@ namespace Flux {
     void Window::SetTitle(std::string_view title) {
         if (IsOpen()) {
             SetWindowTextW(m_impl->hwnd, Win32::ToWide(title).c_str());
+        }
+    }
+
+    void Window::SetDarkTitleBar(bool dark) {
+        if (IsOpen()) {
+            // DWMWA_USE_IMMERSIVE_DARK_MODE (20) : nommé seulement dans les SDK récents, d'où la valeur écrite ici.
+            constexpr DWORD UseImmersiveDarkMode = 20;
+            const BOOL value = dark ? TRUE : FALSE;
+            DwmSetWindowAttribute(m_impl->hwnd, UseImmersiveDarkMode, &value, sizeof(value));
         }
     }
 

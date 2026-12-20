@@ -9,7 +9,10 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
 
 ### Fenêtre et panneaux
 - ✅ Panneaux ancrés en onglets avec glisser-déposer, panneaux flottants redimensionnables, disposition enregistrée.
-- ✅ Thèmes : Sombre (gris neutres et accent bleu, façon Unreal / Unity), Clair, Graphite, Ars Solaris.
+- ✅ Thèmes : Sombre (gris neutres et accent bleu), Clair, Graphite, Ars Solaris, sur trois niveaux (fond, panneaux,
+  champs) ; barre de titre Windows sombre sauf avec Clair.
+- ✅ Police Inter (OFL) pour l'interface de l'éditeur ; densité Compacte (par défaut, texte 13 px, marges serrées) ou
+  Confortable (Paramètres > Interface).
 - 🔧 Taille de l'interface (Paramètres > Interface, 80 % à 200 %) : texte, marges, boutons et arrondis. À améliorer :
   les largeurs fixées par le code (panneaux à leur première ouverture, vignettes du Contenu) ne suivent pas.
 - ✅ Barre de menus (Fichier, Édition…), dialogues Windows natifs, étoile dans le titre si la scène est modifiée.
@@ -84,6 +87,15 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
 - ⬜ Signets de caméra (retrouver un point de vue exact).
 
 ## Prochaines étapes
+
+### Interface plus professionnelle (Bruno, 2026-12-16, plan en 6 étapes)
+- ✅ Fondations : police, densité, couleurs des thèmes, barre de titre sombre.
+- ⬜ Icônes vectorielles d'un seul style (Lucide, ISC), teintées par famille d'objets.
+- ⬜ Inspecteur : en-tête de l'objet, filtre, unités dans les champs, menu par composant.
+- ⬜ Panneau Scène en vraie hiérarchie ; scènes ouvertes en onglets au-dessus de la vue.
+- ⬜ Barres d'outils épurées, sélecteur Scène / Interface / Modèle, boutons Code et Recompiler le jeu.
+- ⬜ Contenu : chemin cliquable, vignettes plus petites, mode liste.
+- ⬜ Plus tard : onglet Shaders (rechargement à chaud, erreurs, éditeur de texte).
 
 ### Confort d'édition
 - ⬜ Dupliquer (Ctrl+D), copier / coller des objets de la scène.

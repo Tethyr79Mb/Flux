@@ -94,7 +94,7 @@ namespace Flux {
             return;
         }
 
-        auto renderer = Renderer::Create(*m_window);
+        auto renderer = Renderer::Create(*m_window, Platform::GetExecutableDirectory() / "assets" / "fonts" / config.uiFont);
         if (!renderer) {
             Log::Error("{}", renderer.error());
             m_quitRequested = true;

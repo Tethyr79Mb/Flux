@@ -80,6 +80,9 @@ namespace Flux::UI {
         static Style Graphite();   // gris neutres, accents orange
         static Style ArsSolaris(); // bleu nuit, accents cyan
         static Style FromTheme(Theme theme);
+        // Mêmes couleurs, tailles d'un éditeur dense (texte 13 px, marges et espacements réduits) : deux fois plus de
+        // réglages visibles. À appliquer avant Scaled.
+        Style Compact() const;
         // Mêmes couleurs, tailles (texte, marges, arrondis, ombre) multipliées par scale : interface plus grande ou
         // plus petite. Les largeurs données par l'appelant (panneaux, vignettes) ne suivent pas.
         Style Scaled(float scale) const;
