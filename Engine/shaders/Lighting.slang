@@ -578,6 +578,9 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
     // Boîte des voisins 3 x 3 de cette image (mêmes surfaces seulement) où ramener l'historique.
     float3 low = current;
     float3 high = current;
+    float3 mean = current;
+    float3 square = current * current;
+    float count = 1.0;
     [unroll]
     for (int y = -1; y <= 1; ++y) {
         [unroll]
@@ -587,9 +590,18 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
                 const float3 value = ReflectionCompress(reflectionFilteredRead.Load(int3(tap, 0)).rgb);
                 low = min(low, value);
                 high = max(high, value);
+                mean += value;
+                square += value * value;
+                count += 1.0;
             }
         }
     }
+    // Boîte resserrée autour de la moyenne (écart type, Salvi 2016) : le min/max d'un voisinage bruité est large et
+    // laissait passer un historique périmé (reflet ou silhouette d'une image passée) qui traînait.
+    mean /= count;
+    const float3 deviation = sqrt(max(square / count - mean * mean, float3(0.0)));
+    low = max(low, mean - 1.25 * deviation);
+    high = min(high, mean + 1.25 * deviation);
     // Part de cette image : toute sur un miroir (son reflet bouge avec la caméra, l'historique le traînerait), un
     // dixième sur une surface rugueuse (le bruit d'un seul rayon s'y moyenne sur une dizaine d'images).
     float part = lerp(1.0, 0.1, smoothstep(0.05, 0.3, roughness));
@@ -601,10 +613,15 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
         const float4 clip = Transform(f.previousViewProjection, position + f.cameraDelta.xyz);
         const float2 previousUv = clip.w > 0.0 ? clip.xy / clip.w * 0.5 + 0.5 : float2(-1.0);
         if (all(previousUv >= 0.0) && all(previousUv <= 1.0)) {
+            // a = part des 4 texels lus qui avaient un reflet (0 sous un personnage, un modèle sans reflet, le ciel).
+            // Au bord d'une silhouette, le filtrage bilinéaire mêle ces zéros au reflet : la couleur lue était
+            // assombrie, puis gardée à 90 % image après image, d'où la silhouette sombre qui traînait derrière le
+            // personnage en tournant la caméra. On ramène la couleur à sa vraie valeur (divisée par a) et on fait
+            // moins confiance à un historique à moitié vide.
             const float4 old = reflectionHistory.SampleLevel(previousUv, 0.0);
-            if (old.a > 0.0) {
-                const float3 clamped = clamp(ReflectionCompress(old.rgb * f.environment.y), low, high);
-                result = lerp(clamped, current, part);
+            if (old.a > 0.5) {
+                const float3 clamped = clamp(ReflectionCompress(old.rgb / old.a * f.environment.y), low, high);
+                result = lerp(clamped, current, lerp(1.0, part, saturate(old.a * 2.0 - 1.0)));
             }
         }
     }
