@@ -345,6 +345,9 @@ namespace Flux::UI {
         // Arbres : nœuds dépliés, et dernier clic pour reconnaître un double-clic.
         std::unordered_map<WidgetId, bool> treeOpen;
         std::optional<bool> nextTreeOpen;
+        Icon nextTreeButton = Icon::None; // SetNextTreeNodeExtras
+        bool nextTreeButtonDim = false;
+        Icon nextTreeBadge = Icon::None;
         // Unité du prochain champ (SetNextUnit), passée à rowUnit par LabeledRow : les champs numériques de la ligne
         // l'affichent en grisé après la valeur.
         std::string nextUnit;

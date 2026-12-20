@@ -32,7 +32,6 @@ namespace Flux {
 }
 
 namespace FluxEditor {
-    class ContentBrowser;
     class MaterialLibrary;
     class MaterialPanel;
     class SceneDocument;
@@ -47,8 +46,7 @@ namespace FluxEditor {
     class SceneEditor {
         public:
         // Les actions ponctuelles (créer, supprimer, ajouter un composant) sont enregistrées dans history.
-        // files : la liste des scènes et leur menu clic droit.
-        void Update(Flux::Engine& engine, UndoHistory& history, SceneDocument& document, ContentBrowser& files);
+        void Update(Flux::Engine& engine, UndoHistory& history, SceneDocument& document);
         // Vrai si un champ de l'inspecteur a modifié l'entité sélectionnée depuis le dernier appel.
         bool TakeModified() { return std::exchange(m_modified, false); }
         // Champs d'un composant comme dans l'inspecteur, sans en-tête, pour une autre fenêtre (Monde). Vrai si l'un
@@ -101,8 +99,9 @@ namespace FluxEditor {
             DropZone zone = DropZone::Inside;
         };
 
-        void DrawScenes(Flux::Engine& engine, Flux::Scene& scene, SceneDocument& document, ContentBrowser& files);
-        void DrawObjects(Flux::UI::Context& ui, Flux::Engine& engine, Flux::Scene& scene);
+        void DrawScenes(Flux::Engine& engine, Flux::Scene& scene, SceneDocument& document);
+        void DrawObjects(Flux::UI::Context& ui, Flux::Engine& engine, Flux::Scene& scene, const std::string& sceneName);
+        void DrawTypeMenu(Flux::UI::Context& ui, Flux::Engine& engine, Flux::Scene& scene);
         void DrawNode(Flux::UI::Context& ui, Flux::Engine& engine, Flux::Scene& scene, Flux::Entity entity);
         void DrawSearchResults(Flux::UI::Context& ui, Flux::Engine& engine, Flux::Scene& scene);
         void DrawInspector(Flux::Engine& engine, Flux::Scene& scene, Flux::Entity selected);
@@ -152,6 +151,7 @@ namespace FluxEditor {
         Flux::SceneSerializer::PrefabOverrides m_overrides;
         HierarchyDrag m_hierarchyDrag;
         std::string m_search; // recherche d'objets : vide, l'arbre ; sinon la liste des objets trouvés
+        std::string m_typeFilter; // type montré seul (titre de KindOf : « Vaisseaux ») ; vide : tous
         std::string m_filter; // filtre des réglages de l'inspecteur : vide, les onglets ; sinon les champs trouvés
         // Valeurs copiées par le menu d'un composant (SceneSerializer::SaveComponent) et la clé de ce composant.
         std::string m_copied;

@@ -1,9 +1,11 @@
 #include "Document/ViewTabs.hpp"
 
+#include "Document/SceneDocument.hpp"
 #include "Interface/InterfaceEditor.hpp"
 #include "Panels/ModelViewer.hpp"
 
 #include <Flux/Core/Engine.hpp>
+#include <Flux/Platform/Filesystem.hpp>
 #include <Flux/Platform/Input.hpp>
 #include <Flux/Platform/Window.hpp>
 #include <Flux/Renderer/Renderer.hpp>
@@ -42,9 +44,21 @@ namespace FluxEditor {
             shortened += "...";
             return shortened;
         }
+
+        // Nom d'un onglet de scène : le fichier sans son extension ; « Sans titre » pour une scène jamais enregistrée.
+        std::string SceneTabLabel(const std::filesystem::path& path, bool modified) {
+            std::string name = path.empty() ? std::string("Sans titre") : Platform::ToUtf8(path.filename());
+            for (const std::string_view extension : {std::string_view(".scene.json"), std::string_view(".prefab.json")}) {
+                if (name.ends_with(extension)) {
+                    name.resize(name.size() - extension.size());
+                }
+            }
+            return modified ? name + " *" : name;
+        }
     }
 
-    UI::Rect ViewTabs::Draw(Engine& engine, const UI::Rect& view, InterfaceEditor& interfaces, ModelViewer& models) {
+    UI::Rect ViewTabs::Draw(Engine& engine, const UI::Rect& view, SceneDocument& document, InterfaceEditor& interfaces,
+                            ModelViewer& models) {
         // Le dernier ouvert passe devant : l'autre éditeur rend la vue.
         if (interfaces.TakeOpened()) {
             models.ShowScene();
@@ -52,37 +66,50 @@ namespace FluxEditor {
         if (models.TakeOpened()) {
             interfaces.ShowScene();
         }
+        // Une scène ouverte au moins : celle du démarrage, ou la scène sans titre.
+        const std::vector<std::filesystem::path>& scenes = document.GetOpenScenes();
+        const std::size_t sceneCount = std::max<std::size_t>(scenes.size(), 1);
+        const int activeScene = std::max(document.GetActiveScene(), 0);
         const std::size_t interfaceCount = interfaces.GetTabCount();
         const std::size_t modelCount = models.GetTabCount();
-        if (interfaceCount + modelCount == 0) {
-            return view;
-        }
 
-        m_tabs.clear();
-        m_tabs.push_back({.label = "Scène", .icon = UI::Icon::Scene, .closable = false});
+        // Libellés refaits à chaque image : le nom de la scène affichée prend une étoile quand elle est modifiée.
+        m_tabs.resize(sceneCount + interfaceCount + modelCount);
+        for (std::size_t i = 0; i < sceneCount; ++i) {
+            const std::filesystem::path path = i < scenes.size() ? scenes[i] : document.GetPath();
+            m_tabs[i] = {.label = SceneTabLabel(path, static_cast<int>(i) == activeScene && document.IsModified()),
+                         .icon = Platform::ToUtf8(path.filename()).ends_with(".prefab.json") ? UI::Icon::Prefab : UI::Icon::Scene,
+                         .closable = sceneCount > 1};
+        }
         for (std::size_t i = 0; i < interfaceCount; ++i) {
-            m_tabs.push_back({.label = interfaces.GetTabLabel(i), .icon = UI::Icon::Window});
+            m_tabs[sceneCount + i] = {.label = interfaces.GetTabLabel(i), .icon = UI::Icon::Window};
         }
         for (std::size_t i = 0; i < modelCount; ++i) {
-            m_tabs.push_back({.label = models.GetTabLabel(i), .icon = UI::Icon::Model});
+            m_tabs[sceneCount + interfaceCount + i] = {.label = models.GetTabLabel(i), .icon = UI::Icon::Model};
         }
-        const int firstModel = 1 + static_cast<int>(interfaceCount);
-        const int active = interfaces.GetActiveTab() >= 0 ? 1 + interfaces.GetActiveTab()
+        const int firstInterface = static_cast<int>(sceneCount);
+        const int firstModel = firstInterface + static_cast<int>(interfaceCount);
+        const int active = interfaces.GetActiveTab() >= 0 ? firstInterface + interfaces.GetActiveTab()
                          : models.GetActiveTab() >= 0     ? firstModel + models.GetActiveTab()
-                                                          : 0;
+                                                          : activeScene;
         UI::Rect rest = view;
         const Clicks clicks = DrawBar(engine, view, m_tabs, active, rest);
         engine.GetRenderer().SetSceneViewport(rest.min, rest.max);
 
         if (clicks.clicked) {
             const int tab = *clicks.clicked;
-            interfaces.ShowTab(tab >= 1 && tab < firstModel ? tab - 1 : -1);
+            interfaces.ShowTab(tab >= firstInterface && tab < firstModel ? tab - firstInterface : -1);
             models.ShowTab(tab >= firstModel ? tab - firstModel : -1);
+            if (tab < firstInterface) {
+                document.ShowScene(engine, static_cast<std::size_t>(tab)); // rien si c'est déjà elle
+            }
         }
         if (clicks.closed) {
             const int tab = *clicks.closed;
-            if (tab < firstModel) {
-                interfaces.CloseTab(engine, static_cast<std::size_t>(tab - 1));
+            if (tab < firstInterface) {
+                document.CloseScene(engine, static_cast<std::size_t>(tab));
+            } else if (tab < firstModel) {
+                interfaces.CloseTab(engine, static_cast<std::size_t>(tab - firstInterface));
             } else {
                 models.CloseTab(static_cast<std::size_t>(tab - firstModel));
             }

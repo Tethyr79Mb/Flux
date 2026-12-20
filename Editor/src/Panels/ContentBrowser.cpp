@@ -198,7 +198,6 @@ namespace FluxEditor {
         if (root != m_root || m_sinceScan >= ScanInterval) {
             if (root != m_root) {
                 m_folder = root;
-                m_sceneFolder = root;
                 m_selected.clear();
             }
             m_root = root;
@@ -240,7 +239,7 @@ namespace FluxEditor {
                 ui.SameLine();
                 ui.BeginChild("fichiers", 0.0f, 0.0f);
                 if (m_search.empty()) {
-                    DrawTiles(ui, engine, document, *folder, m_folder, false);
+                    DrawTiles(ui, engine, document, *folder, m_folder);
                 } else {
                     // Résultats de tous les dossiers ; ouvrir un dossier trouvé y mène et efface la recherche.
                     const std::filesystem::path shown = m_folder;
@@ -248,7 +247,7 @@ namespace FluxEditor {
                     if (results.children.empty()) {
                         ui.TextDisabled("Aucun fichier ni dossier ne s'appelle ainsi.");
                     } else {
-                        DrawTiles(ui, engine, document, results, m_folder, false);
+                        DrawTiles(ui, engine, document, results, m_folder);
                     }
                     if (m_folder != shown) {
                         m_search.clear();
@@ -291,8 +290,8 @@ namespace FluxEditor {
         }
         ui.EndPanel();
 
-        // Glisser-déposer : commencé en tenant une vignette (ici ou dans l'onglet Scènes, décrit plus tôt dans la
-        // frame), posé en relâchant sur un dossier. La cible est effacée après : chaque frame la recalcule.
+        // Glisser-déposer : commencé en tenant une vignette, posé en relâchant sur un dossier. La cible est effacée
+        // après : chaque frame la recalcule.
         if (!m_drag.path.empty()) {
             const Math::Vector2f moved = input.GetMousePosition() - m_drag.pressMouse;
             m_drag.dragging |= std::sqrt(moved.x * moved.x + moved.y * moved.y) > DragThreshold;
@@ -334,20 +333,13 @@ namespace FluxEditor {
     void ContentBrowser::Scan(const std::filesystem::path& root) {
         ++m_scanCount;
         // Récursif ; erreurs ignorées (fichier supprimé pendant la lecture, droits) : l'entrée manque, c'est tout.
-        // Un seul parcours pour deux arbres : les assets sans les scènes (un dossier qui ne contenait que des scènes
-        // n'y apparaît pas), et les scènes avec les dossiers qui en contiennent ou qui sont vides (tout juste créés).
         m_scenes.clear();
         m_prefabs.clear();
         m_interfaceFiles.clear();
         m_biomeFiles.clear();
         m_speciesFiles.clear();
-        struct Trees
-        {
-            std::vector<Entry> assets;
-            std::vector<Entry> scenes;
-        };
-        const auto read = [this](const auto& self, const std::filesystem::path& directory) -> Trees {
-            Trees trees;
+        const auto read = [this](const auto& self, const std::filesystem::path& directory) -> std::vector<Entry> {
+            std::vector<Entry> entries;
             std::error_code error;
             for (auto it = std::filesystem::directory_iterator(directory, error);
                  !error && it != std::filesystem::directory_iterator(); it.increment(error)) {
@@ -356,42 +348,27 @@ namespace FluxEditor {
                 entry.name = Platform::ToUtf8(entry.path.filename());
                 entry.directory = it->is_directory(error);
                 if (entry.directory) {
-                    Trees children = self(self, entry.path);
-                    const bool empty = children.assets.empty() && children.scenes.empty();
-                    if (!children.scenes.empty() || empty) {
-                        trees.scenes.push_back({entry.path, entry.name, true, std::move(children.scenes)});
-                    }
-                    if (!children.assets.empty() || empty) {
-                        entry.children = std::move(children.assets);
-                        trees.assets.push_back(std::move(entry));
-                    }
+                    entry.children = self(self, entry.path);
                 } else if (IsScene(entry.path)) {
                     m_scenes.push_back(entry.path);
-                    trees.scenes.push_back(std::move(entry));
-                } else {
-                    if (IsInterface(entry.path)) {
-                        m_interfaceFiles.push_back(entry.path);
-                    } else if (VegetationPanel::IsBiome(entry.path)) {
-                        m_biomeFiles.push_back(entry.path);
-                    } else if (VegetationPanel::IsSpecies(entry.path)) {
-                        m_speciesFiles.push_back(entry.path);
-                    } else if (IsPrefab(entry.path)) {
-                        m_prefabs.push_back(entry.path);
-                    }
-                    trees.assets.push_back(std::move(entry));
+                } else if (IsInterface(entry.path)) {
+                    m_interfaceFiles.push_back(entry.path);
+                } else if (VegetationPanel::IsBiome(entry.path)) {
+                    m_biomeFiles.push_back(entry.path);
+                } else if (VegetationPanel::IsSpecies(entry.path)) {
+                    m_speciesFiles.push_back(entry.path);
+                } else if (IsPrefab(entry.path)) {
+                    m_prefabs.push_back(entry.path);
                 }
+                entries.push_back(std::move(entry));
             }
             // Dossiers d'abord, puis ordre alphabétique : le même d'une lecture à l'autre.
-            const auto order = [](const Entry& a, const Entry& b) {
+            std::ranges::sort(entries, [](const Entry& a, const Entry& b) {
                 return a.directory != b.directory ? a.directory : a.name < b.name;
-            };
-            std::ranges::sort(trees.assets, order);
-            std::ranges::sort(trees.scenes, order);
-            return trees;
+            });
+            return entries;
         };
-        Trees trees = root.empty() ? Trees{} : read(read, root);
-        m_tree = {root, "assets", true, std::move(trees.assets)};
-        m_sceneTree = {root, "assets", true, std::move(trees.scenes)};
+        m_tree = {root, "assets", true, root.empty() ? std::vector<Entry>{} : read(read, root)};
         const auto byFolder = [](const std::filesystem::path& a, const std::filesystem::path& b) {
             return a.parent_path() != b.parent_path() ? a.parent_path() < b.parent_path() : a.filename() < b.filename();
         };
@@ -459,14 +436,13 @@ namespace FluxEditor {
         ui.PopId();
     }
 
-    // Contenu d'un dossier en vignettes : ses dossiers puis ses fichiers, en grille. scenes : l'onglet Scènes
-    // (vignettes de scènes, double-clic pour ouvrir, la scène ouverte en surbrillance) ; folder : le dossier affiché
-    // du panneau, changé par un double-clic sur un dossier.
+    // Contenu d'un dossier en vignettes : ses dossiers puis ses fichiers, en grille (une scène : double-clic pour
+    // l'ouvrir, la scène ouverte en surbrillance) ; folder : le dossier affiché du panneau, changé par un double-clic
+    // sur un dossier.
     void ContentBrowser::DrawTiles(UI::Context& ui, Engine& engine, SceneDocument& document, const Entry& shown,
-                                   std::filesystem::path& folder, bool scenes) {
+                                   std::filesystem::path& folder) {
         if (shown.children.empty()) {
-            ui.TextDisabled(scenes ? "Aucune scène ici. Clic droit : nouveau dossier." :
-                                     "Dossier vide. Clic droit : nouveau dossier.\nGlisser une vignette sur un dossier pour l'y ranger.");
+            ui.TextDisabled("Dossier vide. Clic droit : nouveau dossier.\nGlisser une vignette sur un dossier pour l'y ranger.");
             return;
         }
         constexpr float TileWidth = 84.0f;
@@ -478,7 +454,7 @@ namespace FluxEditor {
             if (column++ % columns != 0) {
                 ui.SameLine();
             }
-            const bool scene = scenes && !entry.directory;
+            const bool scene = !entry.directory && IsScene(entry.path);
             const bool startup = scene && IsStartupScene(engine, entry.path);
             const auto [badge, color] = scene     ? std::pair<std::string, Math::LinearColor>{startup ? "Démarrage" : "",
                                                                                             Math::LinearColor::FromSrgb8(52, 128, 80)}
@@ -552,40 +528,6 @@ namespace FluxEditor {
             if (tile.doubleClicked && entry.directory) {
                 break; // le contenu affiché change : la suite de la liste n'est plus la bonne
             }
-        }
-    }
-
-    void ContentBrowser::DrawSceneBrowser(UI::Context& ui, Engine& engine, SceneDocument& document, float height) {
-        if (m_root.empty()) {
-            return; // pas encore lu (première frame), ou pas de projet
-        }
-        // Une autre scène vient d'être ouverte : son dossier est affiché.
-        const std::filesystem::path open = document.GetPath().lexically_normal();
-        if (open != m_shownScene) {
-            m_shownScene = open;
-            if (!open.empty() && FindFolder(m_sceneTree, open.parent_path())) {
-                m_sceneFolder = open.parent_path();
-            }
-        }
-        const Entry* shown = FindFolder(m_sceneTree, m_sceneFolder);
-        if (!shown) {
-            m_sceneFolder = m_root;
-            shown = &m_sceneTree;
-        }
-        DrawFolderPath(ui, m_root, m_sceneFolder);
-        ui.BeginChild("scenes", 0.0f, height);
-        DrawTiles(ui, engine, document, *shown, m_sceneFolder, true);
-        ui.EndChild();
-        if (ui.BeginContextMenu("fond")) {
-            if (ui.MenuItem("Nouveau dossier...", {}, !document.IsLocked())) {
-                m_request = NameRequest::NewFolder;
-                m_requestPath = m_sceneFolder;
-                m_requestName = "Nouveau dossier";
-            }
-            if (ui.MenuItem("Afficher dans l'explorateur")) {
-                Platform::ShowInExplorer(m_sceneFolder);
-            }
-            ui.EndMenu();
         }
     }
 
@@ -930,9 +872,6 @@ namespace FluxEditor {
         }
         if (const std::optional<std::filesystem::path> folder = moved(m_folder)) {
             m_folder = *folder;
-        }
-        if (const std::optional<std::filesystem::path> folder = moved(m_sceneFolder)) {
-            m_sceneFolder = *folder;
         }
         m_sinceScan = ScanInterval; // relu à la prochaine frame
         if (!failures.empty()) {

@@ -7,7 +7,6 @@
 #include "Panels/MaterialLibrary.hpp"
 #include "Panels/MaterialPanel.hpp"
 #include "Panels/ModelMaterials.hpp"
-#include "Panels/ContentBrowser.hpp"
 #include "Panels/Mounts.hpp"
 #include "Search.hpp"
 
@@ -46,7 +45,6 @@ namespace FluxEditor {
     namespace {
         constexpr float DegreesPerRadian = 180.0f / std::numbers::pi_v<float>;
         constexpr float DragThreshold = 4.0f; // pixels avant qu'une ligne tenue devienne un glisser-déposer
-        constexpr float SceneTilesHeight = 214.0f; // zone des scènes : deux rangées de vignettes
 
         // ancestor est entity ou l'un de ses ancêtres.
         bool IsSelfOrAncestor(const Scene& scene, Entity ancestor, Entity entity) {
@@ -208,7 +206,7 @@ namespace FluxEditor {
         }
     }
 
-    void SceneEditor::Update(Engine& engine, UndoHistory& history, SceneDocument& document, ContentBrowser& files) {
+    void SceneEditor::Update(Engine& engine, UndoHistory& history, SceneDocument& document) {
         Scene& scene = engine.GetScene();
         // Mode Jouer : la scène du jeu est jetée à l'arrêt, la modifier ne servirait qu'à perdre des changements.
         // On peut toujours sélectionner et regarder les valeurs.
@@ -218,7 +216,7 @@ namespace FluxEditor {
             RequestDelete();
         }
         Entity selected = m_selection ? scene.FindById(m_selection) : NullEntity;
-        DrawScenes(engine, scene, document, files);
+        DrawScenes(engine, scene, document);
         DrawInspector(engine, scene, selected);
         ApplyAction(engine, scene, selected, history);
         // En dernier : ouvrir le prefab remplace la scène.
@@ -241,7 +239,7 @@ namespace FluxEditor {
         m_revealRoot = root == NullEntity ? Uuid{} : scene.GetId(root);
     }
 
-    void SceneEditor::DrawScenes(Engine& engine, Scene& scene, SceneDocument& document, ContentBrowser& files) {
+    void SceneEditor::DrawScenes(Engine& engine, Scene& scene, SceneDocument& document) {
         UI::Context& ui = engine.GetUi();
         const float screenHeight = static_cast<float>(engine.GetWindow().GetSize().y);
         // Position sans ancrage (l'éditeur l'ancre à gauche, en onglet avec « Placer ») : jusqu'en bas.
@@ -257,16 +255,25 @@ namespace FluxEditor {
             m_mouse = input.GetMousePosition();
             m_hierarchyDrag.target = {};
 
-            // En haut, les fichiers de scène en vignettes (deux rangées visibles) ; en dessous, les objets de la
-            // scène ouverte.
-            files.DrawSceneBrowser(ui, engine, document, SceneTilesHeight);
-            const std::filesystem::path& path = document.GetPath();
-            const std::string name = path.empty() ? std::string("nouvelle scène") : SceneName(path);
-            ui.Text("Objets de « " + name + " »");
-            ui.SearchField("recherche", m_search, "Rechercher un objet...");
+            // Les fichiers de scène sont dans Contenu et s'ouvrent en onglets au-dessus de la vue : ici, l'arbre seul.
+            // En haut, la recherche par nom et le filtre par type.
+            const UI::Style& style = ui.GetStyle();
+            const float filterWidth = std::round(style.fontSize * 0.9f) + 2.0f * style.framePadding.x;
+            ui.SearchField("recherche", m_search, "Rechercher un objet...",
+                           std::max(60.0f, ui.GetAvailableWidth() - filterWidth - style.itemSpacing));
+            ui.SameLine();
+            if (ui.Button("##type", UI::Icon::Filter)) {
+                ui.OpenPopupMenu("types");
+            }
+            ui.SetItemTooltip("Filtrer par type");
+            DrawTypeMenu(ui, engine, scene);
+            if (!m_typeFilter.empty()) {
+                ui.TextDisabled("Type : " + m_typeFilter);
+            }
             ui.BeginChild("objets", 0.0f, 0.0f);
-            if (m_search.empty()) {
-                DrawObjects(ui, engine, scene);
+            if (m_search.empty() && m_typeFilter.empty()) {
+                const std::filesystem::path& path = document.GetPath();
+                DrawObjects(ui, engine, scene, path.empty() ? std::string("Sans titre") : SceneName(path));
             } else {
                 DrawSearchResults(ui, engine, scene);
             }
@@ -288,62 +295,71 @@ namespace FluxEditor {
         ui.EndPanel();
     }
 
-    // Objets de la scène ouverte : les racines rangées par type, dans l'ordre de la scène à l'intérieur d'un groupe
-    // (l'ordre d'affichage de l'interface à l'écran), chacune avec ses enfants en arbre.
-    void SceneEditor::DrawObjects(UI::Context& ui, Engine& engine, Scene& scene) {
-        const ComponentRegistry& components = engine.GetComponents();
-        std::map<std::pair<int, std::string>, std::pair<UI::Icon, std::vector<Entity>>> groups;
-        scene.ForEachRoot([&](Entity root) {
-            if (IsWorldSettings(scene, root)) {
-                return;
-            }
-            Kind kind = KindOf(scene, components, root);
-            auto& group = groups[{kind.rank, std::move(kind.title)}];
-            group.first = kind.icon;
-            group.second.push_back(root);
-        });
-        if (groups.empty()) {
-            ui.TextDisabled("Scène vide");
-            return;
+    // Objets de la scène ouverte en arbre, sous un nœud qui porte le nom de la scène : les racines dans l'ordre de la
+    // scène (celui de l'affichage de l'interface à l'écran), chacune avec ses enfants.
+    void SceneEditor::DrawObjects(UI::Context& ui, Engine& engine, Scene& scene, const std::string& sceneName) {
+        bool any = false;
+        scene.ForEachRoot([&](Entity root) { any = any || !IsWorldSettings(scene, root); });
+        // L'arbre se déplie de lui-même quand il faut montrer une entité (sélectionnée dans la vue 3D).
+        if (m_revealRoot) {
+            ui.SetNextTreeNodeOpen(true);
+            m_revealRoot = {};
         }
-        for (const auto& [key, group] : groups) {
-            const struct
-            {
-                const std::string& title;
-                UI::Icon icon;
-            } category{key.second, group.first};
-            const std::vector<Entity>& roots = group.second;
-            ui.PushId(category.title);
-            // Un groupe se déplie de lui-même quand il contient l'entité à montrer (sélectionnée dans la vue 3D).
-            if (m_revealRoot && std::ranges::any_of(roots, [&](Entity root) { return scene.GetId(root) == m_revealRoot; })) {
-                ui.SetNextTreeNodeOpen(true);
-                m_revealRoot = {};
+        const bool open = ui.TreeNode(sceneName + "###scène", false, !any, true, UI::Icon::Scene).open;
+        // Un enfant glissé sur la scène redevient une racine (à la fin).
+        HierarchyDrag& drag = m_hierarchyDrag;
+        const Entity dragged = drag.dragging ? scene.FindById(drag.entity) : NullEntity;
+        if (dragged != NullEntity && scene.GetParent(dragged) != NullEntity && ui.IsMouseOverItem()) {
+            drag.target = drag.entity;
+            drag.zone = DropZone::Root;
+            if (UI::DrawList* list = ui.GetPanelDrawList()) {
+                const UI::Rect row = ui.GetItemRect();
+                list->AddRectOutline(row.min, row.max, ui.GetStyle().checkMark, 2.0f);
             }
-            const std::string title = category.title + " (" + std::to_string(roots.size()) + ")";
-            const bool open = ui.TreeNode(title, false, false, true, category.icon).open;
-            // Un enfant glissé sur le titre d'un groupe redevient une racine (il rejoint le groupe de son type).
-            HierarchyDrag& drag = m_hierarchyDrag;
-            const Entity dragged = drag.dragging ? scene.FindById(drag.entity) : NullEntity;
-            if (dragged != NullEntity && scene.GetParent(dragged) != NullEntity && ui.IsMouseOverItem()) {
-                drag.target = drag.entity;
-                drag.zone = DropZone::Root;
-                if (UI::DrawList* list = ui.GetPanelDrawList()) {
-                    const UI::Rect row = ui.GetItemRect();
-                    list->AddRectOutline(row.min, row.max, ui.GetStyle().checkMark, 2.0f);
-                }
-            }
-            if (open) {
-                for (const Entity root : roots) {
+        }
+        if (!any) {
+            ui.TextDisabled("Scène vide : poser des objets avec l'onglet Placer.");
+        }
+        if (open) {
+            scene.ForEachRoot([&](Entity root) {
+                if (!IsWorldSettings(scene, root)) {
                     DrawNode(ui, engine, scene, root);
                 }
-                ui.TreePop();
-            }
-            ui.PopId();
+            });
+            ui.TreePop();
         }
     }
 
-    // Objets dont le nom contient la recherche, de toute la hiérarchie, dans l'ordre de l'arbre ; chacun suivi du chemin
-    // de ses parents. Clic : sélectionner ; double-clic : le montrer dans l'arbre (la recherche s'efface).
+    // Types présents dans la scène (ceux des groupes d'avant : Vaisseaux, Lumières...) ; en choisir un ne montre que ses
+    // objets, en liste.
+    void SceneEditor::DrawTypeMenu(UI::Context& ui, Engine& engine, Scene& scene) {
+        if (!ui.BeginPopupMenu("types")) {
+            return;
+        }
+        if (ui.MenuItem("Tous les objets", {}, true, UI::Icon::Scene)) {
+            m_typeFilter.clear();
+        }
+        ui.Separator();
+        std::map<std::pair<int, std::string>, UI::Icon> kinds;
+        const auto visit = [&](const auto& self, Entity entity) -> void {
+            if (!IsWorldSettings(scene, entity)) {
+                Kind kind = KindOf(scene, engine.GetComponents(), entity);
+                kinds.try_emplace({kind.rank, std::move(kind.title)}, kind.icon);
+            }
+            scene.ForEachChild(entity, [&](Entity child) { self(self, child); });
+        };
+        scene.ForEachRoot([&](Entity root) { visit(visit, root); });
+        for (const auto& [key, icon] : kinds) {
+            if (ui.MenuItem(key.second, {}, true, icon)) {
+                m_typeFilter = key.second;
+            }
+        }
+        ui.EndMenu();
+    }
+
+    // Objets dont le nom contient la recherche (et du type choisi), de toute la hiérarchie, dans l'ordre de l'arbre ;
+    // chacun suivi du chemin de ses parents. Clic : sélectionner ; double-clic : le montrer dans l'arbre (la recherche
+    // et le filtre s'effacent).
     void SceneEditor::DrawSearchResults(UI::Context& ui, Engine& engine, Scene& scene) {
         const SearchQuery query(m_search);
         const ComponentRegistry& components = engine.GetComponents();
@@ -351,13 +367,13 @@ namespace FluxEditor {
         bool any = false;
         const auto visit = [&](const auto& self, Entity entity, const std::string& path) -> void {
             const std::string name = DisplayName(scene, entity);
-            if (query.Matches(name) && !IsWorldSettings(scene, entity)) {
+            const Kind kind = KindOf(scene, components, entity);
+            if (query.Matches(name) && (m_typeFilter.empty() || kind.title == m_typeFilter) && !IsWorldSettings(scene, entity)) {
                 any = true;
                 const Uuid id = scene.GetId(entity);
                 ui.PushId(id.value);
                 const std::string label = path.empty() ? name : name + "   (" + path + ")";
-                const UI::Context::TreeNodeResult node =
-                    ui.TreeNode(label, id == m_selection, true, false, KindOf(scene, components, entity).icon);
+                const UI::Context::TreeNodeResult node = ui.TreeNode(label, id == m_selection, true, false, kind.icon);
                 if (node.clicked) {
                     m_selection = id;
                 }
@@ -372,10 +388,11 @@ namespace FluxEditor {
         };
         scene.ForEachRoot([&](Entity root) { visit(visit, root, {}); });
         if (!any) {
-            ui.TextDisabled("Aucun objet ne s'appelle ainsi.");
+            ui.TextDisabled(m_search.empty() ? "Aucun objet de ce type." : "Aucun objet ne s'appelle ainsi.");
         }
         if (reveal != NullEntity) {
             m_search.clear();
+            m_typeFilter.clear();
             Select(scene, reveal);
         }
     }
@@ -391,10 +408,30 @@ namespace FluxEditor {
         }
         // Portée d'identifiant par entité : plusieurs « Cube » ne se confondent pas, et l'état déplié suit l'entité.
         ui.PushId(id.value);
+        // Au bout de la ligne : l'œil des objets qu'on peut cacher (modèle, décalque ; champ « Visible » enregistré),
+        // la marque d'un exemplaire de prefab.
+        auto* model = scene.TryGet<ModelComponent>(entity);
+        auto* decal = scene.TryGet<DecalComponent>(entity);
+        const bool visible = (model && model->visible) || (decal && decal->visible);
+        const UI::Icon badge = scene.TryGet<PrefabInstanceComponent>(entity) ? UI::Icon::Prefab : UI::Icon::None;
+        ui.SetNextTreeNodeExtras(model || decal ? (visible ? UI::Icon::Eye : UI::Icon::EyeOff) : UI::Icon::None, !visible,
+                                 badge);
         const UI::Context::TreeNodeResult node = ui.TreeNode(DisplayName(scene, entity), id == m_selection, leaf, false,
                                                              KindOf(scene, engine.GetComponents(), entity).icon);
         if (node.clicked) {
             m_selection = id;
+        }
+        if (node.buttonClicked && !m_readOnly) {
+            if (model) {
+                model->visible = !visible;
+            }
+            if (decal) {
+                decal->visible = !visible;
+            }
+            m_modified = true;
+        }
+        if (badge != UI::Icon::None) {
+            ui.SetItemTooltip("Exemplaire de prefab");
         }
         HierarchyDrag& drag = m_hierarchyDrag;
         if (ui.IsItemActive() && !drag.entity && !m_readOnly) {
