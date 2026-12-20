@@ -240,6 +240,35 @@ namespace {
         return true;
     }
 
+    // Bouton et marque au bout d'une ligne d'arbre (l'œil, le prefab) : le bouton prend le clic, pas la ligne.
+    bool RunTreeExtrasTests(const UI::Font& font) {
+        Harness harness(font);
+        const float titleHeight = font.GetLineHeight() * 15.0f + 10.0f;
+        const float treeRow = font.GetLineHeight() * 15.0f + 6.0f + 1.0f;
+        const float rowY = titleHeight + 10.0f + treeRow * 0.5f;
+        int rowClicks = 0;
+        int buttonClicks = 0;
+        const auto describe = [&](UI::Context& ui) {
+            if (ui.BeginPanel("Arbre", {0.0f, 0.0f}, 300.0f, 200.0f)) {
+                ui.SetNextTreeNodeExtras(UI::Icon::Eye, false, UI::Icon::Prefab);
+                const auto node = ui.TreeNode("Vaisseau", false, true);
+                rowClicks += node.clicked ? 1 : 0;
+                buttonClicks += node.buttonClicked ? 1 : 0;
+                // Sans SetNextTreeNodeExtras : la ligne suivante n'a rien au bout.
+                buttonClicks += ui.TreeNode("Autre", false, true).buttonClicked ? 100 : 0;
+            }
+            ui.EndPanel();
+        };
+        harness.Move({600.0f, 600.0f}, describe);
+        harness.Click({287.0f, rowY}, describe);
+        CHECK(buttonClicks == 1 && rowClicks == 0);
+        harness.Click({100.0f, rowY}, describe);
+        CHECK(buttonClicks == 1 && rowClicks == 1);
+        harness.Click({287.0f, rowY + treeRow}, describe);
+        CHECK(buttonClicks == 1);
+        return true;
+    }
+
     // Liste déroulante (Choice) et bouton tenu (IsItemActive, début d'un glisser-déposer).
     bool RunChoiceTests(const UI::Font& font) {
         Harness harness(font);
@@ -1018,10 +1047,10 @@ namespace {
         auto font = UI::Font::Load(fonts / "Arimo.ttf", {.icons = fonts / "Icons.ttf"});
         CHECK(font.has_value());
         CHECK((*font)->FindIcon(static_cast<int>(UI::Icon::None)) == nullptr);
-        for (int icon = static_cast<int>(UI::Icon::Folder); icon <= static_cast<int>(UI::Icon::Trash); ++icon) {
+        for (int icon = static_cast<int>(UI::Icon::Folder); icon <= static_cast<int>(UI::Icon::Filter); ++icon) {
             CHECK((*font)->FindIcon(icon) != nullptr);
         }
-        CHECK((*font)->FindIcon(static_cast<int>(UI::Icon::Trash) + 1) == nullptr); // icône ajoutée sans la police
+        CHECK((*font)->FindIcon(static_cast<int>(UI::Icon::Filter) + 1) == nullptr); // icône ajoutée sans la police
         UI::DrawList list(**font);
         UI::DrawIcon(list, UI::Icon::Ship, {10.0f, 20.0f}, 16.0f);
         CHECK(list.GetVertices().size() == 6);
@@ -1039,7 +1068,7 @@ bool RunUiTests() {
         std::printf("ÉCHEC : police introuvable (%s)\n", font.error().c_str());
         return false;
     }
-    return RunRotationTests() && RunWidgetTests(**font) && RunTreeTests(**font) && RunMenuTests(**font)
+    return RunRotationTests() && RunWidgetTests(**font) && RunTreeTests(**font) && RunTreeExtrasTests(**font) && RunMenuTests(**font)
         && RunChoiceTests(**font) && RunPopupTests(**font) && RunColorPickerTests(**font) && RunDockTests(**font) && RunTileTests(**font)
         && RunIconTabTests(**font) && RunSettingsWidgetTests(**font) && RunWindowTests(**font) && RunShapeTests(**font) && RunDockFocusTests(**font) && RunHelperTests(**font)
         && RunUnitTests(**font) && RunIconFontTests();

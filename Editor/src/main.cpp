@@ -302,13 +302,13 @@ int main(int argc, char** argv) {
             capture.Update(e, view);
         } else {
             // Onglets au-dessus de la vue : la scène, une interface ou un modèle ouverts (qui remplacent alors la scène).
-            const Flux::UI::Rect view = viewTabs.Draw(e, layout.Update(e), interfaceEditor, modelViewer);
+            const Flux::UI::Rect view = viewTabs.Draw(e, layout.Update(e), document, interfaceEditor, modelViewer);
             toolContext.view = view;
             const bool sceneShown = !interfaceEditor.IsActive() && !modelViewer.IsActive();
             if (sceneShown) {
                 placePanel.Update(e, sceneEditor, history, view, contentBrowser.GetPrefabs(), viewport.IsDroppingToGround()); // « Placer » pose dans la vue 3D
             }
-            sceneEditor.Update(e, history, document, contentBrowser);
+            sceneEditor.Update(e, history, document);
             if (sceneShown) {
                 viewport.Update(e, sceneEditor, view, capture.IsCapturingFrame()); // après l'inspecteur : le gizmo suit ses modifications
             }

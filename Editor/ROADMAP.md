@@ -95,7 +95,10 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
 - ✅ Inspecteur : en-tête de l'objet (icône, nom, genre), filtre des réglages sur tous les composants, unités en
   grisé dans les champs (tirées du libellé « (m) »), menu ⋮ par composant (valeurs par défaut, copier, coller,
   revenir au prefab, retirer).
-- ⬜ Panneau Scène en vraie hiérarchie ; scènes ouvertes en onglets au-dessus de la vue.
+- 🔧 Panneau Scène en vraie hiérarchie (nœud de la scène, racines dans l'ordre de la scène), filtre par type, marque
+  des exemplaires de prefab, œil de visibilité ; scènes dans Contenu, ouvertes en onglets au-dessus de la vue (une
+  seule chargée, l'onglet la remplace). Limites : l'œil seulement sur les modèles et décalques (champ « Visible »
+  enregistré, enfants non cachés) ; onglets ouverts non retenus d'un lancement à l'autre.
 - ⬜ Barres d'outils épurées, sélecteur Scène / Interface / Modèle, boutons Code et Recompiler le jeu.
 - ⬜ Contenu : chemin cliquable, vignettes plus petites, mode liste.
 - ⬜ Plus tard : onglet Shaders (rechargement à chaud, erreurs, éditeur de texte).

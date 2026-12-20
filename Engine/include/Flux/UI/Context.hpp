@@ -357,6 +357,7 @@ namespace Flux::UI {
             bool open = false;
             bool clicked = false;
             bool doubleClicked = false;
+            bool buttonClicked = false; // bouton du bout de la ligne (SetNextTreeNodeExtras)
         };
         // defaultOpen ne sert qu'à la première apparition du nœud.
         // icon : pictogramme devant le nom (type de l'objet...).
@@ -365,6 +366,10 @@ namespace Flux::UI {
         void TreePop();
         // Force l'état déplié du prochain TreeNode (pour montrer une sélection faite ailleurs, par exemple).
         void SetNextTreeNodeOpen(bool open);
+        // Pictogrammes au bout de la prochaine ligne d'arbre, contre le bord droit : button, cliquable (l'œil de
+        // visibilité ; buttonDim : grisé, comme un objet caché), puis badge à sa gauche, une simple marque (prefab).
+        // Icon::None : rien à cette place.
+        void SetNextTreeNodeExtras(Icon button, bool buttonDim, Icon badge = Icon::None);
 
         // Vignette d'une grille (explorateur de fichiers) : une icône, une bande de couleur portant badge (court texte
         // du type : « 3D », « Image » ; pas de bande s'il est vide), le nom dessous (raccourci s'il déborde).
