@@ -1728,7 +1728,9 @@ namespace Flux {
                                          planet.atmosphere > 0.0f ? std::max(planet.atmosphereHeight, 100.0f) : 0.0f};
             m_planetData[index].shallowWater = {planet.shallowWaterColor.r, planet.shallowWaterColor.g, planet.shallowWaterColor.b,
                                                 std::max(planet.shallowWaterDepth, 0.5f)};
-            if (vegetation && !biomes.biomes.empty()) {
+            m_planetData[index].dry = {planet.dryClimate ? 1.0f : 0.0f, planet.frostTemperature, 0.0f, 0.0f};
+            // Climat sec : pas d'arbres (GetSowSettings), donc pas de forêts sur le sol au loin non plus.
+            if (vegetation && !biomes.biomes.empty() && !planet.dryClimate) {
                 // Les forêts sur le sol à partir de la moitié de la portée, entières à la portée, où les arbres
                 // finissent de rapetisser (voir computeCull) : elles prennent leur relais au loin. Selon les biomes ;
                 // elles s'arrêtent sur les pentes trop raides pour toutes les espèces.

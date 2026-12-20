@@ -199,7 +199,8 @@ int main(int argc, char** argv) {
     FluxEditor::ViewCapture capture; // F12
     // Pas de panneau « Moteur » (images/s, GPU...) : l'éditeur a son panneau Caméra et Fichier > Paramètres.
     Flux::Engine engine({.title = "Flux Editor", .windowSize = {1600, 900}, .maximized = true, .showDebugOverlay = false,
-                          .drawScreenUi = false, .loadingScreen = false}); // la vue dessine l'interface de la scène
+                          .drawScreenUi = false, .loadingScreen = false, // la vue dessine l'interface de la scène
+                          .uiFont = "Inter.ttf"}); // dessinée pour les écrans, plus lisible qu'Arimo en petit
     engine.SetGameState(Flux::GameState::Stopped); // on édite : le jeu ne tourne qu'avec « Jouer »
     settings.Load(engine); // thème de l'interface choisi la dernière fois
     contentBrowser.SetInterfaceEditor(&interfaceEditor);
@@ -301,13 +302,13 @@ int main(int argc, char** argv) {
             capture.Update(e, view);
         } else {
             // Onglets au-dessus de la vue : la scène, une interface ou un modèle ouverts (qui remplacent alors la scène).
-            const Flux::UI::Rect view = viewTabs.Draw(e, layout.Update(e), interfaceEditor, modelViewer);
+            const Flux::UI::Rect view = viewTabs.Draw(e, layout.Update(e), document, interfaceEditor, modelViewer);
             toolContext.view = view;
             const bool sceneShown = !interfaceEditor.IsActive() && !modelViewer.IsActive();
             if (sceneShown) {
                 placePanel.Update(e, sceneEditor, history, view, contentBrowser.GetPrefabs(), viewport.IsDroppingToGround()); // « Placer » pose dans la vue 3D
             }
-            sceneEditor.Update(e, history, document, contentBrowser);
+            sceneEditor.Update(e, history, document);
             if (sceneShown) {
                 viewport.Update(e, sceneEditor, view, capture.IsCapturingFrame()); // après l'inspecteur : le gizmo suit ses modifications
             }

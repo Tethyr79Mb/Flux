@@ -34,6 +34,9 @@ namespace Flux {
         bool ConsumeCloseRequest();
 
         void SetTitle(std::string_view title);
+        // Barre de titre et cadre de Windows en sombre (Windows 10 20H1 et plus ; sans effet ailleurs) : une barre
+        // blanche au-dessus d'une interface sombre attire l'œil.
+        void SetDarkTitleBar(bool dark);
         void SetSize(Math::Vector2i size);
         Math::Vector2i GetSize() const;
         // Taille de la zone de dessin quand la fenêtre n'est pas agrandie (la dernière connue si elle l'est), et

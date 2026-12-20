@@ -56,8 +56,10 @@ namespace Flux::Planetology {
         std::array<float, 4> light{};
         // Eau près du bord (PlanetComponent::shallowWaterColor) ; w : profondeur du dégradé vers water (m).
         std::array<float, 4> shallowWater{};
+        // Climat (PlanetComponent::dryClimate, frostTemperature) : 1 si sec ; température sous laquelle il neige (°C).
+        std::array<float, 4> dry{0.0f, -2.0f, 0.0f, 0.0f};
     };
-    static_assert(sizeof(PlanetGpu) == 336 + 96 * VegetationSet::MaxBiomes);
+    static_assert(sizeof(PlanetGpu) == 352 + 96 * VegetationSet::MaxBiomes);
 
     // Tuiles des planètes (PlanetComponent) : pour chaque image, parcourt l'arbre de tuiles de chaque face et retient
     // celles à dessiner, plus fines près de la caméra (Flux/Planetology/Planet.hpp). Les tuiles manquantes sont calculées

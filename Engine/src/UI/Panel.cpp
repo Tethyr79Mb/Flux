@@ -415,7 +415,7 @@ namespace Flux::UI {
             float titleX = arrowX + arrow + style.framePadding.x;
             if (panel.icon != Icon::None) {
                 const float iconSize = std::round(style.fontSize);
-                DrawIcon(chrome, panel.icon, {titleX, std::round(centerY - iconSize * 0.5f)}, iconSize);
+                DrawIcon(chrome, panel.icon, {titleX, std::round(centerY - iconSize * 0.5f)}, iconSize, style.text);
                 titleX += iconSize + style.framePadding.x * 0.75f;
             }
             const float titleMaxX = panel.closable ? max.x - titleHeight : max.x - style.framePadding.x;

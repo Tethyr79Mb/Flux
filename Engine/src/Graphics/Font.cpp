@@ -12,6 +12,7 @@
 #include <bit>
 #include <cmath>
 #include <format>
+#include <optional>
 
 namespace Flux::UI {
     namespace {
@@ -103,54 +104,55 @@ namespace Flux::UI {
             msdfgen::Bitmap<float, 3> bitmap;
             int x = 0;
             int y = 0;
+            bool icon = false; // codepoint = numéro de l'icône
         };
 
         std::uint8_t ToByte(float value) {
             return static_cast<std::uint8_t>(std::clamp(value * 255.0f + 0.5f, 0.0f, 255.0f));
         }
-    }
 
-    std::expected<std::unique_ptr<Font>, std::string> Font::Load(const std::filesystem::path& path,
-                                                                 const FontAtlasSettings& settings) {
-        FreeTypeLibrary library;
-        if (FT_Init_FreeType(&library.handle) != 0) {
-            return std::unexpected("initialisation de FreeType");
-        }
-        // Lu en mémoire plutôt que par FT_New_Face : son chemin en char* ne passe pas les accents sous Windows.
-        // FreeType lit dans file tant que face existe : face, déclaré après, est détruit avant.
-        std::vector<std::uint8_t> file;
-        if (!Platform::ReadFileBytes(path, file) || file.empty()) {
-            return std::unexpected("police introuvable ou illisible : " + Platform::ToUtf8(path));
-        }
-        FreeTypeFace face;
-        if (FT_New_Memory_Face(library.handle, file.data(), static_cast<FT_Long>(file.size()), 0, &face.handle) != 0) {
-            return std::unexpected("police illisible : " + Platform::ToUtf8(path));
-        }
+        // Police lue en mémoire plutôt que par FT_New_Face : son chemin en char* ne passe pas les accents sous Windows.
+        // FreeType lit dans bytes tant que face existe : face, déclaré après, est détruit avant.
+        struct LoadedFace {
+            std::vector<std::uint8_t> bytes;
+            FreeTypeFace face;
+        };
 
-        std::unique_ptr<Font> font(new Font());
-        const double unitsPerEm = face.handle->units_per_EM;
-        const double scale = settings.pixelsPerEm / unitsPerEm; // unités de police → pixels d'atlas
-        const double padding = settings.distanceRange;          // pixels autour de chaque glyphe
-        font->m_ascender = static_cast<float>(face.handle->ascender / unitsPerEm);
-        font->m_lineHeight = static_cast<float>(face.handle->height / unitsPerEm);
-        font->m_distanceRange = settings.distanceRange;
-
-        std::vector<PendingGlyph> pending;
-        for (char32_t codepoint = FirstCodepoint; codepoint <= LastCodepoint; ++codepoint) {
-            const FT_UInt index = FT_Get_Char_Index(face.handle, codepoint);
-            if (index == 0 || FT_Load_Glyph(face.handle, index, FT_LOAD_NO_SCALE) != 0) {
-                continue;
+        std::expected<std::unique_ptr<LoadedFace>, std::string> OpenFace(FT_Library library, const std::filesystem::path& path) {
+            auto loaded = std::make_unique<LoadedFace>();
+            if (!Platform::ReadFileBytes(path, loaded->bytes) || loaded->bytes.empty()) {
+                return std::unexpected("police introuvable ou illisible : " + Platform::ToUtf8(path));
             }
+            if (FT_New_Memory_Face(library, loaded->bytes.data(), static_cast<FT_Long>(loaded->bytes.size()), 0,
+                                   &loaded->face.handle) != 0) {
+                return std::unexpected("police illisible : " + Platform::ToUtf8(path));
+            }
+            return loaded;
+        }
 
-            Glyph& glyph = font->m_glyphs[codepoint];
-            glyph.advance = static_cast<float>(face.handle->glyph->metrics.horiAdvance / unitsPerEm);
-            font->m_hasGlyph[codepoint] = true;
+        // Rend le glyphe du caractère en MSDF à pixelsPerEm ; métriques en em, y vers le bas (écran). Faux si la police
+        // ne l'a pas ; vrai sans rien dans rendered pour un glyphe sans forme (espace).
+        // orient : remet les contours dans le sens attendu par msdfgen (la police Lucide les a à l'envers : le glyphe
+        // sortirait en négatif). Inutile pour une police de texte ordinaire.
+        bool RenderGlyph(FT_Face face, char32_t codepoint, double pixelsPerEm, double distanceRange, bool orient, Glyph& glyph,
+                         std::optional<PendingGlyph>& rendered) {
+            const FT_UInt index = FT_Get_Char_Index(face, codepoint);
+            if (index == 0 || FT_Load_Glyph(face, index, FT_LOAD_NO_SCALE) != 0) {
+                return false;
+            }
+            const double unitsPerEm = face->units_per_EM;
+            const double scale = pixelsPerEm / unitsPerEm; // unités de police → pixels d'atlas
+            const double padding = distanceRange;          // pixels autour de chaque glyphe
+            glyph.advance = static_cast<float>(face->glyph->metrics.horiAdvance / unitsPerEm);
 
             msdfgen::Shape shape;
-            if (!LoadShape(&face.handle->glyph->outline, shape) || shape.contours.empty()) {
-                continue; // espace et caractères invisibles
+            if (!LoadShape(&face->glyph->outline, shape) || shape.contours.empty()) {
+                return true; // espace et caractères invisibles
             }
             shape.normalize();
+            if (orient) {
+                shape.orientContours();
+            }
             msdfgen::edgeColoringSimple(shape, 3.0);
 
             double left = 0, bottom = 0, right = 0, top = 0;
@@ -162,20 +164,66 @@ namespace Flux::UI {
             const double originX = left - padding / scale;
             const double originY = bottom - padding / scale;
 
-            PendingGlyph rendered{codepoint, width, height, msdfgen::Bitmap<float, 3>(width, height)};
+            rendered.emplace(PendingGlyph{codepoint, width, height, msdfgen::Bitmap<float, 3>(width, height)});
             const msdfgen::Projection projection(msdfgen::Vector2(scale), msdfgen::Vector2(-originX, -originY));
-            msdfgen::generateMSDF(rendered.bitmap, shape, projection, msdfgen::Range(settings.distanceRange / scale));
+            msdfgen::generateMSDF(rendered->bitmap, shape, projection, msdfgen::Range(distanceRange / scale));
 
-            // Métriques en em, y vers le bas (écran).
-            glyph.planeMin = {static_cast<float>(originX / unitsPerEm),
-                              static_cast<float>(-(originY + height / scale) / unitsPerEm)};
-            glyph.planeMax = {static_cast<float>((originX + width / scale) / unitsPerEm),
-                              static_cast<float>(-originY / unitsPerEm)};
+            glyph.planeMin = {static_cast<float>(originX / unitsPerEm), static_cast<float>(-(originY + height / scale) / unitsPerEm)};
+            glyph.planeMax = {static_cast<float>((originX + width / scale) / unitsPerEm), static_cast<float>(-originY / unitsPerEm)};
             glyph.visible = true;
-            pending.push_back(std::move(rendered));
+            return true;
+        }
+    }
+
+    std::expected<std::unique_ptr<Font>, std::string> Font::Load(const std::filesystem::path& path,
+                                                                 const FontAtlasSettings& settings) {
+        FreeTypeLibrary library;
+        if (FT_Init_FreeType(&library.handle) != 0) {
+            return std::unexpected("initialisation de FreeType");
+        }
+        auto opened = OpenFace(library.handle, path);
+        if (!opened) {
+            return std::unexpected(opened.error());
+        }
+        const FT_Face face = (*opened)->face.handle;
+
+        std::unique_ptr<Font> font(new Font());
+        const double unitsPerEm = face->units_per_EM;
+        font->m_ascender = static_cast<float>(face->ascender / unitsPerEm);
+        font->m_lineHeight = static_cast<float>(face->height / unitsPerEm);
+        font->m_distanceRange = settings.distanceRange;
+
+        std::vector<PendingGlyph> pending;
+        for (char32_t codepoint = FirstCodepoint; codepoint <= LastCodepoint; ++codepoint) {
+            std::optional<PendingGlyph> rendered;
+            if (!RenderGlyph(face, codepoint, settings.pixelsPerEm, settings.distanceRange, false, font->m_glyphs[codepoint], rendered)) {
+                continue;
+            }
+            font->m_hasGlyph[codepoint] = true;
+            if (rendered) {
+                pending.push_back(std::move(*rendered));
+            }
         }
         if (pending.empty()) {
             return std::unexpected("aucun glyphe exploitable dans " + Platform::ToUtf8(path));
+        }
+
+        // Pictogrammes : même atlas, même champ de distance (même shader, même appel de dessin que le texte). Leur
+        // police est facultative : sans elle, DrawIcon ne dessine rien.
+        if (!settings.icons.empty()) {
+            if (auto icons = OpenFace(library.handle, settings.icons)) {
+                const FT_Face iconFace = (*icons)->face.handle;
+                for (int index = 0; index < MaxIcons; ++index) {
+                    std::optional<PendingGlyph> rendered;
+                    if (RenderGlyph(iconFace, FirstIconCodepoint + static_cast<char32_t>(index), settings.iconPixelsPerEm,
+                                    settings.distanceRange, true, font->m_icons[static_cast<std::size_t>(index)], rendered)
+                        && rendered) {
+                        rendered->codepoint = static_cast<char32_t>(index);
+                        rendered->icon = true;
+                        pending.push_back(std::move(*rendered));
+                    }
+                }
+            }
         }
 
         // Empaquetage par étagères, du plus haut au plus bas, après le bloc plein.
@@ -186,7 +234,8 @@ namespace Flux::UI {
         int shelfHeight = SolidBlockSize;
         for (PendingGlyph& glyph : pending) {
             if (glyph.width > atlasWidth) {
-                return std::unexpected(std::format("glyphe U+{:04X} plus large que l'atlas", static_cast<unsigned>(glyph.codepoint)));
+                return std::unexpected(std::format("glyphe {}{:04X} plus large que l'atlas", glyph.icon ? "icône " : "U+",
+                                                   static_cast<unsigned>(glyph.codepoint)));
             }
             if (cursorX + glyph.width > atlasWidth) {
                 cursorX = 0;
@@ -224,12 +273,19 @@ namespace Flux::UI {
                     destination[3] = 255;
                 }
             }
-            Glyph& metrics = font->m_glyphs[glyph.codepoint];
+            Glyph& metrics = glyph.icon ? font->m_icons[glyph.codepoint] : font->m_glyphs[glyph.codepoint];
             metrics.uvMin = {static_cast<float>(glyph.x) / atlasWidth, static_cast<float>(glyph.y) / atlasHeight};
             metrics.uvMax = {static_cast<float>(glyph.x + glyph.width) / atlasWidth,
                              static_cast<float>(glyph.y + glyph.height) / atlasHeight};
         }
         return font;
+    }
+
+    const Glyph* Font::FindIcon(int index) const {
+        if (index < 0 || index >= MaxIcons || !m_icons[static_cast<std::size_t>(index)].visible) {
+            return nullptr;
+        }
+        return &m_icons[static_cast<std::size_t>(index)];
     }
 
     const Glyph* Font::FindGlyph(char32_t codepoint) const {

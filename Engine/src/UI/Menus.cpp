@@ -296,7 +296,7 @@ namespace Flux::UI {
         }
         if (icon != Icon::None) {
             const float iconSize = std::round(style.fontSize);
-            DrawIcon(list, icon, {min.x + style.framePadding.x, std::round(0.5f * (min.y + max.y - iconSize))}, iconSize);
+            DrawIcon(list, icon, {min.x + style.framePadding.x, std::round(0.5f * (min.y + max.y - iconSize))}, iconSize, style.text);
         }
         list.AddText(min + style.framePadding + Vector2f{iconWidth, 0.0f}, visible, style.fontSize,
                      enabled ? style.text : style.textDisabled);
@@ -337,7 +337,7 @@ namespace Flux::UI {
             ui.FrameRect(min + inset, max - inset, pressed ? style.buttonActive : highlighted ? style.button : style.frameHovered);
         }
         if (iconSize > 0.0f) {
-            DrawIcon(ui.panel->content, icon, {min.x + padding, std::round(0.5f * (min.y + max.y - iconSize))}, iconSize);
+            DrawIcon(ui.panel->content, icon, {min.x + padding, std::round(0.5f * (min.y + max.y - iconSize))}, iconSize, style.text);
             if (ui.disabledDepth > 0) {
                 // Inerte (rien à annuler...) : le pictogramme garde ses couleurs, un voile du fond l'éteint.
                 LinearColor veil = style.panelBackground;
@@ -402,7 +402,7 @@ namespace Flux::UI {
         ui.lastBehaviorMax = max;
         if (iconSize > 0.0f) {
             DrawIcon(ui.panel->content, icon, {min.x + style.framePadding.x, std::round(0.5f * (min.y + max.y - iconSize))},
-                     iconSize);
+                     iconSize, style.text);
         }
         const float textY = min.y + std::round(0.5f * (ui.barItemHeight - ui.FrameHeight())) + style.framePadding.y;
         ui.ClippedText({min.x + style.framePadding.x + iconSize + gap, textY}, max.x, text,

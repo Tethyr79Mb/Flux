@@ -15,15 +15,17 @@ namespace Flux {
 namespace FluxEditor {
     class InterfaceEditor;
     class ModelViewer;
+    class SceneDocument;
 
-    // Onglets au-dessus de la vue, comme les onglets d'éditeurs d'Unreal : la scène, puis les interfaces et les modèles
-    // ouverts. Un seul est affiché dans la vue : l'éditeur d'interface ou le visualiseur de modèles la remplace alors.
+    // Onglets au-dessus de la vue, comme les onglets de documents de Godot ou d'Unreal : les scènes ouvertes, puis les
+    // interfaces et les modèles. Un seul est affiché dans la vue : l'éditeur d'interface ou le visualiseur de modèles la
+    // remplace alors ; un onglet de scène y remet la scène, et charge la sienne si c'en est une autre.
     class ViewTabs {
         public:
-        // Rien sans interface ni modèle ouverts ; retourne la place qui reste pour la vue. Après la disposition
-        // (EditorLayout::Update), avant les panneaux. Le dernier ouvert (Contenu, outils de Claude) passe devant.
-        Flux::UI::Rect Draw(Flux::Engine& engine, const Flux::UI::Rect& view, InterfaceEditor& interfaces,
-                                   ModelViewer& models);
+        // Retourne la place qui reste pour la vue. Après la disposition (EditorLayout::Update), avant les panneaux. Le
+        // dernier ouvert (Contenu, outils de Claude) passe devant.
+        Flux::UI::Rect Draw(Flux::Engine& engine, const Flux::UI::Rect& view, SceneDocument& document,
+                            InterfaceEditor& interfaces, ModelViewer& models);
 
         private:
         struct Tab

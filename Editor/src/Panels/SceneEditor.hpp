@@ -32,10 +32,10 @@ namespace Flux {
 }
 
 namespace FluxEditor {
-    class ContentBrowser;
     class MaterialLibrary;
     class MaterialPanel;
     class SceneDocument;
+    class SearchQuery;
     class UndoHistory;
 
     // Panneaux « Scènes » et « Inspecteur » de l'éditeur, décrits à chaque frame avec FluxUI. L'onglet Scènes liste
@@ -46,8 +46,7 @@ namespace FluxEditor {
     class SceneEditor {
         public:
         // Les actions ponctuelles (créer, supprimer, ajouter un composant) sont enregistrées dans history.
-        // files : la liste des scènes et leur menu clic droit.
-        void Update(Flux::Engine& engine, UndoHistory& history, SceneDocument& document, ContentBrowser& files);
+        void Update(Flux::Engine& engine, UndoHistory& history, SceneDocument& document);
         // Vrai si un champ de l'inspecteur a modifié l'entité sélectionnée depuis le dernier appel.
         bool TakeModified() { return std::exchange(m_modified, false); }
         // Champs d'un composant comme dans l'inspecteur, sans en-tête, pour une autre fenêtre (Monde). Vrai si l'un
@@ -100,11 +99,14 @@ namespace FluxEditor {
             DropZone zone = DropZone::Inside;
         };
 
-        void DrawScenes(Flux::Engine& engine, Flux::Scene& scene, SceneDocument& document, ContentBrowser& files);
-        void DrawObjects(Flux::UI::Context& ui, Flux::Engine& engine, Flux::Scene& scene);
+        void DrawScenes(Flux::Engine& engine, Flux::Scene& scene, SceneDocument& document);
+        void DrawObjects(Flux::UI::Context& ui, Flux::Engine& engine, Flux::Scene& scene, const std::string& sceneName);
+        void DrawTypeMenu(Flux::UI::Context& ui, Flux::Engine& engine, Flux::Scene& scene);
         void DrawNode(Flux::UI::Context& ui, Flux::Engine& engine, Flux::Scene& scene, Flux::Entity entity);
         void DrawSearchResults(Flux::UI::Context& ui, Flux::Engine& engine, Flux::Scene& scene);
         void DrawInspector(Flux::Engine& engine, Flux::Scene& scene, Flux::Entity selected);
+        // Filtre non vide : les champs trouvés de tous les composants, sans onglets.
+        void DrawFilteredFields(Flux::Engine& engine, Flux::Scene& scene, Flux::Entity selected);
         // Onglet « Objet » : nom, parent, secteur, prefab, composants qu'on ne peut pas retirer (transformation).
         void DrawObjectTab(Flux::Engine& engine, Flux::Scene& scene, Flux::Entity selected);
         // Prefab de l'entité : exemplaire (ouvrir, délier), pièce, ou bouton pour en créer un ; composants retirés.
@@ -112,8 +114,13 @@ namespace FluxEditor {
         // Pièce d'un exemplaire de prefab qu'on ne peut ni supprimer ni sortir de son exemplaire (le prefab la
         // referait au chargement) : message et true.
         bool RefuseMemberChange(Flux::Engine& engine, const Flux::Scene& scene, Flux::Entity entity, std::string_view what);
-        // group : groupe de champs (onglet) à dessiner, -1 pour tous.
-        void DrawComponent(Flux::Engine& engine, const Flux::ComponentInfo& info, void* component, int group = -1);
+        // group : groupe de champs (onglet) à dessiner, -1 pour tous. filter : seulement les champs dont le libellé
+        // le contient (tous si c'est le nom du composant), rien si aucun ; nullptr : tous.
+        void DrawComponent(Flux::Engine& engine, const Flux::ComponentInfo& info, void* component, int group = -1,
+                           const SearchQuery* filter = nullptr);
+        // Menu « ⋮ » d'une section : valeurs par défaut, copier, coller, revenir au prefab, retirer.
+        void DrawComponentMenu(Flux::Engine& engine, const Flux::ComponentInfo& info, void* component, int group,
+                               bool changed);
         bool DrawField(Flux::Engine& engine, const Flux::ComponentInfo& info, const Flux::FieldInfo& field, void* value);
         bool DrawAnimationChoice(Flux::Engine& engine, const std::string& label, std::string& text);
         // « Matériaux du modèle » sous le Modèle 3D : un matériau multicouche (.fluxmat) par matériau du glTF, écrit
@@ -144,6 +151,11 @@ namespace FluxEditor {
         Flux::SceneSerializer::PrefabOverrides m_overrides;
         HierarchyDrag m_hierarchyDrag;
         std::string m_search; // recherche d'objets : vide, l'arbre ; sinon la liste des objets trouvés
+        std::string m_typeFilter; // type montré seul (titre de KindOf : « Vaisseaux ») ; vide : tous
+        std::string m_filter; // filtre des réglages de l'inspecteur : vide, les onglets ; sinon les champs trouvés
+        // Valeurs copiées par le menu d'un composant (SceneSerializer::SaveComponent) et la clé de ce composant.
+        std::string m_copied;
+        std::string m_copiedKey;
         HierarchyDrag m_pendingMove;       // dépôt à appliquer (Action::Move)
         Flux::Math::Vector2f m_mouse;      // souris de la frame, pour le glisser-déposer
         // Ancêtres à déplier une fois, pour montrer une entité sélectionnée ou créée hors de l'arbre.
