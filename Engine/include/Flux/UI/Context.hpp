@@ -162,6 +162,9 @@ namespace Flux::UI {
         bool LabelButton(std::string_view label, std::string_view text, bool highlighted = false);
         // Titre de page (fenêtre Paramètres) : plus grand que le texte, pictogramme devant.
         void Heading(std::string_view text, Icon icon = Icon::None);
+        // Ligne de titre d'un objet (haut de l'inspecteur) : pictogramme, titre, et detail en grisé aligné à droite (son
+        // genre) ; le titre est coupé avant le détail s'il est trop long.
+        void TitleLine(std::string_view title, Icon icon, std::string_view detail = {});
         // Titre d'un groupe de réglages : couleur d'accent, trait fin dessous, de l'air au-dessus.
         void SectionTitle(std::string_view text);
         // Aide sous un réglage : plus petite, grisée, renvoyée à la ligne à la largeur de la zone, collée au widget
@@ -203,6 +206,8 @@ namespace Flux::UI {
         // Champs numériques : glisser horizontalement pour changer la valeur (Maj : x10, Ctrl : /10),
         // ou cliquer pour la taper (Entrée valide, Échap annule ; la virgule est acceptée).
         // speed : variation par pixel ; decimals : chiffres affichés. Retournent true quand la valeur change.
+        // SetNextUnit : unité affichée en grisé après la valeur dans le prochain champ (« m », « °/s »), si elle tient.
+        void SetNextUnit(std::string_view unit);
         static constexpr double NoMin = std::numeric_limits<double>::lowest();
         static constexpr double NoMax = std::numeric_limits<double>::max();
         bool DragFloat(std::string_view label, float& value, float speed = 0.01f, double min = NoMin, double max = NoMax,
@@ -246,8 +251,11 @@ namespace Flux::UI {
 
         // Titre de section repliable (un composant dans l'inspecteur). Retourne true si la section est dépliée ;
         // pas de TreePop. defaultOpen ne sert qu'à la première apparition. icon : pictogramme devant le titre.
-        // remove : une croix au bout du titre, qui le met à true (retirer le composant).
-        bool CollapsingHeader(std::string_view label, bool defaultOpen = true, Icon icon = Icon::None, bool* remove = nullptr);
+        // remove : une croix au bout du titre, qui le met à true (retirer le composant). menu : trois points au bout du
+        // titre, qui le mettent à true ; OpenPopupMenu, appelé juste après (avant d'autres widgets), ouvre alors le menu
+        // sous le titre.
+        bool CollapsingHeader(std::string_view label, bool defaultOpen = true, Icon icon = Icon::None, bool* remove = nullptr,
+                              bool* menu = nullptr);
 
         // Barre de menus en haut de l'écran, au-dessus de tous les panneaux (qui ne peuvent plus passer dessous) :
         //     if (ui.BeginMainMenuBar()) {

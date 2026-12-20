@@ -81,6 +81,11 @@ ICONS = [
     "orbit",                 # Orbit
     "monitor",               # Monitor
     "keyboard",              # Keyboard
+    "ellipsis-vertical",     # More
+    "rotate-ccw",            # Reset
+    "copy",                  # Copy
+    "clipboard-paste",       # Paste
+    "trash-2",               # Trash
 ]
 
 FIRST = 0xE000

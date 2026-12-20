@@ -89,6 +89,36 @@ namespace Flux::UI {
                                   style.text);
     }
 
+    void Context::TitleLine(std::string_view title, Icon icon, std::string_view detail) {
+        Impl& ui = *m_impl;
+        if (!ui.panel) {
+            return;
+        }
+        const Style& style = ui.style;
+        const float height = ui.FrameHeight();
+        const Vector2f min = ui.ItemRect({ui.RowWidth(), height});
+        const float maxX = min.x + ui.RowWidth();
+        const float iconSize = icon != Icon::None ? std::round(style.fontSize * 1.15f) : 0.0f;
+        const float centerY = min.y + height * 0.5f;
+        DrawList& list = ui.panel->content;
+        float x = min.x;
+        if (iconSize > 0.0f) {
+            DrawIcon(list, icon, {x, std::round(centerY - iconSize * 0.5f)}, iconSize, style.text);
+            x += iconSize + std::round(style.fontSize * 0.45f);
+        }
+        const float textY = std::round(centerY - ui.LineHeight() * 0.5f);
+        float titleEnd = maxX;
+        if (!detail.empty()) {
+            const float detailWidth = ui.MeasureText(detail).x;
+            // Le détail cède la place au titre dans un panneau étroit.
+            if (detailWidth < (maxX - x) * 0.5f) {
+                ui.ClippedText({maxX - detailWidth, textY}, maxX, detail, style.textDisabled);
+                titleEnd = maxX - detailWidth - style.itemSpacing * 2.0f;
+            }
+        }
+        ui.ClippedText({x, textY}, titleEnd, title, style.text);
+    }
+
     void Context::SectionTitle(std::string_view text) {
         Impl& ui = *m_impl;
         if (!ui.panel) {
@@ -544,7 +574,7 @@ namespace Flux::UI {
         return changed;
     }
 
-    bool Context::CollapsingHeader(std::string_view label, bool defaultOpen, Icon icon, bool* remove) {
+    bool Context::CollapsingHeader(std::string_view label, bool defaultOpen, Icon icon, bool* remove, bool* menu) {
         Impl& ui = *m_impl;
         if (!ui.panel) {
             return false;
@@ -575,7 +605,19 @@ namespace Flux::UI {
                 *remove = true;
             }
         }
-        const Impl::Interaction interaction = ui.Behavior(id, min, {max.x - removeSize, max.y});
+        // Trois points (menu), à gauche de la croix s'il y en a une.
+        const float menuSize = menu ? height : 0.0f;
+        const Vector2f menuMin{max.x - removeSize - menuSize, min.y};
+        const Vector2f menuMax{max.x - removeSize, max.y};
+        bool menuHovered = false;
+        if (menu) {
+            const Impl::Interaction more = ui.Behavior(Hash(id, "#menu"), menuMin, menuMax);
+            menuHovered = more.hovered;
+            if (more.clicked) {
+                *menu = true;
+            }
+        }
+        const Impl::Interaction interaction = ui.Behavior(id, min, {menuMin.x, max.y});
         if (interaction.clicked) {
             open = !open;
         }
@@ -600,8 +642,17 @@ namespace Flux::UI {
             DrawIcon(list, icon, {textX, std::round(centerY - iconSize * 0.5f)}, iconSize, style.text);
             textX += iconSize + style.framePadding.x * 0.75f;
         }
-        ui.ClippedText({textX, std::round(centerY - ui.LineHeight() * 0.5f)}, max.x - removeSize - 2.0f, VisibleLabel(label),
+        ui.ClippedText({textX, std::round(centerY - ui.LineHeight() * 0.5f)}, menuMin.x - 2.0f, VisibleLabel(label),
                        style.text);
+        if (menu) {
+            if (menuHovered) {
+                list.AddRoundedRect(menuMin + Vector2f{2.0f, 2.0f}, menuMax - Vector2f{2.0f, 2.0f}, style.buttonHovered,
+                                    style.frameRounding);
+            }
+            const float iconSize = std::round(style.fontSize);
+            DrawIcon(list, Icon::More, {std::round(menuMin.x + (menuSize - iconSize) * 0.5f), std::round(centerY - iconSize * 0.5f)},
+                     iconSize, menuHovered ? style.text : style.textDisabled);
+        }
         if (remove) {
             const Vector2f center{max.x - removeSize * 0.5f, centerY};
             if (removeHovered) {

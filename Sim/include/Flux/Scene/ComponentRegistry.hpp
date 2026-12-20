@@ -62,7 +62,30 @@ namespace Flux {
         int decimals = 3;
         bool alpha = true; // couleur : opacité réglable (4e valeur) ; false pour une lumière
         bool hidden = false; // enregistré mais pas montré tel quel : l'inspecteur a son propre réglage pour lui
+        // Unité affichée en grisé dans le champ (« m », « °/s »). Vide : tirée de la fin du libellé quand elle y est
+        // entre parenthèses (« Taille (m) » devient « Taille », unité « m »), pour les unités connues (SplitUnit).
+        std::string unit;
     };
+
+    // « Taille (m) » -> libellé « Taille », unité « m », si l'unité est connue ; sinon rien ne change (« Seuil (0 à 1) »).
+    inline void SplitUnit(std::string& label, std::string& unit) {
+        static constexpr std::string_view Known[] = {
+            "m", "km", "km²", "°", "°C", "m/s", "km/s", "m/s²", "°/s", "°/s²", "rad/s", "1/s", "s", "cd/m²", "lux",
+            "lumens", "stops", "EV100", "tirs/s", "coups/s", "x",
+        };
+        if (!unit.empty() || !label.ends_with(')')) {
+            return;
+        }
+        const std::size_t open = label.rfind(" (");
+        if (open == std::string::npos) {
+            return;
+        }
+        const std::string_view inside = std::string_view(label).substr(open + 2, label.size() - open - 3);
+        if (std::ranges::contains(Known, inside)) {
+            unit = inside;
+            label.resize(open);
+        }
+    }
 
     struct EnumOption
     {
@@ -207,6 +230,9 @@ namespace Flux {
             field.label = std::move(label);
             field.type = Detail::FieldTypeOf<T>::Value;
             field.options = options;
+            if (field.type != FieldType::Bool && field.type != FieldType::String) {
+                SplitUnit(field.label, field.options.unit);
+            }
             field.access = [member](void* instance) -> void* { return &(static_cast<C*>(instance)->*member); };
             field.group = m_group;
             m_info->fields.push_back(std::move(field));

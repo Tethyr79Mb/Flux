@@ -79,6 +79,12 @@ namespace Flux::UI {
         // Catégories de la fenêtre Paramètres.
         Monitor,     // écran sur son pied : graphismes
         Keyboard,    // clavier : touches
+        // Menu d'un composant dans l'inspecteur.
+        More,        // trois points verticaux : ouvre un menu
+        Reset,       // flèche circulaire : valeurs par défaut
+        Copy,
+        Paste,
+        Trash,       // corbeille : retirer
     };
 
     // Couleur propre à l'icône (famille d'objets, état d'une commande), ou neutral pour une icône sans famille.
