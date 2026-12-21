@@ -31,7 +31,7 @@ static const float NoReflection = 1.0e7;
 static const float3 HitDistanceParameters = float3(3.0, 0.1, 20.0);
 
 [[vk::binding(0, 0)]] Sampler2D sceneDepth;
-[[vk::binding(1, 0)]] Sampler2D gbufferNormals; // xy : normale de la carte (octaédrique)
+[[vk::binding(1, 0)]] Sampler2D gbufferNormals; // xy : normale de la carte ; zw : de la face (octaédriques)
 [[vk::binding(2, 0)]] Sampler2D objectMotion;   // mouvement propre des objets, en uv
 [[vk::binding(3, 0)]] Sampler2D reflectionRays;   // rgb : lumière du rayon (pré-exposée) ; a : distance du point touché
 [[vk::binding(4, 0)]] Sampler2D reflectionWeight; // rgb : ce qui la multiplie ; a : rugosité, -1 sans reflet en rayon
@@ -39,6 +39,21 @@ static const float3 HitDistanceParameters = float3(3.0, 0.1, 20.0);
 [[vk::binding(6, 0)]] RWTexture2D<float4> outNormalRoughness;
 [[vk::binding(7, 0)]] RWTexture2D<float2> outMotion;
 [[vk::binding(8, 0)]] RWTexture2D<float4> outRadiance;
+
+// Un relief fin (joint entre deux dalles, bord de panneau) regarde ailleurs que la surface qui le porte : son reflet
+// n'a rien à voir avec celui d'à côté. À la même profondeur, NRD mêlait pourtant leurs images précédentes : une ligne
+// claire dédoublait chaque joint quand la caméra bougeait. Deux « matières » différentes ne se mêlent jamais : 0 pour
+// la surface, 1 à 3 selon le côté où penche le relief (les deux bords d'un joint se font face).
+static const float ReliefCosine = 0.95; // 18 degrés : en dessous, un relief doux garde les voisins de sa surface
+float ReliefMaterial(float3 normal, float3 face)
+{
+    if (dot(normal, face) > ReliefCosine) {
+        return 0.0;
+    }
+    const float3 tangent = normalize(cross(face, abs(face.y) < 0.9 ? float3(0.0, 1.0, 0.0) : float3(1.0, 0.0, 0.0)));
+    const float turn = atan2(dot(normal, cross(face, tangent)), dot(normal, tangent)) / 6.2831853 + 0.5;
+    return 1.0 + min(floor(turn * 3.0), 2.0);
+}
 
 [shader("compute")]
 [numthreads(GroupSize, GroupSize, 1)]
@@ -72,7 +87,9 @@ void computeReflectionPrepare(uint3 id : SV_DispatchThreadID)
     const float4 ray = reflectionRays.Load(texel);
     const float hitDistance = REBLUR_FrontEnd_GetNormHitDist(ray.a, viewZ, HitDistanceParameters, roughness);
     outViewZ[id.xy] = viewZ;
-    outNormalRoughness[id.xy] = NRD_FrontEnd_PackNormalAndRoughness(DecodeOctahedron(gbufferNormals.Load(texel).xy), roughness, 0.0);
+    const float4 normals = gbufferNormals.Load(texel);
+    const float3 normal = DecodeOctahedron(normals.xy);
+    outNormalRoughness[id.xy] = NRD_FrontEnd_PackNormalAndRoughness(normal, roughness, ReliefMaterial(normal, DecodeOctahedron(normals.zw)));
     outMotion[id.xy] = motion;
     outRadiance[id.xy] = REBLUR_FrontEnd_PackRadianceAndNormHitDist(ray.rgb * params.exposure.x, hitDistance, true);
 }

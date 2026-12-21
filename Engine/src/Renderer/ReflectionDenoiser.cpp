@@ -360,6 +360,8 @@ namespace Flux {
 
         nrd::ReblurSettings reblur; // réglages conseillés par NVIDIA
         reblur.hitDistanceParameters = {.A = 3.0f, .B = 0.1f, .C = 20.0f}; // comme dans ReflectionDenoise.slang
+        reblur.minMaterialForSpecular = 0.0f; // relief des joints à part (ReliefMaterial)
+        reblur.minMaterialForDiffuse = 0.0f;  // le plus petit des deux sert à l'historique
         return nrd::SetCommonSettings(*instance, settings) == nrd::Result::SUCCESS
                && nrd::SetDenoiserSettings(*instance, DenoiserId, &reblur) == nrd::Result::SUCCESS;
     }

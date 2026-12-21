@@ -3616,6 +3616,23 @@ GBufferOutput GBufferUnlit(float3 color)
     return output;
 }
 
+// Relief de la carte de normales plus fin qu'un pixel (joint entre deux dalles vu de loin) : chaque image en attrape un
+// autre morceau, et une surface brillante y scintille. Sa rugosité est élargie de l'écart des normales d'un pixel au
+// suivant (Tokuyoshi et Kaplanyan, « Improved Geometric Specular Antialiasing », 2019) : le reflet du pixel couvre
+// tout ce que le relief y fait. La courbure du modèle lui-même est retirée : une sphère miroir reste un miroir.
+static const float ReliefVariance = 0.15915494; // (1 / 2 pi) : le filtre d'un pixel, en variance
+static const float ReliefMaxWidening = 0.18;    // borne des auteurs, en rugosité GGX au carré
+
+float ReliefRoughness(float roughness, float3 normal, float3 faceNormal)
+{
+    const float3 relief = normal - faceNormal;
+    const float3 dx = ddx(relief);
+    const float3 dy = ddy(relief);
+    const float widening = min(2.0 * ReliefVariance * (dot(dx, dx) + dot(dy, dy)), ReliefMaxWidening);
+    const float alpha = roughness * roughness;
+    return sqrt(sqrt(saturate(alpha * alpha + widening)));
+}
+
 // Modèle ou arbre (tint : TreeTint). foliage : feuillage des arbres (ShadeFoliage, réglages leaves de l'entité), sa
 // rugosité au moins 0,7 comme dans MeshColor ; son métal ignoré (des feuilles).
 [ForceInline]
@@ -3636,7 +3653,7 @@ GBufferOutput MeshGBuffer(VertexOutput input, bool frontFacing, bool alphaTest, 
                              float4(draw.surface.z, max(m.roughness, 0.7), m.occlusion, draw.surface.w));
     }
     return GBufferResult(unlit, Motion(input), m.base.rgb, GBufferStandard, m.normal, m.geometryNormal,
-                         float4(m.metallic, m.roughness, m.occlusion, 0.04 / GBufferSpecular));
+                         float4(m.metallic, ReliefRoughness(m.roughness, m.normal, m.geometryNormal), m.occlusion, 0.04 / GBufferSpecular));
 }
 
 // Modèle opaque sans seuil d'alpha (voir fragmentOpaque) et avec seuil (fragmentMain), dans le G-buffer.
