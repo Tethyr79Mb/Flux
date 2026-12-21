@@ -33,6 +33,7 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
 ### Scène
 - ✅ Onglet « Scènes » : scènes en vignettes rangées en dossiers, objets regroupés par type avec icônes, glisser-déposer pour l'ordre et la hiérarchie (l'objet garde sa place dans le monde).
 - ✅ Inspecteur généré depuis les composants (listes déroulantes, couleurs avec sélecteur Windows, choix de fichiers).
+- ✅ Formes (morph targets) d'un modèle animé dans l'inspecteur (Modèle 3D) : un curseur par forme, « Tout remettre à zéro ».
 - 🔧 Inspecteur en onglets à icônes, comme les Propriétés de Blender : une colonne à gauche (Objet, puis un onglet
   par composant, ou par groupe de réglages avec `.Group` : Relief, Sol, Climat, Océan, Atmosphère pour la planète),
   un seul onglet affiché, retenu d'une entité à l'autre. Limites : seule la planète a des groupes (le ciel en

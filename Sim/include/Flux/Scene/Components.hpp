@@ -108,6 +108,10 @@ namespace Flux {
         // par leur nom ; un os absent du parent garde sa place de repos sous son propre parent. L'entité est
         // ramenée sur son parent (Attachments::Update) : les os des deux modèles sont alors dans le même repère.
         bool followParent = false;
+        // Poids des formes du modèle (morph targets : visage, silhouette), « nom=poids » par ligne
+        // (ParseMorphWeights) ; une forme absente garde le poids du fichier. Un vêtement qui suit son parent prend
+        // d'abord ceux du parent (formes de même nom), puis les siens.
+        std::string morphs;
     };
 
     // Lumière de contour (« rim light ») : les bords de l'objet vus de profil s'éclairent de cette couleur, comme en

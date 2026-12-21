@@ -10,6 +10,7 @@
 #include "Panels/Mounts.hpp"
 #include "Search.hpp"
 
+#include <Flux/Assets/Model.hpp>
 #include <Flux/Core/Engine.hpp>
 #include <Flux/Core/Log.hpp>
 #include <Flux/Core/Project.hpp>
@@ -595,6 +596,7 @@ namespace FluxEditor {
                     DrawComponent(engine, *tab.info, tab.component, tab.group);
                     if (tab.info->key == "model" && tab.group <= 0) {
                         DrawModelMaterials(engine, scene, selected);
+                        DrawModelMorphs(engine, scene, selected);
                     }
                 } else {
                     DrawObjectTab(engine, scene, selected);
@@ -1026,6 +1028,48 @@ namespace FluxEditor {
         ui.EndDisabled();
         if (changed) {
             model->materials = SerializeObjectMaterials(list);
+            m_modified = true;
+        }
+    }
+
+    void SceneEditor::DrawModelMorphs(Engine& engine, Scene& scene, Entity selected) {
+        UI::Context& ui = engine.GetUi();
+        auto* model = scene.TryGet<ModelComponent>(selected);
+        if (!model || model->model.empty()) {
+            return;
+        }
+        const std::vector<std::string> names = engine.GetMorphNames(selected);
+        if (names.empty() || !ui.CollapsingHeader("Formes###formes", !model->morphs.empty(), UI::Icon::Slider)) {
+            return;
+        }
+        ui.TextDisabled(model->followParent ? "Morph targets du modèle. Ceux du parent (mêmes noms) s'appliquent d'abord : "
+                                              "un vêtement suit le corps sans réglage."
+                                            : "Morph targets du modèle (shape keys de Blender) : 0 sans effet, 1 la forme "
+                                              "entière.");
+        MorphWeights weights = ParseMorphWeights(model->morphs);
+        bool changed = false;
+        ui.BeginDisabled(m_readOnly);
+        for (const std::string& name : names) {
+            ui.PushId(name);
+            const auto entry = std::ranges::find(weights, name, &std::pair<std::string, float>::first);
+            float weight = entry != weights.end() ? entry->second : 0.0f;
+            if (ui.DragFloat(name, weight, 0.005f, -1.0, 2.0, 2)) {
+                if (entry != weights.end()) {
+                    entry->second = weight;
+                } else {
+                    weights.emplace_back(name, weight);
+                }
+                changed = true;
+            }
+            ui.PopId();
+        }
+        if (ui.Button("Tout remettre à zéro") && !model->morphs.empty()) {
+            weights.clear();
+            changed = true;
+        }
+        ui.EndDisabled();
+        if (changed) {
+            model->morphs = SerializeMorphWeights(weights);
             m_modified = true;
         }
     }

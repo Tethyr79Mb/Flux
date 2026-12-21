@@ -25,6 +25,7 @@ namespace Flux {
             .Asset("model", "Fichier", &ModelComponent::model, AssetType::Model)
             .Field("tint", "Teinte", &ModelComponent::tint)
             .Field("materials", "Matériaux de l'objet", &ModelComponent::materials, {.hidden = true})
+            .Field("morphs", "Formes", &ModelComponent::morphs, {.hidden = true})
             .Field("overrideMaterial", "Remplacer métal et rugosité", &ModelComponent::overrideMaterial)
             .Field("metallic", "Métal", &ModelComponent::metallic,
                    {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})
