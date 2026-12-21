@@ -33,6 +33,7 @@ namespace Flux::Vk {
         RhiBindGroup& operator=(const RhiBindGroup&) = delete;
         void SetTexture(std::uint32_t slot, const RHI::Texture& texture, const RHI::Sampler& sampler) override;
         void SetBuffer(std::uint32_t slot, const RHI::Buffer& buffer) override;
+        void SetUniformBuffer(std::uint32_t slot, const RHI::Buffer& buffer, std::uint64_t offset, std::uint64_t size) override;
         void SetTableTexture(std::uint32_t slot, std::uint32_t element, const RHI::Texture& texture, const RHI::Sampler& sampler) override;
         void SetStorageTexture(std::uint32_t slot, const RHI::Texture& texture) override;
         void SetAccelerationStructure(std::uint32_t slot, const RHI::AccelerationStructure& structure) override;

@@ -413,8 +413,12 @@ namespace FluxEditor {
             if (ui.Checkbox("Reflets en rayons", rayReflections)) {
                 renderer.SetRayTracedReflections(rayReflections);
             }
+            bool nrdReflections = renderer.UsesNrdReflections();
+            if (rayReflections && ui.Checkbox("Reflets débruités par NRD", nrdReflections)) {
+                renderer.SetNrdReflections(nrdReflections);
+            }
             ui.HelpText("Décochés : cartes d'ombres et sonde de reflets, comme sur une carte graphique sans ray tracing. "
-                        "Non enregistrés.");
+                        "NRD : débruiteur de NVIDIA ; décoché, le lissage du moteur. Non enregistrés.");
         }
 
         ui.SectionTitle("Effets");

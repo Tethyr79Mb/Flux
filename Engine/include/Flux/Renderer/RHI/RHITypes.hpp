@@ -56,6 +56,10 @@ namespace Flux::RHI {
         RG16Float,   // deux valeurs signées (déplacement des pixels d'une image à l'autre)
         RGBA16Unorm, // quatre valeurs de 0 à 1 précises (normales du G-buffer, octaédriques)
         R8Unorm,     // une valeur de 0 à 1 (masque)
+        R16Float,    // une valeur au-delà de 1
+        R16Uint,     // bits rangés par un shader (historiques du débruiteur)
+        R32Uint,
+        RGB10A2Unorm, // trois valeurs de 0 à 1 sur 10 bits (normales du débruiteur), une sur 2
         // Compressés par blocs de 4 x 4 pixels, 16 octets chacun (1 octet par pixel au lieu de 4) : textures lues
         // souvent (sol des planètes, images des modèles). Device::HasTextureCompressionBC.
         BC7Unorm,
@@ -72,6 +76,7 @@ namespace Flux::RHI {
         // mémoire de travail de cette construction. Seulement si Device::HasRayTracing.
         AccelerationInput = 1 << 4,
         AccelerationScratch = 1 << 5,
+        Uniform = 1 << 6, // petites constantes lues par les shaders (BindingType::UniformBuffer)
     };
 
     enum class ShaderStage : std::uint8_t {
@@ -129,7 +134,8 @@ namespace Flux::RHI {
     // StorageTexture : texture écrite (et lue) pixel par pixel par les compute shaders, son niveau 0 seulement
     // (`RWTexture3D` dans les shaders ; CreateVolumeTexture), sans sampler.
     // AccelerationStructure : structure haute du ray tracing (Device::HasRayTracing), lue par les ray queries.
-    enum class BindingType : std::uint8_t { Texture, StorageBuffer, TextureTable, StorageTexture, AccelerationStructure };
+    // UniformBuffer : partie d'un buffer de constantes (`cbuffer` dans les shaders ; BindGroup::SetUniformBuffer).
+    enum class BindingType : std::uint8_t { Texture, StorageBuffer, TextureTable, StorageTexture, AccelerationStructure, UniformBuffer };
 
     enum class CullMode : std::uint8_t { None, Back, Front }; // faces avant : sens antihoraire
     enum class CompareOp : std::uint8_t { Greater, GreaterOrEqual, Less, LessOrEqual, Always };

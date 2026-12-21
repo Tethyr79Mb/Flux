@@ -172,12 +172,32 @@ FetchContent_Declare(GameNetworkingSockets
         GIT_SUBMODULES "" # WebRTC, abseil et vjson : seulement pour le pair à pair (ICE), coupé plus bas
         SYSTEM)
 
+# Débruiteur des reflets en rayons : NRD de NVIDIA (4.18.1, sans étiquette de version : commit figé), et ses deux
+# dépendances (MIT) : ses mathématiques, et l'outil de shaders dont un seul en-tête sert. Seulement téléchargés :
+# compilés par cmake/nrd, jamais par leurs CMakeLists. Licence NVIDIA RTX SDKs : jamais copié dans le dépôt.
+FetchContent_Declare(nrd
+        GIT_REPOSITORY https://github.com/NVIDIA-RTX/NRD.git
+        GIT_TAG d0b3e29737456c3d3713a54ed10508bad29c1c0a
+        SOURCE_SUBDIR flux-telechargement-seul
+        SYSTEM)
+FetchContent_Declare(nrd_mathlib
+        GIT_REPOSITORY https://github.com/NVIDIA-RTX/MathLib.git
+        GIT_TAG f8a21ea27028f34864f725f65b260a9384d75acb
+        SOURCE_SUBDIR flux-telechargement-seul
+        SYSTEM)
+FetchContent_Declare(nrd_shadermake
+        GIT_REPOSITORY https://github.com/NVIDIA-RTX/ShaderMake.git
+        GIT_TAG d7550f0fc69e724461eafbb0462467f2bec1b708
+        GIT_SUBMODULES ""
+        SOURCE_SUBDIR flux-telechargement-seul
+        SYSTEM)
+
 # Simulation (FluxSim) : partout. Rendu, son et interface (FluxEngine) : seulement quand on le compile (Windows).
 FetchContent_MakeAvailable(EnTT nlohmann_json stb cgltf)
 if(FLUX_BUILD_ENGINE)
     # Vulkan-Headers d'abord : vk-bootstrap réutilise sa cible Vulkan::Headers au lieu de chercher le SDK.
     FetchContent_MakeAvailable(VulkanHeaders)
-    FetchContent_MakeAvailable(volk vk_bootstrap VulkanMemoryAllocator miniaudio bc7enc)
+    FetchContent_MakeAvailable(volk vk_bootstrap VulkanMemoryAllocator miniaudio bc7enc nrd nrd_mathlib nrd_shadermake)
 endif()
 
 # Jolt optimisé même en Debug : sans optimisation, la physique (coque du vaisseau contre le sol, personnages) prend

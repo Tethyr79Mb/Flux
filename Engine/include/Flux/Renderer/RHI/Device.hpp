@@ -73,6 +73,10 @@ namespace Flux::RHI {
         // Ray tracing par ray queries (structures d'accélération, rayons lancés depuis n'importe quel shader) :
         // RTX 20, RX 6000, Arc et plus récentes ; facultatif, les cartes d'ombre restent le repli.
         virtual bool HasRayTracing() const = 0;
+        // Ce que demandent les shaders du débruiteur des reflets (NRD) : textures écrites et lues sans dire leur format
+        // dans le shader (BindingType::StorageTexture), lectures par quatre pixels, entiers 16 bits. Facultatif ; tous
+        // les GPU à ray tracing.
+        virtual bool HasDenoiserShaders() const = 0;
         // Attend que le GPU ait tout fini (fermeture) ; appelle les libérations différées (Retire).
         virtual void WaitIdle() = 0;
 

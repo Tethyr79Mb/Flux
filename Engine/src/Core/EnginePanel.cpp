@@ -147,6 +147,10 @@ namespace Flux {
                     if (ui.Checkbox("Reflets en rayons", reflections)) {
                         renderer.SetRayTracedReflections(reflections);
                     }
+                    bool nrd = renderer.UsesNrdReflections();
+                    if (reflections && ui.Checkbox("Reflets débruités par NRD", nrd)) {
+                        renderer.SetNrdReflections(nrd);
+                    }
                 }
                 const float ev100 = ExposureToEv100(render.exposure);
                 ui.LabelText("Exposition", render.sceneLuminance > 0.0f

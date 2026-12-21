@@ -73,6 +73,15 @@ namespace Flux::Vk {
         VkPhysicalDeviceFeatures compression{};
         compression.textureCompressionBC = VK_TRUE;
         adapter.m_textureCompressionBC = adapter.m_physicalDevice.enable_features_if_present(compression);
+        // Textures écrites par les compute shaders sans format déclaré, et dans tous les formats ; lecture de quatre
+        // pixels voisins d'un coup à un décalage choisi, entiers 16 bits (débruiteur des reflets, NRD).
+        VkPhysicalDeviceFeatures denoiser{};
+        denoiser.shaderStorageImageReadWithoutFormat = VK_TRUE;
+        denoiser.shaderStorageImageWriteWithoutFormat = VK_TRUE;
+        denoiser.shaderStorageImageExtendedFormats = VK_TRUE;
+        denoiser.shaderImageGatherExtended = VK_TRUE;
+        denoiser.shaderInt16 = VK_TRUE;
+        adapter.m_denoiserShaders = adapter.m_physicalDevice.enable_features_if_present(denoiser);
         // FSR (mise à l'échelle) choisit ses shaders selon ce que le GPU sait faire : calculs en demi-précision et
         // taille des groupes de threads imposée (wave64 des Radeon). Activés quand ils y sont (tous les GPU de bureau
         // récents) ; sinon FSR prend ses variantes simples.

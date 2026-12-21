@@ -262,6 +262,10 @@ namespace Flux {
         // sonde de reflets ou le ciel, comme sans ray tracing.
         void SetRayTracedReflections(bool enabled);
         bool IsRayTracingReflections() const;
+        // Débruiteur des reflets en rayons : NRD de NVIDIA (par défaut, si le GPU sait le lancer) ; false : le lissage
+        // du moteur, pour comparer. UsesNrdReflections reste faux quand NRD n'est pas disponible.
+        void SetNrdReflections(bool enabled);
+        bool UsesNrdReflections() const;
         // Vue de débogage des ombres en rayons (RayShadowRenderer::SetShowMask) ; sans effet sans ray tracing.
         void SetShowRayShadowMask(bool enabled);
         bool IsShowingRayShadowMask() const;

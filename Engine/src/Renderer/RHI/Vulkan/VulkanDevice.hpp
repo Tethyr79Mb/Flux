@@ -55,6 +55,7 @@ namespace Flux::Vk {
         std::uint32_t GetMeshPreferredThreads() const { return m_adapter.GetMeshPreferredThreads(); }
         bool HasTextureCompressionBC() const { return m_adapter.HasTextureCompressionBC(); }
         bool HasRayTracing() const { return m_adapter.HasRayTracing(); }
+        bool HasDenoiserShaders() const { return m_adapter.HasDenoiserShaders(); }
         bool HasBufferMarkers() const { return m_adapter.HasBufferMarkers(); }
         bool HasInlineShaders() const { return m_adapter.HasInlineShaders(); }
         bool HasDebugLabels() const { return m_instance->HasDebugLabels(); }

@@ -34,6 +34,8 @@ namespace Flux::Vk {
         bool HasTextureCompressionBC() const { return m_textureCompressionBC; }
         // VK_EXT_mesh_shader activée (étapes de tâche et de maillage) : sol des planètes en mesh shaders.
         bool HasMeshShaders() const { return m_meshShaders; }
+        // Fonctions des shaders de NRD activées (Device::HasDenoiserShaders).
+        bool HasDenoiserShaders() const { return m_denoiserShaders; }
         // maxPreferredMeshWorkGroupInvocations (0 sans mesh shaders).
         std::uint32_t GetMeshPreferredThreads() const { return m_meshPreferredThreads; }
         // Ray tracing par ray queries : VK_KHR_acceleration_structure, VK_KHR_ray_query (et VK_KHR_deferred_host_operations
@@ -54,6 +56,7 @@ namespace Flux::Vk {
         std::uint32_t m_apiVersionNumber = VK_API_VERSION_1_3;
         bool m_anisotropy = false;
         bool m_textureCompressionBC = false;
+        bool m_denoiserShaders = false;
         bool m_meshShaders = false;
         std::uint32_t m_meshPreferredThreads = 0;
         bool m_rayTracing = false;

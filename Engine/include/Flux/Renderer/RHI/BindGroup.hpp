@@ -36,6 +36,10 @@ namespace Flux::RHI {
         virtual ~BindGroup() = default;
         virtual void SetTexture(std::uint32_t slot, const Texture& texture, const Sampler& sampler) = 0;
         virtual void SetBuffer(std::uint32_t slot, const Buffer& buffer) = 0;
+        // Partie d'un buffer BufferUsage::Uniform (BindingType::UniformBuffer). offset : multiple de
+        // UniformAlignment ; size : 16 Kio au plus.
+        static constexpr std::uint64_t UniformAlignment = 256; // le plus grand que Vulkan permet à un GPU d'exiger
+        virtual void SetUniformBuffer(std::uint32_t slot, const Buffer& buffer, std::uint64_t offset, std::uint64_t size) = 0;
         // Case `element` d'une table de textures (BindingType::TextureTable).
         virtual void SetTableTexture(std::uint32_t slot, std::uint32_t element, const Texture& texture, const Sampler& sampler) = 0;
         // Niveau 0 d'une texture écrite par les compute shaders (BindingType::StorageTexture), en TextureAccess::Storage

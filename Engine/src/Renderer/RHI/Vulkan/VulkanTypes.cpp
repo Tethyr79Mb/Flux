@@ -19,6 +19,10 @@ namespace Flux::Vk {
             case RHI::Format::RG16Float: return VK_FORMAT_R16G16_SFLOAT;
             case RHI::Format::RGBA16Unorm: return VK_FORMAT_R16G16B16A16_UNORM;
             case RHI::Format::R8Unorm: return VK_FORMAT_R8_UNORM;
+            case RHI::Format::R16Float: return VK_FORMAT_R16_SFLOAT;
+            case RHI::Format::R16Uint: return VK_FORMAT_R16_UINT;
+            case RHI::Format::R32Uint: return VK_FORMAT_R32_UINT;
+            case RHI::Format::RGB10A2Unorm: return VK_FORMAT_A2B10G10R10_UNORM_PACK32;
             case RHI::Format::BC7Unorm: return VK_FORMAT_BC7_UNORM_BLOCK;
             case RHI::Format::BC7Srgb: return VK_FORMAT_BC7_SRGB_BLOCK;
             case RHI::Format::BC5Unorm: return VK_FORMAT_BC5_UNORM_BLOCK;
@@ -57,6 +61,9 @@ namespace Flux::Vk {
         if (RHI::HasFlag(usage, RHI::BufferUsage::AccelerationScratch)) {
             flags |= VK_BUFFER_USAGE_STORAGE_BUFFER_BIT | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT;
         }
+        if (RHI::HasFlag(usage, RHI::BufferUsage::Uniform)) {
+            flags |= VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT;
+        }
         return flags;
     }
 
@@ -82,6 +89,7 @@ namespace Flux::Vk {
             case RHI::BindingType::StorageBuffer: return VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
             case RHI::BindingType::StorageTexture: return VK_DESCRIPTOR_TYPE_STORAGE_IMAGE;
             case RHI::BindingType::AccelerationStructure: return VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR;
+            case RHI::BindingType::UniformBuffer: return VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             case RHI::BindingType::Texture:
             case RHI::BindingType::TextureTable: break;
         }

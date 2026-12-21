@@ -3,6 +3,7 @@
 #include "Flux/Core/JobSystem.hpp"
 #include "Flux/Core/Log.hpp"
 #include "Flux/Graphics/Camera.hpp"
+#include "Flux/Platform/Environment.hpp"
 #include "Flux/Platform/Window.hpp"
 #include "Flux/Scene/Scene.hpp"
 #include "Renderer/EnvironmentRenderer.hpp"
@@ -18,6 +19,7 @@
 #include "Planetology/PlanetTileCompute.hpp"
 #include "Renderer/PostRenderer.hpp"
 #include "Renderer/RayReflectionRenderer.hpp"
+#include "Renderer/ReflectionDenoiser.hpp"
 #include "Renderer/RayShadowRenderer.hpp"
 #include "Flux/Renderer/RHI/RHI.hpp"
 #include "Renderer/RenderGraph.hpp"
@@ -131,6 +133,8 @@ namespace Flux {
         std::unique_ptr<DecalRenderer> decals;         // décalcomanies, sur le G-buffer
         std::unique_ptr<RayShadowRenderer> rayShadows; // nul sans ray tracing
         std::unique_ptr<RayReflectionRenderer> rayReflections; // de même
+        std::unique_ptr<ReflectionDenoiser> reflectionDenoiser; // NRD ; nul aussi quand le GPU ne sait pas le lancer
+        bool nrdReflections = true; // Renderer::SetNrdReflections
         std::unique_ptr<AmbientOcclusionRenderer> ambientOcclusion; // GTAO, entre le G-buffer et l'éclairage
         std::unique_ptr<ContactShadowRenderer> contactShadows;      // de même, sans ombres en rayons
         // Après meshes (ses modèles) : détruit avant lui ; l'interface (sa police) est détruite après les vues.
@@ -237,6 +241,10 @@ namespace Flux {
         Targets targets;
 
 
+        bool UsesNrdReflections() const {
+            return nrdReflections && reflectionDenoiser && !reflectionDenoiser->HasFailed();
+        }
+
         // Textures de la vue 3D et de rendu à leur taille ; recréées, PostRenderer et
         // CloudRenderer refont leurs groupes.
         std::expected<void, std::string> ResizeViewTargets(RHI::Extent view, RHI::Extent render) {
@@ -283,6 +291,18 @@ namespace Flux {
                                       .filtered = graph.GetTexture(targets.reflectionFiltered),
                                       .history = {graph.GetCopy(targets.reflectionHistory, 0), graph.GetCopy(targets.reflectionHistory, 1)},
                                       .color = graph.GetTexture(targets.sceneColor)});
+            }
+            if (reflectionDenoiser) {
+                const auto bound = reflectionDenoiser->Bind({.depth = graph.GetTexture(targets.sceneDepth),
+                                                             .normals = graph.GetTexture(targets.gbufferNormals),
+                                                             .motion = graph.GetTexture(targets.motion),
+                                                             .rays = graph.GetTexture(targets.reflectionRays),
+                                                             .weight = graph.GetTexture(targets.reflectionWeight),
+                                                             .color = graph.GetTexture(targets.sceneColor)});
+                if (!bound) {
+                    Log::Warning("Reflets en rayons sans NRD : {}", bound.error());
+                    reflectionDenoiser.reset(); // le lissage maison
+                }
             }
             clouds->Bind({.sceneDepth = graph.GetTexture(targets.sceneDepth),
                           .light = graph.GetTexture(targets.cloudLight),
@@ -500,8 +520,13 @@ namespace Flux {
             if (!meshes->HasClouds() || !temporal.continuous) {
                 clouds->ResetHistory(); // les passes des nuages sautées, ou la caméra a sauté
             }
-            if (rayReflections && (!meshes->AreRayReflectionsActive() || !temporal.continuous)) {
-                rayReflections->ResetHistory(); // de même pour les reflets en rayons
+            // De même pour les reflets en rayons ; un seul des deux débruiteurs joue, l'autre perd son historique.
+            const bool reflectionsContinue = meshes->AreRayReflectionsActive() && temporal.continuous;
+            if (rayReflections && (!reflectionsContinue || UsesNrdReflections())) {
+                rayReflections->ResetHistory();
+            }
+            if (reflectionDenoiser && (!reflectionsContinue || !UsesNrdReflections())) {
+                reflectionDenoiser->ResetHistory();
             }
             clouds->SetCameraHeight(meshes->GetCloudHeight());
             thrusters->Prepare(meshes->GetThrusters(), camera, aspect, temporal.jitter, frame.preExposure);
@@ -926,7 +951,7 @@ namespace Flux {
             // Reflets en rayons lissés puis ajoutés à l'image (RayReflectionRenderer), avant ce que la passe de la scène
             // dessine par-dessus.
             if (rayShadows) {
-                const auto reflections = [this] { return sceneVisible && meshes->AreRayReflectionsActive(); };
+                const auto reflections = [this] { return sceneVisible && meshes->AreRayReflectionsActive() && !UsesNrdReflections(); };
                 graph.AddPass("lissage des reflets")
                     .When(reflections)
                     .Reads(cpu)
@@ -951,6 +976,19 @@ namespace Flux {
                     .Prepare([this] { frame.reflectionCopy = graph.GetWriteCopy(targets.reflectionHistory); })
                     .Step("reflets en rayons", [this](RHI::CommandList& commands) {
                         rayReflections->Resolve(commands, frame.index, meshes->GetRayShadowView().forward[3], frame.reflectionCopy);
+                    });
+                // Les deux passes précédentes remplacées par NRD (ReflectionDenoiser), qui prépare lui-même ses textures.
+                graph.AddPass("reflets en rayons (NRD)")
+                    .When([this] { return sceneVisible && meshes->AreRayReflectionsActive() && UsesNrdReflections(); })
+                    .Reads(sceneDepth)
+                    .Reads(gbufferNormals)
+                    .Reads(motion)
+                    .Reads(targets.reflectionRays)
+                    .Reads(targets.reflectionWeight)
+                    .Writes(sceneColor, RHI::TextureAccess::Storage)
+                    .Step("reflets en rayons (NRD)", [this](RHI::CommandList& commands) {
+                        reflectionDenoiser->Denoise(commands, frame.index, meshes->GetRayShadowView(), frame.temporal,
+                                                    frame.preExposure);
                     });
             }
             auto scenePass = graph.AddPass("scène");
@@ -1322,6 +1360,7 @@ namespace Flux {
             meshes.SetShowShadowCascades(from.meshes->IsShowingShadowCascades());
             meshes.SetRayTracedShadows(from.meshes->IsRayTracingShadows());
             meshes.SetRayTracedReflections(from.meshes->IsRayTracingReflections());
+            to.nrdReflections = from.nrdReflections;
             meshes.SetGroundDetail(from.meshes->GetGroundDetail());
             meshes.SetVegetationDistance(from.meshes->GetVegetationDistance());
             meshes.SetModelDetail(from.meshes->GetModelDetail());
@@ -1405,6 +1444,17 @@ namespace Flux {
                         }
                         return take(view->rayShadows, RayShadowRenderer::Create(gpu, sceneFormat)).and_then([&] {
                             return take(view->rayReflections, RayReflectionRenderer::Create(gpu, *view->meshes));
+                        }).and_then([&]() -> std::expected<void, std::string> {
+                            // Facultatif : sans lui, le lissage de RayReflectionRenderer. FLUX_NRD=0 le coupe au
+                            // démarrage (comparaison, diagnostic).
+                            auto denoiser = ReflectionDenoiser::Create(gpu);
+                            if (denoiser) {
+                                view->reflectionDenoiser = std::move(*denoiser);
+                                view->nrdReflections = Platform::ReadEnvironment("FLUX_NRD") != "0";
+                            } else {
+                                Log::Warning("Reflets en rayons sans NRD : {}", denoiser.error());
+                            }
+                            return {};
                         });
                     })
                     .and_then([&] {
@@ -1867,6 +1917,14 @@ namespace Flux {
 
     bool Renderer::IsRayTracingReflections() const {
         return m_impl->MainView().meshes->IsRayTracingReflections();
+    }
+
+    void Renderer::SetNrdReflections(bool enabled) {
+        m_impl->ForEachView([&](RenderView& view) { view.nrdReflections = enabled; });
+    }
+
+    bool Renderer::UsesNrdReflections() const {
+        return m_impl->MainView().UsesNrdReflections();
     }
 
     void Renderer::SetShowRayShadowMask(bool enabled) {

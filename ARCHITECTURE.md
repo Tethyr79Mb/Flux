@@ -177,6 +177,8 @@ Renderer           l'image : périphérique, interface, rythme des images, mesur
 ├─ SkyRenderer     ciel (nébuleuse cuite une fois dans une texture cube), soleil, air de la planète proche
 ├─ EnvironmentRenderer reflets (cube HDR préfiltré GGX par niveau de rugosité) et lumière ambiante (cube
 │                  d'irradiance) tirés du ciel par le GPU, refaits seulement quand le ciel change
+├─ ReflectionDenoiser  reflets en rayons débruités par NRD de NVIDIA (ReBLUR) : sa bibliothèque dit quoi lancer, le
+│                      RHI le lance ; bibliothèque et shaders compilés par cmake/nrd, téléchargés, jamais dans le dépôt
 ├─ ReflectionProbes sondes de reflets fixes : la scène capturée en cube par MeshRenderer, préfiltrée comme le
 │                  ciel, lue avec parallaxe de boîte ; refaite seulement quand elle ou l'éclairage change
 ├─ ExposureRenderer exposition automatique : histogramme de la lumière par le GPU, adaptation de l'œil par le CPU

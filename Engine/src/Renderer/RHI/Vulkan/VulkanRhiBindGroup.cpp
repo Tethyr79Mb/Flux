@@ -36,6 +36,18 @@ namespace Flux::Vk {
         vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
     }
 
+    void RhiBindGroup::SetUniformBuffer(std::uint32_t slot, const RHI::Buffer& buffer, std::uint64_t offset, std::uint64_t size) {
+        const VkDescriptorBufferInfo bufferInfo{static_cast<const RhiBuffer&>(buffer).GetHandle(), offset, size};
+        VkWriteDescriptorSet write{};
+        write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        write.dstSet = m_set;
+        write.dstBinding = slot;
+        write.descriptorCount = 1;
+        write.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        write.pBufferInfo = &bufferInfo;
+        vkUpdateDescriptorSets(m_device, 1, &write, 0, nullptr);
+    }
+
     void RhiBindGroup::SetTableTexture(std::uint32_t slot, std::uint32_t element, const RHI::Texture& texture,
                                        const RHI::Sampler& sampler) {
         const VkDescriptorImageInfo imageInfo{static_cast<const RhiSampler&>(sampler).GetHandle(),

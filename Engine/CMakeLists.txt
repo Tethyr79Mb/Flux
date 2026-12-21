@@ -38,6 +38,8 @@ target_link_libraries(FluxEngine PRIVATE fidelityfx_api)
 target_link_libraries(FluxEngine PRIVATE freetype msdfgen::msdfgen-core nlohmann_json::nlohmann_json)
 # Compression BC7 des textures du sol.
 target_link_libraries(FluxEngine PRIVATE bc7enc)
+# Débruiteur des reflets en rayons.
+target_link_libraries(FluxEngine PRIVATE nrd)
 # Son.
 target_link_libraries(FluxEngine PRIVATE miniaudio)
 # Boîtes de dialogue d'ouverture et d'enregistrement (GetOpenFileNameW).

@@ -37,6 +37,7 @@ namespace Flux::Vk {
         std::uint32_t GetMeshPreferredThreads() const override { return m_device->GetMeshPreferredThreads(); }
         bool HasTextureCompressionBC() const override { return m_device->HasTextureCompressionBC(); }
         bool HasRayTracing() const override { return m_device->HasRayTracing(); }
+        bool HasDenoiserShaders() const override { return m_device->HasDenoiserShaders(); }
         RHI::MemoryUsage GetMemoryUsage() const override;
         void WaitIdle() override;
 
