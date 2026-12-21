@@ -624,9 +624,9 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
         const float hitDistance = min(reflectionFilteredRead.Load(int3(pixel, 0)).a, 1.0e5);
         const float4 virtualClip = Transform(f.previousViewProjection, position + normalize(position) * hitDistance + f.cameraDelta.xyz);
         const float2 virtualUv = virtualClip.w > 0.0 ? virtualClip.xy / virtualClip.w * 0.5 + 0.5 : surfaceUv;
-        // Pas au-delà de 0,1-0,4 : sur une surface rugueuse, la distance du point touché change d'un rayon à l'autre,
-        // et l'image réfléchie retrouvée sautait d'une image à l'autre (sol entier qui scintillait à 0,35).
-        const float2 previousUv = lerp(virtualUv, surfaceUv, smoothstep(0.1, 0.4, roughness));
+        // Jusqu'à la fin des reflets en rayons (0,6) : à 0,35 (sol du hangar), suivre la surface faisait glisser un
+        // ancien reflet mal placé sur le sol quand la caméra bougeait (bord du reflet de la porte en retard, taches).
+        const float2 previousUv = lerp(virtualUv, surfaceUv, smoothstep(0.45, 0.7, roughness));
         motion = length(previousUv * float2(size) - (float2(id.xy) + 0.5));
         if (clip.w > 0.0 && all(previousUv >= 0.0) && all(previousUv <= 1.0)) {
             // Les 4 texels du filtrage bilinéaire ne comptent que s'ils montraient la même surface : même profondeur
