@@ -199,9 +199,12 @@ float ReflectionGradientNoise(float2 pixel)
 
 float2 ReflectionNoise(uint2 pixel, uint frameNumber)
 {
-    const float2 shift = float(frameNumber % 64u) * float2(5.588238, 5.588238);
-    return float2(ReflectionGradientNoise(float2(pixel) + shift),
-                  ReflectionGradientNoise(float2(pixel) + float2(47.0, 17.0) + shift * 1.6180339));
+    // Deux nombres indépendants : axes échangés pour le second, et chacun avancé à chaque image d'un pas différent
+    // (suite R2). Décaler le pixel pour les deux les liait : tous les pixels visaient la même partie du lobe à la
+    // même image, et le sol entier clignotait.
+    const float n = float(frameNumber % 64u);
+    return float2(frac(ReflectionGradientNoise(float2(pixel)) + n * 0.7548776662),
+                  frac(ReflectionGradientNoise(float2(pixel.yx) + float2(47.0, 17.0)) + n * 0.5698402910));
 }
 
 // Direction du reflet tirée selon les normales visibles de GGX (Heitz 2018, calottes sphériques de Dupuy et Benyoub
