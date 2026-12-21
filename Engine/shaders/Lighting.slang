@@ -620,17 +620,27 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
             const float4 depths = asfloat(packed & ~0x1Fu);
             const float4 counts = float4(packed & 0x1Fu);
             const float4 bilinear = float4((1.0 - t.x) * t.y, t.x * t.y, t.x * (1.0 - t.y), (1.0 - t.x) * (1.0 - t.y));
-            // Écart toléré : 3 % plus la pente de la profondeur autour du pixel (d'un pixel au suivant, du côté le plus
-            // doux pour ignorer un bord) ; un sol vu en rasant change vite de profondeur d'un texel à l'autre.
             const int2 last = int2(size) - 1;
-            const float slopeX = min(abs(ReflectionViewDepth(min(pixel + int2(1, 0), last)) - viewDepth),
-                                     abs(ReflectionViewDepth(max(pixel - int2(1, 0), int2(0))) - viewDepth));
-            const float slopeY = min(abs(ReflectionViewDepth(min(pixel + int2(0, 1), last)) - viewDepth),
-                                     abs(ReflectionViewDepth(max(pixel - int2(0, 1), int2(0))) - viewDepth));
-            // Lu à côté du point de la surface (image réfléchie) : la profondeur y change de la pente fois l'écart.
-            const float shift = length((previousUv - surfaceUv) * float2(size));
-            const float tolerance = 0.03 * clip.w + (2.0 + shift) * max(slopeX, slopeY);
-            const float4 same = float4(depths > 0.0) * float4(abs(depths - clip.w) < tolerance);
+            const float right = ReflectionViewDepth(min(pixel + int2(1, 0), last));
+            const float left = ReflectionViewDepth(max(pixel - int2(1, 0), int2(0)));
+            const float down = ReflectionViewDepth(min(pixel + int2(0, 1), last));
+            const float up = ReflectionViewDepth(max(pixel - int2(0, 1), int2(0)));
+            const float slope = max(min(abs(right - viewDepth), abs(left - viewDepth)), min(abs(down - viewDepth), abs(up - viewDepth)));
+            // Profondeur attendue au texel lu : 1 / profondeur varie en ligne droite sur l'écran le long d'un plan ; sa
+            // pente (côté le plus doux, pour ignorer un bord) prolonge le plan jusqu'à l'image réfléchie. Une tolérance
+            // qui grandissait avec l'écart laissait passer l'historique du personnage : ses traces revenaient sur le sol.
+            const float inverse = 1.0 / viewDepth;
+            const float ix0 = right > 0.0 ? 1.0 / right - inverse : 0.0;
+            const float ix1 = left > 0.0 ? inverse - 1.0 / left : 0.0;
+            const float iy0 = down > 0.0 ? 1.0 / down - inverse : 0.0;
+            const float iy1 = up > 0.0 ? inverse - 1.0 / up : 0.0;
+            const float2 gradient = float2(abs(ix0) < abs(ix1) ? ix0 : ix1, abs(iy0) < abs(iy1) ? iy0 : iy1);
+            const float expectedInverse = 1.0 / clip.w + dot(gradient, (previousUv - surfaceUv) * float2(size));
+            const float expected = expectedInverse > 0.0 ? 1.0 / expectedInverse : -1.0;
+            // Écart toléré : 3 % plus deux fois la pente de la profondeur (un sol vu en rasant change vite d'un texel
+            // à l'autre).
+            const float tolerance = 0.03 * expected + 2.0 * slope;
+            const float4 same = float4(depths > 0.0) * float4(abs(depths - expected) < tolerance);
             valid = dot(bilinear, same);
             if (valid > 0.01) {
                 frames = dot(bilinear * same, counts) / valid;
