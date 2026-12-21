@@ -24,6 +24,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <chrono>
+#include <format>
 #include <cmath>
 #include <optional>
 #include <system_error>
@@ -61,6 +63,9 @@ namespace FluxEditor {
             }
             return folder != before;
         }
+
+        constexpr float MinTileWidth = 56.0f; // vignettes : de la plus petite (pictogramme de 32) à la plus grande
+        constexpr float MaxTileWidth = 160.0f;
 
         constexpr double ScanInterval = 2.0; // secondes : quelques dizaines de fichiers, lecture négligeable
 
@@ -151,6 +156,34 @@ namespace FluxEditor {
             return {upper, Math::LinearColor::FromSrgb8(84, 84, 92)};
         }
 
+        // Taille d'un fichier, comme l'explorateur de Windows : « 12 Ko », « 3,4 Mo ».
+        std::string SizeText(std::uintmax_t bytes) {
+            if (bytes < 1024) {
+                return std::format("{} o", bytes);
+            }
+            const char* const units[] = {"Ko", "Mo", "Go"};
+            double value = static_cast<double>(bytes) / 1024.0;
+            std::size_t unit = 0;
+            while (value >= 1024.0 && unit + 1 < std::size(units)) {
+                value /= 1024.0;
+                ++unit;
+            }
+            std::string text = value < 10.0 ? std::format("{:.1f} {}", value, units[unit])
+                                             : std::format("{:.0f} {}", value, units[unit]);
+            std::ranges::replace(text, '.', ','); // virgule décimale française
+            return text;
+        }
+
+        // Date de dernière modification en heure locale : « 2026-12-21 08:30 ».
+        std::string DateText(std::filesystem::file_time_type time) {
+            try {
+                const auto system = std::chrono::floor<std::chrono::minutes>(std::chrono::clock_cast<std::chrono::system_clock>(time));
+                return std::format("{:%Y-%m-%d %H:%M}", std::chrono::zoned_time(std::chrono::current_zone(), system));
+            } catch (const std::exception&) {
+                return {}; // base des fuseaux horaires illisible : pas de date plutôt qu'une fausse
+            }
+        }
+
         // `value` désigne `from` ou un fichier sous lui (dossier déplacé) : réécrit vers `to`.
         bool ReplacePath(std::string& value, const std::string& from, const std::string& to) {
             if (value == from) {
@@ -231,6 +264,25 @@ namespace FluxEditor {
                 ui.SameLine();
                 ui.SearchField("recherche", m_search, "Rechercher dans les assets...");
                 ui.SetItemTooltip("Cherche dans tous les dossiers, sans tenir compte des majuscules ni des accents");
+                ui.SameLine();
+                bool tiles = !m_list;
+                if (ui.ToggleButton("##vignettes", UI::Icon::Grid, tiles)) {
+                    m_list = false;
+                }
+                ui.SetItemTooltip("Vignettes (Ctrl + molette : leur taille)");
+                ui.SameLine();
+                bool list = m_list;
+                if (ui.ToggleButton("##liste", UI::Icon::List, list)) {
+                    m_list = true;
+                }
+                ui.SetItemTooltip("Liste : type, taille, date de modification");
+                // Ctrl + molette n'importe où sur le panneau : taille des vignettes, comme dans l'explorateur de Windows.
+                // Pris avant les zones qui défilent, qui le prendraient sinon.
+                if (!m_list && input.IsControlDown() && ui.IsPanelHovered()) {
+                    if (const float wheel = ui.TakeWheel(); wheel != 0.0f) {
+                        m_tileWidth = std::clamp(m_tileWidth + wheel * 8.0f, MinTileWidth, MaxTileWidth);
+                    }
+                }
 
                 const float treeWidth = std::clamp(ui.GetAvailableWidth() * 0.3f, 120.0f, 260.0f);
                 ui.BeginChild("dossiers", treeWidth, 0.0f);
@@ -347,6 +399,17 @@ namespace FluxEditor {
                 entry.path = it->path();
                 entry.name = Platform::ToUtf8(entry.path.filename());
                 entry.directory = it->is_directory(error);
+                entry.type = entry.directory                       ? std::string("Dossier")
+                           : IsScene(entry.path)                   ? std::string("Scène")
+                           : VegetationPanel::IsBiome(entry.path)   ? std::string("Biome")
+                           : VegetationPanel::IsSpecies(entry.path) ? std::string("Espèce")
+                           : MaterialPanel::IsMaterial(entry.path)  ? std::string("Matériau")
+                                                                    : Badge(entry).first;
+                if (!entry.directory) {
+                    entry.size = SizeText(it->file_size(error));
+                }
+                entry.date = DateText(it->last_write_time(error));
+                error.clear(); // taille ou date illisibles : colonne vide, l'entrée reste
                 if (entry.directory) {
                     entry.children = self(self, entry.path);
                 } else if (IsScene(entry.path)) {
@@ -445,13 +508,18 @@ namespace FluxEditor {
             ui.TextDisabled("Dossier vide. Clic droit : nouveau dossier.\nGlisser une vignette sur un dossier pour l'y ranger.");
             return;
         }
-        constexpr float TileWidth = 84.0f;
+        const float tileWidth = m_tileWidth;
         const float spacing = ui.GetStyle().itemSpacing;
-        const int columns = std::max(1, static_cast<int>((ui.GetAvailableWidth() + spacing) / (TileWidth + spacing)));
+        const int columns = std::max(1, static_cast<int>((ui.GetAvailableWidth() + spacing) / (tileWidth + spacing)));
+        const float em = ui.GetStyle().fontSize;
+        if (m_list) {
+            const UI::Context::ListColumn titles[] = {{"Type", 7.0f * em}, {"Taille", 5.5f * em}, {"Modifié", 9.0f * em}};
+            ui.ListHeader("Nom", titles);
+        }
         const std::filesystem::path openScene = document.GetPath().lexically_normal();
         int column = 0;
         for (const Entry& entry : shown.children) {
-            if (column++ % columns != 0) {
+            if (!m_list && column++ % columns != 0) {
                 ui.SameLine();
             }
             const bool scene = !entry.directory && IsScene(entry.path);
@@ -476,8 +544,11 @@ namespace FluxEditor {
             const bool ownIcon = scene || interfaceFile || prefab || biome || species || material;
             const bool selected = scene ? entry.path.lexically_normal() == openScene : entry.path == m_selected;
             ui.PushId(entry.name);
-            const UI::Context::TileResult tile = ui.Tile(scene ? SceneName(entry.path) : entry.name, icon, badge, color, selected,
-                                                         TileWidth, ownIcon ? nullptr : GetIcon(engine, entry));
+            const UI::Context::ListColumn cells[] = {{entry.type, 7.0f * em}, {entry.size, 5.5f * em}, {entry.date, 9.0f * em}};
+            const std::string label = scene ? SceneName(entry.path) : entry.name;
+            const UI::TextureInfo* image = ownIcon ? nullptr : GetIcon(engine, entry);
+            const UI::Context::TileResult tile = m_list ? ui.ListRow(label, icon, cells, selected, image)
+                                                        : ui.Tile(label, icon, badge, color, selected, tileWidth, image);
             if (tile.clicked && !scene) {
                 m_selected = entry.path;
             }

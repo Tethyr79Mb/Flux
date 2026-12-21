@@ -95,6 +95,53 @@ namespace {
              + R"(, "uri": "data:application/octet-stream;base64,)" + Base64(bytes) + R"("}]})";
     }
 
+    // Le triangle du bras avec deux formes : « Nez » avance son 2e sommet (et tourne sa normale), « Joue » pousse le
+    // 1er (poids par défaut 0,25). Une pièce rigide porte aussi « Nez » : une seule forme de ce nom dans le modèle.
+    std::string MorphGltf() {
+        std::vector<std::uint8_t> bytes;
+        const auto floats = [&bytes](std::initializer_list<float> values) {
+            for (const float value : values) {
+                std::uint8_t raw[4];
+                std::memcpy(raw, &value, 4);
+                bytes.insert(bytes.end(), raw, raw + 4);
+            }
+        };
+        floats({0, 1, 0, 1, 1, 0, 0, 2, 0});                            // 0 : positions
+        floats({0, 0, 1, 0, 0, 1, 0, 0, 1});                            // 36 : normales
+        bytes.insert(bytes.end(), {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0}); // 72 : os
+        floats({1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0});                   // 84 : poids
+        floats({1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,         // 132 : inverses de liaison
+                1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1});
+        floats({0, 0, 0, 0, 0, 0.5f, 0, 0, 0});                         // 260 : Nez, positions
+        floats({0, 0, 0, 0.1f, 0, 0, 0, 0, 0});                         // 296 : Nez, normales
+        floats({0.2f, 0, 0, 0, 0, 0, 0, 0, 0});                         // 332 : Joue, positions
+        return R"({"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0, 1, 3]}],
+            "nodes": [{"mesh": 0, "skin": 0}, {"name": "racine", "children": [2]},
+                      {"name": "bras", "translation": [0, 1, 0]}, {"mesh": 1, "translation": [5, 0, 0]}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "JOINTS_0": 2, "WEIGHTS_0": 3},
+                                        "targets": [{"POSITION": 5, "NORMAL": 6}, {"POSITION": 7}]}],
+                        "weights": [0, 0.25], "extras": {"targetNames": ["Nez", "Joue"]}},
+                       {"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "targets": [{"POSITION": 5}]}],
+                        "weights": [0], "extras": {"targetNames": ["Nez"]}}],
+            "skins": [{"joints": [1, 2], "inverseBindMatrices": 4}],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+                {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"},
+                {"bufferView": 2, "componentType": 5121, "count": 3, "type": "VEC4"},
+                {"bufferView": 3, "componentType": 5126, "count": 3, "type": "VEC4"},
+                {"bufferView": 4, "componentType": 5126, "count": 2, "type": "MAT4"},
+                {"bufferView": 5, "componentType": 5126, "count": 3, "type": "VEC3"},
+                {"bufferView": 6, "componentType": 5126, "count": 3, "type": "VEC3"},
+                {"bufferView": 7, "componentType": 5126, "count": 3, "type": "VEC3"}],
+            "bufferViews": [
+                {"buffer": 0, "byteOffset": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 36},
+                {"buffer": 0, "byteOffset": 72, "byteLength": 12}, {"buffer": 0, "byteOffset": 84, "byteLength": 48},
+                {"buffer": 0, "byteOffset": 132, "byteLength": 128}, {"buffer": 0, "byteOffset": 260, "byteLength": 36},
+                {"buffer": 0, "byteOffset": 296, "byteLength": 36}, {"buffer": 0, "byteOffset": 332, "byteLength": 36}],
+            "buffers": [{"byteLength": )" + std::to_string(bytes.size())
+             + R"(, "uri": "data:application/octet-stream;base64,)" + Base64(bytes) + R"("}]})";
+    }
+
     // Position du sommet v du modèle dans la pose calculée.
     Vector3f Skinned(const ModelData& model, const PoseEvaluator& pose, std::size_t v) {
         return SkinPosition(pose.GetJointMatrices(), model.skinVertices[v], model.vertices[v].position);
@@ -155,6 +202,40 @@ namespace {
         pose.EvaluateBlend(skeleton, halves);
         const float angle = 0.125f * 3.14159265f;
         CHECK(Near(Skinned(*model, pose, 0), {-1.5f * std::sin(angle), 1.5f * std::cos(angle), 0}));
+        return true;
+    }
+
+    // Formes (morph targets) : réunies par nom, rangées par sommet, écarts nuls écartés ; poids d'un objet en texte.
+    bool RunMorphTests(const std::filesystem::path& directory) {
+        const std::string json = MorphGltf();
+        const std::filesystem::path path = directory / "formes.gltf";
+        std::ofstream(path, std::ios::binary).write(json.data(), static_cast<std::streamsize>(json.size()));
+        const auto model = LoadModelFile(path);
+        CHECK(model);
+        for (const std::string& warning : model->warnings) {
+            std::printf("  %s\n", warning.c_str());
+        }
+        CHECK(model->warnings.empty());
+        const ModelMorphs& morphs = model->morphs;
+        CHECK((morphs.names == std::vector<std::string>{"Nez", "Joue"}));
+        CHECK((morphs.defaults == std::vector<float>{0.0f, 0.25f}));
+        CHECK(morphs.offsets.size() == model->vertices.size() + 1 && model->vertices.size() == 6);
+        // Sommet 0 : Joue ; 1 : Nez (position et normale) ; 4 (2e de la pièce rigide) : Nez ; les autres : rien.
+        const std::vector<std::uint32_t> expected{0, 1, 2, 2, 2, 3, 3};
+        CHECK(morphs.offsets == expected && morphs.deltas.size() == 3);
+        CHECK(morphs.deltas[0].target == 1 && Near(morphs.deltas[0].position, {0.2f, 0, 0}));
+        CHECK(morphs.deltas[1].target == 0 && Near(morphs.deltas[1].position, {0, 0, 0.5f})
+              && Near(morphs.deltas[1].normal, {0.1f, 0, 0}));
+        CHECK(morphs.deltas[2].target == 0 && Near(morphs.deltas[2].position, {0, 0, 0.5f})
+              && Near(morphs.deltas[2].normal, {0, 0, 0}));
+
+        // Le nom peut contenir « = » ; une ligne sans poids lisible est ignorée.
+        const MorphWeights weights = ParseMorphWeights("Nez=0.5\nJoue=1\r\nmauvais\nA=B=-0.25\nvide=\n=0.3");
+        CHECK(weights.size() == 3 && weights[0].first == "Nez" && weights[0].second == 0.5f);
+        CHECK(weights[1].first == "Joue" && weights[1].second == 1.0f);
+        CHECK(weights[2].first == "A=B" && weights[2].second == -0.25f);
+        CHECK(SerializeMorphWeights(weights) == "Nez=0.5\nJoue=1\nA=B=-0.25");
+        CHECK(ParseMorphWeights(SerializeMorphWeights({{"Sourire", 0.1f}}))[0].second == 0.1f);
         return true;
     }
 
@@ -770,7 +851,7 @@ bool RunAnimationTests() {
     std::error_code error;
     std::filesystem::remove_all(directory, error);
     std::filesystem::create_directories(directory);
-    const bool passed = RunLoadingTests(directory) && RunSamplingTests() && RunGraphParsingTests() && RunLayerParsingTests() && RunAnimatorTests() && RunLayerTests() && RunAttachmentTests() && RunFollowTests()
+    const bool passed = RunLoadingTests(directory) && RunMorphTests(directory) && RunSamplingTests() && RunGraphParsingTests() && RunLayerParsingTests() && RunAnimatorTests() && RunLayerTests() && RunAttachmentTests() && RunFollowTests()
                         && RunAnimationFileTests();
     std::filesystem::remove_all(directory, error);
     return passed;

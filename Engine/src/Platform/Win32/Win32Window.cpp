@@ -408,6 +408,12 @@ namespace Flux {
         return m_impl->input;
     }
 
+    void Window::SetGamepadSettings(const GamepadSettings& settings) {
+        if (m_impl) {
+            m_impl->gamepad.SetSettings(settings);
+        }
+    }
+
     bool Window::HasFocus() const {
         return m_impl && m_impl->focused;
     }

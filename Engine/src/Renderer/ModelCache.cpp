@@ -573,6 +573,25 @@ namespace Flux {
         if (model.animated) {
             model.skeleton = data.skeleton;
         }
+        if (model.animated && !data.morphs.IsEmpty()) {
+            const ModelMorphs& morphs = data.morphs;
+            static_assert(sizeof(ModelMorphDelta) == 32, "ModelMorphDelta doit correspondre à shaders/Morph.slang");
+            const std::uint64_t offsetBytes = morphs.offsets.size() * sizeof(std::uint32_t);
+            const std::uint64_t deltaBytes = morphs.deltas.size() * sizeof(ModelMorphDelta);
+            auto buffer = m_device.CreateBuffer({offsetBytes + std::max<std::uint64_t>(deltaBytes, sizeof(ModelMorphDelta)),
+                                                 RHI::BufferUsage::Storage});
+            if (!buffer) {
+                return fail("formes du modèle : " + buffer.error());
+            }
+            model.morphs = std::move(*buffer);
+            model.morphNames = morphs.names;
+            model.morphDefaults = morphs.defaults;
+            model.morphDeltaWord = static_cast<std::uint32_t>(morphs.offsets.size());
+            if (!m_device.WriteBuffer(*model.morphs, 0, morphs.offsets.data(), offsetBytes, false)
+                || (deltaBytes > 0 && !m_device.WriteBuffer(*model.morphs, offsetBytes, morphs.deltas.data(), deltaBytes, false))) {
+                return fail("envoi des formes au GPU");
+            }
+        }
 
         // Couleurs (couleur de base, émissive) en sRGB, ramenées en linéaire à la lecture ; données (métal-rugosité,
         // normales, occlusion) lues telles quelles. Une image servant aux deux est envoyée deux fois.

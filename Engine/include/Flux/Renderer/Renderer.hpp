@@ -332,6 +332,8 @@ namespace Flux {
         std::vector<std::string> GetAnimationNames(const std::filesystem::path& path);
         // Noms des matériaux du modèle, dans l'ordre du fichier (chargé au besoin) ; vide tant qu'il n'est pas arrivé.
         std::vector<std::string> GetMaterialNames(const std::filesystem::path& path);
+        // Noms des formes (morph targets) du modèle, dans l'ordre du fichier ; vide sans forme ou avant son arrivée.
+        std::vector<std::string> GetMorphNames(const std::filesystem::path& path);
         // Aperçu d'un matériau multicouche ou de la liste d'un modèle : `text` lu à la place du fichier par les modèles
         // qui le lisent (relus) ; vide : le fichier de nouveau.
         void PreviewMaterial(const std::filesystem::path& file, std::string text);

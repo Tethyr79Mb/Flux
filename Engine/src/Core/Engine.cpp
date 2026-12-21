@@ -232,6 +232,51 @@ namespace Flux {
                                                  m_audio->SetMasterVolume(static_cast<float>(std::clamp(value, 0.0, 1.0)));
                                              },
                                              .getText = [this] { return std::format("{:.0f} %", m_audio->GetMasterVolume() * 100.0f); }});
+        // Manette (onglet Manette des options) : enregistrée avec les touches (Touches.json).
+        const auto gamepadValue = [this](float GamepadSettings::* field, float scale) {
+            return InterfaceBindings::Value{
+                .get = [this, field] { return static_cast<double>(m_inputActions->GetGamepadSettings().*field); },
+                .set = [this, field](double value) {
+                    GamepadSettings settings = m_inputActions->GetGamepadSettings();
+                    settings.*field = static_cast<float>(value);
+                    SetGamepadSettings(settings);
+                },
+                .getText = [this, field, scale] {
+                    return std::format("{:.0f} %", m_inputActions->GetGamepadSettings().*field * scale);
+                }};
+        };
+        m_interfaceBindings->SetEngineValue("Zone morte du stick gauche", "Manette", gamepadValue(&GamepadSettings::leftDeadZone, 100.0f));
+        m_interfaceBindings->SetEngineValue("Zone morte du stick droit", "Manette", gamepadValue(&GamepadSettings::rightDeadZone, 100.0f));
+        m_interfaceBindings->SetEngineValue("Sensibilité du stick droit", "Manette",
+                                            gamepadValue(&GamepadSettings::rightSensitivity, 100.0f));
+        // Numéro dans GamepadCurveLabels (0 Linéaire à 2 Très douce) : la courbe la plus proche de l'exposant.
+        m_interfaceBindings->SetEngineValue(
+            "Courbe du stick droit", "Manette",
+            {.get = [this] {
+                 const float exponent = m_inputActions->GetGamepadSettings().rightExponent;
+                 std::size_t nearest = 0;
+                 for (std::size_t i = 1; i < GamepadCurves.size(); ++i) {
+                     if (std::abs(GamepadCurves[i] - exponent) < std::abs(GamepadCurves[nearest] - exponent)) {
+                         nearest = i;
+                     }
+                 }
+                 return static_cast<double>(nearest);
+             },
+             .set = [this](double value) {
+                 GamepadSettings settings = m_inputActions->GetGamepadSettings();
+                 settings.rightExponent = GamepadCurves[static_cast<std::size_t>(
+                     std::clamp(std::lround(value), 0l, static_cast<long>(GamepadCurves.size()) - 1))];
+                 SetGamepadSettings(settings);
+             },
+             .getText = {},
+             .options = {GamepadCurveLabels.begin(), GamepadCurveLabels.end()}});
+        m_interfaceBindings->SetEngineValue("Inverser l'axe vertical", "Manette",
+                                            {.get = [this] { return m_inputActions->GetGamepadSettings().invertVertical ? 1.0 : 0.0; },
+                                             .set = [this](double value) {
+                                                 GamepadSettings settings = m_inputActions->GetGamepadSettings();
+                                                 settings.invertVertical = value >= 0.5;
+                                                 SetGamepadSettings(settings);
+                                             }});
         m_interfaceBindings->SetEngineValue("Images par seconde", "Informations", {.get = [this] { return std::round(m_fps); }});
         // Barre de l'écran de chargement du jeu (Project::loadingInterface), de 0 à 1.
         m_interfaceBindings->SetEngineValue("Avancement du chargement", "Informations",
@@ -245,11 +290,12 @@ namespace Flux {
         m_actions.back = actions.Add(std::string(CharacterActions::Back), "Déplacement", Key::S, Key::Down);
         m_actions.left = actions.Add(std::string(CharacterActions::Left), "Déplacement", Key::A, Key::Left);
         m_actions.right = actions.Add(std::string(CharacterActions::Right), "Déplacement", Key::D, Key::Right);
-        actions.Add(std::string(CharacterActions::Run), "Déplacement", Key::LeftShift);
-        actions.Add(std::string(CharacterActions::Jump), "Déplacement", Key::Space);
-        actions.Add(std::string(CharacterActions::Interact), "Déplacement", Key::F);
+        actions.Add(std::string(CharacterActions::Run), "Déplacement", Key::LeftShift, Key::Unknown, Key::GamepadLeftThumb);
+        actions.Add(std::string(CharacterActions::Jump), "Déplacement", Key::Space, Key::Unknown, Key::GamepadA);
+        // Manette : Affichage, qu'aucune commande de vol n'utilise (on ne se lève pas en plein vol par erreur).
+        actions.Add(std::string(CharacterActions::Interact), "Déplacement", Key::F, Key::Unknown, Key::GamepadBack);
         // Vue du cockpit ou de dehors : la caméra est au moteur ; les commandes du vaisseau sont au jeu (Simulation::SetPilotInput).
-        m_actions.changeView = actions.Add("Changer de vue", "Vaisseau", Key::V, Key::GamepadRightThumb);
+        m_actions.changeView = actions.Add("Changer de vue", "Vaisseau", Key::V, Key::Unknown, Key::GamepadRightThumb);
         // F5 / F6 servent déjà à l'éditeur (jouer, pause).
         m_actions.quickSave = actions.Add("Sauvegarde rapide", "Partie", Key::F8);
         m_actions.quickLoad = actions.Add("Chargement rapide", "Partie", Key::F9);
@@ -262,6 +308,7 @@ namespace Flux {
                 Log::Warning("Touches.json : {}", loaded.error());
             }
         }
+        m_window->SetGamepadSettings(actions.GetGamepadSettings());
 
         // Un peu en arrière et au-dessus de la grille de test, légèrement vers le bas.
         m_camera.position.offset = {0.0, 6.0, 30.0};
@@ -344,9 +391,10 @@ namespace Flux {
         return m_inStep ? *m_stepInput : m_window->GetInput();
     }
 
-    void Engine::StartKeyRebinding(std::string action) {
+    void Engine::StartKeyRebinding(std::string action, bool gamepad) {
         if (m_inputActions->Find(action)) {
             m_rebindingAction = std::move(action);
+            m_rebindingGamepad = gamepad;
         } else {
             Log::Warning("changer une touche : aucune action « {} »", action);
         }
@@ -358,13 +406,29 @@ namespace Flux {
         SaveInputActions();
     }
 
+    void Engine::ResetGamepad() {
+        m_rebindingAction.clear();
+        m_inputActions->ResetGamepadToDefaults();
+        m_window->SetGamepadSettings(m_inputActions->GetGamepadSettings());
+        SaveInputActions();
+    }
+
+    void Engine::SetGamepadSettings(const GamepadSettings& settings) {
+        m_inputActions->SetGamepadSettings(settings);
+        m_window->SetGamepadSettings(m_inputActions->GetGamepadSettings());
+        m_inputActionsDirty = true; // écrit une fois le curseur lâché, pas à chaque image où il glisse
+    }
+
     void Engine::CaptureKeyRebinding() {
-        const Key key = m_window->GetInput().GetFirstPressedKey();
+        const Input& input = m_window->GetInput();
+        // Échap annule ; à la manette, Menu aussi (sans clavier sous la main).
+        const bool cancel = input.WasKeyPressed(Key::Escape) || (m_rebindingGamepad && input.WasKeyPressed(Key::GamepadStart));
+        const Key key = cancel ? Key::Escape : input.GetFirstPressedKey(m_rebindingGamepad);
         if (key == Key::Unknown) {
             return;
         }
-        if (key != Key::Escape) { // Échap annule
-            m_inputActions->SetKey(m_rebindingAction, 0, key);
+        if (!cancel) {
+            m_inputActions->SetKey(m_rebindingAction, m_rebindingGamepad ? GamepadKeySlot : 0, key);
             SaveInputActions();
         }
         m_rebindingAction.clear();
@@ -494,13 +558,17 @@ namespace Flux {
             if (!m_rebindingAction.empty()) {
                 CaptureKeyRebinding();
             }
+            if (m_inputActionsDirty && !m_window->GetInput().IsMouseButtonDown(MouseButton::Left)) {
+                m_inputActionsDirty = false;
+                SaveInputActions();
+            }
             m_interfaces->ForgetInstancesBefore(m_frame - 1);
             // Souris ignorée par l'UI pendant le vol libre : le curseur est caché et immobile.
             m_ui->BeginFrame(m_window->GetInput(), {static_cast<float>(size.x), static_cast<float>(size.y)}, deltaSeconds,
                              !m_window->IsCursorLocked());
             // Pendant le jeu, la caméra suit le personnage du joueur s'il y en a un ; sinon, vol libre (éditeur seulement).
             if (GetFollowedPlayer() != NullEntity) {
-                m_playerCamera->HandleInput(*this, GetFollowedPlayer());
+                m_playerCamera->HandleInput(*this, GetFollowedPlayer(), deltaSeconds);
             } else {
                 m_playerCamera->StopRotating();
                 if (m_freeCamera) {
@@ -1069,7 +1137,8 @@ namespace Flux {
                 }
                 Interface::Interaction& interaction = instance->interaction;
                 Interface::Update(instance->document, interaction, viewMin, viewMax, pointer);
-                m_interfaceBindings->Sync(instance->document.roots, interaction.changed, *m_inputActions, m_rebindingAction);
+                m_interfaceBindings->Sync(instance->document.roots, interaction.changed, *m_inputActions, m_rebindingAction,
+                                          m_rebindingGamepad);
                 if (inScene) {
                     options.interaction = &instance->interaction;
                     Interface::Draw(instance->document, list, viewMin, viewMax, options);
@@ -1132,6 +1201,14 @@ namespace Flux {
             return {};
         }
         return m_renderer->GetMaterialNames(GetProject()->assetsDirectory / Platform::PathFromUtf8(model->model));
+    }
+
+    std::vector<std::string> Engine::GetMorphNames(Entity entity) {
+        const auto* model = GetScene().TryGet<ModelComponent>(entity);
+        if (!GetProject() || !model || model->model.empty() || !m_renderer) {
+            return {};
+        }
+        return m_renderer->GetMorphNames(GetProject()->assetsDirectory / Platform::PathFromUtf8(model->model));
     }
 
     void Engine::PreviewMaterial(const std::filesystem::path& file, std::string text) {

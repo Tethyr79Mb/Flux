@@ -7,13 +7,7 @@
 
 namespace Flux {
     namespace {
-        // Zones mortes : un stick lâché ne revient jamais tout à fait au centre (usure, ressort), et sans elles le
-        // vaisseau glisserait ou tournerait seul. Plus petites que celles conseillées par Microsoft (24 % et 27 %),
-        // pensées pour des manettes de 2005 : 15 % suffit aux manettes actuelles.
-        constexpr float StickDeadZone = 0.15f;
         constexpr float TriggerDeadZone = 0.12f;
-        // Stick droit (manche du vaisseau) : petits gestes plus fins au centre, pleine vitesse au bout.
-        constexpr float RightStickExponent = 1.5f;
         // Gâchette enfoncée comme une touche au-delà de la moitié, relâchée en deçà du tiers : pas de rebonds.
         constexpr float TriggerPress = 0.5f;
         constexpr float TriggerRelease = 0.33f;
@@ -42,13 +36,19 @@ namespace Flux {
         return raw > TriggerDeadZone ? std::min((raw - TriggerDeadZone) / (1.0f - TriggerDeadZone), 1.0f) : 0.0f;
     }
 
-    void Gamepad::Apply(const GamepadReading& reading, Input& input) {
+    void Gamepad::Apply(const GamepadReading& reading, Input& input) const {
         for (std::uint16_t bit = 0; bit < ButtonCount; ++bit) {
             input.SetKey(static_cast<std::uint16_t>(static_cast<std::uint16_t>(Key::GamepadA) + bit), (reading.buttons >> bit) & 1u);
         }
         GamepadAxes axes;
-        axes.leftStick = ShapeStick(reading.leftStick, StickDeadZone, 1.0f);
-        axes.rightStick = ShapeStick(reading.rightStick, StickDeadZone, RightStickExponent);
+        axes.leftStick = ShapeStick(reading.leftStick, m_settings.leftDeadZone, 1.0f);
+        axes.rightStick = ShapeStick(reading.rightStick, m_settings.rightDeadZone, m_settings.rightExponent) * m_settings.rightSensitivity;
+        if (const float length = std::hypot(axes.rightStick.x, axes.rightStick.y); length > 1.0f) {
+            axes.rightStick = axes.rightStick * (1.0f / length); // sensibilité : la pleine vitesse plus tôt, pas plus
+        }
+        if (m_settings.invertVertical) {
+            axes.rightStick.y = -axes.rightStick.y;
+        }
         axes.leftTrigger = ShapeTrigger(reading.leftTrigger);
         axes.rightTrigger = ShapeTrigger(reading.rightTrigger);
         SetTriggerKey(input, Key::GamepadLeftTrigger, axes.leftTrigger);

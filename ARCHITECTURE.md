@@ -527,6 +527,12 @@ planète donne directement le sien comme indice d'instance.
 - Rendu : `MeshRenderer::Pose` échantillonne ces animations (celles des fichiers du graphe prises dans l'`AnimationSet`
   déjà lu par la simulation, `Renderer::SetAnimations`) (`PoseEvaluator::EvaluateLayers` : moyenne pondérée dans
   chaque couche, rotations en nlerp, puis chaque couche sur les os de son masque) et envoie les matrices des os au GPU.
+- Formes (morph targets, shape keys de Blender) des modèles animés : lues par `LoadModelFile`, réunies par nom sur
+  tous les maillages, écarts non nuls rangés par sommet (`ModelMorphs`). Poids de l'objet dans
+  `ModelComponent::morphs` (« nom=poids » par ligne ; un vêtement prend d'abord ceux de son parent). `MorphTargets`
+  (rendu) mélange les formes d'une entité par le GPU (`shaders/Morph.slang`, un fil par sommet) dans sa place d'un
+  buffer d'écarts par image en vol, seulement quand ses poids changent ; les vertex shaders des modèles animés
+  (`Morphed` dans `Mesh.slang`) les ajoutent avant les os.
 
 ## Armes (`Game::Weapons`) et projectiles (`Projectiles`)
 
