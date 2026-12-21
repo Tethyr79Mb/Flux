@@ -20,8 +20,9 @@ namespace Flux {
     // Place) ; le jeu la lit (manche, vue) et la règle (vue cockpit, replacement).
     class FLUX_API PlayerCamera {
         public:
-        // Souris et molette, avant la mise à jour du jeu (rotation demandée au vaisseau piloté : GetSteerYaw...).
-        void HandleInput(Engine& engine, Entity player);
+        // Souris, molette et stick droit de la manette, avant la mise à jour du jeu (rotation demandée au vaisseau
+        // piloté : GetSteerYaw...).
+        void HandleInput(Engine& engine, Entity player, double deltaSeconds);
         // Pas de personnage à suivre : le clic droit ne tourne plus autour de lui.
         void StopRotating() { m_followRotating = false; }
         // Après la physique et le jeu : la caméra voit le personnage là où il est dessiné.

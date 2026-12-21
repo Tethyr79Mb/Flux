@@ -116,7 +116,7 @@ namespace Flux {
             std::array<float, 4> cameraRight;
             std::array<float, 4> cameraUp;
             std::array<std::uint32_t, 4> lightCount; // x : lumières ; y : volumes intérieurs ; z : planètes ; w : TemporalView::noiseFrame
-            std::array<float, 8> groundRotations; // GroundTextures::GetMaxAngles, une par GroundLayer ; [7] : fondu des échelles
+            std::array<float, 12> groundRotations; // GroundTextures::GetMaxAngles, une par GroundLayer ; [11] : fondu des échelles
             std::array<InteriorData, MaxInteriors> interiors;
             std::array<Planetology::PlanetGpu, MaxPlanets> planets;
             Planetology::AtmosphereGpu atmosphere;
@@ -137,7 +137,7 @@ namespace Flux {
             // Sous la mer (MeshRenderer::m_underwaterFrame) : waterUp, waterOptics, waterColor.
             std::array<std::array<float, 4>, 3> underwater;
         };
-        static_assert(sizeof(FrameData) == 576 + 4 * 64 + 3 * 16 + MaxInteriors * sizeof(InteriorData) + MaxPlanets * sizeof(Planetology::PlanetGpu)
+        static_assert(sizeof(FrameData) == 592 + 4 * 64 + 3 * 16 + MaxInteriors * sizeof(InteriorData) + MaxPlanets * sizeof(Planetology::PlanetGpu)
                                                + sizeof(Planetology::AtmosphereGpu) + 128
                                                + ReflectionProbes::MaxProbes * sizeof(ProbeData) + 6 * 64 + 32 + 5 * 16 + 3 * 16
                       && ShadowCascadeCount == 4 && TerrainShadowCascadeCount == 2);
@@ -192,6 +192,7 @@ namespace Flux {
         constexpr std::uint32_t FirstWaveDisplacementSlot = 25;
         constexpr std::uint32_t FirstWaveSlopesSlot = 28;
         constexpr std::uint32_t TileBoxSlot = 31; // boîtes des sommets compacts des tuiles (PlanetTileCompute::GetBoxes)
+        constexpr std::uint32_t MorphSlot = 32;   // écarts des formes des modèles animés (MorphTargets)
         // Les vagues soulèvent les sommets de l'eau jusqu'à cette distance de la caméra (m), puis s'effacent au pixel
         // (normales, écume) jusqu'à la seconde : au-delà, plus fines qu'un pixel, elles ne font que rendre le reflet du
         // soleil plus large (rugosité).
@@ -333,6 +334,11 @@ namespace Flux {
             return std::unexpected(occlusion.error());
         }
         renderer->m_occlusion = std::move(*occlusion);
+        auto morphs = MorphTargets::Create(device);
+        if (!morphs) {
+            return std::unexpected(morphs.error());
+        }
+        renderer->m_morphs = std::move(*morphs);
 
         auto shadowMap = device.CreateRenderTarget(RHI::Format::D32Float, {ShadowMapResolution, ShadowMapResolution}, true);
         if (!shadowMap) {
@@ -403,6 +409,7 @@ namespace Flux {
             RHI::Binding{FirstWaveSlopesSlot + 1, RHI::BindingType::Texture, pixels},
             RHI::Binding{FirstWaveSlopesSlot + 2, RHI::BindingType::Texture, pixels},
             RHI::Binding{TileBoxSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
+            RHI::Binding{MorphSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
             // En dernier : absente sans ray tracing.
             RHI::Binding{SceneStructureSlot, RHI::BindingType::AccelerationStructure, pixels},
         };
@@ -439,6 +446,7 @@ namespace Flux {
                 return std::unexpected("création des buffers de l'image");
             }
             renderer->m_frameGroups[f]->SetBuffer(TileBoxSlot, renderer->m_planets->GetTiles().GetBoxes());
+            renderer->m_frameGroups[f]->SetBuffer(MorphSlot, renderer->m_morphs->GetDeltas(f));
             renderer->m_frameGroups[f]->SetTexture(ShadowMapSlot, *renderer->m_shadowMap, *renderer->m_shadowSampler);
             renderer->m_frameGroups[f]->SetTexture(TerrainShadowMapSlot, *renderer->m_terrainShadowMap, *renderer->m_shadowSampler);
             renderer->m_frameGroups[f]->SetTexture(ShadowDepthSlot, *renderer->m_shadowMap, *renderer->m_shadowDepthSampler);
@@ -1073,6 +1081,7 @@ namespace Flux {
         // La soustraction des positions se fait en double (secteurs compris) : le GPU ne voit que de petits nombres.
         scene.ComputeRelativeTransforms(camera.position, m_relativeTransforms);
         ClearDraws();
+        m_morphs->Begin(frameIndex);
         m_drawData.clear();
         m_tileData.clear();
         m_riverData = NoRiverData;
@@ -1167,12 +1176,14 @@ namespace Flux {
             } else if (const auto* component = scene.TryGet<ModelComponent>(transform.entity);
                        component && component->visible && !component->model.empty() && !assetsDirectory.empty()) {
                 draw.model = m_models->Find(assetsDirectory, component->model, component->materials);
+                draw.morphs = component->morphs;
                 if (component->followParent) {
                     const Entity parent = scene.GetParent(transform.entity);
                     const auto* body = parent != NullEntity ? scene.TryGet<ModelComponent>(parent) : nullptr;
                     if (body && !body->model.empty()) {
                         draw.poseModel = m_models->Find(assetsDirectory, body->model, body->materials);
                         draw.poseEntity = parent;
+                        draw.poseMorphs = body->morphs;
                     }
                 }
                 if (!component->farModel.empty()) {
@@ -1232,6 +1243,16 @@ namespace Flux {
         }
 
         PoseModels(scene);
+        // Formes : une case par entité gardée qui en a ; les mélanges à refaire sont choisis ici, enregistrés par
+        // MorphModels.
+        for (EntityDraw& draw : m_entityDraws) {
+            if (draw.kept && draw.model->morphs) {
+                draw.morphSlot = m_morphs->Use(draw.transform->entity, *draw.model, draw.poseMorphs, draw.morphs);
+            }
+        }
+        if (m_morphs->End(frameIndex)) {
+            m_frameGroups[frameIndex]->SetBuffer(MorphSlot, m_morphs->GetDeltas(frameIndex));
+        }
         for (EntityDraw& draw : m_entityDraws) {
             if (!draw.kept) {
                 continue;
@@ -1242,6 +1263,12 @@ namespace Flux {
             }
             if (!model.skeleton.joints.empty()) {
                 draw.data.normal[1][3] = std::bit_cast<float>(draw.firstJoint);
+            }
+            // Place de ses écarts moins son premier sommet : le shader y ajoute l'indice du sommet dans la page.
+            if (draw.morphSlot != EntityDraw::NoMorph) {
+                if (const std::optional<std::uint32_t> base = m_morphs->GetDeltaBase(draw.morphSlot, frameIndex)) {
+                    draw.data.ground = {std::bit_cast<float>(*base - model.resources.firstVertex), 1.0f, 0.0f, 0.0f};
+                }
             }
             m_drawData.push_back(draw.data);
             // Blocs d'un grand modèle : chacun écarté à part, du champ ici et des cascades au rangement des ombres.
@@ -1694,7 +1721,8 @@ namespace Flux {
                 m_planetData[index].strata = {std::min(planet.strata, 1.0f), std::max(planet.strataThickness, 0.2f),
                                               std::max(planet.strataFolds, 0.0f), 0.0f};
             }
-            m_planetData[index].rocks = {planet.rockLine * 0.01f * planet.relief, Planetology::GetRockCosine(planet), 0.0f, 0.0f};
+            m_planetData[index].rocks = {planet.rockLine * 0.01f * planet.relief, Planetology::GetRockCosine(planet),
+                                         std::clamp(planet.litter, 0.0f, 2.0f), std::clamp(planet.dryGround, 0.0f, 2.0f)};
             // Textures du sol à plusieurs échelles : la plus petite en puissance de 2 (de 1 à 8 m), pour que ses
             // quatre tailles (x1 à x64) divisent GroundPeriod un nombre pair de fois (pavage sans couture entre tuiles).
             const float groundScale = std::exp2(std::round(std::log2(std::clamp(planet.groundScale, 1.0f, 8.0f))));
@@ -2204,7 +2232,7 @@ namespace Flux {
         std::ranges::copy(m_ground.GetMaxAngles(), frame.groundRotations.begin());
         // Part de chaque échelle des textures du sol où elle passe en fondu à la suivante (deux lectures) : moitié
         // en configuration recommandée, un quart sans mesh shaders (repli GTX 1060), transitions plus courtes.
-        frame.groundRotations[7] = m_device.HasMeshShaders() ? 0.5f : 0.25f;
+        frame.groundRotations[11] = m_device.HasMeshShaders() ? 0.5f : 0.25f;
         std::ranges::copy(m_planetData, frame.planets.begin());
         frame.atmosphere = sky.atmosphere;
         if (m_planetMesh || m_modelMesh.opaque) {
@@ -3135,6 +3163,10 @@ namespace Flux {
 
     void MeshRenderer::CullHidden(RHI::CommandList& commands, std::uint32_t frameIndex) {
         m_occlusion->Record(commands, frameIndex);
+    }
+
+    void MeshRenderer::MorphModels(RHI::CommandList& commands, std::uint32_t frameIndex) {
+        m_morphs->Record(commands, frameIndex);
     }
 
     void MeshRenderer::BuildDepthPyramid(RHI::CommandList& commands, std::uint32_t frameIndex, const RHI::Texture& depth,

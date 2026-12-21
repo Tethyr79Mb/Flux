@@ -8,6 +8,7 @@
 #include "Planetology/GroundTextures.hpp"
 #include "Planetology/OceanWavesGpu.hpp"
 #include "Renderer/ModelCache.hpp"
+#include "Renderer/MorphTargets.hpp"
 #include "Renderer/OcclusionCulling.hpp"
 #include "Renderer/RayTracingScene.hpp"
 #include "Renderer/ReflectionProbes.hpp"
@@ -106,6 +107,8 @@ namespace Flux {
         void SowTrees(RHI::CommandList& commands, std::uint32_t frameIndex);
         void CullTrees(RHI::CommandList& commands, std::uint32_t frameIndex);
         void CullHidden(RHI::CommandList& commands, std::uint32_t frameIndex);
+        // Formes des modèles animés dont les poids ont changé (MorphTargets), avant les dessins.
+        void MorphModels(RHI::CommandList& commands, std::uint32_t frameIndex);
         // Vagues de la mer la plus proche de la caméra (OceanWavesGpu), avant la passe principale ; rien à faire à cette
         // image si HasOceanWaves est faux : aucun océan dans la scène, ou aucune eau de cette mer dans le champ assez
         // près pour que les shaders lisent les vagues (caméra trop haute, regard loin de la mer).
@@ -350,6 +353,11 @@ namespace Flux {
             const GpuModel* poseModel = nullptr;
             Entity poseEntity = NullEntity;
             std::uint32_t firstJoint = 0; // modèle animé : ses os dans m_jointMatrices
+            // Formes (ModelComponent::morphs) : poids de l'entité et ceux de son parent suivi ; sa case dans m_morphs.
+            std::string_view morphs;
+            std::string_view poseMorphs;
+            static constexpr std::uint32_t NoMorph = 0xFFFFFFFFu;
+            std::uint32_t morphSlot = NoMorph;
             // Calculé :
             bool kept = false; // en vue ou dans une ombre
             bool inView = false;
@@ -633,6 +641,7 @@ namespace Flux {
         Planetology::VegetationLibrary m_vegetationLibrary; // biomes des planètes
         std::vector<Planetology::VegetationRenderer::Models> m_treeModels; // de chaque espèce, à cette image
         std::unique_ptr<OcclusionCulling> m_occlusion;
+        std::unique_ptr<MorphTargets> m_morphs;
         bool m_occlusionActive = false; // les entités de la passe principale de l'image sont testées
         Pipelines m_static;
         // Modèles animés : un second flux de sommets (os et poids), lus avec les matrices des os.

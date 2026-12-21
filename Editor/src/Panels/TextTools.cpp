@@ -4,6 +4,7 @@
 #include "Panels/AssetPicker.hpp"
 #include "Panels/FontList.hpp"
 #include "Panels/SceneEditor.hpp"
+#include <Flux/Scene/Components.hpp>
 
 #include <Flux/Core/Engine.hpp>
 #include <Flux/UI/Context.hpp>
@@ -28,15 +29,10 @@ namespace FluxEditor {
         Scene& scene = engine.GetScene();
         const Entity selected = scene.FindById(sceneEditor.GetSelection());
         ScreenTextComponent* text = selected != NullEntity ? scene.TryGet<ScreenTextComponent>(selected) : nullptr;
-        const ScreenTextComponent& shown = text ? *text : m_next;
-        const char* target = text ? " du texte sélectionné" : " du prochain texte";
+        const char* target = " du texte sélectionné";
 
-        // Le changement s'applique au texte sélectionné (un pas d'annulation), sinon au prochain texte.
+        // Le changement s'applique au texte sélectionné, un pas d'annulation.
         const auto apply = [&](const char* label, auto&& change) {
-            if (!text) {
-                change(m_next);
-                return;
-            }
             history.Commit(engine); // un geste en cours dans l'inspecteur est un pas à part
             const Uuid id = scene.GetId(selected);
             std::string before = UndoHistory::Capture(engine, id);
@@ -49,6 +45,12 @@ namespace FluxEditor {
             Place(engine, sceneEditor, history);
         }
         ui.SetItemTooltip("Poser un texte au centre de l'écran");
+        // Police, taille et couleur : seulement pour un texte sélectionné, la barre reste courte le reste du temps.
+        if (!text) {
+            ui.EndDisabled();
+            return;
+        }
+        const ScreenTextComponent& shown = *text;
 
         if (ui.MenuBarButton(GetFontLabel(shown.font) + "##police")) {
             ui.OpenPopupMenu("polices");
@@ -106,7 +108,7 @@ namespace FluxEditor {
         Scene& scene = engine.GetScene();
         // Accroché au centre, sans décalage : on le glisse ensuite dans la vue.
         const Entity entity = scene.CreateEntity("Texte");
-        scene.Add<ScreenTextComponent>(entity, m_next);
+        scene.Add<ScreenTextComponent>(entity);
         sceneEditor.Select(scene, entity);
         history.Push("Placer : Texte à l'écran", scene.GetId(entity), {}, UndoHistory::Capture(engine, scene.GetId(entity)));
     }

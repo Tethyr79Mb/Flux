@@ -105,8 +105,10 @@ namespace Flux {
         bool WasLetterPressed(char letter) const {
             return letter >= 'A' && letter <= 'Z' && m_letterPressed[static_cast<std::size_t>(letter - 'A')];
         }
-        // Première touche enfoncée à cette frame (réassignation d'une action) ; Key::Unknown si aucune.
-        Key GetFirstPressedKey() const;
+        // Première touche enfoncée à cette frame (réassignation d'une action) ; Key::Unknown si aucune. gamepad : parmi
+        // les boutons de la manette, sinon parmi le clavier et la souris.
+        Key GetFirstPressedKey(bool gamepad = false) const;
+        static constexpr bool IsGamepadKey(Key key) { return key >= Key::GamepadA && key <= Key::GamepadRightTrigger; }
         bool IsControlDown() const { return IsKeyDown(Key::LeftControl) || IsKeyDown(Key::RightControl); }
         bool IsShiftDown() const { return IsKeyDown(Key::LeftShift); }
 

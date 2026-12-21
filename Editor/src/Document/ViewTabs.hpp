@@ -27,6 +27,10 @@ namespace FluxEditor {
         Flux::UI::Rect Draw(Flux::Engine& engine, const Flux::UI::Rect& view, SceneDocument& document,
                             InterfaceEditor& interfaces, ModelViewer& models);
 
+        // Sélecteur d'espace de travail dans la barre d'outils, comme 2D / 3D / Script chez Godot : Scène, Interface,
+        // Modèle. Interface et Modèle rouvrent le dernier onglet affiché de leur sorte (grisés s'il n'y en a aucun).
+        void DrawWorkspaces(Flux::UI::Context& ui, InterfaceEditor& interfaces, ModelViewer& models, bool playing);
+
         private:
         struct Tab
         {
@@ -44,5 +48,7 @@ namespace FluxEditor {
                               Flux::UI::Rect& rest);
 
         std::vector<Tab> m_tabs; // gardée d'une image à l'autre : pas d'allocation par image
+        int m_lastInterface = 0; // dernier onglet affiché de chaque sorte (DrawWorkspaces)
+        int m_lastModel = 0;
     };
 }

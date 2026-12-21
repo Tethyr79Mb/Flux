@@ -8,6 +8,8 @@
 #include <string_view>
 
 namespace Flux {
+    struct GamepadSettings;
+
     // Aucun header système ici : le HWND vit dans Impl (Win32Window.cpp).
     class FLUX_API Window {
         public:
@@ -51,6 +53,8 @@ namespace Flux {
         bool IsFullscreen() const;
 
         const Input& GetInput() const;
+        // Réglages de la manette lue avec le clavier (zones mortes, courbe, sensibilité).
+        void SetGamepadSettings(const GamepadSettings& settings);
         bool HasFocus() const;
 
         // Curseur caché et immobilisé (vol libre de la caméra) ; libéré automatiquement si la fenêtre perd le focus.

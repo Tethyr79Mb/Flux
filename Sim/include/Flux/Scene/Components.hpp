@@ -108,6 +108,10 @@ namespace Flux {
         // par leur nom ; un os absent du parent garde sa place de repos sous son propre parent. L'entité est
         // ramenée sur son parent (Attachments::Update) : les os des deux modèles sont alors dans le même repère.
         bool followParent = false;
+        // Poids des formes du modèle (morph targets : visage, silhouette), « nom=poids » par ligne
+        // (ParseMorphWeights) ; une forme absente garde le poids du fichier. Un vêtement qui suit son parent prend
+        // d'abord ceux du parent (formes de même nom), puis les siens.
+        std::string morphs;
     };
 
     // Lumière de contour (« rim light ») : les bords de l'objet vus de profil s'éclairent de cette couleur, comme en
@@ -343,6 +347,11 @@ namespace Flux {
         float groundScaleDistance = 40.0f;
         float groundAverageDistance = 8000.0f;
         float groundMacroTint = 1.0f;
+        // Litière (feuilles et brindilles) sous les forêts, à la place de l'herbe, et terre sèche craquelée sur le plat
+        // des régions sèches, entre le désert et la prairie : 0 aucune, 1 normale, jusqu'à 2 (plus étendue). Avec les
+        // textures du sol (litiere, sec) ; sans elles, une teinte de la terre.
+        float litter = 1.0f;
+        float dryGround = 1.0f;
         float temperature = 20.0f;      // °C à l'équateur, au niveau zéro
         float poleTemperature = -30.0f; // °C aux pôles
         float humidity = 0.5f;          // 0 : planète désertique, 1 : très humide
