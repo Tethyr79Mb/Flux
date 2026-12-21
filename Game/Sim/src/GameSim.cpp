@@ -1,5 +1,6 @@
 #include "GameSim.hpp"
 
+#include "Appearance.hpp"
 #include "Combat.hpp"
 #include "CombatAI.hpp"
 #include "Docking.hpp"
@@ -97,6 +98,7 @@ namespace Game {
         RegisterMissionGiver(components);
         RegisterWallet(components);
         RegisterSpawnPoint(components);
+        RegisterFaceZone(components);
         HandWeapons::Register(components);
 
         auto state = std::make_shared<SimState>();

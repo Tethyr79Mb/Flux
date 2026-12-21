@@ -1,7 +1,7 @@
 {
   "format": "flux.ui",
   "version": 1,
-  "nextId": 9,
+  "nextId": 10,
   "elements": [
     {
       "id": 1,
@@ -14,7 +14,7 @@
       ],
       "size": [
         560.0,
-        470.0
+        530.0
       ],
       "text": "Rejoindre",
       "fontSize": 24.0,
@@ -350,6 +350,58 @@
           "radius": 8.0,
           "action": "quit",
           "target": "",
+          "binding": ""
+        },
+        {
+          "id": 9,
+          "type": "button",
+          "name": "Créer le personnage",
+          "anchor": "bottom",
+          "position": [
+            0.0,
+            -112.0
+          ],
+          "size": [
+            540.0,
+            52.0
+          ],
+          "text": "Créer le personnage",
+          "fontSize": 26.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "center",
+          "background": [
+            0.00699541,
+            0.012983031,
+            0.023153365,
+            1.0
+          ],
+          "hoverColor": [
+            0.017641952,
+            0.08021983,
+            0.13843162,
+            1.0
+          ],
+          "pressedColor": [
+            0.012983031,
+            0.30498737,
+            0.5149178,
+            1.0
+          ],
+          "border": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            0.6
+          ],
+          "borderWidth": 1.0,
+          "radius": 8.0,
+          "action": "changeScene",
+          "target": "scenes/CharacterCreation.scene.json",
           "binding": ""
         }
       ]

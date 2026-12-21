@@ -484,8 +484,12 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   targets des modèles animés (positions et normales), réunies par nom, poids par objet (« Formes » de l'inspecteur,
   un curseur par forme), mélangés par le GPU seulement quand un poids change ; un vêtement suit les formes du corps
   (mêmes noms). Limites : formes ignorées sur un modèle sans squelette, pas d'animation des poids (expressions), boîte
-  et collision gardent la forme de repos, poids pas encore envoyés par le serveur. À faire : (2) échelle des os
-  (taille, carrure), (3) formes du visage faites dans Blender, (4) menu de création et apparence au serveur.
+  et collision gardent la forme de repos. Fait (3) : 16 formes du visage faites par script Blender (personnage sous
+  licence, hors dépôt). Fait (4) : scène CharacterCreation (bouton de la Sélection) : clic sur une zone du visage
+  (nez, yeux, bouche, menton, joues, front, oreilles : sphères accrochées à l'os de la tête) pour ouvrir ses curseurs,
+  caméra en orbite, aléatoire, apparence gardée dans Joueur.json, envoyée au serveur pour rejoindre (bornée par lui)
+  et vue des autres joueurs. Limites : pas de glisser directement sur le visage, le solo ne prend pas encore
+  l'apparence, une seule tête (sexe, cheveux, peau à venir). À faire : (2) échelle des os (taille, carrure).
 - ✅ Armes des vaisseaux, étape 1 : composants « Emport » (genre, taille) et « Arme » (son enfant), tourelles qui
   pivotent vers le point regardé dans leur cône, tir par groupes d'armes sur les touches 1 à 0 (1 le nez, 2 les autocanons, 3 les missiles sur le Chasseur), projectiles en liste (pas
   des entités), traçantes dessinées par le GPU en un seul appel. Le Chasseur a 5 emports, avec leurs armes en

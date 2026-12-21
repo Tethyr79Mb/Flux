@@ -533,6 +533,10 @@ planète donne directement le sien comme indice d'instance.
   (rendu) mélange les formes d'une entité par le GPU (`shaders/Morph.slang`, un fil par sommet) dans sa place d'un
   buffer d'écarts par image en vol, seulement quand ses poids changent ; les vertex shaders des modèles animés
   (`Morphed` dans `Mesh.slang`) les ajoutent avant les os.
+- Création du personnage (jeu) : `CharacterCreation.cpp` (GameClient) lit les zones du visage (`FaceZoneComponent` de
+  `Appearance.hpp`, enfants accrochés à l'os de la tête), ouvre la fenêtre de la zone cliquée et lie un curseur par
+  forme (« Forme : <nom> »). L'apparence (texte de `ModelComponent::morphs`) va dans Joueur.json (`PlayerProfile`),
+  puis dans le message Join ; le serveur la borne (`Appearance::Sanitize`) avant de la poser sur le personnage.
 
 ## Armes (`Game::Weapons`) et projectiles (`Projectiles`)
 

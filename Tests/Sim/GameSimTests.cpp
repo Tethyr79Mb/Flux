@@ -2,6 +2,7 @@
 // qui tournent sans joueur, état propre à chaque simulation et rendu au retrait.
 #include "Check.hpp"
 
+#include "Appearance.hpp"
 #include "GameSim.hpp"
 #include "HandWeapons.hpp"
 #include "MissionGiver.hpp"
@@ -22,6 +23,7 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <limits>
 #include <vector>
@@ -251,6 +253,42 @@ namespace {
         Game::UnregisterSimulation(simulation);
         return true;
     }
+
+    // Apparence envoyée par le client : bornée par le serveur. Scène de création : ses zones du visage sont posées sur
+    // la tête du personnage et ouvrent une fenêtre.
+    bool CharacterAppearance() {
+        CHECK(Game::Appearance::Sanitize("Nez long=0.5\nMenton=3\nJoues=-7\n=1\nRien\nFaux=abc\n") ==
+              "Nez long=0.5\nMenton=1\nJoues=-1");
+        std::string many;
+        for (int i = 0; i < 100; ++i) {
+            many += std::format("F{}=0.1\n", i);
+        }
+        CHECK(ParseMorphWeights(Game::Appearance::Sanitize(many)).size() == Game::Appearance::MaxShapes);
+        CHECK(Game::Appearance::Sanitize(std::string(Game::Appearance::MaxNameLength + 1, 'a') + "=1").empty());
+
+        Simulation simulation;
+        const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
+        Scene& scene = simulation.GetScene();
+        const Entity empty = scene.CreateEntity("Sans modèle");
+        CHECK(!Game::Appearance::Apply(scene, empty, "Nez long=1"));
+        CHECK(SceneSerializer::Load(scene, simulation.GetComponents(),
+                                    std::filesystem::path(FLUX_GAME_ASSETS) / "scenes" / "CharacterCreation.scene.json",
+                                    simulation.GetPrefabReader()));
+        int zones = 0;
+        Entity character = NullEntity;
+        for (const auto [zone, face, bone] : scene.GetRegistry().view<const Game::FaceZoneComponent, const BoneAttachmentComponent>().each()) {
+            ++zones;
+            CHECK(face.window.starts_with("Zone ") && face.radius > 0.0f);
+            CHECK(bone.bone == "mixamorig:Head");
+            CHECK(character == NullEntity || character == scene.GetParent(zone));
+            character = scene.GetParent(zone);
+        }
+        CHECK(zones == 9 && character != NullEntity);
+        CHECK(Game::Appearance::Apply(scene, character, "Nez long=2"));
+        CHECK(scene.Get<ModelComponent>(character).morphs == "Nez long=1");
+        Game::UnregisterSimulation(simulation);
+        return true;
+    }
 }
 
 bool RunGameSimTests() {
@@ -300,5 +338,5 @@ bool RunGameSimTests() {
     // Retirés : les systèmes ne gardent plus l'état.
     Game::UnregisterSimulation(first);
     CHECK(state.use_count() == 1);
-    return SpawnPoints() && HandWeapon() && StartupScene() && MissionReward() && TowWreck();
+    return SpawnPoints() && HandWeapon() && StartupScene() && MissionReward() && TowWreck() && CharacterAppearance();
 }
