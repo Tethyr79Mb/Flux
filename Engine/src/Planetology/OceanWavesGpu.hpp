@@ -28,8 +28,8 @@ namespace Flux::Planetology {
         // Hors de toute passe : la mer au temps `time` (s, depuis n'importe quand : ramené à OceanRepeatPeriod), après
         // `seconds` depuis l'appel d'avant (l'écume qui s'efface). Les textures finissent lisibles par les shaders.
         void Update(RHI::CommandList& commands, double time, float seconds);
-        // Hors de toute passe, tant qu'aucun Update n'a eu lieu : textures passées lisibles sans calcul (contenu
-        // indéfini, aucune mer dessinée). Les shaders du sol les ont dans leur groupe dès le départ, et Vulkan refuse
+        // Hors de toute passe, tant qu'aucun Update n'a eu lieu : textures effacées (mer plate) et passées lisibles,
+        // sans calcul. Les shaders du sol les ont dans leur groupe dès le départ, et Vulkan refuse
         // un dessin dont une texture est encore dans son état de création (validation 09600).
         void Prepare(RHI::CommandList& commands);
         bool IsReady() const { return m_ready; }
