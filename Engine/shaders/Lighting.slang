@@ -672,7 +672,12 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
     const float count = min(round(frames) + 1.0, 31.0);
     float3 result = current;
     if (valid > 0.01 && part < 1.0) {
-        const float3 clamped = clamp(ReflectionCompress(history * f.environment.y), low, high);
+        // Boîte élargie sur une surface rugueuse : son reflet flou change peu avec le point de vue, et la boîte des
+        // seuls voisins bruités ramenait l'historique vers le grain de cette image dès que la caméra bougeait (le
+        // grain suivait la caméra). Le test de profondeur écarte déjà l'historique d'une autre surface.
+        const float3 middle = 0.5 * (low + high);
+        const float3 spread = 0.5 * (high - low) * (1.0 + 3.0 * smoothstep(0.15, 0.4, roughness));
+        const float3 clamped = clamp(ReflectionCompress(history * f.environment.y), middle - spread, middle + spread);
         result = lerp(clamped, current, lerp(1.0, max(part, 1.0 / count), saturate(valid)));
     }
     result = ReflectionExpand(result);
