@@ -30,16 +30,16 @@ namespace {
     // Touches par défaut des actions de la simulation du jeu (déclarées par GameSim, même bit sur le serveur).
     void BindKeys(InputActions& actions) {
         // Comme Star Citizen : Espace monte, Ctrl descend, X freine ; Maj boost et Tab mode voyage, comme X4.
-        // Manette (touches secondaires) : sticks pour avancer, glisser et tourner ; A/B monter/descendre, LB/RB
+        // Manette (son bouton à part du clavier) : sticks pour avancer, glisser et tourner ; A/B monter/descendre, LB/RB
         // roulis, X frein, Y mode voyage, LT boost, RT et la croix pour les groupes d'armes 1 à 5.
-        actions.Add(std::string(Piloting::Brake), "Vaisseau", Key::X, Key::GamepadX);
-        actions.Add(std::string(Piloting::Boost), "Vaisseau", Key::LeftShift, Key::GamepadLeftTrigger);
-        actions.Add(std::string(Piloting::Travel), "Vaisseau", Key::Tab, Key::GamepadY);
-        actions.Add(std::string(Piloting::Up), "Vaisseau", Key::Space, Key::GamepadA);
-        actions.Add(std::string(Piloting::Down), "Vaisseau", Key::LeftControl, Key::GamepadB);
-        actions.Add(std::string(Piloting::RollLeft), "Vaisseau", Key::Q, Key::GamepadLeftShoulder);
-        actions.Add(std::string(Piloting::RollRight), "Vaisseau", Key::E, Key::GamepadRightShoulder);
-        actions.Add(std::string(Piloting::Level), "Vaisseau", Key::H, Key::GamepadLeftThumb);
+        actions.Add(std::string(Piloting::Brake), "Vaisseau", Key::X, Key::Unknown, Key::GamepadX);
+        actions.Add(std::string(Piloting::Boost), "Vaisseau", Key::LeftShift, Key::Unknown, Key::GamepadLeftTrigger);
+        actions.Add(std::string(Piloting::Travel), "Vaisseau", Key::Tab, Key::Unknown, Key::GamepadY);
+        actions.Add(std::string(Piloting::Up), "Vaisseau", Key::Space, Key::Unknown, Key::GamepadA);
+        actions.Add(std::string(Piloting::Down), "Vaisseau", Key::LeftControl, Key::Unknown, Key::GamepadB);
+        actions.Add(std::string(Piloting::RollLeft), "Vaisseau", Key::Q, Key::Unknown, Key::GamepadLeftShoulder);
+        actions.Add(std::string(Piloting::RollRight), "Vaisseau", Key::E, Key::Unknown, Key::GamepadRightShoulder);
+        actions.Add(std::string(Piloting::Level), "Vaisseau", Key::H, Key::Unknown, Key::GamepadLeftThumb);
         // Près d'une station : se faire conduire au quai libre le plus proche ; amarré : repartir (choix de Bruno).
         actions.Add(std::string(Navigation::AutopilotAction), "Vaisseau", Key::L);
         // Vers la destination que vise le nez (station, planète, objectif de mission) ; en warp : le couper.
@@ -49,13 +49,14 @@ namespace {
         constexpr std::array GroupPadKeys{Key::GamepadRightTrigger, Key::GamepadUp, Key::GamepadRight, Key::GamepadDown,
                                           Key::GamepadLeft};
         for (std::size_t group = 0; group < GroupKeys.size(); ++group) {
-            actions.Add(std::string(PlayerWeapons::GroupActions[group]), "Vaisseau", GroupKeys[group],
+            actions.Add(std::string(PlayerWeapons::GroupActions[group]), "Vaisseau", GroupKeys[group], Key::Unknown,
                         group < GroupPadKeys.size() ? GroupPadKeys[group] : Key::Unknown);
         }
         // À pied, comme Star Citizen : 1 sort l'arme (aux commandes, la même touche est le groupe 1), clic droit vise.
-        actions.Add(std::string(HandWeapons::DrawAction), "À pied", Key::Digit1);
-        actions.Add(std::string(HandWeapons::AimAction), "À pied", Key::MouseRight);
-        actions.Add(std::string(HandWeapons::FireAction), "À pied", Key::MouseLeft);
+        // Manette : Y sort l'arme, LT vise, RT tire.
+        actions.Add(std::string(HandWeapons::DrawAction), "À pied", Key::Digit1, Key::Unknown, Key::GamepadY);
+        actions.Add(std::string(HandWeapons::AimAction), "À pied", Key::MouseRight, Key::Unknown, Key::GamepadLeftTrigger);
+        actions.Add(std::string(HandWeapons::FireAction), "À pied", Key::MouseLeft, Key::Unknown, Key::GamepadRightTrigger);
     }
 
     void UnbindKeys(InputActions& actions) {

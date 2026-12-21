@@ -35,7 +35,7 @@ namespace Flux {
         }
     }
 
-    void PlayerCamera::HandleInput(Engine& engine, Entity player) {
+    void PlayerCamera::HandleInput(Engine& engine, Entity player, double deltaSeconds) {
         Window& window = engine.GetWindow();
         const UI::Context& ui = engine.GetUi();
         Scene& scene = engine.GetScene();
@@ -64,6 +64,7 @@ namespace Flux {
             m_padSteering = false;
         } else if (padTilted) {
             m_pointer = PointerFor({pad.x, -pad.y}); // stick vers le haut : nez vers le haut, comme la souris
+                                                     // (sauf « Inverser l'axe vertical », appliqué par Gamepad)
             m_padSteering = true;
         } else if (m_padSteering) {
             m_pointer = {};
@@ -85,6 +86,14 @@ namespace Flux {
                 m_followYaw = std::remainder(m_followYaw - mouse.x * Sensitivity, 2.0f * std::numbers::pi_v<float>);
                 m_followPitch = std::clamp(m_followPitch - mouse.y * Sensitivity, -FollowMaxPitch, FollowMaxPitch);
             }
+        }
+        // À pied : le stick droit tourne la vue autour du personnage (ou dans ses yeux), comme la souris au clic droit.
+        if (!piloting && padTilted && window.HasFocus() && !engine.IsInterfacePausing()
+            && engine.GetGameState() == GameState::Running) {
+            constexpr float PadLookSpeed = 2.6f; // rad/s, stick au bout : environ 150 °/s
+            const float turn = PadLookSpeed * static_cast<float>(deltaSeconds);
+            m_followYaw = std::remainder(m_followYaw - pad.x * turn, 2.0f * std::numbers::pi_v<float>);
+            m_followPitch = std::clamp(m_followPitch + pad.y * turn, -FollowMaxPitch, FollowMaxPitch);
         }
         if (const float wheel = input.GetWheelDelta(); wheel != 0.0f && !ui.WantsMouse() && !engine.InterfaceWantsMouse()) {
             constexpr float MinDistance = 1.0f;

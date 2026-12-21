@@ -25,7 +25,8 @@ namespace Flux::Interface {
         constexpr std::array<std::string_view, static_cast<std::size_t>(ButtonAction::Count)> ActionNames{
             "Aucune",           "Ouvrir une fenêtre", "Fermer une fenêtre", "Ouvrir ou fermer une fenêtre",
             "Fermer sa fenêtre", "Changer de scène",  "Quitter le jeu",     "Fonction C++",
-            "Afficher un onglet", "Changer une touche", "Touches par défaut"};
+            "Afficher un onglet", "Changer une touche", "Touches par défaut",
+            "Changer un bouton de manette", "Manette par défaut"};
 
         constexpr std::uint32_t Bit(ElementType type) { return 1u << static_cast<unsigned>(type); }
         constexpr std::uint32_t W = Bit(ElementType::Window);
@@ -439,6 +440,8 @@ namespace Flux::Interface {
                 case ButtonAction::CallFunction:
                 case ButtonAction::RebindKey:
                 case ButtonAction::ResetKeys:
+                case ButtonAction::RebindGamepad:
+                case ButtonAction::ResetGamepad:
                     interaction.action = button.action;
                     interaction.target = button.target;
                     break;

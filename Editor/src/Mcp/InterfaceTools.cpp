@@ -256,7 +256,8 @@ namespace FluxEditor {
                     text += '\n';
                 }
                 text += "\nValeurs liables (binding) : texte « {} » remplacé par la valeur ; « Touche : <action> » donne "
-                        "les touches d'une action (bouton avec action rebindKey, target = l'action).\n";
+                        "les touches d'une action (bouton avec action rebindKey, target = l'action) ; « Manette : <action> » son "
+                        "bouton de manette (action rebindGamepad).\n";
                 for (const Engine::InterfaceValueInfo& value : engine.GetInterfaceValues()) {
                     text += std::format("- {} ({}){}\n", value.name, value.category,
                                         value.options.empty() ? "" : std::format(", {} choix", value.options.size()));
