@@ -601,8 +601,16 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
     float frames = 0.0;
     if (params.color.w > 0.0) {
         const float4 clip = Transform(f.previousViewProjection, position + f.cameraDelta.xyz);
-        const float2 previousUv = clip.w > 0.0 ? clip.xy / clip.w * 0.5 + 0.5 : float2(-1.0);
-        if (all(previousUv >= 0.0) && all(previousUv <= 1.0)) {
+        const float2 surfaceUv = clip.w > 0.0 ? clip.xy / clip.w * 0.5 + 0.5 : float2(-1.0);
+        // Un reflet net bouge avec l'image réfléchie, pas avec la surface : sur une vitre ou un sol lisse, il est
+        // repris là où était l'image réfléchie (le rayon de la caméra prolongé de la distance du point touché, derrière
+        // le miroir). Sans cela, la part de l'historique devait rester faible sur ces surfaces (il traînait) et le
+        // grain des rayons autour des reflets des lampes ne se calmait jamais. Surface rugueuse : la surface elle-même.
+        const float hitDistance = min(reflectionFilteredRead.Load(int3(pixel, 0)).a, 1.0e5);
+        const float4 virtualClip = Transform(f.previousViewProjection, position + normalize(position) * hitDistance + f.cameraDelta.xyz);
+        const float2 virtualUv = virtualClip.w > 0.0 ? virtualClip.xy / virtualClip.w * 0.5 + 0.5 : surfaceUv;
+        const float2 previousUv = lerp(virtualUv, surfaceUv, smoothstep(0.1, 0.4, roughness));
+        if (clip.w > 0.0 && all(previousUv >= 0.0) && all(previousUv <= 1.0)) {
             // Les 4 texels du filtrage bilinéaire ne comptent que s'ils montraient la même surface : même profondeur
             // que ce point vu de la caméra précédente (clip.w). Sans ce test, le sol découvert derrière le personnage
             // reprenait l'historique du personnage (qui a aussi un reflet, à sa place à l'image précédente) : sa
@@ -619,7 +627,9 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
                                      abs(ReflectionViewDepth(max(pixel - int2(1, 0), int2(0))) - viewDepth));
             const float slopeY = min(abs(ReflectionViewDepth(min(pixel + int2(0, 1), last)) - viewDepth),
                                      abs(ReflectionViewDepth(max(pixel - int2(0, 1), int2(0))) - viewDepth));
-            const float tolerance = 0.03 * clip.w + 2.0 * max(slopeX, slopeY);
+            // Lu à côté du point de la surface (image réfléchie) : la profondeur y change de la pente fois l'écart.
+            const float shift = length((previousUv - surfaceUv) * float2(size));
+            const float tolerance = 0.03 * clip.w + (2.0 + shift) * max(slopeX, slopeY);
             const float4 same = float4(depths > 0.0) * float4(abs(depths - clip.w) < tolerance);
             valid = dot(bilinear, same);
             if (valid > 0.01) {
@@ -663,12 +673,12 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
         }
         current = sum / total;
     }
-    // Part de cette image : toute sur un miroir (son reflet bouge avec la caméra, l'historique le traînerait), un
+    // Part de cette image : toute sur un miroir parfait (rayon sans bruit), un cinquième sur une surface lisse, un
     // vingtième sur une surface rugueuse (le bruit d'un seul rayon s'y moyenne sur une vingtaine d'images). Un
     // historique court compte moins : moyenne exacte des images déjà vues (1 / nombre). Sans cela, le sol découvert
     // (corps du personnage qui disparaît en passant à la première personne) gardait sa première valeur, plus floue,
     // et sa silhouette s'effaçait lentement.
-    const float part = lerp(1.0, 0.05, smoothstep(0.05, 0.3, roughness));
+    const float part = roughness < 0.02 ? 1.0 : lerp(0.2, 0.05, smoothstep(0.05, 0.3, roughness));
     const float count = min(round(frames) + 1.0, 31.0);
     float3 result = current;
     if (valid > 0.01 && part < 1.0) {
