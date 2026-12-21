@@ -58,6 +58,10 @@ namespace FluxEditor {
             std::string name; // UTF-8
             bool directory = false;
             std::vector<Entry> children;
+            // Colonnes du mode liste, écrites à la lecture du disque (pas à chaque image).
+            std::string type{};
+            std::string size{}; // vide pour un dossier
+            std::string date{}; // dernière modification, heure locale
         };
 
         // Fenêtre qui demande un nom : nouveau dossier (dans path) ou nouveau nom d'un fichier ou dossier (path).
@@ -107,6 +111,8 @@ namespace FluxEditor {
         Entry m_tree; // le dossier des assets, scènes comprises
         std::filesystem::path m_folder;   // dossier affiché à droite
         std::filesystem::path m_selected; // vignette sélectionnée
+        bool m_list = false;              // mode liste (sinon vignettes)
+        float m_tileWidth = 72.0f;        // largeur des vignettes : Ctrl + molette
         Drag m_drag;
         NameRequest m_request = NameRequest::None;
         std::filesystem::path m_requestPath;

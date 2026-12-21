@@ -91,6 +91,7 @@ namespace Flux::UI {
         Filter,      // entonnoir de lignes : filtrer par type
         Code,        // chevrons « </> » : ouvrir le code source
         Build,       // marteau : recompiler
+        List,        // lignes à puces : affichage en liste
     };
 
     // Couleur propre à l'icône (famille d'objets, état d'une commande), ou neutral pour une icône sans famille.
