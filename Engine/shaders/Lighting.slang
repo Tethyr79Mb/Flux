@@ -645,7 +645,8 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
         }
     }
     // Sol découvert (derrière un personnage qui passe, au bord de l'écran) : sans historique, le reflet n'est que le
-    // rayon de cette image : il est moyenné plus large (16 voisins jusqu'à 12 pixels) (mêmes surfaces seulement) pour ne pas repartir granuleux.
+    // rayon de cette image : il est moyenné plus large (16 voisins de même surface,
+    // jusqu'à 12 pixels) pour ne pas repartir granuleux.
     // Les 4 premières images aussi, de moins en moins. Dès un peu de rugosité (le grain vient de là) : le reflet bleu
     // de la porte sur le sol du hangar, lisse, gardait son grain sur le bord de l'écran qui se découvre en tournant.
     const float fresh = saturate(1.0 - valid * saturate(frames / 4.0)) * smoothstep(0.02, 0.08, roughness);
