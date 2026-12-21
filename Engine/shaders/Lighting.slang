@@ -457,7 +457,8 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
 [[vk::binding(11, 3)]] Sampler2D reflectionWeightRead;
 [[vk::binding(12, 3)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> reflectionFiltered;
 [[vk::binding(13, 3)]] Sampler2D reflectionFilteredRead;
-// Historique en 32 bits : l'alpha porte la profondeur du pixel et, dans ses 5 bits bas, le nombre d'images mêlées.
+// Historique en 32 bits : l'alpha porte la profondeur du pixel (19 bits hauts), sa normale (8 bits) et le nombre
+// d'images mêlées (5 bits bas).
 [[vk::binding(14, 3)]] Sampler2D reflectionHistory; // lu texel par texel
 [[vk::binding(15, 3)]] [[vk::image_format("rgba32f")]] RWTexture2D<float4> reflectionHistoryWrite;
 
@@ -596,6 +597,8 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
     // d'images mêlées (0 : pas de reflet là).
     const float viewDepth = ReflectionViewDepth(pixel);
     const float3 position = ReflectionPosition(id.xy, size, viewDepth);
+    const float2 encodedNormal = gbufferNormals.Load(int3(pixel, 0)).xy;
+    const float3 normal = DecodeOctahedron(encodedNormal);
     float3 history = float3(0.0);
     float valid = 0.0;
     float frames = 0.0;
@@ -617,8 +620,17 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
             // silhouette granuleuse traînait sur le sol en tournant la caméra.
             const float2 t = frac(previousUv * float2(size) - 0.5);
             const uint4 packed = asuint(reflectionHistory.GatherAlpha(previousUv)); // (0,1) (1,1) (1,0) (0,0)
-            const float4 depths = asfloat(packed & ~0x1Fu);
+            const float4 depths = asfloat(packed & ~0x1FFFu);
             const float4 counts = float4(packed & 0x1Fu);
+            // Même orientation aussi : près des pieds, la jambe et le sol sont à la même profondeur, et le sol
+            // reprenait le reflet de la jambe (formes sombres laissées sur le sol par le personnage qui marche).
+            const uint4 normalBits = (packed >> 5u) & 0xFFu;
+            float4 facing;
+            [unroll]
+            for (int k = 0; k < 4; ++k) {
+                const float2 e = (float2(float(normalBits[k] & 0xFu), float(normalBits[k] >> 4u)) + 0.5) / 16.0;
+                facing[k] = dot(DecodeOctahedron(e), normal) > 0.8 ? 1.0 : 0.0;
+            }
             const float4 bilinear = float4((1.0 - t.x) * t.y, t.x * t.y, t.x * (1.0 - t.y), (1.0 - t.x) * (1.0 - t.y));
             const int2 last = int2(size) - 1;
             const float right = ReflectionViewDepth(min(pixel + int2(1, 0), last));
@@ -640,7 +652,7 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
             // Écart toléré : 3 % plus deux fois la pente de la profondeur (un sol vu en rasant change vite d'un texel
             // à l'autre).
             const float tolerance = 0.03 * expected + 2.0 * slope;
-            const float4 same = float4(depths > 0.0) * float4(abs(depths - expected) < tolerance);
+            const float4 same = float4(depths > 0.0) * float4(abs(depths - expected) < tolerance) * facing;
             valid = dot(bilinear, same);
             if (valid > 0.01) {
                 frames = dot(bilinear * same, counts) / valid;
@@ -657,12 +669,11 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
     // Sol découvert (derrière un personnage qui passe, au bord de l'écran) : sans historique, le reflet n'est que le
     // rayon de cette image : il est moyenné plus large (16 voisins de même surface,
     // jusqu'à 12 pixels) pour ne pas repartir granuleux.
-    // Les 4 premières images aussi, de moins en moins. Dès un peu de rugosité (le grain vient de là) : le reflet bleu
+    // Les 8 premières images aussi, de moins en moins (à 4, le grain restait visible derrière le personnage). Dès un peu de rugosité (le grain vient de là) : le reflet bleu
     // de la porte sur le sol du hangar, lisse, gardait son grain sur le bord de l'écran qui se découvre en tournant.
-    const float fresh = saturate(1.0 - valid * saturate(frames / 4.0)) * smoothstep(0.02, 0.08, roughness);
+    const float fresh = saturate(1.0 - valid * saturate(frames / 8.0)) * smoothstep(0.02, 0.08, roughness);
     float3 current = center;
     if (fresh > 0.0) {
-        const float3 normal = DecodeOctahedron(gbufferNormals.Load(int3(pixel, 0)).xy);
         const float radius = 12.0 * fresh;
         const float rotation = ReflectionNoise(id.xy, f.lightCount.w).y * 2.0 * Pi;
         float3 sum = center;
@@ -703,7 +714,9 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
         result = lerp(clamped, current, lerp(1.0, max(part, 1.0 / count), saturate(valid)));
     }
     result = ReflectionExpand(result);
-    reflectionHistoryWrite[id.xy] = float4(result, asfloat((asuint(viewDepth) & ~0x1Fu) | uint(count)));
+    const uint2 normalBits = uint2(saturate(encodedNormal) * 15.0 + 0.5);
+    const uint packed = (asuint(viewDepth) & ~0x1FFFu) | ((normalBits.x | (normalBits.y << 4u)) << 5u) | uint(count);
+    reflectionHistoryWrite[id.xy] = float4(result, asfloat(packed));
     lightingColor[id.xy] = float4(min(lightingColor[id.xy].rgb + weight.rgb * result, float3(60000.0)), 1.0);
 }
 #endif
