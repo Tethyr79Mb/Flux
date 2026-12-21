@@ -1,7 +1,7 @@
 {
   "format": "flux.ui",
   "version": 1,
-  "nextId": 134,
+  "nextId": 229,
   "elements": [
     {
       "id": 1,
@@ -2070,7 +2070,7 @@
             {
               "id": 41,
               "type": "scrollArea",
-              "name": "Touches",
+              "name": "Clavier et souris",
               "anchor": "stretch",
               "position": [
                 0.0,
@@ -5087,6 +5087,3723 @@
                   "borderWidth": 1.0,
                   "radius": 6.0,
                   "action": "resetKeys",
+                  "target": "",
+                  "binding": ""
+                }
+              ]
+            },
+            {
+              "id": 134,
+              "type": "scrollArea",
+              "name": "Manette",
+              "anchor": "stretch",
+              "position": [
+                0.0,
+                8.0
+              ],
+              "size": [
+                0.0,
+                0.0
+              ],
+              "visible": false,
+              "background": [
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "scrollbarWidth": 10.0,
+              "titleColor": [
+                0.012983031,
+                0.025186857,
+                0.045186203,
+                1.0
+              ],
+              "accent": [
+                0.06124607,
+                0.15592647,
+                0.26225072,
+                1.0
+              ],
+              "hoverColor": [
+                0.06124607,
+                0.5775805,
+                0.79129803,
+                1.0
+              ],
+              "border": [
+                0.0,
+                0.0,
+                0.0,
+                0.0
+              ],
+              "borderWidth": 0.0,
+              "radius": 0.0,
+              "children": [
+                {
+                  "id": 135,
+                  "type": "text",
+                  "name": "Titre Sticks",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    28.0
+                  ],
+                  "size": [
+                    1072.0,
+                    36.0
+                  ],
+                  "text": "Sticks",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 136,
+                  "type": "frame",
+                  "name": "Trait Sticks",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    66.0
+                  ],
+                  "size": [
+                    1072.0,
+                    1.0
+                  ],
+                  "background": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.25
+                  ],
+                  "border": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "borderWidth": 0.0,
+                  "radius": 0.0
+                },
+                {
+                  "id": 137,
+                  "type": "text",
+                  "name": "Zone morte du stick gauche",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    86.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Zone morte du stick gauche",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 138,
+                  "type": "text",
+                  "name": "Aide Zone morte du stick gauche",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    126.0
+                  ],
+                  "size": [
+                    1072.0,
+                    28.0
+                  ],
+                  "text": "Course au centre qui ne fait rien. Plus grande si le vaisseau ou le personnage bouge seul.",
+                  "fontSize": 18.0,
+                  "textColor": [
+                    0.26225072,
+                    0.33245158,
+                    0.4125427,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 139,
+                  "type": "slider",
+                  "name": "Curseur Zone morte du stick gauche",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    92.0
+                  ],
+                  "size": [
+                    410.0,
+                    26.0
+                  ],
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ],
+                  "accent": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    1.0
+                  ],
+                  "binding": "Zone morte du stick gauche",
+                  "value": 0.15,
+                  "minimum": 0.0,
+                  "maximum": 0.4
+                },
+                {
+                  "id": 140,
+                  "type": "text",
+                  "name": "Valeur Zone morte du stick gauche",
+                  "anchor": "topLeft",
+                  "position": [
+                    1030.0,
+                    86.0
+                  ],
+                  "size": [
+                    90.0,
+                    36.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "right",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": "Zone morte du stick gauche"
+                },
+                {
+                  "id": 141,
+                  "type": "text",
+                  "name": "Zone morte du stick droit",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    178.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Zone morte du stick droit",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 142,
+                  "type": "text",
+                  "name": "Aide Zone morte du stick droit",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    218.0
+                  ],
+                  "size": [
+                    1072.0,
+                    28.0
+                  ],
+                  "text": "Plus grande si le vaisseau tourne ou la vue bouge sans toucher au stick.",
+                  "fontSize": 18.0,
+                  "textColor": [
+                    0.26225072,
+                    0.33245158,
+                    0.4125427,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 143,
+                  "type": "slider",
+                  "name": "Curseur Zone morte du stick droit",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    184.0
+                  ],
+                  "size": [
+                    410.0,
+                    26.0
+                  ],
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ],
+                  "accent": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    1.0
+                  ],
+                  "binding": "Zone morte du stick droit",
+                  "value": 0.15,
+                  "minimum": 0.0,
+                  "maximum": 0.4
+                },
+                {
+                  "id": 144,
+                  "type": "text",
+                  "name": "Valeur Zone morte du stick droit",
+                  "anchor": "topLeft",
+                  "position": [
+                    1030.0,
+                    178.0
+                  ],
+                  "size": [
+                    90.0,
+                    36.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "right",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": "Zone morte du stick droit"
+                },
+                {
+                  "id": 145,
+                  "type": "text",
+                  "name": "Courbe du stick droit",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    270.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Courbe du stick droit",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 146,
+                  "type": "text",
+                  "name": "Aide Courbe du stick droit",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    310.0
+                  ],
+                  "size": [
+                    1072.0,
+                    28.0
+                  ],
+                  "text": "Douce : petits gestes plus fins au centre pour viser, pleine vitesse au bout.",
+                  "fontSize": 18.0,
+                  "textColor": [
+                    0.26225072,
+                    0.33245158,
+                    0.4125427,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 147,
+                  "type": "dropdown",
+                  "name": "Choix Courbe du stick droit",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    266.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "options": [
+                    "Linéaire",
+                    "Douce",
+                    "Très douce"
+                  ],
+                  "value": 1.0,
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "accent": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "binding": "Courbe du stick droit"
+                },
+                {
+                  "id": 148,
+                  "type": "text",
+                  "name": "Sensibilité du stick droit",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    362.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Sensibilité du stick droit",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 149,
+                  "type": "text",
+                  "name": "Aide Sensibilité du stick droit",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    402.0
+                  ],
+                  "size": [
+                    1072.0,
+                    28.0
+                  ],
+                  "text": "Au-dessus de 100 % : vitesse de rotation maximale avant le bout du stick.",
+                  "fontSize": 18.0,
+                  "textColor": [
+                    0.26225072,
+                    0.33245158,
+                    0.4125427,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 150,
+                  "type": "slider",
+                  "name": "Curseur Sensibilité du stick droit",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    368.0
+                  ],
+                  "size": [
+                    410.0,
+                    26.0
+                  ],
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    1.0,
+                    1.0,
+                    1.0,
+                    1.0
+                  ],
+                  "accent": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    1.0
+                  ],
+                  "binding": "Sensibilité du stick droit",
+                  "value": 1.0,
+                  "minimum": 0.5,
+                  "maximum": 2.0
+                },
+                {
+                  "id": 151,
+                  "type": "text",
+                  "name": "Valeur Sensibilité du stick droit",
+                  "anchor": "topLeft",
+                  "position": [
+                    1030.0,
+                    362.0
+                  ],
+                  "size": [
+                    90.0,
+                    36.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "right",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": "Sensibilité du stick droit"
+                },
+                {
+                  "id": 152,
+                  "type": "text",
+                  "name": "Inverser l'axe vertical",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    454.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Inverser l'axe vertical",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 153,
+                  "type": "text",
+                  "name": "Aide Inverser l'axe vertical",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    494.0
+                  ],
+                  "size": [
+                    1072.0,
+                    28.0
+                  ],
+                  "text": "Stick vers le haut : le nez du vaisseau et la vue descendent, comme dans un avion.",
+                  "fontSize": 18.0,
+                  "textColor": [
+                    0.26225072,
+                    0.33245158,
+                    0.4125427,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 154,
+                  "type": "checkbox",
+                  "name": "Case Inverser l'axe vertical",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    452.0
+                  ],
+                  "size": [
+                    40.0,
+                    40.0
+                  ],
+                  "text": "",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "accent": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "checked": false,
+                  "binding": "Inverser l'axe vertical"
+                },
+                {
+                  "id": 155,
+                  "type": "text",
+                  "name": "Aide boutons",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    546.0
+                  ],
+                  "size": [
+                    1100.0,
+                    28.0
+                  ],
+                  "text": "Cliquez sur un bouton, puis appuyez sur le nouveau bouton de la manette (Menu ou Échap annule).",
+                  "fontSize": 18.0,
+                  "textColor": [
+                    0.26225072,
+                    0.33245158,
+                    0.4125427,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 156,
+                  "type": "text",
+                  "name": "Manette Titre Déplacement",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    604.0
+                  ],
+                  "size": [
+                    1072.0,
+                    36.0
+                  ],
+                  "text": "Déplacement",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 157,
+                  "type": "frame",
+                  "name": "Manette Trait Déplacement",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    642.0
+                  ],
+                  "size": [
+                    1072.0,
+                    1.0
+                  ],
+                  "background": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.25
+                  ],
+                  "border": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "borderWidth": 0.0,
+                  "radius": 0.0
+                },
+                {
+                  "id": 158,
+                  "type": "text",
+                  "name": "Manette Avancer",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    662.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Avancer",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 159,
+                  "type": "button",
+                  "name": "Bouton Avancer",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    658.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Avancer",
+                  "binding": "Manette : Avancer"
+                },
+                {
+                  "id": 160,
+                  "type": "text",
+                  "name": "Manette Reculer",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    716.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Reculer",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 161,
+                  "type": "button",
+                  "name": "Bouton Reculer",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    712.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Reculer",
+                  "binding": "Manette : Reculer"
+                },
+                {
+                  "id": 162,
+                  "type": "text",
+                  "name": "Manette Aller à gauche",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    770.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Aller à gauche",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 163,
+                  "type": "button",
+                  "name": "Bouton Aller à gauche",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    766.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Aller à gauche",
+                  "binding": "Manette : Aller à gauche"
+                },
+                {
+                  "id": 164,
+                  "type": "text",
+                  "name": "Manette Aller à droite",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    824.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Aller à droite",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 165,
+                  "type": "button",
+                  "name": "Bouton Aller à droite",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    820.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Aller à droite",
+                  "binding": "Manette : Aller à droite"
+                },
+                {
+                  "id": 166,
+                  "type": "text",
+                  "name": "Manette Courir",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    878.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Courir",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 167,
+                  "type": "button",
+                  "name": "Bouton Courir",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    874.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Courir",
+                  "binding": "Manette : Courir"
+                },
+                {
+                  "id": 168,
+                  "type": "text",
+                  "name": "Manette Sauter",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    932.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Sauter",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 169,
+                  "type": "button",
+                  "name": "Bouton Sauter",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    928.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Sauter",
+                  "binding": "Manette : Sauter"
+                },
+                {
+                  "id": 170,
+                  "type": "text",
+                  "name": "Manette Interagir",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    986.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Interagir",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 171,
+                  "type": "button",
+                  "name": "Bouton Interagir",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    982.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Interagir",
+                  "binding": "Manette : Interagir"
+                },
+                {
+                  "id": 172,
+                  "type": "text",
+                  "name": "Manette Titre Vaisseau",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1054.0
+                  ],
+                  "size": [
+                    1072.0,
+                    36.0
+                  ],
+                  "text": "Vaisseau",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 173,
+                  "type": "frame",
+                  "name": "Manette Trait Vaisseau",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1092.0
+                  ],
+                  "size": [
+                    1072.0,
+                    1.0
+                  ],
+                  "background": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.25
+                  ],
+                  "border": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "borderWidth": 0.0,
+                  "radius": 0.0
+                },
+                {
+                  "id": 174,
+                  "type": "text",
+                  "name": "Manette Changer de vue",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1112.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Changer de vue",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 175,
+                  "type": "button",
+                  "name": "Bouton Changer de vue",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    1108.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Changer de vue",
+                  "binding": "Manette : Changer de vue"
+                },
+                {
+                  "id": 176,
+                  "type": "text",
+                  "name": "Manette Freiner",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1166.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Freiner",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 177,
+                  "type": "button",
+                  "name": "Bouton Freiner",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    1162.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Freiner",
+                  "binding": "Manette : Freiner"
+                },
+                {
+                  "id": 178,
+                  "type": "text",
+                  "name": "Manette Boost",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1220.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Boost",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 179,
+                  "type": "button",
+                  "name": "Bouton Boost",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    1216.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Boost",
+                  "binding": "Manette : Boost"
+                },
+                {
+                  "id": 180,
+                  "type": "text",
+                  "name": "Manette Mode voyage",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1274.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Mode voyage",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 181,
+                  "type": "button",
+                  "name": "Bouton Mode voyage",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    1270.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Mode voyage",
+                  "binding": "Manette : Mode voyage"
+                },
+                {
+                  "id": 182,
+                  "type": "text",
+                  "name": "Manette Monter",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1328.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Monter",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 183,
+                  "type": "button",
+                  "name": "Bouton Monter",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    1324.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Monter",
+                  "binding": "Manette : Monter"
+                },
+                {
+                  "id": 184,
+                  "type": "text",
+                  "name": "Manette Descendre",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1382.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Descendre",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 185,
+                  "type": "button",
+                  "name": "Bouton Descendre",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    1378.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Descendre",
+                  "binding": "Manette : Descendre"
+                },
+                {
+                  "id": 186,
+                  "type": "text",
+                  "name": "Manette Rouler à gauche",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1436.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Rouler à gauche",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 187,
+                  "type": "button",
+                  "name": "Bouton Rouler à gauche",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    1432.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Rouler à gauche",
+                  "binding": "Manette : Rouler à gauche"
+                },
+                {
+                  "id": 188,
+                  "type": "text",
+                  "name": "Manette Rouler à droite",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1490.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Rouler à droite",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 189,
+                  "type": "button",
+                  "name": "Bouton Rouler à droite",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    1486.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Rouler à droite",
+                  "binding": "Manette : Rouler à droite"
+                },
+                {
+                  "id": 190,
+                  "type": "text",
+                  "name": "Manette Stabiliser à plat",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1544.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Stabiliser à plat",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 191,
+                  "type": "button",
+                  "name": "Bouton Stabiliser à plat",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    1540.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Stabiliser à plat",
+                  "binding": "Manette : Stabiliser à plat"
+                },
+                {
+                  "id": 192,
+                  "type": "text",
+                  "name": "Manette Pilote automatique",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1598.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Pilote automatique",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 193,
+                  "type": "button",
+                  "name": "Bouton Pilote automatique",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    1594.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Pilote automatique",
+                  "binding": "Manette : Pilote automatique"
+                },
+                {
+                  "id": 194,
+                  "type": "text",
+                  "name": "Manette Warp",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1652.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Warp",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 195,
+                  "type": "button",
+                  "name": "Bouton Warp",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    1648.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Warp",
+                  "binding": "Manette : Warp"
+                },
+                {
+                  "id": 196,
+                  "type": "text",
+                  "name": "Manette Groupe d'armes 1",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1706.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Groupe d'armes 1",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 197,
+                  "type": "button",
+                  "name": "Bouton Groupe d'armes 1",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    1702.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Groupe d'armes 1",
+                  "binding": "Manette : Groupe d'armes 1"
+                },
+                {
+                  "id": 198,
+                  "type": "text",
+                  "name": "Manette Groupe d'armes 2",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1760.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Groupe d'armes 2",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 199,
+                  "type": "button",
+                  "name": "Bouton Groupe d'armes 2",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    1756.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Groupe d'armes 2",
+                  "binding": "Manette : Groupe d'armes 2"
+                },
+                {
+                  "id": 200,
+                  "type": "text",
+                  "name": "Manette Groupe d'armes 3",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1814.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Groupe d'armes 3",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 201,
+                  "type": "button",
+                  "name": "Bouton Groupe d'armes 3",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    1810.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Groupe d'armes 3",
+                  "binding": "Manette : Groupe d'armes 3"
+                },
+                {
+                  "id": 202,
+                  "type": "text",
+                  "name": "Manette Groupe d'armes 4",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1868.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Groupe d'armes 4",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 203,
+                  "type": "button",
+                  "name": "Bouton Groupe d'armes 4",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    1864.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Groupe d'armes 4",
+                  "binding": "Manette : Groupe d'armes 4"
+                },
+                {
+                  "id": 204,
+                  "type": "text",
+                  "name": "Manette Groupe d'armes 5",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1922.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Groupe d'armes 5",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 205,
+                  "type": "button",
+                  "name": "Bouton Groupe d'armes 5",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    1918.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Groupe d'armes 5",
+                  "binding": "Manette : Groupe d'armes 5"
+                },
+                {
+                  "id": 206,
+                  "type": "text",
+                  "name": "Manette Groupe d'armes 6",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    1976.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Groupe d'armes 6",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 207,
+                  "type": "button",
+                  "name": "Bouton Groupe d'armes 6",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    1972.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Groupe d'armes 6",
+                  "binding": "Manette : Groupe d'armes 6"
+                },
+                {
+                  "id": 208,
+                  "type": "text",
+                  "name": "Manette Groupe d'armes 7",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    2030.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Groupe d'armes 7",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 209,
+                  "type": "button",
+                  "name": "Bouton Groupe d'armes 7",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    2026.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Groupe d'armes 7",
+                  "binding": "Manette : Groupe d'armes 7"
+                },
+                {
+                  "id": 210,
+                  "type": "text",
+                  "name": "Manette Groupe d'armes 8",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    2084.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Groupe d'armes 8",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 211,
+                  "type": "button",
+                  "name": "Bouton Groupe d'armes 8",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    2080.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Groupe d'armes 8",
+                  "binding": "Manette : Groupe d'armes 8"
+                },
+                {
+                  "id": 212,
+                  "type": "text",
+                  "name": "Manette Groupe d'armes 9",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    2138.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Groupe d'armes 9",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 213,
+                  "type": "button",
+                  "name": "Bouton Groupe d'armes 9",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    2134.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Groupe d'armes 9",
+                  "binding": "Manette : Groupe d'armes 9"
+                },
+                {
+                  "id": 214,
+                  "type": "text",
+                  "name": "Manette Groupe d'armes 10",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    2192.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Groupe d'armes 10",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 215,
+                  "type": "button",
+                  "name": "Bouton Groupe d'armes 10",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    2188.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Groupe d'armes 10",
+                  "binding": "Manette : Groupe d'armes 10"
+                },
+                {
+                  "id": 216,
+                  "type": "text",
+                  "name": "Manette Titre Partie",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    2260.0
+                  ],
+                  "size": [
+                    1072.0,
+                    36.0
+                  ],
+                  "text": "Partie",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 217,
+                  "type": "frame",
+                  "name": "Manette Trait Partie",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    2298.0
+                  ],
+                  "size": [
+                    1072.0,
+                    1.0
+                  ],
+                  "background": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.25
+                  ],
+                  "border": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "borderWidth": 0.0,
+                  "radius": 0.0
+                },
+                {
+                  "id": 218,
+                  "type": "text",
+                  "name": "Manette Sauvegarde rapide",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    2318.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Sauvegarde rapide",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 219,
+                  "type": "button",
+                  "name": "Bouton Sauvegarde rapide",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    2314.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Sauvegarde rapide",
+                  "binding": "Manette : Sauvegarde rapide"
+                },
+                {
+                  "id": 220,
+                  "type": "text",
+                  "name": "Manette Chargement rapide",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    2372.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Chargement rapide",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 221,
+                  "type": "button",
+                  "name": "Bouton Chargement rapide",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    2368.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Chargement rapide",
+                  "binding": "Manette : Chargement rapide"
+                },
+                {
+                  "id": 222,
+                  "type": "text",
+                  "name": "Manette Effacer la sauvegarde",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    2426.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Effacer la sauvegarde",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 223,
+                  "type": "button",
+                  "name": "Bouton Effacer la sauvegarde",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    2422.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Effacer la sauvegarde",
+                  "binding": "Manette : Effacer la sauvegarde"
+                },
+                {
+                  "id": 224,
+                  "type": "text",
+                  "name": "Manette Titre Démo",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    2494.0
+                  ],
+                  "size": [
+                    1072.0,
+                    36.0
+                  ],
+                  "text": "Démo",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 225,
+                  "type": "frame",
+                  "name": "Manette Trait Démo",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    2532.0
+                  ],
+                  "size": [
+                    1072.0,
+                    1.0
+                  ],
+                  "background": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.25
+                  ],
+                  "border": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "borderWidth": 0.0,
+                  "radius": 0.0
+                },
+                {
+                  "id": 226,
+                  "type": "text",
+                  "name": "Manette Saut d'une année-lumière",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    2552.0
+                  ],
+                  "size": [
+                    532.0,
+                    36.0
+                  ],
+                  "text": "Saut d'une année-lumière",
+                  "fontSize": 24.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "left",
+                  "background": [
+                    0.0,
+                    0.0,
+                    0.0,
+                    0.0
+                  ],
+                  "radius": 0.0,
+                  "binding": ""
+                },
+                {
+                  "id": 227,
+                  "type": "button",
+                  "name": "Bouton Saut d'une année-lumière",
+                  "anchor": "topLeft",
+                  "position": [
+                    600.0,
+                    2548.0
+                  ],
+                  "size": [
+                    520.0,
+                    44.0
+                  ],
+                  "text": "{}",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "rebindGamepad",
+                  "target": "Saut d'une année-lumière",
+                  "binding": "Manette : Saut d'une année-lumière"
+                },
+                {
+                  "id": 228,
+                  "type": "button",
+                  "name": "Manette par défaut",
+                  "anchor": "topLeft",
+                  "position": [
+                    48.0,
+                    2618.0
+                  ],
+                  "size": [
+                    320.0,
+                    48.0
+                  ],
+                  "text": "Manette par défaut",
+                  "fontSize": 22.0,
+                  "textColor": [
+                    0.80695236,
+                    0.8549927,
+                    0.90466136,
+                    1.0
+                  ],
+                  "align": "center",
+                  "background": [
+                    0.009134057,
+                    0.015996292,
+                    0.027320892,
+                    1.0
+                  ],
+                  "hoverColor": [
+                    0.017641952,
+                    0.034339808,
+                    0.057805434,
+                    1.0
+                  ],
+                  "pressedColor": [
+                    0.02121901,
+                    0.15592647,
+                    0.26225072,
+                    1.0
+                  ],
+                  "border": [
+                    0.06124607,
+                    0.5775805,
+                    0.79129803,
+                    0.45
+                  ],
+                  "borderWidth": 1.0,
+                  "radius": 6.0,
+                  "action": "resetGamepad",
                   "target": "",
                   "binding": ""
                 }
