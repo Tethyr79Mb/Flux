@@ -44,8 +44,25 @@ namespace FluxEditor {
         // le disque (pas pour une image déjà petite, vignette d'un matériau par exemple).
         const Flux::UI::TextureInfo* GetImage(const std::filesystem::path& source, bool cache = true);
 
+        // Vignette d'un modèle (.glb, .gltf) : comme GetImage, mais une vignette absente du disque (ou plus ancienne
+        // que le modèle) est à dessiner par ModelThumbnails, qui la prend par TakeRenderRequest et la rend par Deliver.
+        const Flux::UI::TextureInfo* GetModel(const std::filesystem::path& source);
+
         // Une fois par image, sur le fil principal : range les vignettes finies, envoie la planche si elle a changé.
         void Update(Flux::Renderer& renderer);
+
+        // Vignette à dessiner (modèle), la plus ancienne demande d'abord ; nullopt : rien à dessiner.
+        struct RenderRequest
+        {
+            std::string key;
+            std::filesystem::path source;
+            std::filesystem::path cacheFile; // vide : pas de cache
+            std::filesystem::file_time_type time{};
+        };
+        std::optional<RenderRequest> TakeRenderRequest();
+        // L'image dessinée (réduite ici à SlotSize, gardée sur le disque) ; nullopt : dessin impossible (modèle
+        // illisible), pas de nouvel essai avant que le fichier change.
+        void Deliver(const RenderRequest& request, std::optional<Flux::ImageData> image);
 
         static bool IsImage(const std::filesystem::path& path); // .png, .jpg, .jpeg, .tga, .bmp
 
@@ -70,15 +87,20 @@ namespace FluxEditor {
             std::filesystem::path source;
             std::filesystem::path cacheFile; // vide : pas de cache
             std::filesystem::file_time_type time{};
+            bool model = false; // sans cache à jour : à dessiner (RenderRequest), pas à lire
         };
         struct Result
         {
             std::string key;
             std::filesystem::file_time_type time{};
-            std::optional<Flux::ImageData> image{}; // vide : source illisible
+            std::optional<Flux::ImageData> image{}; // vide : source illisible, ou modèle à dessiner
+            bool render = false;                    // modèle sans vignette sur le disque
+            Job job{};                              // la demande, pour la passer à ModelThumbnails
         };
 
         static Result Compute(Job job);
+        const Flux::UI::TextureInfo* Get(const std::filesystem::path& source, bool cache, bool model);
+        void Store(const std::string& key, std::filesystem::file_time_type time, std::optional<Flux::ImageData> image);
         int TakeSlot(); // case libre, ou celle de la vignette vue depuis le plus longtemps
         void Place(Slot& slot, const Flux::ImageData& image);
 
@@ -86,6 +108,7 @@ namespace FluxEditor {
         std::filesystem::path m_sourceRoot;
         std::unordered_map<std::string, Slot> m_slots; // par chemin de la source (UTF-8)
         std::deque<Job> m_queue;
+        std::deque<RenderRequest> m_renderQueue;
         std::future<Result> m_job;
         Flux::ImageData m_pixels;                      // la planche, côté processeur
         std::optional<Flux::UI::TextureInfo> m_texture; // la planche, côté GPU (après le premier envoi)

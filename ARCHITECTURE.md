@@ -740,6 +740,9 @@ cube-sphère, qui inclut `PlanetRelief.slang` et `PlanetTrees.slang`), `PlanetCl
 - `ViewTabs` : onglets au-dessus de la vue (scène, interfaces, modèles). `ModelViewer` : un modèle par onglet, avec sa
   propre `Scene` (modèle, sol, ciel de studio `Engine/assets/editeur/Studio.png`) et sa caméra en orbite, dessinée par
   une vue de rendu à part (`Renderer::CreateView` / `DrawView`) dans une image posée sur la vue 3D.
+- `ThumbnailAtlas` : vignettes de Contenu et de la bibliothèque de matériaux, dans une seule image d'interface (256 cases
+  de 128 pixels), gardées dans `Cache/Vignettes` ; `ModelThumbnails` dessine celles des modèles dans le même studio,
+  par une vue de rendu hors écran lue par le CPU (`Renderer::ReadViewImage`).
 - `Mcp/` : serveur MCP pour Claude Code (`McpServer` : JSON-RPC sur `Platform::LocalHttpServer`, 127.0.0.1 seulement ;
   `EditorTools` : les outils de la scène, `ModelTools` : le visualiseur de modèles, `InterfaceTools` : ceux des interfaces, appliqués au JSON du document
   affiché puis relus, un pas d'annulation par appel). Les requêtes sont lues par des fils réseau, les outils tournent sur le fil principal au

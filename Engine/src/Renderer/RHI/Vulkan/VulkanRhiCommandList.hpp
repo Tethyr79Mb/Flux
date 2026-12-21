@@ -74,6 +74,7 @@ namespace Flux::Vk {
         void Dispatch(std::uint32_t groupsX, std::uint32_t groupsY, std::uint32_t groupsZ) override;
         void ComputeBarrier(RHI::ComputeReaders readers) override;
         void GenerateMipmaps(const RHI::Texture& texture) override;
+        void CopyTextureToBuffer(const RHI::Texture& texture, RHI::Buffer& target) override;
         void CopyBuffer(const RHI::Buffer& source, std::uint64_t sourceOffset, RHI::Buffer& target, std::uint64_t targetOffset,
                         std::uint64_t size) override;
         void BuildBottomLevels(std::span<RHI::AccelerationStructure* const> structures, const RHI::Buffer& scratch) override;

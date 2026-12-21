@@ -30,6 +30,7 @@ int main() {
         {"exposition automatique et courbe de tons", RunExposureTests},
         {"mesure de la lumière sur le GPU", RunExposureGpuTests},
         {"images de l'interface sur le GPU", RunOverlayGpuTests},
+        {"lecture d'une texture par le CPU", RunTextureReadTests},
         {"son", RunAudioTests},
         {"actions d'entrée", RunInputTests},
         {"pas de simulation et touches retenues", RunSimulationClockTests},

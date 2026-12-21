@@ -33,6 +33,7 @@
 #include "Panels/SceneViewport.hpp"
 #include "Panels/SettingsWindow.hpp"
 #include "Panels/TextTools.hpp"
+#include "Panels/ModelThumbnails.hpp"
 #include "Panels/ThumbnailAtlas.hpp"
 #include "Panels/ViewCapture.hpp"
 #include "Panels/WorldWindow.hpp"
@@ -202,6 +203,7 @@ int main(int argc, char** argv) {
     FluxEditor::MaterialLibrary materialLibrary;
     FluxEditor::ModelViewer modelViewer;
     FluxEditor::ThumbnailAtlas thumbnails; // aperçus de Contenu et de la bibliothèque de matériaux
+    FluxEditor::ModelThumbnails modelThumbnails; // les modèles de ces aperçus, dessinés hors écran
     FluxEditor::ViewTabs viewTabs;
     FluxEditor::ConsolePanel console;
     FluxEditor::ViewCapture capture; // F12
@@ -345,6 +347,7 @@ int main(int argc, char** argv) {
             history.NoteModified("Déplacer");
         }
         thumbnails.Update(e.GetRenderer()); // après les panneaux : les vignettes qu'ils ont demandées partent au calcul
+        modelThumbnails.Update(e, thumbnails); // après la planche : elle vient de lui passer les modèles à dessiner
         history.EndFrame(e, ui.IsInteracting() || viewport.IsDragging());
         if (history.TakeChanged()) {
             document.MarkModified();
