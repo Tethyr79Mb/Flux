@@ -154,5 +154,19 @@ namespace Flux::Planetology {
             commands.GenerateMipmaps(*m_slopes[cascade]);
         }
         m_hasFoam = true;
+        m_ready = true;
+    }
+
+    void OceanWavesGpu::Prepare(RHI::CommandList& commands) {
+        if (m_ready) {
+            return;
+        }
+        std::array<RHI::TextureUse, OceanCascadeCount * 2> uses{};
+        for (std::uint32_t cascade = 0; cascade < m_cascades; ++cascade) {
+            uses[cascade * 2] = {m_displacement[cascade].get(), RHI::TextureAccess::Sampled, true};
+            uses[cascade * 2 + 1] = {m_slopes[cascade].get(), RHI::TextureAccess::Sampled, true};
+        }
+        commands.UseTextures({uses.data(), m_cascades * 2});
+        m_ready = true;
     }
 }

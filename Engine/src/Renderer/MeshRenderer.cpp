@@ -1627,6 +1627,10 @@ namespace Flux {
     }
 
     void MeshRenderer::SimulateOcean(RHI::CommandList& commands) {
+        if (!HasOceanWaves()) {
+            m_waves->Prepare(commands); // une fois, scène sans mer visible au départ
+            return;
+        }
         const double time = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_start).count();
         const float seconds = m_waveTime >= 0.0 ? static_cast<float>(time - m_waveTime) : 0.0f;
         m_waveTime = time;
