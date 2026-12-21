@@ -177,7 +177,7 @@ namespace FluxEditor {
         // Date de dernière modification en heure locale : « 2026-12-21 08:30 ».
         std::string DateText(std::filesystem::file_time_type time) {
             try {
-                const auto system = std::chrono::floor<std::chrono::minutes>(std::chrono::file_clock::to_sys(time));
+                const auto system = std::chrono::floor<std::chrono::minutes>(std::chrono::clock_cast<std::chrono::system_clock>(time));
                 return std::format("{:%Y-%m-%d %H:%M}", std::chrono::zoned_time(std::chrono::current_zone(), system));
             } catch (const std::exception&) {
                 return {}; // base des fuseaux horaires illisible : pas de date plutôt qu'une fausse
