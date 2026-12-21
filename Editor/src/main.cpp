@@ -1,5 +1,4 @@
 #include <Flux/Core/Engine.hpp>
-#include <Flux/Core/GameModule.hpp>
 #include <Flux/Core/Log.hpp>
 #include <Flux/Core/Project.hpp>
 #include <Flux/Platform/Console.hpp>
@@ -12,6 +11,7 @@
 
 #include <Flux/UI/Context.hpp>
 
+#include "Document/GameBuild.hpp"
 #include "Document/PlayMode.hpp"
 #include "Document/SceneDocument.hpp"
 #include "Document/UndoHistory.hpp"
@@ -101,15 +101,19 @@ namespace {
         ui.EndMenu();
     }
 
-    // Barre d'outils : fichier et annuler / rétablir à gauche (de l'interface affichée, ou de la scène), Jouer et Pause
-    // au milieu, Paramètres à droite.
+    // Barre d'outils : l'espace de travail (Scène, Interface, Modèle) puis fichier et annuler / rétablir à gauche (de
+    // l'interface affichée, ou de la scène), Jouer et Pause au milieu suivis de Recompiler le jeu et Code, Paramètres à
+    // droite.
     void DrawToolBar(Flux::Engine& engine, FluxEditor::SceneDocument& document, FluxEditor::UndoHistory& history,
                      FluxEditor::SceneEditor& sceneEditor, FluxEditor::InterfaceEditor& interfaceEditor,
-                     FluxEditor::PlayMode& playMode, FluxEditor::SettingsWindow& settings, FluxEditor::TextTools& textTools) {
+                     FluxEditor::ModelViewer& modelViewer, FluxEditor::ViewTabs& viewTabs, FluxEditor::PlayMode& playMode,
+                     FluxEditor::GameBuild& game, FluxEditor::SettingsWindow& settings, FluxEditor::TextTools& textTools) {
         Flux::UI::Context& ui = engine.GetUi();
         if (!ui.BeginToolBar()) {
             return;
         }
+        viewTabs.DrawWorkspaces(ui, interfaceEditor, modelViewer, playMode.IsPlaying());
+        ui.ToolBarSeparator();
         if (interfaceEditor.IsActive()) {
             interfaceEditor.DrawToolBarItems(ui, engine);
         } else {
@@ -133,6 +137,8 @@ namespace {
             textTools.DrawToolBarItems(engine, sceneEditor, history, playMode.IsPlaying());
         }
         playMode.DrawToolbar(ui, engine, document.GetPath());
+        ui.ToolBarSeparator();
+        game.DrawToolBarItems(engine, sceneEditor, playMode.IsPlaying());
         const float right = static_cast<float>(engine.GetWindow().GetSize().x) - ui.GetStyle().panelPadding * 0.5f;
         ui.SetMenuBarCursor(right - ui.GetBarItemHeight());
         if (ui.MenuBarButton("##paramètres", false, Flux::UI::Icon::Settings)) {
@@ -202,6 +208,7 @@ int main(int argc, char** argv) {
                           .drawScreenUi = false, .loadingScreen = false, // la vue dessine l'interface de la scène
                           .uiFont = "Inter.ttf"}); // dessinée pour les écrans, plus lisible qu'Arimo en petit
     engine.SetGameState(Flux::GameState::Stopped); // on édite : le jeu ne tourne qu'avec « Jouer »
+    FluxEditor::GameBuild game; // après le moteur, donc détruit avant lui : le jeu se retire du moteur en partant
     settings.Load(engine); // thème de l'interface choisi la dernière fois
     contentBrowser.SetInterfaceEditor(&interfaceEditor);
     contentBrowser.SetVegetationPanel(&vegetationPanel);
@@ -222,6 +229,7 @@ int main(int argc, char** argv) {
     FluxEditor::RegisterModelTools(mcp, toolContext, modelViewer);
     mcp.Start(McpPort());
     engine.SetEditorUpdate([&](Flux::Engine& e, double deltaSeconds) {
+        game.Update(e, playMode.IsPlaying()); // module recompilé : rechargé avant que quoi que ce soit décrive la scène
         // Barre de menus d'abord : « Ouvrir » ou « Arrêter » remplacent la scène avant que les panneaux la décrivent.
         playMode.HandleShortcuts(e, document.GetPath());
         layout.HandleShortcuts(e, playMode.IsPlaying());
@@ -273,7 +281,8 @@ int main(int argc, char** argv) {
             ui.EndMainMenuBar();
         }
         if (!viewOnly) {
-            DrawToolBar(e, document, history, sceneEditor, interfaceEditor, playMode, settings, textTools);
+            DrawToolBar(e, document, history, sceneEditor, interfaceEditor, modelViewer, viewTabs, playMode, game, settings,
+                        textTools);
             console.DrawStatusBar(e, StatusDetails(e, document, sceneEditor, playMode.IsPlaying()));
         }
         document.SetLocked(playMode.IsPlaying());
@@ -353,14 +362,11 @@ int main(int argc, char** argv) {
         Flux::Platform::ShowError(engine.GetWindow(), "Projet", project.error());
     }
 
-    // Copie fantôme : la DLL d'origine reste libre pour être recompilée pendant que l'éditeur tourne.
-    auto game = Flux::GameModule::Load(Flux::Platform::GetExecutableDirectory() / FLUX_GAME_MODULE_FILE,
-                                       Flux::GameModule::LoadMode::ShadowCopy);
-    if (!game) {
-        std::fprintf(stderr, "Module de jeu : %s\n", game.error().c_str());
+    // Composants du jeu d'abord : la scène de démarrage peut les utiliser.
+    if (auto loaded = game.Load(engine, Flux::Platform::GetExecutableDirectory() / FLUX_GAME_MODULE_FILE); !loaded) {
+        std::fprintf(stderr, "Module de jeu : %s\n", loaded.error().c_str());
         return 1;
     }
-    game->Register(engine); // composants du jeu d'abord : la scène de démarrage peut les utiliser
     // Scène de démarrage absente ou refusée : l'éditeur démarre sur une scène vide, le projet reste ouvert. Écran de
     // démarrage fermé avant : toujours au-dessus, il cacherait le message d'erreur et l'éditeur paraîtrait bloqué.
     splash.Close();

@@ -57,6 +57,40 @@ namespace FluxEditor {
         }
     }
 
+    void ViewTabs::DrawWorkspaces(UI::Context& ui, InterfaceEditor& interfaces, ModelViewer& models, bool playing) {
+        if (interfaces.GetActiveTab() >= 0) {
+            m_lastInterface = interfaces.GetActiveTab();
+        }
+        if (models.GetActiveTab() >= 0) {
+            m_lastModel = models.GetActiveTab();
+        }
+        const int interfaceCount = static_cast<int>(interfaces.GetTabCount());
+        const int modelCount = static_cast<int>(models.GetTabCount());
+        const bool sceneShown = !interfaces.IsActive() && !models.IsActive();
+        if (ui.MenuBarButton("Scène##espace", sceneShown, UI::Icon::Scene)) {
+            interfaces.ShowScene();
+            models.ShowScene();
+        }
+        ui.SetItemTooltip("Éditer la scène dans la vue 3D");
+        // Pendant le jeu, la vue montre la scène jouée : pas d'autre espace.
+        ui.BeginDisabled(playing || interfaceCount == 0);
+        if (ui.MenuBarButton("Interface##espace", interfaces.IsActive(), UI::Icon::Window)) {
+            models.ShowScene();
+            interfaces.ShowTab(std::min(m_lastInterface, interfaceCount - 1));
+        }
+        ui.SetItemTooltip(interfaceCount == 0 ? "Éditer une interface : en ouvrir une (.fluxui) dans Contenu"
+                                              : "Éditer les interfaces ouvertes");
+        ui.EndDisabled();
+        ui.BeginDisabled(playing || modelCount == 0);
+        if (ui.MenuBarButton("Modèle##espace", models.IsActive(), UI::Icon::Model)) {
+            interfaces.ShowScene();
+            models.ShowTab(std::min(m_lastModel, modelCount - 1));
+        }
+        ui.SetItemTooltip(modelCount == 0 ? "Voir un modèle : en ouvrir un (.glb) dans Contenu"
+                                          : "Voir les modèles ouverts");
+        ui.EndDisabled();
+    }
+
     UI::Rect ViewTabs::Draw(Engine& engine, const UI::Rect& view, SceneDocument& document, InterfaceEditor& interfaces,
                             ModelViewer& models) {
         // Le dernier ouvert passe devant : l'autre éditeur rend la vue.

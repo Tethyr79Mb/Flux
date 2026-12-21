@@ -38,7 +38,7 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
   un seul onglet affiché, retenu d'une entité à l'autre. Limites : seule la planète a des groupes (le ciel en
   mériterait), les composants du jeu partagent la même icône, la colonne prend environ 40 pixels aux libellés.
 - ✅ Barre d'outils « Texte » : poser un texte à l'écran, choisir sa police (dossier `Polices/` du projet, « Ajouter
-  une police... » la copie), sa taille et sa couleur ; sur le texte sélectionné (annulable), sinon pour le prochain.
+  une police... » la copie), sa taille et sa couleur, montrées quand un texte est sélectionné (annulable).
 - 🔧 Étiquette flottante (« Placer » > Interface, 2026-11-16) : un texte accroché à un objet, face à l'écran, de taille
   constante, dans la vue et dans le jeu ; un clic dessus sélectionne l'objet. Limites : toujours par-dessus la 3D
   (pas cachée par les objets devant), police de l'interface seulement.
@@ -99,7 +99,11 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
   des exemplaires de prefab, œil de visibilité ; scènes dans Contenu, ouvertes en onglets au-dessus de la vue (une
   seule chargée, l'onglet la remplace). Limites : l'œil seulement sur les modèles et décalques (champ « Visible »
   enregistré, enfants non cachés) ; onglets ouverts non retenus d'un lancement à l'autre.
-- ⬜ Barres d'outils épurées, sélecteur Scène / Interface / Modèle, boutons Code et Recompiler le jeu.
+- 🔧 Barre d'outils : sélecteur Scène / Interface / Modèle (dernier onglet de chaque sorte), « Recompiler le jeu »
+  (cible GameModule compilée en arrière-plan dans l'environnement de Visual Studio, rechargée en gardant la scène,
+  erreurs dans la console), « Code » (ouvre dans Visual Studio la définition du composant affiché par l'inspecteur),
+  outils de texte contextuels. Limites : Windows + Visual Studio seulement ; un changement d'en-tête public du moteur
+  demande de relancer l'éditeur.
 - ⬜ Contenu : chemin cliquable, vignettes plus petites, mode liste.
 - ⬜ Plus tard : onglet Shaders (rechargement à chaud, erreurs, éditeur de texte).
 

@@ -15,6 +15,9 @@ add_dependencies(FluxEditor GameModule)
 # Projet ouvert par défaut (sans argument) : celui du dépôt, pour enregistrer les scènes dans les sources
 # et non dans leur copie de bin/, écrasée par le build.
 target_compile_definitions(FluxEditor PRIVATE FLUX_DEFAULT_PROJECT="${PROJECT_SOURCE_DIR}/Game/Module/Game.fluxproject")
+# Boutons « Recompiler le jeu » et « Code » (Platform/BuildTools) : le build, CMake et les sources de cette compilation.
+target_compile_definitions(FluxEditor PRIVATE FLUX_CMAKE_COMMAND="${CMAKE_COMMAND}" FLUX_BUILD_DIRECTORY="${CMAKE_BINARY_DIR}"
+                                              FLUX_SOURCE_DIRECTORY="${PROJECT_SOURCE_DIR}")
 
 flux_set_warnings(FluxEditor)
 flux_precompile_headers(FluxEditor)
