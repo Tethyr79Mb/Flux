@@ -385,7 +385,8 @@ namespace Flux {
             RHI::Binding{LightSlot, RHI::BindingType::StorageBuffer, pixels},
             RHI::Binding{EnvironmentSlot, RHI::BindingType::Texture, pixels},
             RHI::Binding{InstanceSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
-            RHI::Binding{TreeSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
+            // Lue aussi par pixel : la litière (Litter.slang) se pose dans le repère de son arbre.
+            RHI::Binding{TreeSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex | RHI::ShaderStage::Fragment},
             RHI::Binding{AirRayleighSlot, RHI::BindingType::Texture, both}, // lue par sommet (sol, eau, arbres) et par pixel
             RHI::Binding{AirMieSlot, RHI::BindingType::Texture, both},
             RHI::Binding{PyramidSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
@@ -1626,6 +1627,10 @@ namespace Flux {
     }
 
     void MeshRenderer::SimulateOcean(RHI::CommandList& commands) {
+        if (!HasOceanWaves()) {
+            m_waves->Prepare(commands); // une fois, scène sans mer visible au départ
+            return;
+        }
         const double time = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_start).count();
         const float seconds = m_waveTime >= 0.0 ? static_cast<float>(time - m_waveTime) : 0.0f;
         m_waveTime = time;

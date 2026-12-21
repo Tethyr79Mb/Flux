@@ -102,6 +102,11 @@ namespace Flux::Vk {
         storage16.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
         storage16.storageBuffer16BitAccess = VK_TRUE;
         adapter.m_physicalDevice.enable_extension_features_if_present(storage16);
+        // Entiers 8 bits dans les shaders : le modèle INT8 de FSR 4 les déclare (sans eux, erreur de validation 08740).
+        VkPhysicalDeviceVulkan12Features int8{};
+        int8.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+        int8.shaderInt8 = VK_TRUE;
+        adapter.m_physicalDevice.enable_extension_features_if_present(int8);
         VkPhysicalDeviceVulkan13Features dotProduct{};
         dotProduct.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
         dotProduct.shaderIntegerDotProduct = VK_TRUE;

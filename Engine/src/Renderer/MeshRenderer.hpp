@@ -113,6 +113,8 @@ namespace Flux {
         // image si HasOceanWaves est faux : aucun océan dans la scène, ou aucune eau de cette mer dans le champ assez
         // près pour que les shaders lisent les vagues (caméra trop haute, regard loin de la mer).
         bool HasOceanWaves() const { return m_wavePlanetIndex >= 0 && m_wavesSeen; }
+        // SimulateOcean a encore à faire : vagues à calculer, ou textures à rendre lisibles une première fois.
+        bool NeedsOceanStep() const { return HasOceanWaves() || !m_waves->IsReady(); }
         void SimulateOcean(RHI::CommandList& commands);
         // Après la passe principale (sa profondeur lisible), de taille `size` : de quoi écarter à l'image suivante ce
         // qui sera caché (OcclusionCulling).
