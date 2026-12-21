@@ -44,6 +44,7 @@ namespace Flux {
     class DebugDraw;
     class Notice;
     class InputActions;
+    struct GamepadSettings;
     class InterfaceBindings;
     class InterfaceLibrary;
     class JobSystem;
