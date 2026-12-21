@@ -7,23 +7,15 @@ if(FLUX_BUILD_ENGINE)
             REQUIRED)
 endif()
 
-# Infos de débogage des shaders en Debug (RenderDoc, Nsight). Elles coûtent cher à slangc : PlanetTile.slang passe de
-# quelques secondes à 6-11 min sur les machines de GitHub. La CI, qui ne débogue pas les shaders, les coupe.
-option(FLUX_SHADER_DEBUG_INFO "Shaders compilés avec -g en Debug" ON)
+# Infos de débogage des shaders en Debug (noms et lignes Slang pour RenderDoc, Nsight), coupées par défaut : elles coûtent
+# cher à slangc (PlanetTile.slang passe de quelques secondes à plus de 10 min). Sans effet sur la validation Vulkan.
+# Nom changé (ancien FLUX_SHADER_DEBUG_INFO, ON) pour que le cache des dossiers de build existants prenne le défaut.
+option(FLUX_SHADER_DEBUG_SYMBOLS "Shaders compilés avec -g en Debug (déboguer un shader dans RenderDoc)" OFF)
 
 # flux_add_shaders(<cible> <fichiers .slang>...) : crée la cible qui compile chaque shader en <nom>.spv.
 function(flux_add_shaders target)
     set(outputDirectory ${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/shaders)
     set(outputs)
-    # Fichiers inclus par les shaders (#include) : tout .slang du dossier ; un changement recompile les shaders.
-    set(includes)
-    foreach(source IN LISTS ARGN)
-        get_filename_component(sourceDirectory ${source} ABSOLUTE)
-        get_filename_component(sourceDirectory ${sourceDirectory} DIRECTORY)
-        file(GLOB found CONFIGURE_DEPENDS ${sourceDirectory}/*.slang)
-        list(APPEND includes ${found})
-    endforeach()
-    list(REMOVE_DUPLICATES includes)
     foreach(source IN LISTS ARGN)
         get_filename_component(name ${source} NAME_WE)
         get_filename_component(sourcePath ${source} ABSOLUTE)
@@ -34,9 +26,12 @@ function(flux_add_shaders target)
                 COMMAND ${FLUX_SLANGC} ${sourcePath}
                         -target spirv
                         -fvk-use-entrypoint-name
-                        "$<$<AND:$<CONFIG:Debug>,$<BOOL:${FLUX_SHADER_DEBUG_INFO}>>:-g>"
+                        "$<$<AND:$<CONFIG:Debug>,$<BOOL:${FLUX_SHADER_DEBUG_SYMBOLS}>>:-g>"
                         -o ${output}
-                DEPENDS ${sourcePath} ${includes}
+                        -depfile ${output}.d
+                # Fichiers réellement inclus, écrits par slangc : modifier un .slang ne recompile que ses utilisateurs.
+                DEPFILE ${output}.d
+                DEPENDS ${sourcePath}
                 COMMENT "Slang : ${name}.slang"
                 VERBATIM
                 COMMAND_EXPAND_LISTS) # retire l'argument vide hors Debug

@@ -411,7 +411,8 @@ Ordre des passes dans une image (2 images en vol, `RHI::FramesInFlight`) :
    quand la caméra y est : une station reste sombre au lieu d'être remontée au gris moyen. La lumière de contour, un effet,
    est divisée par la pré-exposition : la même à l'écran partout.
 
-Shaders : `Engine/shaders/*.slang`, compilés en SPIR-V par CMake (`slangc`). Les données par image et par objet passent
+Shaders : `Engine/shaders/*.slang`, compilés en SPIR-V par CMake (`slangc`, qui écrit les fichiers inclus dans un `.d` : un
+changement ne recompile que les shaders concernés). Les données par image et par objet passent
 par des buffers de stockage (`FrameData`, `DrawData`) ; leurs structures C++ et Slang doivent rester identiques
 (`static_assert` sur les tailles). Teinte, émissif, métal et rugosité propres à l'objet sont dans son `DrawData`, le
 matériau dans les push constants (`DrawParams`) : un lot dessine des objets de réglages différents. L'instance `i`
