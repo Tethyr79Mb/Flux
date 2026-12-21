@@ -610,6 +610,7 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
     float3 history = float3(0.0);
     float valid = 0.0;
     float frames = 0.0;
+    float motion = 0.0; // pixels parcourus par le reflet depuis l'image précédente
     if (params.color.w > 0.0) {
         const float4 clip = Transform(f.previousViewProjection, position + f.cameraDelta.xyz);
         const float2 surfaceUv = clip.w > 0.0 ? clip.xy / clip.w * 0.5 + 0.5 : float2(-1.0);
@@ -620,7 +621,10 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
         const float hitDistance = min(reflectionFilteredRead.Load(int3(pixel, 0)).a, 1.0e5);
         const float4 virtualClip = Transform(f.previousViewProjection, position + normalize(position) * hitDistance + f.cameraDelta.xyz);
         const float2 virtualUv = virtualClip.w > 0.0 ? virtualClip.xy / virtualClip.w * 0.5 + 0.5 : surfaceUv;
-        const float2 previousUv = lerp(virtualUv, surfaceUv, smoothstep(0.1, 0.4, roughness));
+        // Jusqu'à la fin des reflets en rayons (0,6) : à 0,35 (sol du hangar), suivre la surface faisait glisser un
+        // ancien reflet mal placé sur le sol quand la caméra bougeait (bord du reflet de la porte en retard, taches).
+        const float2 previousUv = lerp(virtualUv, surfaceUv, smoothstep(0.45, 0.7, roughness));
+        motion = length(previousUv * float2(size) - (float2(id.xy) + 0.5));
         if (clip.w > 0.0 && all(previousUv >= 0.0) && all(previousUv <= 1.0)) {
             // Les 4 texels du filtrage bilinéaire ne comptent que s'ils montraient la même surface : même profondeur
             // que ce point vu de la caméra précédente (clip.w). Sans ce test, le sol découvert derrière le personnage
@@ -709,15 +713,17 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
     // historique court compte moins : moyenne exacte des images déjà vues (1 / nombre). Sans cela, le sol découvert
     // (corps du personnage qui disparaît en passant à la première personne) gardait sa première valeur, plus floue,
     // et sa silhouette s'effaçait lentement.
-    const float part = roughness < 0.02 ? 1.0 : lerp(0.2, 0.05, smoothstep(0.05, 0.3, roughness));
+    // En mouvement, l'image réfléchie retrouvée n'est qu'approchée (plan supposé, distance moyenne) : cette image
+    // compte davantage (jusqu'à un quart), et l'historique revient à 95 % à l'arrêt.
+    const float part = roughness < 0.02 ? 1.0
+                     : max(lerp(0.2, 0.05, smoothstep(0.05, 0.3, roughness)), 0.25 * saturate(motion / 8.0));
     const float count = min(round(frames) + 1.0, 31.0);
     float3 result = current;
     if (valid > 0.01 && part < 1.0) {
-        // Boîte élargie sur une surface rugueuse : son reflet flou change peu avec le point de vue, et la boîte des
-        // seuls voisins bruités ramenait l'historique vers le grain de cette image dès que la caméra bougeait (le
-        // grain suivait la caméra). Le test de profondeur écarte déjà l'historique d'une autre surface.
+        // Boîte élargie sur une surface rugueuse à l'arrêt : la boîte des seuls voisins bruités ramenait
+        // l'historique vers le grain de cette image. En mouvement, elle se resserre pour chasser un reflet périmé.
         const float3 middle = 0.5 * (low + high);
-        const float3 spread = 0.5 * (high - low) * (1.0 + 3.0 * smoothstep(0.15, 0.4, roughness));
+        const float3 spread = 0.5 * (high - low) * (1.0 + 3.0 * smoothstep(0.15, 0.4, roughness) * (1.0 - saturate(motion / 2.0)));
         const float3 clamped = clamp(ReflectionCompress(history * f.environment.y), middle - spread, middle + spread);
         result = lerp(clamped, current, lerp(1.0, max(part, 1.0 / count), saturate(valid)));
     }
