@@ -521,7 +521,9 @@ void computeReflectionFilter(uint3 id : SV_DispatchThreadID)
     // vu à la distance de l'image réfléchie (pixel + point touché), en pixels. Un ciel manqué compte pour loin.
     const float pixelAngle = 2.0 * length(frame[0].cameraUp.xyz) / float(size.y);
     const float spread = alpha * center.a / (viewDepth + center.a) / pixelAngle;
-    const float radius = min(0.5 * spread, MaxReflectionRadius);
+    // Au moins 1,5 pixel dès que la surface n'est pas un miroir parfait : sur la vitre du hangar (rugosité ~0,05),
+    // le flou calculé restait sous un demi-pixel, le lissage était sauté et le grain des rayons restait.
+    const float radius = min(max(0.5 * spread, roughness > 0.02 ? 1.5 : 0.0), MaxReflectionRadius);
     if (radius < 0.75) {
         reflectionFiltered[id.xy] = center;
         return;
@@ -669,9 +671,9 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
     // Sol découvert (derrière un personnage qui passe, au bord de l'écran) : sans historique, le reflet n'est que le
     // rayon de cette image : il est moyenné plus large (16 voisins de même surface,
     // jusqu'à 12 pixels) pour ne pas repartir granuleux.
-    // Les 8 premières images aussi, de moins en moins (à 4, le grain restait visible derrière le personnage). Dès un peu de rugosité (le grain vient de là) : le reflet bleu
+    // Les 16 premières images aussi, de moins en moins (à 4, le grain restait visible derrière le personnage). Dès un peu de rugosité (le grain vient de là) : le reflet bleu
     // de la porte sur le sol du hangar, lisse, gardait son grain sur le bord de l'écran qui se découvre en tournant.
-    const float fresh = saturate(1.0 - valid * saturate(frames / 8.0)) * smoothstep(0.02, 0.08, roughness);
+    const float fresh = saturate(1.0 - valid * saturate(frames / 16.0)) * smoothstep(0.02, 0.08, roughness);
     float3 current = center;
     if (fresh > 0.0) {
         const float radius = 12.0 * fresh;
