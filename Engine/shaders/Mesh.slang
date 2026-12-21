@@ -3398,6 +3398,35 @@ bool LodFadeHidden(float fade, float2 pixel)
     return fade > 0.0 ? noise >= fade : noise < -fade;
 }
 
+// Couverture du pixel par un matériau à seuil d'alpha, façon alpha-to-coverage sans MSAA (le moteur n'en a pas) :
+// l'alpha est raidi pour passer de 0 à 1 sur la largeur d'un pixel autour du seuil (fwidth), au lieu d'une coupure
+// nette au centre du pixel. Un bord, ou une aiguille plus fine qu'un pixel, devient une couverture partielle que
+// CoverageHidden trame et que l'anticrénelage temporel (ou FSR) rend en fondu : les aiguilles restent des traits
+// continus au lieu de pointillés qui scintillent. Sans seuil (cutoff 0), tout est couvert.
+float AlphaCoverage(float alpha, float cutoff)
+{
+    if (cutoff <= 0.0) {
+        return 1.0;
+    }
+    return saturate((alpha - cutoff) / max(fwidth(alpha), 0.0001) + 0.5);
+}
+
+// Pixel jeté selon sa couverture : bruit qui change à chaque image avec l'anticrénelage temporel (décalage de la
+// projection non nul), seuil fixe 0,5 sans (un bruit fixe resterait en grain). Autre motif que LodFadeHidden, pour ne
+// pas jeter les mêmes pixels deux fois. margin > 0 jette un peu plus (pré-passe des arbres, fragmentTreeDepth).
+bool CoverageHidden(float coverage, float2 pixel, float margin = 0.0)
+{
+    if (coverage >= 1.0) {
+        return false;
+    }
+    float threshold = 0.5;
+    if (frame[0].cameraRight.w != 0.0 || frame[0].cameraUp.w != 0.0) {
+        const float2 p = pixel.yx + float(frame[0].lightCount.w % 64u) * 3.318213;
+        threshold = frac(52.9829189 * frac(dot(p, float2(0.06711056, 0.00583715))));
+    }
+    return coverage < threshold + margin;
+}
+
 // alphaTest connu à chaque appel : la branche disparaît, et avec elle le discard. Un modèle en fondu entre deux
 // niveaux de détail passe par le pipeline à seuil d'alpha (MeshRenderer) : seul celui-là paie le discard.
 [ForceInline]
@@ -3430,8 +3459,15 @@ MeshMaterial ReadMeshMaterial(VertexOutput input, bool frontFacing, bool alphaTe
     // seul le niveau qui arrive est dessiné (MeshRenderer, m_transparent), le tramer y faisait des trous, le verre
     // clignotait à chaque changement de niveau.
     const bool fading = lodFade && !probeCapture && params.transparent == 0;
-    if (alphaTest && (m.base.a < material.alphaCutoff || (fading && LodFadeHidden(draw.surface.z, input.position.xy)))) {
-        discard;
+    if (alphaTest) {
+        // Couverture tramée seulement dans l'image résolue par l'anticrénelage : une sonde ou un transparent garde le
+        // seuil net. Calculée hors de toute branche (fwidth).
+        const float coverage = AlphaCoverage(m.base.a, material.alphaCutoff);
+        const bool hidden = probeCapture || params.transparent != 0 ? m.base.a < material.alphaCutoff
+                                                                     : CoverageHidden(coverage, input.position.xy);
+        if (hidden || (fading && LodFadeHidden(draw.surface.z, input.position.xy))) {
+            discard;
+        }
     }
     // Face arrière d'un matériau double face : éclairée comme vue de son côté.
     m.geometryNormal = faceNormal;
@@ -3702,6 +3738,20 @@ void fragmentShadow(ShadowOutput input)
 {
     const MaterialData material = materials[input.material];
     if (material.alphaCutoff > 0.0 && SampleMaterial(material.baseColorImage, input.uv).a * material.color.a < material.alphaCutoff) {
+        discard;
+    }
+}
+
+// Pré-passe du feuillage (vertexTreeDepth) : la même couverture tramée que fragmentTree, un peu plus stricte (margin)
+// pour que tout pixel gardé ici le soit aussi là-bas, sans quoi la feuille de devant, trouvée par la pré-passe mais
+// jetée à l'éclairage, laisserait un trou. L'inverse ne coûte qu'un pixel éclairé en trop. Les cartes d'ombres
+// gardent le seuil net (fragmentShadow) : une ombre tramée grésillerait sous le filtrage.
+[shader("fragment")]
+void fragmentTreeDepth(ShadowOutput input)
+{
+    const MaterialData material = materials[input.material];
+    const float alpha = SampleMaterial(material.baseColorImage, input.uv).a * material.color.a;
+    if (CoverageHidden(AlphaCoverage(alpha, material.alphaCutoff), input.position.xy, 1.0 / 64.0)) {
         discard;
     }
 }
@@ -3979,12 +4029,14 @@ GBufferOutput fragmentImpostor(ImpostorVertexOutput input)
     }
     // Alpha : part de l'arbre dans le texel (les niveaux de mip moyennent la couverture). La couleur et les normales,
     // moyennées avec le fond noir de l'atlas, sont ramenées à celles de l'arbre seul.
-    if (color.a < 0.5) {
+    // Couverture tramée autour de 0,5, comme le feuillage de près (AlphaCoverage).
+    if (CoverageHidden(AlphaCoverage(color.a, 0.5), input.position.xy)) {
         discard;
     }
-    const float3 base = color.rgb / color.a * input.tint;
+    const float coverage = max(color.a, 0.01);
+    const float3 base = color.rgb / coverage * input.tint;
     // Normales ramenées par la couverture (alpha de la couleur).
-    const float3 treeNormal = normalize(packed.rgb / color.a * 2.0 - 1.0);
+    const float3 treeNormal = normalize(packed.rgb / coverage * 2.0 - 1.0);
     const float3 normal = TreeRotate(input.rotation, treeNormal);
     // Le point de l'arbre vu ici, refait de la profondeur capturée par chaque vue qui l'a (texel exact, sans mip), puis
     // son ombre sur lui-même vers le soleil.
