@@ -245,6 +245,7 @@ bool JustRevealed(uint2 pixel, uint2 size, float3 worldPosition)
     }
     return false;
 }
+
 // Direction du reflet tirée selon les normales visibles de GGX (Heitz 2018, calottes sphériques de Dupuy et Benyoub
 // 2023) : chaque tirage pèse autant, la moyenne des rayons tend vers le reflet que le terme de Ambient pondère.
 float3 ReflectionSample(float3 normal, float3 toEye, float roughness, float2 u)
@@ -492,7 +493,8 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
                 total += w;
             }
             reflectedRay = float4(sum.rgb / total, total / sum.a);
-        }    }
+        }
+    }
 #endif
     // Sous la mer, la lumière du jour s'éteint en descendant (couleur par couleur).
     lit *= WaterDaylight(worldPosition);
@@ -609,6 +611,7 @@ float3 ReadReflectionHistory(float2 uv, float2 size, float roughness, float3 nor
     frames /= valid;
     return sum / valid;
 }
+
 [shader("compute")]
 [numthreads(LightingGroupSize, LightingGroupSize, 1)]
 void computeReflectionFilter(uint3 id : SV_DispatchThreadID)
