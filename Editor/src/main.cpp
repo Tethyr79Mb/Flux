@@ -33,6 +33,7 @@
 #include "Panels/SceneViewport.hpp"
 #include "Panels/SettingsWindow.hpp"
 #include "Panels/TextTools.hpp"
+#include "Panels/ThumbnailAtlas.hpp"
 #include "Panels/ViewCapture.hpp"
 #include "Panels/WorldWindow.hpp"
 
@@ -200,6 +201,7 @@ int main(int argc, char** argv) {
     FluxEditor::MaterialPanel materialPanel;
     FluxEditor::MaterialLibrary materialLibrary;
     FluxEditor::ModelViewer modelViewer;
+    FluxEditor::ThumbnailAtlas thumbnails; // aperçus de Contenu et de la bibliothèque de matériaux
     FluxEditor::ViewTabs viewTabs;
     FluxEditor::ConsolePanel console;
     FluxEditor::ViewCapture capture; // F12
@@ -214,6 +216,8 @@ int main(int argc, char** argv) {
     contentBrowser.SetVegetationPanel(&vegetationPanel);
     contentBrowser.SetMaterialPanel(&materialPanel);
     contentBrowser.SetModelViewer(&modelViewer);
+    contentBrowser.SetThumbnails(&thumbnails);
+    materialLibrary.SetThumbnails(&thumbnails);
     modelViewer.SetMaterialPanel(&materialPanel);
     sceneEditor.SetMaterialPanel(&materialPanel);
     materialLibrary.SetMaterialPanel(&materialPanel);
@@ -340,6 +344,7 @@ int main(int argc, char** argv) {
         if (viewport.TakeModified()) {
             history.NoteModified("Déplacer");
         }
+        thumbnails.Update(e.GetRenderer()); // après les panneaux : les vignettes qu'ils ont demandées partent au calcul
         history.EndFrame(e, ui.IsInteracting() || viewport.IsDragging());
         if (history.TakeChanged()) {
             document.MarkModified();

@@ -311,6 +311,10 @@ namespace Flux {
         // Image déjà en mémoire (icône du système...) : une nouvelle texture à chaque appel, gardée jusqu'à la
         // fermeture ; l'appelant garde le résultat. Compte dans les 256 images. nullopt si l'image est invalide.
         std::optional<UI::TextureInfo> CreateTexture(const ImageData& image);
+        // Nouveaux pixels pour une image de CreateTexture (planche de vignettes de l'éditeur), à toute taille. Coût :
+        // attend que le GPU ait fini les images en vol (une image en cours lit peut-être l'ancienne) : pour des mises à
+        // jour espacées, pas à chaque image. false : id inconnu (pas de CreateTexture) ou image invalide.
+        bool UpdateTexture(UI::TextureId id, const ImageData& image);
         // Police (.ttf, .otf) pour DrawList::AddText, gardée jusqu'à la fermeture ; appeler à chaque frame est prévu.
         // Le premier appel lance la construction de son atlas MSDF sur un autre fil (0,3 à 0,5 s par police) et
         // retourne nullopt jusqu'à ce qu'il soit prêt : le texte s'affiche dans la police de l'interface en attendant

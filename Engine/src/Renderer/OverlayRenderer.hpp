@@ -35,6 +35,8 @@ namespace Flux {
         std::optional<UI::TextureInfo> LoadTexture(const std::filesystem::path& path);
         // Voir Renderer::CreateTexture.
         std::optional<UI::TextureInfo> CreateTexture(const ImageData& image);
+        // Voir Renderer::UpdateTexture.
+        bool UpdateTexture(UI::TextureId id, const ImageData& image);
         // Place d'une texture dessinée par le GPU (image d'une vue de rendu), liée ensuite par BindTarget ; vide
         // au-delà de MaxTextures. La place reste prise jusqu'à la fermeture : l'appelant la réutilise.
         std::optional<UI::TextureId> AddTarget();

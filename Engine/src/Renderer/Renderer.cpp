@@ -1953,6 +1953,10 @@ namespace Flux {
         return m_impl->overlay->CreateTexture(image);
     }
 
+    bool Renderer::UpdateTexture(UI::TextureId id, const ImageData& image) {
+        return m_impl->overlay->UpdateTexture(id, image);
+    }
+
     std::optional<UI::FontRef> Renderer::LoadFont(const std::filesystem::path& path) {
         return m_impl->overlay->LoadFont(path);
     }
