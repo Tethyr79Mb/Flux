@@ -645,9 +645,10 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
         }
     }
     // Sol découvert (derrière un personnage qui passe, au bord de l'écran) : sans historique, le reflet n'est que le
-    // rayon de cette image : il est moyenné plus large (mêmes surfaces seulement) pour ne pas repartir granuleux.
-    // Les 3 premières images aussi, de moins en moins.
-    const float fresh = saturate(1.0 - valid * saturate(frames / 3.0)) * smoothstep(0.05, 0.3, roughness);
+    // rayon de cette image : il est moyenné plus large (16 voisins jusqu'à 12 pixels) (mêmes surfaces seulement) pour ne pas repartir granuleux.
+    // Les 4 premières images aussi, de moins en moins. Dès un peu de rugosité (le grain vient de là) : le reflet bleu
+    // de la porte sur le sol du hangar, lisse, gardait son grain sur le bord de l'écran qui se découvre en tournant.
+    const float fresh = saturate(1.0 - valid * saturate(frames / 4.0)) * smoothstep(0.02, 0.08, roughness);
     float3 current = center;
     if (fresh > 0.0) {
         const float3 normal = DecodeOctahedron(gbufferNormals.Load(int3(pixel, 0)).xy);
@@ -655,8 +656,8 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
         const float rotation = ReflectionNoise(id.xy, f.lightCount.w).y * 2.0 * Pi;
         float3 sum = center;
         float total = 1.0;
-        for (int i = 0; i < 12; ++i) {
-            const float r = radius * sqrt((float(i) + 0.5) / 12.0);
+        for (int i = 0; i < 16; ++i) {
+            const float r = radius * sqrt((float(i) + 0.5) / 16.0);
             const float angle = rotation + float(i) * 2.39996;
             const int2 tap = clamp(pixel + int2(round(float2(cos(angle), sin(angle)) * r)), int2(0), int2(size) - 1);
             const float4 tapWeight = reflectionWeightRead.Load(int3(tap, 0));
