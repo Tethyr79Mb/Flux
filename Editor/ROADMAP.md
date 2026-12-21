@@ -104,7 +104,11 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
   erreurs dans la console), « Code » (ouvre dans Visual Studio la définition du composant affiché par l'inspecteur),
   outils de texte contextuels. Limites : Windows + Visual Studio seulement ; un changement d'en-tête public du moteur
   demande de relancer l'éditeur.
-- ⬜ Contenu : chemin cliquable, vignettes plus petites, mode liste.
+- 🔧 Contenu : chemin cliquable, mode liste (nom, type, taille, date de modification ; colonnes cachées si le
+  panneau est étroit), vignettes plus petites dont Ctrl + molette change la taille. Limites : mode et taille non
+  retenus d'un lancement à l'autre.
+- ⬜ Aperçus dans Contenu : images et modèles en vignettes (planche de vignettes partagée : le moteur garde au plus
+  256 images d'interface ; modèles rendus hors écran par une vue du moteur).
 - ⬜ Plus tard : onglet Shaders (rechargement à chaud, erreurs, éditeur de texte).
 
 ### Confort d'édition

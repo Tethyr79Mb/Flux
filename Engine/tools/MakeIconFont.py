@@ -91,6 +91,7 @@ ICONS = [
     "list-filter",           # Filter
     "code",                  # Code
     "hammer",                # Build
+    "list",                  # List
 ]
 
 FIRST = 0xE000
