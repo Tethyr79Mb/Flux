@@ -246,6 +246,9 @@ namespace Flux {
         // Noms des matériaux du modèle 3D de l'entité (ModelComponent), dans l'ordre du fichier ; vide sans modèle ou
         // tant qu'il n'est pas chargé.
         std::vector<std::string> GetMaterialNames(Entity entity);
+        // Noms des formes (morph targets) du modèle 3D de l'entité, dans l'ordre du fichier ; vide sans forme ou tant
+        // que le modèle n'est pas chargé.
+        std::vector<std::string> GetMorphNames(Entity entity);
         // Aperçu d'un matériau multicouche (.fluxmat) ou de la liste des matériaux d'un modèle, réglés dans l'éditeur
         // sans être enregistrés : `text` remplace le fichier pour le rendu ; vide : le fichier de nouveau.
         void PreviewMaterial(const std::filesystem::path& file, std::string text);

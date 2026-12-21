@@ -167,7 +167,9 @@ struct DrawData
     // Lumière de contour : couleur x intensité (rgb), finesse (w ; 0 : aucune). Tuiles de planète : xyz, centre de la
     // tuile dans le repère de la planète ; w, indice dans FrameData::planets (bits d'un entier).
     float4 rim;
-    float4 ground;            // tuile de planète : xyz, centre de rim modulo GroundPeriod (MeshRenderer.hpp) ; w, son altitude (m, précise)
+    // Tuile de planète : xyz, centre de rim modulo GroundPeriod (MeshRenderer.hpp) ; w, son altitude (m, précise).
+    // Modèle animé à formes : x, bits de (sa place dans morphDeltas - son premier sommet dans la page) ; y, 1.
+    float4 ground;
     float4 previousWorld[4];  // world à l'image précédente, relative à sa caméra (tuiles de planète : non lue)
     // De l'entité (pas des tuiles de planète), combinés à ceux du matériau (DrawParams) : un même appel dessine des
     // entités de teintes différentes.
@@ -263,6 +265,9 @@ struct MaterialLayerData
 // Les mêmes, lues sans comparaison : profondeur des obstacles, d'où la largeur de la pénombre (CascadeVisibility).
 [[vk::binding(16, 1)]] Sampler2D shadowDepth;
 [[vk::binding(17, 1)]] Sampler2D terrainShadowDepth;
+// Écarts des formes (morph targets) des modèles animés qui en ont, deux par sommet (position, normale), mélangés par
+// shaders/Morph.slang.
+[[vk::binding(32, 1)]] StructuredBuffer<float4> morphDeltas;
 // Forêts au loin (cascades 6 et 7) : les arbres seuls, de la fin des cascades proches à leur portée, refaite à chaque image
 // (MeshRenderer::DrawForestShadows).
 [[vk::binding(18, 1)]] Sampler2DShadow forestShadowMap;
@@ -409,6 +414,19 @@ float4 ProbeTransform(uint face, float3 p)
          + frame[0].probeFaces[c + 3];
 }
 
+// Sommet déformé par les formes de l'entité (visage, silhouette), dans le repère de son maillage, avant les os.
+// `vertex` : SV_VulkanVertexID, qui compte depuis le début de la page (vertexOffset des commandes compris).
+SkinnedVertexInput Morphed(SkinnedVertexInput input, uint vertex, uint draw)
+{
+    const float4 morph = draws[draw].ground;
+    if (morph.y != 0.0) {
+        const uint index = (vertex + asuint(morph.x)) * 2;
+        input.position += morphDeltas[index].xyz;
+        input.normal += morphDeltas[index + 1].xyz;
+    }
+    return input;
+}
+
 // Position et normale du sommet dans le modèle, déplacées par ses os (moyenne pondérée de leurs matrices).
 void Skin(SkinnedVertexInput input, uint firstJoint, out float3 position, out float3 normal)
 {
@@ -479,12 +497,12 @@ VertexOutput vertexProbe(VertexInput input, uint instance : SV_VulkanInstanceID)
 }
 
 [shader("vertex")]
-VertexOutput vertexProbeSkinned(SkinnedVertexInput input, uint instance : SV_VulkanInstanceID)
+VertexOutput vertexProbeSkinned(SkinnedVertexInput input, uint instance : SV_VulkanInstanceID, uint vertex : SV_VulkanVertexID)
 {
     const uint2 entry = instances[instance];
     float3 position;
     float3 normal;
-    Skin(input, asuint(draws[entry.x].normal[1].w), position, normal);
+    Skin(Morphed(input, vertex, entry.x), asuint(draws[entry.x].normal[1].w), position, normal);
     VertexOutput output = Output(entry.x, position, normal, input.uv);
     output.position = ProbeTransform(params.cascade, output.worldPosition);
     output.material = entry.y;
@@ -492,12 +510,12 @@ VertexOutput vertexProbeSkinned(SkinnedVertexInput input, uint instance : SV_Vul
 }
 
 [shader("vertex")]
-VertexOutput vertexSkinned(SkinnedVertexInput input, uint instance : SV_VulkanInstanceID)
+VertexOutput vertexSkinned(SkinnedVertexInput input, uint instance : SV_VulkanInstanceID, uint vertex : SV_VulkanVertexID)
 {
     const uint2 entry = instances[instance];
     float3 position;
     float3 normal;
-    Skin(input, asuint(draws[entry.x].normal[1].w), position, normal);
+    Skin(Morphed(input, vertex, entry.x), asuint(draws[entry.x].normal[1].w), position, normal);
     VertexOutput output = MovingOutput(entry.x, position, normal, input.uv);
     output.material = entry.y;
     return output;
@@ -3664,12 +3682,12 @@ ShadowOutput vertexShadow(VertexInput input, uint instance : SV_VulkanInstanceID
 }
 
 [shader("vertex")]
-ShadowOutput vertexShadowSkinned(SkinnedVertexInput input, uint instance : SV_VulkanInstanceID)
+ShadowOutput vertexShadowSkinned(SkinnedVertexInput input, uint instance : SV_VulkanInstanceID, uint vertex : SV_VulkanVertexID)
 {
     const uint2 entry = instances[instance];
     float3 position;
     float3 normal;
-    Skin(input, asuint(draws[entry.x].normal[1].w), position, normal);
+    Skin(Morphed(input, vertex, entry.x), asuint(draws[entry.x].normal[1].w), position, normal);
     ShadowOutput output = ShadowVertex(entry.x, position, input.uv);
     output.material = entry.y;
     return output;

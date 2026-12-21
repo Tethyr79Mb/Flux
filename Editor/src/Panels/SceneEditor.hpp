@@ -126,6 +126,8 @@ namespace FluxEditor {
         // « Matériaux du modèle » sous le Modèle 3D : un matériau multicouche (.fluxmat) par matériau du glTF, écrit
         // dans la liste voisine du modèle (Raie.materiaux.json).
         void DrawModelMaterials(Flux::Engine& engine, Flux::Scene& scene, Flux::Entity selected);
+        // Un curseur par forme (morph target) du modèle, poids rangés dans ModelComponent::morphs.
+        void DrawModelMorphs(Flux::Engine& engine, Flux::Scene& scene, Flux::Entity selected);
         void ApplyAction(Flux::Engine& engine, Flux::Scene& scene, Flux::Entity selected, UndoHistory& history);
 
         Flux::Uuid m_selection;

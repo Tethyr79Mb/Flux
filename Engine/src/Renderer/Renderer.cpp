@@ -668,6 +668,7 @@ namespace Flux {
                 .Step("semis des arbres", [this](RHI::CommandList& commands) { meshes->SowTrees(commands, frame.index); })
                 .Step("tri des arbres", [this](RHI::CommandList& commands) { meshes->CullTrees(commands, frame.index); })
                 .Step("objets cachés", [this](RHI::CommandList& commands) { meshes->CullHidden(commands, frame.index); })
+                .Step("formes des personnages", [this](RHI::CommandList& commands) { meshes->MorphModels(commands, frame.index); })
                 .Step("vagues de l'océan", [this](RHI::CommandList& commands) { meshes->SimulateOcean(commands); },
                       [this] { return meshes->HasOceanWaves(); });
             // Structures du ray tracing : celles des modèles qui viennent d'apparaître, puis celle de la scène, refaite à
@@ -1974,6 +1975,13 @@ namespace Flux {
     std::vector<std::string> Renderer::GetMaterialNames(const std::filesystem::path& path) {
         if (const GpuModel* model = m_impl->models->Find(path)) {
             return model->materialNames;
+        }
+        return {};
+    }
+
+    std::vector<std::string> Renderer::GetMorphNames(const std::filesystem::path& path) {
+        if (const GpuModel* model = m_impl->models->Find(path)) {
+            return model->morphNames;
         }
         return {};
     }
