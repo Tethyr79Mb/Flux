@@ -189,19 +189,19 @@ float3 ShadeRayHit(Surface s, float3 position, float3 geometryNormal, float3 emi
          + SceneLights(position, s) + emissive;
 }
 
-// Deux nombres dans [0, 1[ propres au pixel et à l'image (hachage PCG), pour tirer la direction du rayon.
+// Deux nombres dans [0, 1[ propres au pixel et à l'image, pour tirer la direction du rayon : bruit à gradient
+// entrelacé (Jimenez 2014) décalé à chaque image, bien réparti entre voisins (proche d'un bruit bleu). Le hasard pur
+// d'avant laissait des paquets de pixels voisins viser la même direction : grain plus gros, plus dur à lisser.
+float ReflectionGradientNoise(float2 pixel)
+{
+    return frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
+}
+
 float2 ReflectionNoise(uint2 pixel, uint frameNumber)
 {
-    uint state = pixel.x * 1973u + pixel.y * 9277u + frameNumber * 26699u;
-    float2 result;
-    [unroll]
-    for (int i = 0; i < 2; ++i) {
-        state = state * 747796405u + 2891336453u;
-        uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-        word = (word >> 22u) ^ word;
-        result[i] = float(word >> 8u) * (1.0 / 16777216.0);
-    }
-    return result;
+    const float2 shift = float(frameNumber % 64u) * float2(5.588238, 5.588238);
+    return float2(ReflectionGradientNoise(float2(pixel) + shift),
+                  ReflectionGradientNoise(float2(pixel) + float2(47.0, 17.0) + shift * 1.6180339));
 }
 
 // Direction du reflet tirée selon les normales visibles de GGX (Heitz 2018, calottes sphériques de Dupuy et Benyoub
@@ -428,7 +428,11 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
         const float keep = 1.0 - smoothstep(TracedReflectionFade, TracedReflectionRoughness, surface.roughness);
         lit -= weight * previous * keep;
         reflected = weight * keep;
-        reflectedRay = float4(Radiance(traced), distance);
+        // Un rayon qui touche une lampe par chance vaut des centaines de fois ses voisins : borné dès le tir (en
+        // luminance, après exposition), sinon il faisait une paillette là où le lissage est faible (vitre).
+        const float3 radiance = Radiance(traced);
+        const float luminance = dot(radiance, float3(0.2126, 0.7152, 0.0722));
+        reflectedRay = float4(radiance * min(1.0, 16.0 / max(luminance, 1.0e-4)), distance);
     }
 #endif
     // Sous la mer, la lumière du jour s'éteint en descendant (couleur par couleur).
@@ -529,10 +533,12 @@ void computeReflectionFilter(uint3 id : SV_DispatchThreadID)
         return;
     }
     // Spirale de voisins (angle d'or), tournée par pixel et par image : le motif change, l'historique le moyenne.
-    const float rotation = ReflectionNoise(id.xy, frame[0].lightCount.w).x * 2.0 * Pi;
+    const float rotation = ReflectionNoise(id.xy + uint2(13u, 71u), frame[0].lightCount.w + 7u).x * 2.0 * Pi;
     const float normalPower = 8.0 / max(alpha, 0.02);
     float centerWeight = ReflectionLumaWeight(center.rgb);
-    float4 sum = float4(center.rgb, center.a) * centerWeight;
+    // Distance du point touché en moyenne des inverses : un rayon sorti par la porte (5 km) noyait ceux qui touchent
+    // un mur à quelques mètres ; elle sert à retrouver l'image réfléchie à l'image précédente.
+    float4 sum = float4(center.rgb, 1.0 / max(center.a, 1.0e-3)) * centerWeight;
     float total = centerWeight;
     for (int i = 0; i < ReflectionTaps; ++i) {
         const float r = radius * sqrt((float(i) + 0.5) / float(ReflectionTaps));
@@ -552,10 +558,10 @@ void computeReflectionFilter(uint3 id : SV_DispatchThreadID)
                       * pow(saturate(dot(tapNormal, normal)), normalPower)
                       * saturate(1.0 - abs(tapWeight.a - roughness) * 8.0)
                       * ReflectionLumaWeight(value.rgb);
-        sum += value * w;
+        sum += float4(value.rgb, 1.0 / max(value.a, 1.0e-3)) * w;
         total += w;
     }
-    reflectionFiltered[id.xy] = sum / total;
+    reflectionFiltered[id.xy] = float4(sum.rgb / total, total / sum.a);
 }
 
 [shader("compute")]
@@ -677,7 +683,7 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
     float3 current = center;
     if (fresh > 0.0) {
         const float radius = 12.0 * fresh;
-        const float rotation = ReflectionNoise(id.xy, f.lightCount.w).y * 2.0 * Pi;
+        const float rotation = ReflectionNoise(id.xy + uint2(29u, 5u), f.lightCount.w + 3u).y * 2.0 * Pi;
         float3 sum = center;
         float total = 1.0;
         for (int i = 0; i < 16; ++i) {
