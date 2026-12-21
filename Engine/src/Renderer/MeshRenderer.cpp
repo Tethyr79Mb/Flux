@@ -385,7 +385,8 @@ namespace Flux {
             RHI::Binding{LightSlot, RHI::BindingType::StorageBuffer, pixels},
             RHI::Binding{EnvironmentSlot, RHI::BindingType::Texture, pixels},
             RHI::Binding{InstanceSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
-            RHI::Binding{TreeSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
+            // Lue aussi par pixel : la litière (Litter.slang) se pose dans le repère de son arbre.
+            RHI::Binding{TreeSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex | RHI::ShaderStage::Fragment},
             RHI::Binding{AirRayleighSlot, RHI::BindingType::Texture, both}, // lue par sommet (sol, eau, arbres) et par pixel
             RHI::Binding{AirMieSlot, RHI::BindingType::Texture, both},
             RHI::Binding{PyramidSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
