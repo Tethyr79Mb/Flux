@@ -80,8 +80,18 @@ namespace Flux {
         // Seuil d'alpha sous lequel le pixel est jeté (feuillages, cheveux) ; 0 : opaque.
         float alphaCutoff = 0.0f;
         bool doubleSided = false; // faces arrière dessinées aussi
-        // Transparent (alphaMode BLEND) : mélangé à ce qui est derrière selon l'alpha, dessiné après les opaques.
+        // Transparent (alphaMode BLEND, ou verre) : mélangé à ce qui est derrière, dessiné après les opaques, sans ombre.
         bool blend = false;
+        // Verre (KHR_materials_transmission, _ior, _volume, ou la partie « glass » d'un .fluxmat) : part de la lumière
+        // qui traverse au lieu d'être diffusée (0 : matériau ordinaire), teintée par la couleur de base. Un matériau qui
+        // transmet est aussi `blend`.
+        float transmission = 0.0f;
+        float ior = 1.5f; // indice de réfraction : 1,5 pour le verre (4 % de reflet de face)
+        // Absorption dans l'épaisseur (loi de Beer) : la lumière a la couleur attenuationColor après attenuationDistance
+        // mètres de verre ; 0 : pas d'absorption. thickness : épaisseur traversée de face (m), plus longue en biais.
+        Math::LinearColor attenuationColor{1.0f, 1.0f, 1.0f, 1.0f};
+        float attenuationDistance = 0.0f;
+        float thickness = 0.0f;
         // Couches posées dans l'ordre par un fichier de matériau (.fluxmat), au plus MaxMaterialLayers ; leur masque
         // (une couche par canal) suit les UV du modèle.
         std::vector<ModelMaterialLayer> layers;

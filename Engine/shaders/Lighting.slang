@@ -264,6 +264,33 @@ float3 ReflectionSample(float3 normal, float3 toEye, float roughness, float2 u)
     return reflect(-toEye, microNormal);
 }
 
+// Faces cachées traversées au plus par un rayon (TracedReflection) ; ensuite, il est compté comme manqué.
+static const int MaxHiddenFaces = 4;
+
+// Le rayon arrive-t-il par derrière sur une géométrie à une seule face ? L'écran ne la dessine pas de ce côté : un reflet
+// ne la montre pas non plus. Le champ bleu de la porte de la station, opaque du dehors et invisible du hangar, éclairait
+// pourtant son sol (la structure du ray tracing garde les deux faces, pour les ombres).
+bool HiddenFace(DrawData draw, uint geometry, uint primitive, float3 direction)
+{
+    const uint slot = asuint(draw.normal[2].w);
+    if (slot == NoRayModel) {
+        return false;
+    }
+    const RayModelData model = rayModels[slot];
+    const uint4 part = rayParts[model.firstGeometry + geometry];
+    if (part.y == 0u) {
+        return false; // deux faces
+    }
+    uint* indices = (uint*)RayAddress(model.indices);
+    float* vertices = (float*)RayAddress(model.vertices);
+    const uint first = part.x + 3u * primitive;
+    // Sens des sommets dans le monde, comme à l'écran (une échelle négative le retourne aussi).
+    const float3 p0 = Transform(draw.world, RayVertexPosition(vertices, indices[first])).xyz;
+    const float3 p1 = Transform(draw.world, RayVertexPosition(vertices, indices[first + 1u])).xyz;
+    const float3 p2 = Transform(draw.world, RayVertexPosition(vertices, indices[first + 2u])).xyz;
+    return dot(cross(p1 - p0, p2 - p0), direction) > 0.0;
+}
+
 // Reflet en rayon depuis `origin` (surface de normale `normal`) dans `direction`. pixelAngle : angle du cône du rayon
 // (un pixel de la vue, élargi par la rugosité). false si le rayon ne touche aucun modèle ; `distance` : celle du point
 // touché.
@@ -279,11 +306,20 @@ bool TracedReflection(float3 origin, float3 normal, float3 direction, float pixe
     ray.TMin = 0.0;
     ray.TMax = MaxTracedReflection;
     RayQuery<RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
-    query.TraceRayInline(sceneStructure, 0, 0xFF, ray);
-    while (query.Proceed()) {
-    }
-    if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) {
-        return false;
+    for (int hidden = 0;; ++hidden) {
+        query.TraceRayInline(sceneStructure, 0, 0xFF, ray);
+        while (query.Proceed()) {
+        }
+        if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) {
+            return false;
+        }
+        if (!HiddenFace(draws[query.CommittedInstanceID()], query.CommittedGeometryIndex(), query.CommittedPrimitiveIndex(), direction)) {
+            break;
+        }
+        if (hidden == MaxHiddenFaces) {
+            return false;
+        }
+        ray.TMin = query.CommittedRayT() * 1.00001 + 1.0e-4; // le même rayon, repris juste derrière cette face
     }
     const float t = query.CommittedRayT();
     distance = t;

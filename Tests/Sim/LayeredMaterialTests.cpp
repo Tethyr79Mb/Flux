@@ -83,6 +83,18 @@ bool RunLayeredMaterialTests() {
         CHECK(FindSurfaceKind(GetSurfaceKindId(static_cast<SurfaceKind>(i))) == static_cast<SurfaceKind>(i));
     }
 
+    // Verre : partie « glass » lue, bornée, réécrite ; sans couches, le fichier reste lisible.
+    const auto glass = ParseLayeredMaterial(R"({"glass": {"transmission": 2, "color": [1, 0.5, 0.25], "ior": 1.33,
+                                                          "absorptionColor": [0.5, 0.5, 1], "absorptionDistance": 0.1}})");
+    CHECK(glass.has_value() && glass->glass && glass->layers.empty());
+    CHECK(glass->glass->transmission == 1.0f && glass->glass->color.g == 0.5f && std::abs(glass->glass->ior - 1.33f) < 1.0e-6f);
+    CHECK(glass->glass->roughness == MaterialGlass{}.roughness && glass->glass->absorptionColor.r == 0.5f);
+    const auto glassAgain = ParseLayeredMaterial(SerializeLayeredMaterial(*glass));
+    CHECK(glassAgain.has_value() && glassAgain->glass == glass->glass);
+    CHECK(!material->glass && SerializeLayeredMaterial(*material).find("glass") == std::string::npos);
+    CHECK(!ParseLayeredMaterial(R"({"glass": 1})").has_value());
+    CHECK(!ParseLayeredMaterial(R"({"glass": {"color": [1, 1]}})").has_value());
+
     // Refusés : trop de couches, canal inconnu, répétition nulle bornée.
     CHECK(!ParseLayeredMaterial(R"({"layers": [{}, {}, {}, {}, {}]})").has_value());
     CHECK(!ParseLayeredMaterial(R"({"layers": [{"mask": "x"}]})").has_value());
@@ -154,6 +166,16 @@ bool RunLayeredMaterialTests() {
     dependencies.clear();
     ApplyLayeredMaterials(previewed, assets / "Modeles/Test/Test.glb", assets, dependencies, &previews);
     CHECK(previewed.materials[0].layers.size() == 1 && previewed.materials[0].layers[0].tiling == 3.0f);
+    // Verre posé par le .fluxmat : remplace couleur, métal et rugosité, passe dans la passe triée.
+    previews[MaterialPreviewKey(assets / "Materiaux/Coque.fluxmat")] = R"({"glass": {"color": [0.2, 0.4, 0.6], "roughness": 0.1}})";
+    ModelData glazed;
+    glazed.materials.resize(1);
+    glazed.materials[0].name = "Coque";
+    dependencies.clear();
+    ApplyLayeredMaterials(glazed, assets / "Modeles/Test/Test.glb", assets, dependencies, &previews);
+    const ModelMaterial& pane = glazed.materials[0];
+    CHECK(pane.blend && pane.transmission == 1.0f && pane.metallic == 0.0f && pane.roughness == 0.1f);
+    CHECK(pane.baseColor.b == 0.6f && pane.baseColor.a == 1.0f && pane.layers.empty());
 
     // Bibliothèque : chaque image de couche porte sa clé, la même pour un autre modèle qui lit le même matériau.
     CHECK(data.sharedImages.size() == 2);

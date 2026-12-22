@@ -98,16 +98,16 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
   revenir au prefab, retirer).
 - 🔧 Panneau Scène en vraie hiérarchie (nœud de la scène, racines dans l'ordre de la scène), filtre par type, marque
   des exemplaires de prefab, œil de visibilité ; scènes dans Contenu, ouvertes en onglets au-dessus de la vue (une
-  seule chargée, l'onglet la remplace). Limites : l'œil seulement sur les modèles et décalques (champ « Visible »
-  enregistré, enfants non cachés) ; onglets ouverts non retenus d'un lancement à l'autre.
+  seule chargée, l'onglet la remplace), retrouvés au lancement suivant avec la scène affichée. Limites : l'œil
+  seulement sur les modèles et décalques (champ « Visible » enregistré, enfants non cachés).
 - 🔧 Barre d'outils : sélecteur Scène / Interface / Modèle (dernier onglet de chaque sorte), « Recompiler le jeu »
   (cible GameModule compilée en arrière-plan dans l'environnement de Visual Studio, rechargée en gardant la scène,
   erreurs dans la console), « Code » (ouvre dans Visual Studio la définition du composant affiché par l'inspecteur),
   outils de texte contextuels. Limites : Windows + Visual Studio seulement ; un changement d'en-tête public du moteur
   demande de relancer l'éditeur.
-- 🔧 Contenu : chemin cliquable, mode liste (nom, type, taille, date de modification ; colonnes cachées si le
-  panneau est étroit), vignettes plus petites dont Ctrl + molette change la taille, nom complet du fichier en info-bulle. Limites : mode et taille non
-  retenus d'un lancement à l'autre.
+- ✅ Contenu : chemin cliquable, mode liste (nom, type, taille, date de modification ; colonnes cachées si le
+  panneau est étroit), vignettes plus petites dont Ctrl + molette change la taille, nom complet du fichier en
+  info-bulle ; dossier, mode et taille retrouvés au lancement suivant (`FluxEditor.session.json`, par projet).
 - 🔧 Aperçus dans Contenu : planche de vignettes partagée (256 cases de 128 pixels en une seule image d'interface,
   vignettes des matériaux comprises) ; images réduites en arrière-plan ; modèles dessinés un par un dans le studio du
   visualiseur par une vue hors écran (`ModelThumbnails`) ; gardées dans `Cache/Vignettes/Contenu`. Limites : environ
@@ -150,7 +150,7 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
 
 ## Plus tard
 - ⬜ Mise à l'échelle DPI (écrans 125 %, 150 %).
-- 🔧 Éditeur de matériaux (Bruno, 2026-11-18) : matériaux multicouches (`.fluxmat`, voir Engine/ROADMAP.md) créés dans le Contenu (« Nouveau matériau ») et réglés dans le panneau « Matériau » (couches, images, masque, teinte, répétitions, métal, rugosité, relief, bord ; annuler, Ctrl+S) ; branchés sur un matériau du glTF dans l'inspecteur du Modèle 3D (« Matériaux du modèle », liste voisine du modèle). Chaque réglage se voit sur les modèles au relâché, avant l'enregistrement. Limites : le modèle est relu en entier à chaque réglage (environ une seconde pour un vaisseau ; à remplacer par une simple réécriture de la table des couches quand seules les valeurs changent) ; pas d'aperçu sur une sphère ; branchement par modèle (tous ses objets), pas par objet ; un .fluxmat déplacé dans le Contenu n'est pas réécrit dans les listes des modèles ; pas de matériau à une seule couche qui remplace celui du glTF sans masque autrement que par une couche « Partout ».
+- 🔧 Éditeur de matériaux (Bruno, 2026-11-18) : matériaux multicouches (`.fluxmat`, voir Engine/ROADMAP.md) créés dans le Contenu (« Nouveau matériau ») et réglés dans le panneau « Matériau » (couches, images, masque, teinte, répétitions, métal, rugosité, relief, bord ; annuler, Ctrl+S) ; branchés sur un matériau du glTF dans l'inspecteur du Modèle 3D (« Matériaux du modèle », liste voisine du modèle). Chaque réglage se voit sur les modèles au relâché, avant l'enregistrement. Limites : le modèle est relu en entier à chaque réglage (environ une seconde pour un vaisseau ; à remplacer par une simple réécriture de la table des couches quand seules les valeurs changent) ; pas d'aperçu sur une sphère ; branchement par modèle (tous ses objets), pas par objet ; un .fluxmat déplacé dans le Contenu n'est pas réécrit dans les listes des modèles ; pas de matériau à une seule couche qui remplace celui du glTF sans masque autrement que par une couche « Partout ». Case « Verre » (2026-12-16) : transmission, teinte, rugosité, indice, épaisseur et absorption à la place des réglages du glTF ; un `.fluxmat` peut n'avoir que le verre.
 - 🔧 Bibliothèque de matériaux (Bruno, 2026-12-08) : panneau (Fenêtre > Bibliothèque de matériaux) des `.fluxmat` de `Materiaux/` en vignettes, rangés par sous-dossier, recherche, filtre par surface ; « Bibliothèque » à côté d'une partie dans « Matériaux du modèle » puis un clic pose le matériau ; double-clic : panneau Matériau. « Matériaux de l'objet » dans l'inspecteur du Modèle 3D : un `.fluxmat` par partie pour cet objet seul (bibliothèque comprise, Ctrl+Z l'annule). Champ « Surface » du matériau (métal, roche, terre, verre… ; pour les pas, impacts et frottement à venir). Limites : vignette = image de couleur de la première couche teinte, à plat (sphère rendue quand le moteur dessinera plusieurs vues) ; gardées dans `Cache/Vignettes` à côté du projet.
 - ⬜ Éditeur de terrain des planètes (réglages en direct avec aperçu).
 - ⬜ Panneau du graphe de génération procédurale (Bruno, 2026-11-25, après celui des missions ; voir `Engine/ROADMAP.md`) : même widget de nœuds, aperçu en direct sur la planète.
