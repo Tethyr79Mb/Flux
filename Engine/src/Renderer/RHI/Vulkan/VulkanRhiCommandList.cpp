@@ -7,6 +7,7 @@
 #include "Renderer/RHI/Vulkan/VulkanRhiBuffer.hpp"
 #include "Renderer/RHI/Vulkan/VulkanRhiPipeline.hpp"
 #include "Renderer/RHI/Vulkan/VulkanRhiTexture.hpp"
+#include "Renderer/RHI/Vulkan/VulkanTransientSets.hpp"
 #include "Renderer/RHI/Vulkan/VulkanTypes.hpp"
 
 #include <algorithm>
@@ -14,9 +15,10 @@
 #include <utility>
 
 namespace Flux::Vk {
-    void RhiCommandList::Begin(VkCommandBuffer commandBuffer, VkImage image, VkImageView view, VkExtent2D extent,
+    void RhiCommandList::Begin(const CommandTarget& target, VkImage image, VkImageView view, VkExtent2D extent,
                                VkQueryPool queryPool, CommandBatch& batch) {
-        m_commandBuffer = commandBuffer;
+        m_commandBuffer = target.buffer;
+        m_sets = target.sets;
         m_batch = &batch;
         m_canFork = true;
         m_secondaries = {};
@@ -26,6 +28,7 @@ namespace Flux::Vk {
         m_layout = VK_NULL_HANDLE;
         m_bindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
         m_pushStages = 0;
+        m_pushedLayout = {};
         m_queryPool = queryPool;
         m_writtenTimestamps = 0;
         m_markers = {};
@@ -38,8 +41,7 @@ namespace Flux::Vk {
         }
     }
 
-    void RhiCommandList::BeginParallel(VkCommandBuffer commandBuffer, const RhiCommandList& main) {
-        m_commandBuffer = commandBuffer;
+    void RhiCommandList::BeginParallel(const CommandTarget& target, const RhiCommandList& main) {
         m_batch = main.m_batch;
         m_canFork = false;
         m_secondaries = {};
@@ -50,24 +52,27 @@ namespace Flux::Vk {
         m_markers = main.m_markers;
         m_debugLabels = main.m_debugLabels;
         m_meshShaders = main.m_meshShaders;
+        m_pushDescriptorSet = main.m_pushDescriptorSet;
         m_writtenTimestamps = 0;
         m_openStep = RHI::MaxSteps;
         m_labelOpen = false;
         m_pendingImageCount = 0;
         m_memoryPending = false;
-        ContinueIn(commandBuffer);
+        ContinueIn(target);
     }
 
-    void RhiCommandList::BeginSecondary(VkCommandBuffer commandBuffer, const RhiCommandList& owner) {
-        BeginParallel(commandBuffer, owner);
+    void RhiCommandList::BeginSecondary(const CommandTarget& target, const RhiCommandList& owner) {
+        BeginParallel(target, owner);
         m_batch = nullptr;
     }
 
-    void RhiCommandList::ContinueIn(VkCommandBuffer commandBuffer) {
-        m_commandBuffer = commandBuffer;
+    void RhiCommandList::ContinueIn(const CommandTarget& target) {
+        m_commandBuffer = target.buffer;
+        m_sets = target.sets;
         m_layout = VK_NULL_HANDLE;
         m_bindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
         m_pushStages = 0;
+        m_pushedLayout = {};
     }
 
     void RhiCommandList::QueueMemoryBarrier(const VkMemoryBarrier2& barrier) {
@@ -500,7 +505,9 @@ namespace Flux::Vk {
     }
 
     void RhiCommandList::BindPipeline(const RHI::Pipeline& pipeline) {
-        const Vk::Pipeline& vkPipeline = static_cast<const RhiPipeline&>(pipeline).Get();
+        const auto& rhiPipeline = static_cast<const RhiPipeline&>(pipeline);
+        const Vk::Pipeline& vkPipeline = rhiPipeline.Get();
+        m_pushedLayout = rhiPipeline.GetPushedLayout();
         m_layout = vkPipeline.GetLayout();
         m_bindPoint = vkPipeline.GetBindPoint();
         m_pushStages = vkPipeline.GetPushStages();
@@ -510,6 +517,54 @@ namespace Flux::Vk {
     void RhiCommandList::SetBindGroup(std::uint32_t index, const RHI::BindGroup& group) {
         const VkDescriptorSet set = static_cast<const RhiBindGroup&>(group).GetHandle();
         vkCmdBindDescriptorSets(m_commandBuffer, m_bindPoint, m_layout, index, 1, &set, 0, nullptr);
+    }
+
+    void RhiCommandList::PushResources(std::initializer_list<RHI::PushedResource> resources) {
+        // Refusé de la même façon sur les deux chemins : une case oubliée garderait l'ancienne ressource avec les push
+        // descriptors, et serait indéfinie dans un set neuf.
+        if (resources.size() != m_pushedLayout.bindingCount || m_pushedLayout.layout == VK_NULL_HANDLE) {
+            Log::Error("PushResources : {} ressources données, {} attendues par le pipeline lié", resources.size(),
+                       m_pushedLayout.bindingCount);
+            return;
+        }
+        VkDescriptorSet set = VK_NULL_HANDLE; // ignoré par les push descriptors
+        if (!m_pushDescriptorSet) {
+            set = m_sets ? m_sets->Allocate(m_pushedLayout.layout) : VK_NULL_HANDLE;
+            if (set == VK_NULL_HANDLE) {
+                return; // déjà signalé
+            }
+        }
+        std::array<VkDescriptorImageInfo, RHI::MaxPushedResources> images;
+        std::array<VkDescriptorBufferInfo, RHI::MaxPushedResources> buffers;
+        std::array<VkWriteDescriptorSet, RHI::MaxPushedResources> writes;
+        const auto count = static_cast<std::uint32_t>(resources.size());
+        for (std::uint32_t i = 0; i < count; ++i) {
+            const RHI::PushedResource& resource = resources.begin()[i];
+            VkWriteDescriptorSet& write = writes[i];
+            write = {};
+            write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            write.dstSet = set;
+            write.dstBinding = resource.slot;
+            write.descriptorCount = 1;
+            write.descriptorType = ToVulkan(resource.type);
+            if (resource.type == RHI::BindingType::StorageBuffer) {
+                buffers[i] = {static_cast<const RhiBuffer&>(*resource.buffer).GetHandle(), 0, VK_WHOLE_SIZE};
+                write.pBufferInfo = &buffers[i];
+                continue;
+            }
+            const Image& image = static_cast<const RhiTexture&>(*resource.texture).GetImage();
+            images[i] = resource.type == RHI::BindingType::StorageTexture
+                          ? VkDescriptorImageInfo{VK_NULL_HANDLE, image.GetStorageView(), VK_IMAGE_LAYOUT_GENERAL}
+                          : VkDescriptorImageInfo{static_cast<const RhiSampler&>(*resource.sampler).GetHandle(), image.GetView(),
+                                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            write.pImageInfo = &images[i];
+        }
+        if (m_pushDescriptorSet) {
+            m_pushDescriptorSet(m_commandBuffer, m_bindPoint, m_layout, m_pushedLayout.index, count, writes.data());
+            return;
+        }
+        vkUpdateDescriptorSets(m_sets->GetDevice(), count, writes.data(), 0, nullptr);
+        vkCmdBindDescriptorSets(m_commandBuffer, m_bindPoint, m_layout, m_pushedLayout.index, 1, &set, 0, nullptr);
     }
 
     void RhiCommandList::BindVertexBuffers(std::uint32_t first, std::span<const RHI::Buffer* const> buffers) {

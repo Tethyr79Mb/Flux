@@ -70,6 +70,9 @@ namespace Flux::RHI {
         virtual std::uint32_t GetMeshPreferredThreads() const = 0;
         // Formats compressés BC (textureCompressionBC) : tous les GPU de bureau, facultatif quand même.
         virtual bool HasTextureCompressionBC() const = 0;
+        // CommandList::PushResources écrit directement dans la liste de commandes (push descriptors) ; sinon, par un
+        // groupe pris dans une réserve vidée à chaque image. Même résultat : pour les tests et le diagnostic.
+        virtual bool HasPushDescriptors() const = 0;
         // Ray tracing par ray queries (structures d'accélération, rayons lancés depuis n'importe quel shader) :
         // RTX 20, RX 6000, Arc et plus récentes ; facultatif, les cartes d'ombre restent le repli.
         virtual bool HasRayTracing() const = 0;

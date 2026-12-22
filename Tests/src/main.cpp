@@ -37,6 +37,7 @@ int main() {
         {"serveur HTTP local (outils MCP)", RunLocalHttpServerTests},
         {"planètes (cube-sphère)", RunPlanetTests},
         {"calculs sur le GPU (compute)", RunComputeTests},
+        {"ressources poussées (push descriptors et repli)", RunPushedResourcesTests},
         {"structures du ray tracing", RunRayTracingTests},
         {"envois vers le GPU (file de transfert)", RunTransferTests},
         {"tuiles de planète sur le GPU", RunPlanetGpuTests, true},

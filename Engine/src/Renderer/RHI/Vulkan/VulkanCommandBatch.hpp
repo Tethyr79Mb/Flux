@@ -3,9 +3,11 @@
 #include "Flux/Renderer/RHI/CommandList.hpp"
 #include "Renderer/RHI/Vulkan/Vulkan.hpp"
 #include "Renderer/RHI/Vulkan/VulkanRhiCommandList.hpp"
+#include "Renderer/RHI/Vulkan/VulkanTransientSets.hpp"
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <span>
 #include <vector>
@@ -25,8 +27,8 @@ namespace Flux::Vk {
         CommandBatch& operator=(const CommandBatch&) = delete;
 
         // Le GPU a fini la soumission précédente de ce lot : pools vidés, premier command buffer ouvert, à donner à la
-        // liste principale (RhiCommandList::Begin). VK_NULL_HANDLE sur une erreur.
-        VkCommandBuffer Begin();
+        // liste principale (RhiCommandList::Begin). Command buffer nul sur une erreur.
+        CommandTarget Begin();
         // RhiCommandList::Fork de la liste principale `main` : sa partie enregistrée est fermée, `count` listes
         // parallèles ouvertes à sa suite, et `main` continue dans un nouveau command buffer après elles.
         std::span<RHI::CommandList* const> Fork(RhiCommandList& main, std::uint32_t count);
@@ -47,12 +49,18 @@ namespace Flux::Vk {
         {
             VkCommandPool pool = VK_NULL_HANDLE;
             VkCommandBuffer buffer = VK_NULL_HANDLE;
+            // Un par command buffer, donc un seul fil à la fois ; derrière un pointeur, car m_slots grandit pendant que
+            // des fils enregistrent. Nul avec les push descriptors.
+            std::unique_ptr<TransientSets> sets;
         };
+
+        // Rend la mémoire du command buffer et ses sets : le GPU a fini avec eux.
+        void Reset(const Slot& slot) const;
 
         // Au moins `count` command buffers de ce niveau prêts dans `slots` (pools créés) : un Fork n'échoue pas à moitié.
         bool Reserve(std::vector<Slot>& slots, std::uint32_t count, VkCommandBufferLevel level);
         // Le command buffer suivant, ouvert et placé à la fin de l'ordre de soumission.
-        VkCommandBuffer Open();
+        CommandTarget Open();
 
         const Device& m_device;
         std::vector<Slot> m_slots;
