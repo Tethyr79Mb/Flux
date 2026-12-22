@@ -42,6 +42,8 @@ namespace Flux::Vk {
         features.independentBlend = VK_TRUE;
         // Obstacles aplatis dans les cartes d'ombres (PipelineDesc::depthClamp). Présent sur tous les GPU de bureau.
         features.depthClamp = VK_TRUE;
+        // Verre teinté (RHI::BlendMode::Transmission) : le fond multiplié par une couleur. Présent sur tous les GPU de bureau.
+        features.dualSrcBlend = VK_TRUE;
 
         vkb::PhysicalDeviceSelector selector(instance.Get());
         selector.set_minimum_version(1, 3)

@@ -143,6 +143,9 @@ namespace Flux::RHI {
         // Comme Alpha, mais l'alpha de la cible reste tel quel : un décalque peint la couleur du G-buffer sans toucher
         // à la sorte de matériau qu'il y range (litière au pied des arbres).
         Decal,
+        // Mélange à deux sources : ce qui est derrière multiplié par la deuxième sortie du programme (couleur par
+        // canal), plus la première. Un verre teinté filtre le fond sans le cacher (Mesh.slang, fragmentGlass).
+        Transmission,
     };
 
     // Ce qu'une passe fait d'une texture : le graphe de rendu le déclare (RenderGraph), CommandList::UseTextures en
