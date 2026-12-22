@@ -2,7 +2,7 @@
 // composants illisibles gardés tels quels sans bloquer le reste.
 #include "Check.hpp"
 
-#include "Flux/Core/ApiVersion.hpp"
+#include "Flux/Core/SceneVersion.hpp"
 #include "Flux/Core/Log.hpp"
 #include "Flux/Scene/ComponentRegistry.hpp"
 #include "Flux/Scene/Scene.hpp"
@@ -119,6 +119,44 @@ bool RunSceneSerializerTests() {
         CHECK(components.Find("transform")->groups.empty() && components.Find("transform")->fields[0].group == -1);
         // Tous les champs de la planète ont un onglet.
         CHECK(std::ranges::none_of(components.Find("planet")->fields, [](const FieldInfo& field) { return field.group < 0; }));
+    }
+
+    // Unité tirée du libellé quand elle est connue (« Taille (m) ») ; le reste ne bouge pas.
+    {
+        std::string label = "Vitesse max (m/s)";
+        std::string unit;
+        SplitUnit(label, unit);
+        CHECK(label == "Vitesse max" && unit == "m/s");
+        label = "Seuil (0 à 1)";
+        unit.clear();
+        SplitUnit(label, unit);
+        CHECK(label == "Seuil (0 à 1)" && unit.empty());
+        const FieldInfo* gravity = components.Find("ship")->FindField("gravity");
+        CHECK(gravity && gravity->label == "Gravité à bord" && gravity->options.unit == "m/s²");
+    }
+
+    // Copier / coller les valeurs d'un composant (menu de l'inspecteur) : tout ou un onglet, refus d'un autre type.
+    {
+        const ComponentInfo& info = *components.Find("test");
+        TestComponent source;
+        source.count = 4;
+        source.label = "copié";
+        source.tint = Math::LinearColor{0.5f, 0.25f, 1.0f, 1.0f};
+        TestComponent target;
+        target.ratio = 2.0f;
+        CHECK(SceneSerializer::LoadComponent(info, &target, SceneSerializer::SaveComponent(info, &source)));
+        CHECK(SameTest(&source, &target));
+        // Onglet « Autres » seulement : le nombre ne bouge pas.
+        TestComponent partial;
+        partial.count = 9;
+        const std::string other = SceneSerializer::SaveComponent(info, &source, [](const FieldInfo& field) { return field.group == 1; });
+        CHECK(SceneSerializer::LoadComponent(info, &partial, other));
+        CHECK(partial.count == 9 && partial.label == "copié" && partial.tint == source.tint);
+        // Autre composant, texte abîmé, champ illisible : refusés, rien de changé.
+        CHECK(!SceneSerializer::LoadComponent(*components.Find("transform"), &partial, other));
+        CHECK(!SceneSerializer::LoadComponent(info, &partial, "{"));
+        CHECK(!SceneSerializer::LoadComponent(info, &partial, R"({"test":{"count":3,"label":5}})"));
+        CHECK(partial.count == 9 && partial.label == "copié");
     }
 
     Scene scene;
@@ -253,11 +291,11 @@ bool RunSceneSerializerTests() {
 
     // Version du moteur notée à l'enregistrement. Fichier d'une version plus récente : lu avec un avertissement (ce qu'il
     // a de nouveau est gardé tel quel). Format plus récent : refusé (« non compatible »), la scène en cours intacte.
-    CHECK(saved.find(std::format("\"engine\": {}", GameModuleApiVersion)) != std::string::npos);
+    CHECK(saved.find(std::format("\"engine\": {}", SceneFormatVersion)) != std::string::npos);
     CHECK(SceneSerializer::LoadFromString(loaded, components, saved).has_value());
     CHECK(SceneSerializer::LoadFromString(loaded, components, std::format(R"({{"format": "flux.scene",
         "version": 2, "engine": {}, "entities": [{{"id": "0000000000000001", "test": {{"count": 2, "colour": 1}},
-        "transform": {{"position": [1, 2, 3], "wobble": 1}}}}]}})", GameModuleApiVersion + 1)).has_value());
+        "transform": {{"position": [1, 2, 3], "wobble": 1}}}}]}})", SceneFormatVersion + 1)).has_value());
     const auto* newer = loaded.TryGet<TestComponent>(loaded.FindById(Uuid{1}));
     CHECK(loaded.GetEntityCount() == 1 && newer != nullptr && newer->count == 2);
     CHECK(SceneSerializer::SaveToString(loaded, components).find(R"("colour": 1)") != std::string::npos);
@@ -268,7 +306,7 @@ bool RunSceneSerializerTests() {
         "entities": []})");
     CHECK(!newerFormat && newerFormat.error().find("non compatible") != std::string::npos && SameScene(scene, loaded));
     CHECK(SceneSerializer::LoadFromString(loaded, components, std::format(R"({{"format": "flux.scene", "version": 2,
-        "engine": {}, "entities": []}})", GameModuleApiVersion - 1)).has_value());
+        "engine": {}, "entities": []}})", SceneFormatVersion - 1)).has_value());
     CHECK(SceneSerializer::LoadFromString(loaded, components, saved).has_value()); // retour à la scène de départ
 
     // Valeurs hors limites (fichier abîmé ou modifié à la main) : ramenées dans les limites du champ.

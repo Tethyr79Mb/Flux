@@ -1,6 +1,7 @@
 #include "Flux/Core/GameModule.hpp"
 
 #include "Flux/Core/Engine.hpp"
+#include "Flux/Core/EngineInterfaceId.hpp"
 
 #include <atomic>
 #include <format>
@@ -48,15 +49,17 @@ namespace Flux {
         }
         module.m_library = std::move(*library);
 
-        const auto apiVersion = module.m_library.GetFunction<GameApiVersionFn>("FluxGameApiVersion");
+        const auto engineInterface = module.m_library.GetFunction<GameEngineInterfaceFn>("FluxGameEngineInterface");
         module.m_register = module.m_library.GetFunction<RegisterGameFn>("FluxRegisterGame");
         module.m_unregister = module.m_library.GetFunction<UnregisterGameFn>("FluxUnregisterGame");
-        if (!apiVersion || !module.m_register || !module.m_unregister) {
+        if (!engineInterface || !module.m_register || !module.m_unregister) {
             return std::unexpected(std::format("{} n'exporte pas les points d'entrée d'un module de jeu", path.string()));
         }
-        if (apiVersion() != GameModuleApiVersion) {
-            return std::unexpected(std::format("{} vise l'API de jeu {}, le moteur fournit la {}",
-                                               path.string(), apiVersion(), GameModuleApiVersion));
+        // Un en-tête public a changé depuis le lancement : le moteur chargé n'a plus la disposition que la DLL attend.
+        if (engineInterface() != EngineInterfaceId) {
+            return std::unexpected(std::format("{} a été compilé contre d'autres en-têtes du moteur que ceux de ce "
+                                               "programme (empreinte {:016x}, moteur {:016x}) : relancer le programme",
+                                               path.string(), engineInterface(), EngineInterfaceId));
         }
         return module;
     }

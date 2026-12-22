@@ -14,6 +14,8 @@
 #include <expected>
 #include <filesystem>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Flux {
@@ -150,6 +152,30 @@ namespace Flux {
         std::array<float, 4> weights{};        // somme 1
     };
 
+    // Écart d'un sommet pour une forme (morph target glTF, shape key de Blender), dans le repère de son maillage :
+    // ajouté, multiplié par le poids de la forme, avant les os. Envoyé tel quel au GPU (shaders/Morph.slang).
+    struct ModelMorphDelta
+    {
+        Math::Vector3f position;
+        std::uint32_t target = 0; // dans ModelMorphs::names
+        Math::Vector3f normal;
+        float padding = 0.0f;
+    };
+
+    // Formes d'un modèle animé, rangées par sommet : celles du sommet v sont deltas[offsets[v], offsets[v + 1]). Ainsi
+    // le GPU calcule chaque sommet d'un seul fil, sans addition concurrente, en ne lisant que les écarts non nuls (un
+    // nez qui s'allonge ne touche que quelques centaines de sommets du corps).
+    struct ModelMorphs
+    {
+        // Une par nom : les formes de même nom de plusieurs maillages (visage, sourcils, cils) n'en font qu'une.
+        std::vector<std::string> names;
+        std::vector<float> defaults; // poids par défaut du fichier (glTF : weights du maillage)
+        std::vector<std::uint32_t> offsets; // vertices.size() + 1 entrées ; vide sans forme
+        std::vector<ModelMorphDelta> deltas;
+
+        bool IsEmpty() const { return names.empty(); }
+    };
+
     // Nœud de la hiérarchie du fichier, dans sa pose de repos : transformation locale, relative à son parent.
     struct SkeletonNode
     {
@@ -225,6 +251,7 @@ namespace Flux {
         std::vector<SharedImage> sharedImages;
         Math::Box3f bounds; // boîte englobante des sommets (pose de repos pour un modèle animé)
         std::vector<ModelSkinVertex> skinVertices; // un par sommet si le modèle est animé, sinon vide
+        ModelMorphs morphs; // modèle animé seulement (vide pour un modèle statique : ses formes sont ignorées)
         ModelSkeleton skeleton;
         // Préparés pour le rendu (PrepareModel). Ombres : les primitives opaques qui se suivent et n'ont pas besoin de
         // leur matériau (sans seuil d'alpha, même sorte de faces, même bloc) réunies en une ; material : la première.
@@ -249,14 +276,20 @@ namespace Flux {
 
     // glTF 2.0, texte (.gltf avec ses .bin et images à côté) ou binaire (.glb). Lit les maillages en triangles,
     // la couleur de base (facteur et image), métal et rugosité, les cartes de normales et d'occlusion, l'émissif
-    // (facteur, image, intensité), l'alpha masqué et les faces doubles, les squelettes et les animations (pas les
-    // morph targets). Les extensions de compression (Draco,
+    // (facteur, image, intensité), l'alpha masqué et les faces doubles, les squelettes, les animations et les formes
+    // (morph targets) des modèles animés (pas leurs animations). Les extensions de compression (Draco,
     // meshopt, KTX2) ne sont pas gérées : le fichier est refusé. images = false : les images ne sont pas décodées
     // (ModelData::images vide, indices d'image à -1) ni les paquets construits, pour qui n'a besoin que des triangles
     // (collisions). prepare = false : PrepareModel laissé à l'appelant, qui change d'abord les matériaux (matériaux
     // multicouches, ApplyLayeredMaterials : leurs noms servent avant que les matériaux identiques soient réunis).
     FLUX_SIM_API std::expected<ModelData, std::string> LoadModelFile(const std::filesystem::path& path, bool images = true,
                                                                      bool prepare = true);
+
+    // Poids des formes d'un objet (ModelComponent::morphs) : « nom de la forme=poids » par ligne, 0 à 1 en général
+    // (au-delà, la forme est exagérée). Une forme absente garde le poids par défaut du fichier.
+    using MorphWeights = std::vector<std::pair<std::string, float>>;
+    FLUX_SIM_API MorphWeights ParseMorphWeights(std::string_view text);
+    FLUX_SIM_API std::string SerializeMorphWeights(const MorphWeights& weights);
 
     // Rangement pour le rendu, appelé par LoadModelFile : le modèle se dessine en peu d'appels quelle que soit la façon
     // dont il a été modélisé. Les matériaux identiques (tout sauf le nom) n'en font plus qu'un, les triangles d'un même

@@ -18,6 +18,10 @@ struct SkyData
     float4 noiseOffset;  // xyz ; w : luminosité du fond
     uint4 options;       // x : graine mélangée ; y : 1 panorama, 0 ciel généré ; z : rayons du soleil (SunRays)
     AtmosphereData atmosphere;
+    // Caméra sous la mer (FrameData::waterUp, waterOptics, waterColor de Mesh.slang) : le fond prend la couleur de l'eau.
+    float4 waterUp;
+    float4 waterOptics;
+    float4 waterColor;
 };
 
 [[vk::binding(0, 0)]] StructuredBuffer<SkyData> sky;

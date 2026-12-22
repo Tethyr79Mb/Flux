@@ -1,5 +1,5 @@
 #include "Flux/Scene/SceneSerializer.hpp"
-#include "Flux/Core/ApiVersion.hpp"
+#include "Flux/Core/SceneVersion.hpp"
 #include "Flux/Core/Log.hpp"
 
 #include "Flux/Platform/Filesystem.hpp"
@@ -32,7 +32,7 @@ namespace Flux::SceneSerializer {
         constexpr std::string_view SnapshotFormatName = "flux.entity";
         constexpr std::string_view PrefabFormatName = "flux.prefab";
 
-        // Version du moteur qui a écrit le fichier : GameModuleApiVersion, augmentée à chaque PR qui change un
+        // Version du moteur qui a écrit le fichier : SceneFormatVersion, augmentée à chaque PR qui change un
         // composant. Un fichier plus récent que ce moteur peut avoir des composants ou des champs qu'il ne connaît pas :
         // lu avec un avertissement, ces composants gardés tels quels. Absente (fichiers d'avant son ajout) : plus ancien,
         // lu et converti.
@@ -74,10 +74,10 @@ namespace Flux::SceneSerializer {
                 throw IncompatibleError(std::format("Fichier au format {}, ce moteur lit jusqu'au format {}.", version, FormatVersion));
             }
             const auto found = document.find(EngineVersionKey);
-            if (found != document.end() && found->get<std::int64_t>() > static_cast<std::int64_t>(GameModuleApiVersion)) {
+            if (found != document.end() && found->get<std::int64_t>() > static_cast<std::int64_t>(SceneFormatVersion)) {
                 Warn(warnings, std::format("fichier enregistré par la version {} du moteur, celui-ci est en version {} : "
                                            "ce qu'il ne sait pas lire est gardé tel quel",
-                                           found->get<std::int64_t>(), GameModuleApiVersion));
+                                           found->get<std::int64_t>(), SceneFormatVersion));
             }
         }
 
@@ -977,7 +977,7 @@ namespace Flux::SceneSerializer {
         Json document;
         document["format"] = FormatName;
         document["version"] = FormatVersion;
-        document[EngineVersionKey] = GameModuleApiVersion;
+        document[EngineVersionKey] = SceneFormatVersion;
         document["entities"] = std::move(entities);
         return CompactNumberArrays(document.dump(2)) + '\n';
     }
@@ -1043,6 +1043,51 @@ namespace Flux::SceneSerializer {
     std::expected<void, std::string> LoadFromString(Scene& scene, const ComponentRegistry& components, std::string_view text,
                                                     const PrefabReader& prefabs) {
         return LoadDocument(scene, components, text, prefabs, "scène");
+    }
+
+    std::string SaveComponent(const ComponentInfo& info, const void* component,
+                              const std::function<bool(const FieldInfo&)>& keep) {
+        Json fields = Json::object();
+        for (const FieldInfo& field : info.fields) {
+            if (!keep || keep(field)) {
+                fields[field.key] = WriteField(field, field.access(const_cast<void*>(component)));
+            }
+        }
+        Json json = Json::object();
+        json[info.key] = std::move(fields);
+        return json.dump();
+    }
+
+    std::expected<void, std::string> LoadComponent(const ComponentInfo& info, void* component, std::string_view text) {
+        const Json json = Json::parse(text, nullptr, false);
+        if (json.is_discarded() || !json.is_object() || json.size() != 1 || !json.begin()->is_object()) {
+            return std::unexpected(std::string("pas un composant copié"));
+        }
+        if (json.begin().key() != info.key) {
+            return std::unexpected(std::format("composant « {} », pas « {} »", json.begin().key(), info.key));
+        }
+        // Lu dans une copie, puis recopié : un champ illisible ne laisse pas le composant à moitié changé.
+        const std::shared_ptr<void> copy = info.create();
+        try {
+            const Json current = ComponentToJson(info, component);
+            for (const FieldInfo& field : info.fields) {
+                ReadField(field, current.at(field.key), field.access(copy.get()));
+            }
+            for (const auto& [key, value] : json.begin()->items()) {
+                const FieldInfo* field = info.FindField(key);
+                if (!field) {
+                    return std::unexpected(std::format("champ inconnu « {} »", key));
+                }
+                ReadField(*field, value, field->access(copy.get()));
+            }
+        } catch (const std::exception& error) {
+            return std::unexpected(std::string(error.what()));
+        }
+        const Json result = ComponentToJson(info, copy.get());
+        for (const FieldInfo& field : info.fields) {
+            ReadField(field, result.at(field.key), field.access(component));
+        }
+        return {};
     }
 
     std::string SaveEntity(const Scene& scene, const ComponentRegistry& components, Entity entity, bool withDescendants) {
@@ -1192,7 +1237,7 @@ namespace Flux::SceneSerializer {
         Json document;
         document["format"] = PrefabFormatName;
         document["version"] = FormatVersion;
-        document[EngineVersionKey] = GameModuleApiVersion;
+        document[EngineVersionKey] = SceneFormatVersion;
         document["entities"] = std::move(entities);
         return CompactNumberArrays(document.dump(2)) + '\n';
     }

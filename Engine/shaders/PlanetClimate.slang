@@ -59,8 +59,10 @@ float LatitudeHumidity(float degrees)
 // Température (°C) et humidité (0 à 1 environ) au point `local` (repère de la planète, centre à l'origine).
 // climate : température à l'équateur, aux pôles, humidité de la planète ; waterRadius : rayon de la surface de
 // l'océan (0 : aucun). Les ceintures de latitude (LatitudeHumidity) décident d'abord, des taches de quelques centaines
-// de km et de 30 km les déforment, les côtes sont plus humides.
-float2 ClimateAt(float radius, float relief, float3 climate, float waterRadius, float3 local)
+// de km et de 30 km les déforment, les côtes sont plus humides. dry : 1 pour un climat sec (PlanetComponent::dryClimate),
+// sans ceintures de pluie ; le semis des arbres l'ignore (rien ne pousse sur un climat sec, GetSowSettings), sa copie
+// C++ (TreeSowing.cpp) aussi.
+float2 ClimateAt(float radius, float relief, float3 climate, float waterRadius, float3 local, float dry = 0.0)
 {
     relief = max(relief, 1.0);
     const float distance = length(local);
@@ -71,7 +73,7 @@ float2 ClimateAt(float radius, float relief, float3 climate, float waterRadius, 
     const float coast = waterRadius > 0.0 ? smoothstep(0.02 * relief, 0.0, distance - waterRadius) : 0.0;
     // Ceintures ondulées de ±8° (les déserts ne font pas le tour de la planète en ligne droite).
     const float wave = (ClimateNoise(local * (1.5 / radius) + 31.0) - 0.5) * 16.0;
-    const float humidity = climate.z + LatitudeHumidity(abs(asin(saturate(latitude)) * 57.29578 + wave))
+    const float humidity = climate.z + LatitudeHumidity(abs(asin(saturate(latitude)) * 57.29578 + wave)) * (1.0 - dry)
                          + (ClimateNoise(local * (2.0 / radius) + 17.0) - 0.5) * 0.5
                          + (ClimateNoise(local * (1.0 / 30000.0) + 5.0) - 0.5) * 0.3 + coast * 0.3;
     return float2(temperature, humidity);

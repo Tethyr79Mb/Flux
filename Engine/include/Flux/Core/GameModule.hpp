@@ -1,6 +1,5 @@
 #pragma once
 
-#include "Flux/Core/ApiVersion.hpp"
 #include "Flux/Export.hpp"
 #include "Flux/Platform/SharedLibrary.hpp"
 
@@ -13,8 +12,10 @@
 namespace Flux {
     class Engine;
 
-    // Points d'entrée qu'une DLL de jeu doit exporter (voir FLUX_GAME_MODULE_EXPORT).
-    using GameApiVersionFn = std::uint32_t (*)();
+    // Points d'entrée qu'une DLL de jeu doit exporter (voir FLUX_GAME_MODULE_EXPORT). FluxGameEngineInterface rend
+    // l'empreinte des en-têtes publics du moteur vus à sa compilation (EngineInterfaceId) : le jeu a accès à tout
+    // le moteur public, une DLL compilée contre d'autres en-têtes est donc refusée.
+    using GameEngineInterfaceFn = std::uint64_t (*)();
     using RegisterGameFn   = void (*)(Engine&);
     using UnregisterGameFn = void (*)(Engine&);
 
@@ -32,7 +33,7 @@ namespace Flux {
         };
 
         static std::expected<GameModule, std::string> Load(const std::filesystem::path& path, LoadMode mode);
-        // Sans DLL ni vérification de version (moteur et jeu compilés ensemble) ; même enregistrement et
+        // Sans DLL ni vérification d'empreinte (moteur et jeu compilés ensemble) ; même enregistrement et
         // désenregistrement qu'un module chargé.
         static GameModule Link(GameEntryPoints entryPoints);
 

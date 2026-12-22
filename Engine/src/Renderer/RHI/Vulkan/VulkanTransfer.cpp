@@ -1,11 +1,14 @@
 #include "Renderer/RHI/Vulkan/VulkanTransfer.hpp"
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 
 namespace Flux::Vk {
     namespace {
+        constexpr std::size_t MaxTrackedCopies = 64;
+
         // Anneau d'envoi : de quoi tenir les envois d'une image chargée d'un coup (modèle et ses textures) sans
         // allocation. Un envoi de plus de la moitié a son propre buffer, rendu dès que la copie est finie.
         constexpr VkDeviceSize RingSize = VkDeviceSize{64} << 20;
@@ -103,9 +106,35 @@ namespace Flux::Vk {
     }
 
     bool Transfer::BeginBatch() {
-        Batch& batch = Current().batch;
+        Stream& stream = Current();
+        Batch& batch = stream.batch;
         m_asyncWritten = m_asyncWritten || m_async;
-        return batch.commands != VK_NULL_HANDLE || BeginCommands(m_transferCommands, batch.commands);
+        if (batch.commands != VK_NULL_HANDLE) {
+            return true;
+        }
+        if (!BeginCommands(m_transferCommands, batch.commands)) {
+            return false;
+        }
+        // Les lots des deux flots se suivent sur la file de transfert sans attente entre eux : leurs copies vers un
+        // même buffer (table des matériaux reprise par un autre modèle…) sont ordonnées par cette barrière en tête.
+        CopyBarrier(batch.commands);
+        stream.written.clear();
+        stream.writtenBuffers.clear();
+        return true;
+    }
+
+    void Transfer::CopyBarrier(VkCommandBuffer commands) {
+        VkMemoryBarrier2 barrier{};
+        barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+        barrier.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+        barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        barrier.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+        barrier.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        VkDependencyInfo dependency{};
+        dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
+        dependency.memoryBarrierCount = 1;
+        dependency.pMemoryBarriers = &barrier;
+        vkCmdPipelineBarrier2(commands, &dependency);
     }
 
     bool Transfer::BeginGraphics() {
@@ -145,23 +174,28 @@ namespace Flux::Vk {
             Log::Error("envoi d'un buffer : {}", staged.error());
             return false;
         }
-        Batch& batch = Current().batch;
+        Stream& stream = Current();
+        Batch& batch = stream.batch;
         if (inUse) {
             batch.graphicsWait = m_graphics->GetSubmitted();
-            // Deux envois dans le même buffer peuvent se recouvrir : le second après le premier.
-            VkMemoryBarrier2 barrier{};
-            barrier.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
-            barrier.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
-            barrier.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-            barrier.dstStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
-            barrier.dstAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
-            VkDependencyInfo dependency{};
-            dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
-            dependency.memoryBarrierCount = 1;
-            dependency.pMemoryBarriers = &barrier;
-            vkCmdPipelineBarrier2(batch.commands, &dependency);
+        }
+        // Deux envois dans le même buffer peuvent se recouvrir : le second après le premier. Barrière seulement en cas
+        // de recouvrement (les envois d'un chargement vont presque tous à des places distinctes) ; au-delà de
+        // MaxTrackedCopies, une barrière de toute façon plutôt qu'un parcours qui grandirait avec le lot.
+        bool overlaps = stream.written.size() >= MaxTrackedCopies;
+        for (std::size_t i = 0; i < stream.written.size() && !overlaps; ++i) {
+            const VkBufferCopy& previous = stream.written[i];
+            overlaps = stream.writtenBuffers[i] == target && offset < previous.dstOffset + previous.size
+                    && previous.dstOffset < offset + size;
+        }
+        if (overlaps) {
+            CopyBarrier(batch.commands);
+            stream.written.clear();
+            stream.writtenBuffers.clear();
         }
         const VkBufferCopy region{staged->offset, offset, size};
+        stream.written.push_back(region);
+        stream.writtenBuffers.push_back(target);
         vkCmdCopyBuffer(batch.commands, staged->buffer, target, 1, &region);
         batch.bytes += size;
         return batch.bytes < FlushBytes || Flush(Current());

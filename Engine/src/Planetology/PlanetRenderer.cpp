@@ -409,7 +409,8 @@ namespace Flux::Planetology {
         visit.tiles.push_back({node.tile, visit.position + visit.rotation.Rotate(node.bounds.origin), node.bounds.origin,
                                visit.position + visit.rotation.Rotate(bounds.center), static_cast<float>(bounds.radius),
                                static_cast<float>(node.bounds.edge), morphStart, morphScale, node.lowest, node.lake, whole ? 0u : quarter * TileQuarterIndices,
-                               whole ? 4u * TileQuarterIndices : TileQuarterIndices, covered, shadowOnly});
+                               whole ? 4u * TileQuarterIndices : TileQuarterIndices, covered, shadowOnly,
+                               static_cast<float>(node.bounds.skirt)});
     }
 
     // Plaines sous une tuile dessinée plus grossière qu'elles (loin, ou vue de haut) : les arbres ne s'arrêtent pas
@@ -484,6 +485,13 @@ namespace Flux::Planetology {
         } else {
             auto created = m_compute->CreateTile();
             if (!created) {
+                // Cases rendues mais encore lues par le GPU (forme de la planète changée, carte d'érosion arrivée,
+                // planète retirée, toutes les cases prises) : libres dans quelques images, les tuiles attendent jusque-là.
+                // Ce n'était pas un manque, mais le message s'affichait : seul un vrai manque est signalé.
+                if (!m_freeTiles.empty()) {
+                    return false;
+                }
+                m_poolExhausted = true;
                 if (!std::exchange(m_poolFullLogged, true))
                     Log::Error("Planète : {}", created.error());
                 return false;

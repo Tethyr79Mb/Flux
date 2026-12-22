@@ -121,6 +121,10 @@ namespace Flux {
                    {.speed = 0.01, .min = 0.5, .max = 4.0, .decimals = 2})
             .Field("erosion", "Érosion", &PlanetComponent::erosion, {.speed = 0.01, .min = 0.0, .max = 5.0, .decimals = 2})
             .Field("warp", "Déformation", &PlanetComponent::warp, {.speed = 0.01, .min = 0.0, .max = 4.0, .decimals = 2})
+            .Field("undulationHeight", "Ondulations : hauteur (m)", &PlanetComponent::undulationHeight,
+                   {.speed = 1.0, .min = 0.0, .max = 1000.0, .decimals = 0})
+            .Field("undulationWidth", "Ondulations : largeur (m)", &PlanetComponent::undulationWidth,
+                   {.speed = 100.0, .min = 500.0, .max = 100000.0, .decimals = 0})
             .Field("seed", "Graine", &PlanetComponent::seed, {.speed = 0.1, .min = 0.0, .max = 1.0e6, .decimals = 0})
             .Group("ground", "Sol")
             .Field("color", "Couleur de la roche", &PlanetComponent::color, {.alpha = false})
@@ -156,6 +160,10 @@ namespace Flux {
                    {.speed = 50.0, .min = 1000.0, .max = 50000.0, .decimals = 0})
             .Field("groundMacroTint", "Variations de teinte du sol", &PlanetComponent::groundMacroTint,
                    {.speed = 0.01, .min = 0.0, .max = 2.0, .decimals = 2})
+            .Field("litter", "Litière sous les forêts", &PlanetComponent::litter,
+                   {.speed = 0.01, .min = 0.0, .max = 2.0, .decimals = 2})
+            .Field("dryGround", "Terre sèche craquelée", &PlanetComponent::dryGround,
+                   {.speed = 0.01, .min = 0.0, .max = 2.0, .decimals = 2})
             .Group("climate", "Climat")
             .Field("temperature", "Température à l'équateur (°C)", &PlanetComponent::temperature,
                    {.speed = 0.5, .min = -200.0, .max = 200.0, .decimals = 1})
@@ -163,6 +171,9 @@ namespace Flux {
                    {.speed = 0.5, .min = -200.0, .max = 200.0, .decimals = 1})
             .Field("humidity", "Humidité", &PlanetComponent::humidity,
                    {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})
+            .Field("dryClimate", "Climat sec (sans vie)", &PlanetComponent::dryClimate)
+            .Field("frostTemperature", "Neige sous (°C)", &PlanetComponent::frostTemperature,
+                   {.speed = 0.5, .min = -200.0, .max = 50.0, .decimals = 1})
             .Field("beachHeight", "Plage au-dessus de la mer (m)", &PlanetComponent::beachHeight,
                    {.speed = 0.5, .min = 0.0, .max = 10000.0, .decimals = 1})
             .Field("snowLevel", "Neige à partir de (% du relief)", &PlanetComponent::snowLevel,
@@ -182,6 +193,12 @@ namespace Flux {
             .Field("seaLevel", "Niveau de la mer (% du relief)", &PlanetComponent::seaLevel,
                    {.speed = 0.1, .min = -100.0, .max = 100.0, .decimals = 2})
             .Field("waterColor", "Couleur de l'eau", &PlanetComponent::waterColor, {.alpha = false})
+            .Field("shallowWaterColor", "Couleur près du bord", &PlanetComponent::shallowWaterColor, {.alpha = false})
+            .Field("shallowWaterDepth", "Profondeur du dégradé (m)", &PlanetComponent::shallowWaterDepth,
+                   {.speed = 0.1, .min = 0.5, .max = 500.0, .decimals = 1})
+            .Field("waterClarity", "Visibilité sous l'eau (m)", &PlanetComponent::waterClarity,
+                   {.speed = 0.5, .min = 1.0, .max = 500.0, .decimals = 1})
+            .Field("waterTint", "Teinte sous l'eau", &PlanetComponent::waterTint, {.alpha = false})
             .Field("waveWind", "Vent des vagues (m/s)", &PlanetComponent::waveWind,
                    {.speed = 0.1, .min = 0.5, .max = 40.0, .decimals = 1})
             .Field("waveDirection", "Direction du vent (°)", &PlanetComponent::waveDirection,

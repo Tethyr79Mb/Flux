@@ -11,6 +11,7 @@
 #include <Flux/Scene/SceneSerializer.hpp>
 #include <Flux/UI/Context.hpp>
 
+#include <algorithm>
 #include <format>
 #include <system_error>
 
@@ -116,9 +117,10 @@ namespace FluxEditor {
             return;
         }
         engine.GetScene().Clear();
-        m_path.clear();
+        const std::filesystem::path previous = std::exchange(m_path, {});
         m_modified = false;
         m_replaced = true;
+        TrackOpenScene(previous);
     }
 
     void SceneDocument::Open(Engine& engine) {
@@ -151,23 +153,81 @@ namespace FluxEditor {
             !loaded) {
             return std::unexpected(loaded.error());
         }
-        m_path = path;
+        const std::filesystem::path previous = std::exchange(m_path, path);
         m_modified = false;
         m_replaced = true;
+        TrackOpenScene(previous);
         Log::Info("scène ouverte : {}", FileName(path));
         return {};
     }
 
     void SceneDocument::ForgetFile(const std::filesystem::path& path) {
-        if (!m_path.empty() && m_path.lexically_normal() == path.lexically_normal()) {
+        const std::filesystem::path normal = path.lexically_normal();
+        if (!m_path.empty() && m_path.lexically_normal() == normal) {
             m_path.clear();
             m_modified = true;
+            TrackOpenScene(path);
         }
+        std::erase_if(m_openScenes, [&](const std::filesystem::path& open) { return !open.empty() && open.lexically_normal() == normal; });
     }
 
     void SceneDocument::FileRenamed(const std::filesystem::path& from, const std::filesystem::path& to) {
-        if (!m_path.empty() && m_path.lexically_normal() == from.lexically_normal()) {
+        const std::filesystem::path normal = from.lexically_normal();
+        if (!m_path.empty() && m_path.lexically_normal() == normal) {
             m_path = to;
+        }
+        for (std::filesystem::path& open : m_openScenes) {
+            if (!open.empty() && open.lexically_normal() == normal) {
+                open = to;
+            }
+        }
+    }
+
+    int SceneDocument::GetActiveScene() const {
+        const std::filesystem::path normal = m_path.lexically_normal();
+        for (std::size_t i = 0; i < m_openScenes.size(); ++i) {
+            if (m_openScenes[i].lexically_normal() == normal) {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    }
+
+    void SceneDocument::ShowScene(Engine& engine, std::size_t index) {
+        if (index < m_openScenes.size() && static_cast<int>(index) != GetActiveScene() && !m_openScenes[index].empty()) {
+            OpenFile(engine, std::filesystem::path(m_openScenes[index])); // copie : la liste change au chargement
+        }
+    }
+
+    void SceneDocument::CloseScene(Engine& engine, std::size_t index) {
+        if (index >= m_openScenes.size() || m_openScenes.size() < 2) {
+            return;
+        }
+        if (static_cast<int>(index) == GetActiveScene()) {
+            // La voisine de droite, ou de gauche pour le dernier onglet ; rien de fermé si l'ouverture est annulée.
+            const std::filesystem::path closed = m_openScenes[index];
+            ShowScene(engine, index + 1 < m_openScenes.size() ? index + 1 : index - 1);
+            if (m_path.lexically_normal() == closed.lexically_normal()) {
+                return;
+            }
+            std::erase(m_openScenes, closed);
+            return;
+        }
+        m_openScenes.erase(m_openScenes.begin() + static_cast<std::ptrdiff_t>(index));
+    }
+
+    void SceneDocument::TrackOpenScene(const std::filesystem::path& previous) {
+        const std::filesystem::path normal = m_path.lexically_normal();
+        const auto same = [](const std::filesystem::path& a, const std::filesystem::path& b) {
+            return a.lexically_normal() == b.lexically_normal();
+        };
+        if (!std::ranges::any_of(m_openScenes, [&](const std::filesystem::path& open) { return same(open, normal); })) {
+            const auto at = std::ranges::find_if(m_openScenes, [&](const std::filesystem::path& open) { return same(open, previous); });
+            m_openScenes.insert(at == m_openScenes.end() ? at : at + 1, m_path);
+        }
+        // La scène sans titre quittée est perdue : plus d'onglet.
+        if (!m_path.empty()) {
+            std::erase_if(m_openScenes, [](const std::filesystem::path& open) { return open.empty(); });
         }
     }
 
@@ -192,8 +252,9 @@ namespace FluxEditor {
             Platform::ShowError(engine.GetWindow(), "Enregistrer la scène", saved.error());
             return false;
         }
-        m_path = path;
+        const std::filesystem::path previous = std::exchange(m_path, path);
         m_modified = false;
+        TrackOpenScene(previous);
         Log::Info("scène enregistrée : {}", FileName(path));
         return true;
     }

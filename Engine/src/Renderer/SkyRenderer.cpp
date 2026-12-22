@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -32,8 +33,9 @@ namespace Flux {
             std::array<float, 4> noiseOffset;  // w : luminosité
             std::array<std::uint32_t, 4> options; // x : graine ; y : panorama ; z : rayons du soleil (SunRays)
             Planetology::AtmosphereGpu atmosphere;
+            std::array<std::array<float, 4>, 3> underwater; // waterUp, waterOptics, waterColor (SkyRenderer::SetUnderwater)
         };
-        static_assert(sizeof(SkyData) == 192 + sizeof(Planetology::AtmosphereGpu));
+        static_assert(sizeof(SkyData) == 192 + sizeof(Planetology::AtmosphereGpu) + 3 * 16);
 
         constexpr std::uint32_t DataSlot = 0;
         constexpr std::uint32_t PanoramaSlot = 1;
@@ -526,6 +528,13 @@ namespace Flux {
             gpu.ambient[i] = ToArray(m_ambientTable[i]);
         }
         return gpu;
+    }
+
+    // Après Prepare (l'état de la caméra sous la mer vient de MeshRenderer::Prepare, qui suit) : seulement cette partie.
+    void SkyRenderer::SetUnderwater(std::uint32_t frameIndex, const std::array<std::array<float, 4>, 3>& underwater) {
+        if (m_visible) {
+            m_buffers[frameIndex]->Write(&underwater, sizeof(underwater), offsetof(SkyData, underwater));
+        }
     }
 
     void SkyRenderer::BakeTables(RHI::CommandList& commands, std::uint32_t frameIndex) {

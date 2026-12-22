@@ -127,6 +127,10 @@ namespace Flux::Planetology {
         // collines ; le détail fin n'est pas déformé.
         constexpr double WarpLarge = 0.06;
         constexpr double WarpSmall = 0.012;
+        // Ondulations (ReliefShape::undulationHeight et undulationWidth) : bruit doux de 3 octaves qui casse le plat des
+        // grandes plaines sans y faire de collines. Pleines sur les terres, effacées dans les montagnes (arêtes nettes)
+        // et au fond des bassins ; elles ne s'érodent pas (trop douces pour avoir des versants).
+        constexpr double UndulationLand = 0.5; // part gardée dans les bassins (sous les mers : peu visible)
 
         // Échelle d'une couche du relief :
         // - Continent : les continents, à la largeur des continents (à l'échelle du rayon sans elle : quelques-uns par
@@ -139,8 +143,9 @@ namespace Flux::Planetology {
         //   large et aux bords doux (ChainStart, ChainEnd, et ChainBase bas pour ne pas faire de plateau) porte plusieurs
         //   sommets, comme un vrai massif ;
         // - Mountain : suit la largeur des montagnes (Terrain::m_scale) : sommets, collines et ravines.
-        // - Crater : suit le rayon des plus grands cratères (Terrain::m_craterScale).
-        enum class LayerScale : std::uint8_t { Continent, Zone, Mountain, Crater };
+        // - Crater : suit le rayon des plus grands cratères (Terrain::m_craterScale) ;
+        // - Undulation : suit la largeur des ondulations (Terrain::m_undulationScale).
+        enum class LayerScale : std::uint8_t { Continent, Zone, Mountain, Crater, Undulation };
 
         // Couches du relief (voir GetHeight), dans l'ordre de TileGpuInputs::cells et de shaders/PlanetRelief.slang.
         struct Layer
@@ -157,8 +162,8 @@ namespace Flux::Planetology {
             // pente coûte autant que le bruit, et les octaves fines du détail sont les plus nombreuses.
             std::uint32_t erodedOctaves;
         };
-        enum LayerIndex { Continents, MountainZone, HillZone, PeakField, Hills, Detail, WarpLargeField, WarpSmallField, GullyField, CraterField };
-        constexpr std::array<Layer, 10> Layers{{
+        enum LayerIndex { Continents, MountainZone, HillZone, PeakField, Hills, Detail, WarpLargeField, WarpSmallField, GullyField, CraterField, Undulations };
+        constexpr std::array<Layer, 11> Layers{{
             {0, 5, 0.5, {0.0, 0.0, 0.0}, LayerScale::Continent, 0.0, 0},
             {1, 3, 0.5, {31.7, -12.3, 7.1}, LayerScale::Zone, 0.0, 0},
             {2, 5, 0.5, {-8.9, 44.2, -19.6}, LayerScale::Zone, 0.0, 0},
@@ -175,6 +180,8 @@ namespace Flux::Planetology {
             {3, 7, 0.5, {-2.9, 37.1, 15.3}, LayerScale::Mountain, 0.0, 0},
             // Cratères : une octave par taille (voir Terrain::Craters).
             {0, CraterOctaves, 0.5, {13.7, -7.3, -27.1}, LayerScale::Crater, 0.0, 0},
+            // Ondulations : la première octave à la largeur des ondulations, puis sa moitié et son quart.
+            {0, 3, 0.5, {41.3, 19.7, -11.9}, LayerScale::Undulation, 0.0, 0},
         }};
         static_assert([] {
             std::uint32_t count = 0;
@@ -189,6 +196,7 @@ namespace Flux::Planetology {
                 case LayerScale::Mountain: return terrain.GetScale();
                 case LayerScale::Zone: return terrain.GetZoneScale();
                 case LayerScale::Crater: return terrain.GetCraterScale();
+                case LayerScale::Undulation: return terrain.GetUndulationScale();
                 default: return terrain.GetContinentScale();
             }
         }
@@ -197,6 +205,7 @@ namespace Flux::Planetology {
                 case LayerScale::Mountain: return terrain.GetScaleShift();
                 case LayerScale::Zone: return terrain.GetZoneShift();
                 case LayerScale::Crater: return terrain.GetCraterShift();
+                case LayerScale::Undulation: return terrain.GetUndulationShift();
                 default: return terrain.GetContinentShift();
             }
         }
@@ -299,7 +308,8 @@ namespace Flux::Planetology {
                           .mountainShare = planet.mountainShare, .hillShare = planet.hillShare, .hillHeight = planet.hillHeight,
                           .peakDensity = planet.peakDensity, .plainRoughness = planet.plainRoughness,
                           .reliefRoughness = planet.reliefRoughness, .gullies = planet.gullyDepth, .gullyDetail = planet.gullyDetail, .erosion = planet.erosion,
-                          .warp = planet.warp};
+                          .warp = planet.warp, .undulationHeight = planet.undulationHeight,
+                          .undulationWidth = planet.undulationWidth};
         if (craters && craters->density > 0.0f) { // sans cratère, les autres réglages ne changent rien
             shape.craters = {.density = craters->density, .maxRadius = craters->maxRadius, .minRadius = craters->minRadius,
                              .smallShare = craters->smallShare, .depth = craters->depth, .rimHeight = craters->rimHeight,
@@ -369,6 +379,9 @@ namespace Flux::Planetology {
         // Largeur des continents : la longueur d'onde de leur première octave (2πR / 1,5, 838 km à 200 km de rayon).
         m_continentScale = WidthScale(natural(Continents), shape.continentWidth);
         m_continentShift = ShiftOf(m_continentScale);
+        // Largeur des ondulations : la longueur d'onde de leur première octave (à l'échelle du rayon sans elle).
+        m_undulationScale = WidthScale(natural(Undulations), shape.undulationWidth);
+        m_undulationShift = ShiftOf(m_undulationScale);
         // Réglages de la forme. Les facteurs déplacent les seuils autour de ceux d'origine (exacts à 1) ; les parts
         // restent au-dessus de 0 (seuils confondus : SmoothStep diviserait par zéro).
         const double mountains = std::max(shape.mountainShare, 0.01);
@@ -393,7 +406,8 @@ namespace Flux::Planetology {
                    .craterDepth = std::max(shape.craters.depth, 0.0),
                    .craterRim = std::max(shape.craters.rimHeight, 0.0),
                    .craterWear = std::clamp(shape.craters.wear, 0.0, 1.0),
-                   .craterComplex = std::max(shape.craters.complexRadius, 1.0)};
+                   .craterComplex = std::max(shape.craters.complexRadius, 1.0),
+                   .undulation = m_relief > 0.0 ? std::max(shape.undulationHeight, 0.0) / m_relief : 0.0};
         const CraterLayout craters = MakeCraterLayout(m_radius, shape.craters);
         m_craterScale = craters.scale;
         m_craterShift = craters.shift;
@@ -875,10 +889,13 @@ namespace Flux::Planetology {
         // - le détail fin (bosses, rochers), qui baisse moins vite (DetailGain) : faible dans les plaines.
         const double roughness = m_shape.detailPlains + m_shape.detailHills * hillZone + m_shape.detailMountains * mountainZone;
         const double detail = Fbm(direction, direction, Detail, octaves, toSlope * roughness);
+        // - les ondulations des plaines.
+        const double undulation = m_shape.undulation * (UndulationLand + (1.0 - UndulationLand) * land) * (1.0 - mountainZone);
+        const double undulations = undulation > 0.0 ? Fbm(direction, direction, Undulations, octaves, 0.0) : 0.0;
         // Bassins vers -0,4, plaines vers 0,05 à 0,1, montagnes jusqu'au relief.
         const double height = -0.4 + 0.45 * land + 0.15 * continents
                             + MountainWeight * mountainZone * (ChainBase + PeakHeight * peaks) + gullies
-                            + m_shape.hillWeight * hillZone * hills + roughness * detail;
+                            + m_shape.hillWeight * hillZone * hills + roughness * detail + undulation * undulations;
         return m_relief * std::clamp(height, -1.0, 1.0) + craters;
     }
 
@@ -900,7 +917,8 @@ namespace Flux::Planetology {
         };
         const double omitted = 0.6 * layerTail(Continents) + MountainWeight * PeakHeight * layerTail(PeakField) + m_shape.hillWeight * layerTail(Hills)
                              + 2.0 * m_shape.gullyAmplitude * layerTail(GullyField)
-                             + (m_shape.detailPlains + m_shape.detailHills + m_shape.detailMountains) * layerTail(Detail);
+                             + (m_shape.detailPlains + m_shape.detailHills + m_shape.detailMountains) * layerTail(Detail)
+                             + m_shape.undulation * layerTail(Undulations);
         // Cratères omis, chacun à son plus grand (en mètres).
         double craters = 0.0;
         for (std::uint32_t k = octaves > m_craterShift ? octaves - m_craterShift : 0u; k < m_craterOctaves; ++k) {
@@ -932,7 +950,8 @@ namespace Flux::Planetology {
         TileBounds bounds;
         bounds.edge = Math::Length(at(full, 0) - at(0, 0)) * R;
         // Les jupes descendent sous le bord de la tuile.
-        lowest -= SkirtDepth(terrain, terrain.GetOctaves(key.level), bounds.edge);
+        bounds.skirt = SkirtDepth(terrain, terrain.GetOctaves(key.level), bounds.edge);
+        lowest -= bounds.skirt;
         bounds.origin = at(half, half) * R;
         bounds.center = at(half, half) * (0.5 * (lowest + highest));
         // Les coins et les milieux des bords, au plus bas et au plus haut.
@@ -1367,7 +1386,7 @@ namespace Flux::Planetology {
                          {narrow(shape.peakChance), narrow(shape.craterChance), narrow(shape.craterGain),
                           narrow(terrain.GetCraterOctaves())},
                          {narrow(shape.craterDepth), narrow(shape.craterRim), narrow(shape.craterWear), narrow(shape.craterComplex)},
-                         {narrow(shape.gullyDetail), 0.0f, 0.0f, 0.0f}}};
+                         {narrow(shape.gullyDetail), narrow(shape.undulation), narrow(terrain.GetUndulationShift()), 0.0f}}};
         for (std::uint32_t i = 0; i < TileGpuInputs::Columns; ++i) {
             const double a = tangent(x0 + static_cast<std::int64_t>(i) - 2);
             const double b = tangent(y0 + static_cast<std::int64_t>(i) - 2);

@@ -23,6 +23,8 @@ inline bool GpuMissing(const char* group, const char* error) {
 bool RunRenderGraphTests();
 bool RunUiTests();
 bool RunGameSettingsTests();
+bool RunGameSavesTests();
+bool RunDebugDrawTests();
 bool RunPickingTests();
 bool RunScreenUiTests();
 bool RunWorldScreenTests();
@@ -35,6 +37,8 @@ bool RunSkyTests();
 bool RunEnvironmentGpuTests();
 bool RunExposureTests();
 bool RunExposureGpuTests();
+bool RunOverlayGpuTests();
+bool RunTextureReadTests();
 bool RunAudioTests();
 bool RunInputTests();
 bool RunSimulationClockTests();

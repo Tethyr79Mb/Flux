@@ -32,7 +32,8 @@ namespace Flux::Planetology {
         std::array<float, 4> beach{};   // altitude du niveau de la mer, hauteur de la plage au-dessus (m) ; z : 1 sans zones (roche partout)
         std::array<float, 4> rim{};     // couleur x intensité de la lumière de contour ; w : finesse (0 : aucune)
         std::array<float, 4> strata{};  // strates de la roche : force (0 : aucune), épaisseur d'un banc, hauteur des plis (m)
-        // Roche : altitude de l'étage rocheux (m), cosinus de la pente où elle commence (RockStart dans PlanetClimate.slang).
+        // Roche : altitude de l'étage rocheux (m), cosinus de la pente où elle commence (RockStart dans PlanetClimate.slang) ;
+        // z, w : part de la litière des forêts et de la terre sèche (PlanetComponent::litter, dryGround ; 0 : aucune).
         std::array<float, 4> rocks{1.0e30f, 0.0f, 0.0f, 0.0f};
         // Textures du sol (SampleGroundScales) : plus petite échelle (m), distance où elle passe à la suivante (m), début
         // de la couleur moyenne (m), force des variations de teinte.
@@ -53,8 +54,12 @@ namespace Flux::Planetology {
         // sur laquelle le rebond du sol d'avant passe à cet albédo.
         std::array<float, 4> body{};
         std::array<float, 4> light{};
+        // Eau près du bord (PlanetComponent::shallowWaterColor) ; w : profondeur du dégradé vers water (m).
+        std::array<float, 4> shallowWater{};
+        // Climat (PlanetComponent::dryClimate, frostTemperature) : 1 si sec ; température sous laquelle il neige (°C).
+        std::array<float, 4> dry{0.0f, -2.0f, 0.0f, 0.0f};
     };
-    static_assert(sizeof(PlanetGpu) == 320 + 96 * VegetationSet::MaxBiomes);
+    static_assert(sizeof(PlanetGpu) == 352 + 96 * VegetationSet::MaxBiomes);
 
     // Tuiles des planètes (PlanetComponent) : pour chaque image, parcourt l'arbre de tuiles de chaque face et retient
     // celles à dessiner, plus fines près de la caméra (Flux/Planetology/Planet.hpp). Les tuiles manquantes sont calculées
@@ -89,6 +94,8 @@ namespace Flux::Planetology {
             TileKey key; // la tuile, ou l'enfant dont elle tient la place (un quart)
             // Hors du champ : gardée seulement pour l'ombre qu'elle porte dans le champ (Collect, castsShadow).
             bool shadowOnly = false;
+            // Profondeur de ses jupes (TileBounds::skirt) : l'eau les remonte à la surface (vertexOcean).
+            float skirt = 0.0f;
         };
         // Une tuile du niveau des plaines semées d'arbres (VegetationRenderer), en vue, qu'elle soit dessinée ou coupée
         // en plus fines ; ou, avec ahead, autour de la caméra et de son trajet (AddPlainsAround).
@@ -165,6 +172,8 @@ namespace Flux::Planetology {
         // Tuiles demandées à la dernière image et pas encore prêtes (0 : le sol est au détail voulu partout où on le
         // voit). Sert à l'écran de chargement.
         std::uint32_t GetPendingTileCount() const { return m_pendingTiles; }
+        // Une tuile demandée n'a pas trouvé de case, aucune ne devant se libérer (« trop de tuiles de planète »).
+        bool HasRunOutOfTiles() const { return m_poolExhausted; }
         // Tuiles confiées au GPU à la dernière image (au plus PlanetTileCompute::MaxTilesPerFrame), pour le panneau Moteur.
         std::uint32_t GetScheduledTileCount() const { return m_scheduledTiles; }
 
@@ -272,6 +281,7 @@ namespace Flux::Planetology {
         GroundDetail m_groundDetail = DefaultGroundDetail;
         double m_splitFactor = GetSplitFactor(DefaultGroundDetail);
         bool m_poolFullLogged = false; // « trop de tuiles » signalé une seule fois
+        bool m_poolExhausted = false;  // une tuile n'a pas eu de case, sans case rendue à attendre
         std::uint32_t m_pendingTiles = 0;
         std::uint32_t m_scheduledTiles = 0;
         // Cases libérées, réutilisables quand le GPU ne les lit plus (image `frame` + FramesInFlight).

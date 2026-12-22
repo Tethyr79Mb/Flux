@@ -69,7 +69,9 @@ namespace Flux::Interface {
         CallFunction, // target : nom d'une fonction C++ enregistrée par le jeu (Engine::RegisterInterfaceFunction)
         ShowTab,      // target : nom d'une page d'onglets, affichée à la place des autres pages (« Suivant »)
         RebindKey,    // target : nom d'une action d'entrée ; la prochaine touche enfoncée devient la sienne
-        ResetKeys,    // remet toutes les touches par défaut
+        ResetKeys,    // remet les touches du clavier et de la souris par défaut
+        RebindGamepad, // target : nom d'une action d'entrée ; le prochain bouton de la manette devient le sien
+        ResetGamepad,  // remet les boutons et les réglages de la manette par défaut
         Count,
     };
 

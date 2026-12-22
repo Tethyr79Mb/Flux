@@ -37,7 +37,7 @@ namespace Flux {
         }
         renderer->m_layout = std::move(*layout);
         for (std::uint32_t f = 0; f < RHI::FramesInFlight; ++f) {
-            auto buffer = device.CreateBuffer({MaxTracers * sizeof(TracerData), RHI::BufferUsage::Storage, RHI::MemoryType::Upload});
+            auto buffer = device.CreateBuffer({Capacity * sizeof(TracerData), RHI::BufferUsage::Storage, RHI::MemoryType::Upload});
             renderer->m_groups[f] = device.CreateBindGroup(*renderer->m_layout);
             if (!buffer || !renderer->m_groups[f]) {
                 return std::unexpected("création des ressources des traçantes");
@@ -72,11 +72,12 @@ namespace Flux {
             return std::unexpected(reactive.error());
         }
         renderer->m_reactive = std::move(*reactive);
-        renderer->m_tracers.reserve(MaxTracers);
+        renderer->m_tracers.reserve(Capacity);
         return renderer;
     }
 
-    void TracerRenderer::Prepare(std::span<const Projectile> projectiles, std::span<const Impact> impacts, const Camera& camera, float aspect, float height,
+    void TracerRenderer::Prepare(std::span<const Projectile> projectiles, std::span<const Impact> impacts,
+                                 std::span<const DebugLine> lines, const Camera& camera, float aspect, float height,
                                  Math::Vector2f jitter, float preExposure, std::uint32_t frameIndex) {
         m_tracers.clear();
         m_frameIndex = frameIndex;
@@ -116,6 +117,15 @@ namespace Flux {
             m_tracers.push_back({{at.x, at.y, at.z, width},
                                  {at.x, at.y, at.z, 1.0f},
                                  {color.r * glow, color.g * glow, color.b * glow, 0.0f}});
+        }
+        // Traits de débogage : largeur nulle (le pixel et demi du shader), marqués unis (tail.w = 2).
+        for (const DebugLine& line : lines.first(std::min(lines.size(), DebugDraw::MaxLines))) {
+            const Math::Vector3f from(Math::Delta(camera.position, line.from));
+            const Math::Vector3f to(Math::Delta(camera.position, line.to));
+            if (Math::Dot(from, forward) < 0.0f && Math::Dot(to, forward) < 0.0f) {
+                continue; // entièrement derrière la caméra
+            }
+            m_tracers.push_back({{from.x, from.y, from.z, 0.0f}, {to.x, to.y, to.z, 2.0f}, {line.color.r, line.color.g, line.color.b, 0.0f}});
         }
         if (m_tracers.empty()) {
             return;

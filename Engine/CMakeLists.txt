@@ -44,6 +44,10 @@ target_link_libraries(FluxEngine PRIVATE miniaudio)
 target_link_libraries(FluxEngine PRIVATE comdlg32)
 # Corbeille, explorateur et icônes des fichiers (SHFileOperationW, ShellExecuteW, SHGetImageList).
 target_link_libraries(FluxEngine PRIVATE shell32 ole32)
+# Barre de titre sombre (DwmSetWindowAttribute).
+target_link_libraries(FluxEngine PRIVATE dwmapi)
+# Manette Xbox (XInput 1.4, livré avec Windows 8 et suivants).
+target_link_libraries(FluxEngine PRIVATE xinput)
 # Serveur HTTP local des outils de développement (LocalHttpServer : serveur MCP de l'éditeur).
 target_link_libraries(FluxEngine PRIVATE ws2_32)
 
@@ -56,6 +60,7 @@ target_compile_definitions(FluxEngine PRIVATE
 flux_set_warnings(FluxEngine)
 flux_precompile_headers(FluxEngine)
 flux_add_version(FluxEngine)
+flux_use_interface_id(FluxEngine) # GameModule::Load : refuse une DLL du jeu compilée contre d'autres en-têtes
 
 flux_add_shaders(FluxShaders
         shaders/AmbientOcclusion.slang
@@ -82,6 +87,7 @@ flux_add_shaders(FluxShaders
         shaders/MeshRays.slang
         shaders/ModelMesh.slang
         shaders/ModelMeshRays.slang
+        shaders/Morph.slang
         shaders/OceanWaves.slang
         shaders/Overlay.slang
         shaders/PlanetMesh.slang

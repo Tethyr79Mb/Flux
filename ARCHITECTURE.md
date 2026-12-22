@@ -56,7 +56,8 @@ travail, voir `CLAUDE.md` ; pour ce qui reste à faire, `Engine/ROADMAP.md` et `
   (`Docking.cpp`, `Warp.cpp`, touches L et J dans `Navigation.cpp`), armes, emports et points de vie (`Weapons.cpp`),
   armes du joueur (`PlayerWeapons.cpp`) et commandes du vaisseau (`Piloting.cpp`, données par
   `Simulation::SetPilotInput`). `GameClient` (`Game/Module/src`, avec FluxEngine) est ce que voit et touche le joueur :
-  touches par défaut des actions (`Game.cpp`), affichages à l'étape `Hud` du moteur (`FlightInfo.cpp`,
+  touches par défaut des actions (`Game.cpp`), ce qui suit l'image et non la simulation à l'étape `Frame` du moteur
+  (après les pas et la caméra du joueur, avant le rendu), affichages à l'étape `Hud` (`FlightInfo.cpp`,
   `NavigationHud.cpp`, `MissionsHud.cpp`, `PlayerWeaponsHud.cpp`, qui lisent le `SimState` et ne changent la
   simulation que par les fonctions de GameSim), objets du panneau Placer de l'éditeur et aimant des armes
   (`PlaceItems.cpp`, `Engine::GetEditorExtensions`) : l'éditeur ne connaît pas les composants du jeu, ce qui évite qu'il
@@ -64,8 +65,9 @@ travail, voir `CLAUDE.md` ; pour ce qui reste à faire, `Engine/ROADMAP.md` et `
 - **GameModule.dll** lie GameClient et n'a que ses points d'entrée (`Game/Module/Dll`) ; FluxTests lie aussi GameClient
   (tests du jeu dans `Tests/src/Game`).
   L'éditeur charge une copie
-  (`.hotreload/`) pour pouvoir recompiler la DLL pendant qu'il tourne. `GameModuleApiVersion` refuse une DLL compilée
-  contre un autre moteur.
+  (`.hotreload/`) pour pouvoir recompiler la DLL pendant qu'il tourne. Le jeu a accès à tous les en-têtes publics du moteur ;
+  leur empreinte (`EngineInterfaceId`, calculée par `cmake/WriteInterfaceId.cmake` à chaque compilation) est notée
+  dans la DLL, et le moteur refuse une DLL compilée contre d'autres en-têtes (relancer l'éditeur).
 - **Ars Solaris.exe** (cible CMake `Game`) n'a qu'un `main` d'une ligne : `Flux::GameStartup` (`Core/GameStartup.hpp`) lit le projet et les
   réglages du joueur (`GameSettings`, `Reglages.json` à côté de l'exe : fenêtre, plein écran, V-Sync, volume, panneau Moteur), crée
   le moteur avec, charge GameModule.dll (ou appelle le jeu lié dans l'exe, build monolithique), ouvre la scène de démarrage et lance `Engine::Run` ; à la fermeture, il relit
@@ -435,7 +437,8 @@ planète donne directement le sien comme indice d'instance.
   `.Group(clé, libellé)` range les champs suivants dans un groupe, un onglet de l'inspecteur (sans effet sur le
   fichier) ; les icônes des onglets sont choisies par l'éditeur (`TabIcon` dans `SceneEditor.cpp`).
 - Le mode Jouer de l'éditeur copie la scène (aller-retour JSON) et la remet à la fin.
-- Chaque scène et chaque prefab notent la version du moteur qui les a écrits (`"engine"` = `GameModuleApiVersion`). Un
+- Chaque scène et chaque prefab notent la version du moteur qui les a écrits (`"engine"` = `SceneFormatVersion`, augmentée quand
+  un composant change ses champs sauvegardés). Un
   fichier plus récent que le moteur, d'un format plus récent ou avec un champ inconnu (autre branche) est refusé
   avec « Scène non chargée car non compatible avec la version actuelle du moteur » et le détail, la scène en cours
   intacte ; dans le jeu, le message s'affiche dans une fenêtre. Un fichier plus ancien (ou sans ce numéro) est lu et
@@ -525,6 +528,12 @@ planète donne directement le sien comme indice d'instance.
 - Rendu : `MeshRenderer::Pose` échantillonne ces animations (celles des fichiers du graphe prises dans l'`AnimationSet`
   déjà lu par la simulation, `Renderer::SetAnimations`) (`PoseEvaluator::EvaluateLayers` : moyenne pondérée dans
   chaque couche, rotations en nlerp, puis chaque couche sur les os de son masque) et envoie les matrices des os au GPU.
+- Formes (morph targets, shape keys de Blender) des modèles animés : lues par `LoadModelFile`, réunies par nom sur
+  tous les maillages, écarts non nuls rangés par sommet (`ModelMorphs`). Poids de l'objet dans
+  `ModelComponent::morphs` (« nom=poids » par ligne ; un vêtement prend d'abord ceux de son parent). `MorphTargets`
+  (rendu) mélange les formes d'une entité par le GPU (`shaders/Morph.slang`, un fil par sommet) dans sa place d'un
+  buffer d'écarts par image en vol, seulement quand ses poids changent ; les vertex shaders des modèles animés
+  (`Morphed` dans `Mesh.slang`) les ajoutent avant les os.
 
 ## Armes (`Game::Weapons`) et projectiles (`Projectiles`)
 
@@ -732,6 +741,9 @@ cube-sphère, qui inclut `PlanetRelief.slang` et `PlanetTrees.slang`), `PlanetCl
 - `ViewTabs` : onglets au-dessus de la vue (scène, interfaces, modèles). `ModelViewer` : un modèle par onglet, avec sa
   propre `Scene` (modèle, sol, ciel de studio `Engine/assets/editeur/Studio.png`) et sa caméra en orbite, dessinée par
   une vue de rendu à part (`Renderer::CreateView` / `DrawView`) dans une image posée sur la vue 3D.
+- `ThumbnailAtlas` : vignettes de Contenu et de la bibliothèque de matériaux, dans une seule image d'interface (256 cases
+  de 128 pixels), gardées dans `Cache/Vignettes` ; `ModelThumbnails` dessine celles des modèles dans le même studio,
+  par une vue de rendu hors écran lue par le CPU (`Renderer::ReadViewImage`).
 - `Mcp/` : serveur MCP pour Claude Code (`McpServer` : JSON-RPC sur `Platform::LocalHttpServer`, 127.0.0.1 seulement ;
   `EditorTools` : les outils de la scène, `ModelTools` : le visualiseur de modèles, `InterfaceTools` : ceux des interfaces, appliqués au JSON du document
   affiché puis relus, un pas d'annulation par appel). Les requêtes sont lues par des fils réseau, les outils tournent sur le fil principal au
@@ -750,7 +762,7 @@ cube-sphère, qui inclut `PlanetRelief.slang` et `PlanetTrees.slang`), `PlanetCl
 | `*.fluxanim` | graphe d'animation (`flux.anim` v1 : paramètres, couches, états, transitions) |
 | `Game.fluxproject` | projet : nom, assets, scène de démarrage |
 | `Touches.json` | touches réassignées (à côté de l'exe) |
-| `Sauvegardes/rapide.scene.json`, `rapide.joueur.json`, `rapide.depart.json` | sauvegarde rapide (à côté de l'exe) : la scène en cours, ouvrable dans l'éditeur, et le siège du joueur ; reprise au lancement du jeu (`Engine::ResumeQuickSave`), effacée par F7. `rapide.depart.json` est la scène d'où la partie était partie, telle qu'au chargement : si l'éditeur l'a modifiée depuis, sa version actuelle est chargée et fusionnée avec la partie (`SceneMerge::ApplyChanges`). `rapide.joueur.json` garde aussi l'état des systèmes du jeu (`Engine::AddGameSaveData` : la mission en cours, par identifiants) |
+| `Sauvegardes/<emplacement>.scene.json`, `.joueur.json`, `.depart.json` | parties sauvegardées (`GameSaves`, à côté de l'exe), une par emplacement nommé par le jeu ; `rapide` = sauvegarde rapide : la scène en cours, ouvrable dans l'éditeur, et le siège du joueur ; reprise au lancement du jeu (`Engine::ResumeQuickSave`), effacée par F7. `rapide.depart.json` est la scène d'où la partie était partie, telle qu'au chargement : si l'éditeur l'a modifiée depuis, sa version actuelle est chargée et fusionnée avec la partie (`SceneMerge::ApplyChanges`). `rapide.joueur.json` garde aussi l'état des systèmes du jeu (`Engine::AddGameSaveData` : la mission en cours, par identifiants) |
 | `FluxEditor.layout.v3.json`, `FluxEditor.settings.json` | disposition et réglages de l'éditeur |
 
 ## Compilation

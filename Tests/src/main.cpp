@@ -15,6 +15,8 @@ int main() {
     constexpr Group groups[] = {
         {"interface (FluxUI) et rotations", RunUiTests},
         {"réglages du jeu", RunGameSettingsTests},
+        {"emplacements de sauvegarde", RunGameSavesTests},
+        {"traits de débogage", RunDebugDrawTests},
         {"sélection dans la vue 3D", RunPickingTests},
         {"images et textures", RunImageTests},
         {"textures compressées (BC7)", RunTextureCompressionTests},
@@ -27,6 +29,8 @@ int main() {
         {"reflets et lumière du ciel sur le GPU", RunEnvironmentGpuTests},
         {"exposition automatique et courbe de tons", RunExposureTests},
         {"mesure de la lumière sur le GPU", RunExposureGpuTests},
+        {"images de l'interface sur le GPU", RunOverlayGpuTests},
+        {"lecture d'une texture par le CPU", RunTextureReadTests},
         {"son", RunAudioTests},
         {"actions d'entrée", RunInputTests},
         {"pas de simulation et touches retenues", RunSimulationClockTests},

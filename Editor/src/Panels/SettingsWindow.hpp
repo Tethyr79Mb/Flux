@@ -42,6 +42,7 @@ namespace FluxEditor {
         std::string m_keySearch; // filtre des actions de l'onglet Touches
         Flux::UI::Theme m_theme = Flux::UI::Theme::Dark;
         float m_uiScale = 1.0f; // taille de l'interface, x celle d'origine
+        bool m_compact = true; // densité compacte (Style::Compact) ou confortable (tailles d'origine)
         float m_volume = 1.0f; // volume général, 0 à 1
         bool m_volumeChanged = false; // pas encore enregistré (curseur tenu)
         bool m_bloomEnabled = true;

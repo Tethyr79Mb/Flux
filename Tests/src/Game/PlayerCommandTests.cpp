@@ -118,5 +118,21 @@ bool RunPlayerCommandTests() {
     read = steps(4.0);
     CHECK(read.brake && read.thrust == 0.0f);
     CHECK(Math::Length(component.velocity) < 0.1f);
+    SetKey(input, Key::X, false);
+
+    // Stick gauche de la manette : poussée et glissement progressifs, ajoutés aux touches sans les dépasser ; marche à
+    // pied dans le même sens. Clavier pris : rien.
+    input.BeginFrame();
+    input.SetGamepad({.leftStick = {-0.25f, 0.5f}});
+    command = SampleLocalCommand(input, actions, true, eye, walk, 12);
+    CHECK(command.thrust == 0.5f && command.strafe == -0.25f);
+    CHECK(command.move == (Math::Vector3f{-0.25f, 0.0f, -0.5f}));
+    read = Piloting::ReadShipInput(command, pilot);
+    CHECK(read.thrust == 0.5f && read.strafe == -0.25f && read.lift == 0.0f);
+    SetKey(input, Key::W, true);
+    read = Piloting::ReadShipInput(SampleLocalCommand(input, actions, true, eye, walk, 13), pilot);
+    CHECK(read.thrust == 1.0f);
+    command = SampleLocalCommand(input, actions, false, eye, walk, 14);
+    CHECK(command.thrust == 0.0f && command.move == Math::Vector3f{});
     return true;
 }

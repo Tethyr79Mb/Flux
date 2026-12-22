@@ -107,6 +107,13 @@ namespace Flux {
         std::vector<Math::Box3f> clusters;            // ModelData::clusters ; vide : un seul bloc
         Math::Box3f bounds;
         bool animated = false; // page de modèles animés : os et poids (ModelSkinVertex) à côté des sommets
+        // Formes (morph targets, ModelData::morphs) d'un modèle animé : noms et poids par défaut gardés sur le CPU, les
+        // écarts sur le GPU (mots de 32 bits : offsets, puis les ModelMorphDelta à partir de morphDeltaWord), lus par
+        // MorphTargets (shaders/Morph.slang). Sans forme : vides, pas de buffer.
+        std::vector<std::string> morphNames;
+        std::vector<float> morphDefaults;
+        std::unique_ptr<RHI::Buffer> morphs;
+        std::uint32_t morphDeltaWord = 0;
         // Ray tracing (RHI::Device::HasRayTracing), modèles fixes : structure de ses triangles qui portent une ombre,
         // construite par RayTracingScene à la première image où le modèle est dans la scène (bottomLevelBuilt).
         std::unique_ptr<RHI::AccelerationStructure> bottomLevel;
