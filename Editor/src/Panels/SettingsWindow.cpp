@@ -413,6 +413,10 @@ namespace FluxEditor {
             if (ui.Checkbox("Reflets en rayons", rayReflections)) {
                 renderer.SetRayTracedReflections(rayReflections);
             }
+            bool satin = renderer.HasSatinRayReflections();
+            if (rayReflections && ui.Checkbox("Rayons sur les surfaces satinées", satin)) {
+                renderer.SetSatinRayReflections(satin);
+            }
             ui.HelpText("Décochés : cartes d'ombres et sonde de reflets, comme sur une carte graphique sans ray tracing. "
                         "Non enregistrés.");
         }

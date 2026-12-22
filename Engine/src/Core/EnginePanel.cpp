@@ -147,6 +147,10 @@ namespace Flux {
                     if (ui.Checkbox("Reflets en rayons", reflections)) {
                         renderer.SetRayTracedReflections(reflections);
                     }
+                    bool satin = renderer.HasSatinRayReflections();
+                    if (reflections && ui.Checkbox("Rayons sur les surfaces satinées", satin)) {
+                        renderer.SetSatinRayReflections(satin);
+                    }
                 }
                 const float ev100 = ExposureToEv100(render.exposure);
                 ui.LabelText("Exposition", render.sceneLuminance > 0.0f

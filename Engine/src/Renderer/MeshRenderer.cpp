@@ -2231,7 +2231,7 @@ namespace Flux {
             }
         }
         frame.shadowOptions = {m_showShadowCascades ? 1u : 0u, m_shadowTaps, m_rayShadowsActive ? 1u : 0u,
-                               m_rayReflectionsActive ? 1u : 0u};
+                               m_rayReflectionsActive ? (m_satinRayReflections ? 2u : 1u) : 0u};
         frame.lightCount = {static_cast<std::uint32_t>(m_lightData.size()), static_cast<std::uint32_t>(m_interiors.size()),
                             static_cast<std::uint32_t>(m_planetData.size()), temporal.noiseFrame};
         std::ranges::copy(m_ground.GetMaxAngles(), frame.groundRotations.begin());

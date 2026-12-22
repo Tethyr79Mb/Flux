@@ -146,6 +146,9 @@ namespace Flux {
         bool IsRayTracingShadows() const { return m_rayTracing && m_rayTracedShadows; }
         // Reflets des surfaces lisses en rayons (avec ray tracing, par défaut) ; sinon la sonde de reflets ou le ciel.
         void SetRayTracedReflections(bool enabled) { m_rayTracedReflections = enabled; }
+        // Rayons aussi sur les surfaces satinées (rugosité de 0,3 à 0,6), dont le reflet est à débruiter. Sinon la sonde.
+        void SetSatinRayReflections(bool enabled) { m_satinRayReflections = enabled; }
+        bool HasSatinRayReflections() const { return m_satinRayReflections; }
         bool IsRayTracingReflections() const { return m_rayTracing && m_rayTracedReflections; }
         // Troisième cible de la passe de la scène avec le ray tracing : la lumière directe du soleil des pixels opaques
         // (shaders/MeshRays.slang), que RayShadowRenderer ombre en rayons.
@@ -153,7 +156,8 @@ namespace Flux {
         // À cette image, les modèles fixes opaques sont dans la structure haute et plus dans les cascades : leur ombre
         // est à ajouter par RayShadowRenderer après la passe de la scène.
         bool AreRayShadowsActive() const { return m_rayShadowsActive; }
-        // Reflets en rayons à cette image (structure haute construite et voulus) : FrameData::shadowOptions.w.
+        // Reflets en rayons à cette image (structure haute construite et voulus) : FrameData::shadowOptions.w (1 : surfaces
+        // lisses, 2 : satinées aussi).
         bool AreRayReflectionsActive() const { return m_rayReflectionsActive; }
         const RHI::AccelerationStructure* GetSceneStructure(std::uint32_t frameIndex) const {
             return m_rayTracing ? m_rayTracing->GetTopLevel(frameIndex) : nullptr;
@@ -658,6 +662,7 @@ namespace Flux {
         // ne sont plus dessinés dans les cascades proches.
         bool m_rayShadowsActive = false;
         bool m_rayTracedReflections = true; // choix de SetRayTracedReflections
+        bool m_satinRayReflections = false; // choix de SetSatinRayReflections
         bool m_rayReflectionsActive = false; // à cette image : structure haute construite et reflets en rayons voulus
         std::array<const RHI::AccelerationStructure*, RHI::FramesInFlight> m_boundStructure{}; // liée au groupe de l'image
         RayShadowView m_rayShadowView;

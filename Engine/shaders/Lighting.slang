@@ -106,9 +106,14 @@ static const float ImpostorBacklitLeak = 0.5;
 // son centre. Le rayon de chaque pixel est bruité dès que la surface n'est plus un miroir : RayReflectionRenderer le
 // lisse (voisins puis images précédentes) avant de l'ajouter à l'image. Fondu vers la sonde de TracedReflectionFade à
 // TracedReflectionRoughness : plus rugueux, le reflet est trop flou pour qu'un rayon y apporte quelque chose.
+// shadowOptions.w à 1 (par défaut) : seulement les surfaces lisses, jusqu'à SmoothReflectionRoughness. Un sol satiné
+// demanderait des dizaines de rayons par pixel : avec un seul, il gardait du grain et des traces en mouvement malgré le
+// lissage (Bruno, 2026-12-22). À 2, les surfaces satinées aussi.
 // Pas encore dans les rayons : le sol des planètes, les arbres, l'herbe, l'eau, les transparents, les personnages.
 static const float TracedReflectionFade = 0.45;
 static const float TracedReflectionRoughness = 0.6;
+static const float SmoothReflectionFade = 0.2;
+static const float SmoothReflectionRoughness = 0.3;
 static const float MaxTracedReflection = 5000.0;
 // Rayons par pixel là où le sol vient d'apparaître (JustRevealed) : pas d'historique pour y moyenner le grain.
 static const int NewPixelRays = 4;
@@ -452,7 +457,9 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
     // rayon, lissé, l'y remplace (RayReflectionRenderer).
     float3 reflected = float3(0.0);
     float4 reflectedRay = float4(0.0);
-    if (f.shadowOptions.w != 0 && kind == 1 && surface.roughness < TracedReflectionRoughness) {
+    const bool satin = f.shadowOptions.w > 1;
+    const float roughest = satin ? TracedReflectionRoughness : SmoothReflectionRoughness;
+    if (f.shadowOptions.w != 0 && kind == 1 && surface.roughness < roughest) {
         const float3 weight = ambientSpecularWeight;
         const float3 traceWeight = ambientSpecularColor * occlusion; // celle de la matière seule
         const float3 previous = ambientSpecular;
@@ -469,7 +476,7 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
                               traced, distance)) {
             traced = sky;
         }
-        const float keep = 1.0 - smoothstep(TracedReflectionFade, TracedReflectionRoughness, surface.roughness);
+        const float keep = 1.0 - smoothstep(satin ? TracedReflectionFade : SmoothReflectionFade, roughest, surface.roughness);
         lit -= weight * previous * keep;
         // Sans l'occlusion de l'écran : le rayon sait déjà ce qui cache la lumière, elle assombrissait deux fois. Et
         // son bruit, multiplié après le lissage, redonnait du grain à un reflet propre (vu par Bruno le 2026-12-22).

@@ -1322,6 +1322,7 @@ namespace Flux {
             meshes.SetShowShadowCascades(from.meshes->IsShowingShadowCascades());
             meshes.SetRayTracedShadows(from.meshes->IsRayTracingShadows());
             meshes.SetRayTracedReflections(from.meshes->IsRayTracingReflections());
+            meshes.SetSatinRayReflections(from.meshes->HasSatinRayReflections());
             meshes.SetGroundDetail(from.meshes->GetGroundDetail());
             meshes.SetVegetationDistance(from.meshes->GetVegetationDistance());
             meshes.SetModelDetail(from.meshes->GetModelDetail());
@@ -1859,6 +1860,14 @@ namespace Flux {
 
     bool Renderer::IsRayTracingShadows() const {
         return m_impl->MainView().meshes->IsRayTracingShadows();
+    }
+
+    void Renderer::SetSatinRayReflections(bool enabled) {
+        m_impl->ForEachView([&](RenderView& view) { view.meshes->SetSatinRayReflections(enabled); });
+    }
+
+    bool Renderer::HasSatinRayReflections() const {
+        return m_impl->MainView().meshes->HasSatinRayReflections();
     }
 
     void Renderer::SetRayTracedReflections(bool enabled) {

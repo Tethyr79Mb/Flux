@@ -261,6 +261,10 @@ namespace Flux {
         // Reflets des surfaces lisses (miroirs, métaux polis) en rayons (GPU avec ray tracing, par défaut) ; false : la
         // sonde de reflets ou le ciel, comme sans ray tracing.
         void SetRayTracedReflections(bool enabled);
+        // Rayons aussi sur les surfaces satinées (sol du hangar) : reflet exact, mais du grain quand la caméra bouge.
+        // Coupé par défaut : la sonde de reflets les remplace.
+        void SetSatinRayReflections(bool enabled);
+        bool HasSatinRayReflections() const;
         bool IsRayTracingReflections() const;
         // Vue de débogage des ombres en rayons (RayShadowRenderer::SetShowMask) ; sans effet sans ray tracing.
         void SetShowRayShadowMask(bool enabled);
