@@ -5,6 +5,13 @@
 
 namespace Flux::Planetology {
     namespace {
+        // Buffers lus aussi par adresse quand le GPU a le ray tracing (AccelerationInput leur en donne une).
+        RHI::BufferUsage RayUsage(const RHI::Device& device) {
+            return device.HasRayTracing() ? RHI::BufferUsage::AccelerationInput : RHI::BufferUsage{};
+        }
+    }
+
+    namespace {
         constexpr std::uint64_t VertexSize = TileVertexCount * sizeof(PackedTileVertex);
         constexpr std::uint64_t MeshletSize = TileMeshletCount * sizeof(PlanetTileCompute::Meshlet);
 
@@ -39,7 +46,7 @@ namespace Flux::Planetology {
             return std::unexpected(pipeline.error());
         }
         compute->m_pipeline = std::move(*pipeline);
-        auto boxes = device.CreateBuffer({MaxPages * TilesPerPage * sizeof(TileBox), RHI::BufferUsage::Storage, memory});
+        auto boxes = device.CreateBuffer({MaxPages * TilesPerPage * sizeof(TileBox), RHI::BufferUsage::Storage | RayUsage(device), memory});
         if (!boxes) {
             return std::unexpected(boxes.error());
         }
@@ -74,7 +81,8 @@ namespace Flux::Planetology {
             if (m_pages.size() >= MaxPages) {
                 return std::unexpected("trop de tuiles de planète");
             }
-            const RHI::BufferUsage usage = RHI::BufferUsage::Vertex | RHI::BufferUsage::Storage;
+            // Avec le ray tracing, lus aussi par adresse (RayGround recopie les sommets proches pour leurs structures).
+            const RHI::BufferUsage usage = RHI::BufferUsage::Vertex | RHI::BufferUsage::Storage | RayUsage(m_device);
             auto vertices = m_device.CreateBuffer({TilesPerPage * VertexSize, usage, m_memory});
             auto meshlets = m_device.CreateBuffer({TilesPerPage * MeshletSize, RHI::BufferUsage::Storage, m_memory});
             if (!vertices || !meshlets) {
@@ -89,6 +97,7 @@ namespace Flux::Planetology {
             page.group->SetBuffer(2, *page.meshlets);
             m_pages.push_back(std::move(page));
         }
+        m_generations.push_back(0);
         return m_tileCount++;
     }
 
@@ -130,6 +139,7 @@ namespace Flux::Planetology {
         }
         frame.jobs.push_back({&terrain, key});
         frame.tiles.push_back(tile);
+        ++m_generations[tile];
         return true;
     }
 

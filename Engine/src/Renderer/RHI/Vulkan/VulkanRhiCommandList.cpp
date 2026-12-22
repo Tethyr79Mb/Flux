@@ -677,6 +677,10 @@ namespace Flux::Vk {
             barrier.dstStageMask |= VK_PIPELINE_STAGE_2_HOST_BIT;
             barrier.dstAccessMask |= VK_ACCESS_2_HOST_READ_BIT;
         }
+        if (RHI::HasFlag(readers, RHI::ComputeReaders::AccelerationBuild)) {
+            barrier.dstStageMask |= VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+            barrier.dstAccessMask |= VK_ACCESS_2_SHADER_READ_BIT;
+        }
         QueueMemoryBarrier(barrier);
     }
 

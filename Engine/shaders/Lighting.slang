@@ -291,6 +291,148 @@ bool HiddenFace(DrawData draw, uint geometry, uint primitive, float3 direction)
     return dot(cross(p1 - p0, p2 - p0), direction) > 0.0;
 }
 
+// Sol proche dans les rayons (RayGround) : ses sommets copiés par shaders/RayGround.slang, VertexWords mots chacun,
+// Planetology::TileVertexCount par case (doivent correspondre).
+static const uint RayGroundTileVertices = 1221;
+static const uint RayGroundVertexWords = 6;
+
+float3 RayGroundPosition(uint* vertices, uint i)
+{
+    const uint w = i * RayGroundVertexWords;
+    return float3(asfloat(vertices[w]), asfloat(vertices[w + 1u]), asfloat(vertices[w + 2u]));
+}
+
+// Sol au point touché, comme PlanetGBuffer mais sans images : chaque matière par sa couleur moyenne (GroundAverage,
+// le plus petit niveau de ses images), teintée comme dans ShadeGroundLayer. Vu dans un reflet, souvent flou et
+// petit, le détail des images ne se verrait guère ; leur lecture demande aussi les dérivées à l'écran, que le point
+// touché n'a pas.
+Surface RayGroundSurface(PlanetVertexOutput input, float3 toEye)
+{
+    const PlanetSurface v = input.base;
+    const DrawData draw = draws[v.draw];
+    const PlanetData planet = frame[0].planets[asuint(draw.rim.w)];
+    const float3 local = input.planetPosition;
+    const float3 up = normalize(local);
+    const float altitude = length(local) - planet.shape.x;
+    float3 normal = normalize(v.normal);
+    const float3 localNormal = float3(dot(normal, draw.normal[0].xyz), dot(normal, draw.normal[1].xyz), dot(normal, draw.normal[2].xyz));
+    const float flatness = dot(localNormal, up);
+    const float distance = length(v.worldPosition);
+    const GroundCover cover = GetGroundCover(planet, local, flatness, altitude, float3(input.climate, input.geology.w), input.riverBed,
+                                             input.forest, distance);
+    // Sans dérivées : les bancs fondus en leur teinte moyenne (un demi-banc par pixel), les groupes et formations gardés.
+    const Strata strata = RockStrataAt(planet, StrataPosition(input.strata, local, distance), 0.5, input.geology.xyz, distance);
+    Surface surface;
+    surface.toEye = toEye;
+    surface.f0 = float3(0.04);
+    if (planet.climate.w > 0.0) {
+        float weights[GroundLayers] = { 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+        CoverGround(weights, GroundGrass, cover.grassy * (1.0 - cover.patches));
+        CoverGround(weights, GroundDry, cover.dry);
+        CoverGround(weights, GroundSand, max(cover.desert, cover.beach));
+        CoverGround(weights, GroundLitter, cover.litter);
+        CoverGround(weights, GroundSoil, cover.foot);
+        CoverGround(weights, planet.beach.z > 0.0 ? GroundMoon : GroundRock, cover.rock);
+        CoverGround(weights, GroundScree, cover.scree);
+        CoverGround(weights, GroundSnow, cover.snow);
+        float3 color = float3(0.0);
+        float roughness = 0.0;
+        [unroll]
+        for (uint layer = 0; layer < GroundLayers; ++layer) {
+            if (weights[layer] > GroundMinimumWeight) {
+                const GroundSample average = GroundAverage(layer, localNormal);
+                float3 layerColor = planet.beach.z > 0.0 ? float3(dot(average.color, float3(0.2126, 0.7152, 0.0722))) : average.color;
+                layerColor *= GroundTint(planet, layer) * PlanetLithologyTint(planet, input.geology.xyz, layer);
+                if (layer == GroundSoil) {
+                    layerColor *= SoilHorizonTint(cover, input.climate.y);
+                }
+                if (layer == GroundRock) {
+                    layerColor *= strata.tint;
+                }
+                if (layer == GroundGrass) {
+                    layerColor *= GrassDryTint(cover.temperature, cover.macro, 0.0);
+                }
+                color += layerColor * weights[layer];
+                roughness += average.occlusionRoughness.y * weights[layer];
+            }
+        }
+        surface.diffuse = color * (0.9 + cover.macro * 0.4);
+        surface.roughness = saturate(roughness);
+    } else {
+        float fine;
+        surface.diffuse = UntexturedGroundColor(planet, local, distance, cover.macro, cover.rock, cover.beach, cover.grassy,
+                                                cover.desert, cover.patches, cover.temperature, cover.foot, cover.scree, cover.litter,
+                                                cover.dry, cover.snow, input.geology.xyz, strata, SoilHorizonTint(cover, input.climate.y),
+                                                surface.roughness, fine);
+    }
+    surface.normal = normal;
+    // Pré sous les brins, bord de l'eau mouillé, forêts au loin : comme PlanetGBuffer.
+    if (planet.forest.y > 0.0) {
+        const float3 meadow = GrassBaseColor(planet) * GrassDryTint(cover.temperature, cover.macro, 0.0) * (0.9 + cover.macro * 0.4)
+                            * GrassMeadowShade;
+        const float meadowShare = saturate(GrassShare(cover) * 1.5);
+        surface.diffuse = lerp(surface.diffuse, meadow, meadowShare);
+        surface.f0 = lerp(surface.f0, float3(0.01), meadowShare);
+        surface.roughness = lerp(surface.roughness, 1.0, meadowShare);
+    }
+    surface.diffuse *= GroundMacroTint(planet, local, cover.macro, distance);
+    const float aboveSea = planet.water.w > 0.0 ? length(local) - planet.water.w : 1.0e6;
+    const float soaked = max(smoothstep(0.1, 0.3, input.riverBed) * (1.0 - smoothstep(0.6, 0.8, input.riverBed)),
+                             1.0 - smoothstep(0.3, 1.5, aboveSea));
+    surface.diffuse *= 1.0 - 0.35 * soaked;
+    surface.roughness = lerp(surface.roughness, 0.45, soaked);
+    if (planet.forest.y > 0.0 && input.forest > 0.0) {
+        const float relief = max(planet.shape.y, 1.0);
+        const float treeLine = min(planet.shape.z - 0.1 * relief, planet.rocks.x);
+        const float canopy = input.forest * smoothstep(planet.forest.w, planet.forest.w * 2.0, distance)
+                           * smoothstep(planet.forest.z - 0.03, planet.forest.z + 0.03, flatness)
+                           * smoothstep(treeLine, treeLine - 0.02 * relief, altitude) * (1.0 - cover.beach) * (1.0 - cover.snow)
+                           * (1.0 - cover.rock) * (1.0 - cover.scree);
+        surface.diffuse = lerp(surface.diffuse, input.forestColor, canopy);
+        surface.roughness = lerp(surface.roughness, 0.8, canopy);
+    }
+    return surface;
+}
+
+// Lumière renvoyée par le sol au point touché : triangle `primitive` de la tuile de données `drawIndex` (son quart ou
+// toute, depuis son premier indice, DrawData::tint.z ; sa case dans RayGround, tint.y).
+float3 RayGroundHit(uint drawIndex, uint primitive, float2 barycentrics, float3 direction, float3 position)
+{
+    const FrameData f = frame[0];
+    const DrawData draw = draws[drawIndex];
+    uint* indices = (uint*)RayAddress(f.rayGround.zw);
+    uint* vertices = (uint*)RayAddress(f.rayGround.xy) + asuint(draw.tint.y) * RayGroundTileVertices * RayGroundVertexWords;
+    const uint first = asuint(draw.tint.z) + 3u * primitive;
+    const uint i0 = indices[first];
+    const uint i1 = indices[first + 1u];
+    const uint i2 = indices[first + 2u];
+    const float3 weights = float3(1.0 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
+    const float3 p0 = RayGroundPosition(vertices, i0);
+    const float3 p1 = RayGroundPosition(vertices, i1);
+    const float3 p2 = RayGroundPosition(vertices, i2);
+    TileVertexData v;
+    v.position = p0 * weights.x + p1 * weights.y + p2 * weights.z;
+    v.normal = normalize(UnpackTileNormal(vertices[i0 * RayGroundVertexWords + 3u]) * weights.x
+                       + UnpackTileNormal(vertices[i1 * RayGroundVertexWords + 3u]) * weights.y
+                       + UnpackTileNormal(vertices[i2 * RayGroundVertexWords + 3u]) * weights.z);
+    // Zones et sol rangés en bits (PackZones, PackGround) : pas de moyenne, ceux du sommet le plus proche.
+    const uint nearest = weights.x >= weights.y && weights.x >= weights.z ? i0 : (weights.y >= weights.z ? i1 : i2);
+    v.uv = float2(asfloat(vertices[nearest * RayGroundVertexWords + 4u]), asfloat(vertices[nearest * RayGroundVertexWords + 5u]));
+    v.morphOffset = float3(0.0);
+    v.morphNormal = v.normal;
+    v.lake = NoLakeDepth;
+    const PlanetVertexOutput input = PlanetVertex(drawIndex, v);
+    const Surface s = RayGroundSurface(input, -direction);
+    // Face du triangle vue par le rayon, dans le monde (colonnes de la rotation de la planète, comme les normales).
+    const float3 edgeCross = cross(p1 - p0, p2 - p0);
+    float3 geometryNormal = normalize(draw.normal[0].xyz * edgeCross.x + draw.normal[1].xyz * edgeCross.y
+                                      + draw.normal[2].xyz * edgeCross.z);
+    if (dot(geometryNormal, direction) > 0.0) {
+        geometryNormal = -geometryNormal;
+    }
+    return ShadeRayHit(s, position, geometryNormal, float3(0.0));
+}
+
 // Reflet en rayon depuis `origin` (surface de normale `normal`) dans `direction`. pixelAngle : angle du cône du rayon
 // (un pixel de la vue, élargi par la rugosité). false si le rayon ne touche aucun modèle ; `distance` : celle du point
 // touché.
@@ -307,13 +449,15 @@ bool TracedReflection(float3 origin, float3 normal, float3 direction, float pixe
     ray.TMax = MaxTracedReflection;
     RayQuery<RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
     for (int hidden = 0;; ++hidden) {
-        query.TraceRayInline(sceneStructure, 0, 0xFF, ray);
+        query.TraceRayInline(sceneStructure, 0, RayMaskAll, ray);
         while (query.Proceed()) {
         }
         if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) {
             return false;
         }
-        if (!HiddenFace(draws[query.CommittedInstanceID()], query.CommittedGeometryIndex(), query.CommittedPrimitiveIndex(), direction)) {
+        const uint instance = query.CommittedInstanceID();
+        if ((instance & RayGroundFlag) != 0u
+            || !HiddenFace(draws[instance], query.CommittedGeometryIndex(), query.CommittedPrimitiveIndex(), direction)) {
             break;
         }
         if (hidden == MaxHiddenFaces) {
@@ -324,7 +468,13 @@ bool TracedReflection(float3 origin, float3 normal, float3 direction, float pixe
     const float t = query.CommittedRayT();
     distance = t;
     const float3 position = ray.Origin + direction * t;
-    const DrawData draw = draws[query.CommittedInstanceID()];
+    const uint instance = query.CommittedInstanceID();
+    if ((instance & RayGroundFlag) != 0u) {
+        radiance = RayGroundHit(instance & ~RayGroundFlag, query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
+                                direction, position);
+        return true;
+    }
+    const DrawData draw = draws[instance];
     const uint slot = asuint(draw.normal[2].w);
     Surface s;
     s.toEye = -direction;

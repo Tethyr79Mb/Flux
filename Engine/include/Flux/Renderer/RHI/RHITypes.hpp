@@ -89,6 +89,7 @@ namespace Flux::RHI {
         Compute = 0,
         Draw = 1 << 0, // commandes indirectes, sommets, index, shaders des dessins (tâche et maillage compris)
         Host = 1 << 1, // le CPU (MemoryType::Readback), après Device::Submit ou deux images plus tard
+        AccelerationBuild = 1 << 2, // sommets et indices lus par la construction des structures du ray tracing
     };
 
     // Opérateurs de bits pour les énumérations de drapeaux.
