@@ -1,5 +1,6 @@
 #include "Game.hpp"
 
+#include "CockpitScreens.hpp"
 #include "FlightInfo.hpp"
 #include "GameSim.hpp"
 #include "Hud.hpp"
@@ -105,6 +106,7 @@ namespace Game {
         engine.AddGameSystem(Engine::GameStage::Hud, SimulationInfoSystem, [state](Engine& e, double) { ShowSimulationInfo(e, *state); });
         RegisterFlightInfo(engine); // avant les autres affichages du jeu : dessinées dessous
         RegisterNavigationHud(engine);
+        RegisterCockpitScreens(engine);
         RegisterMissionsHud(engine);
         RegisterPlayerWeaponsHud(engine);
         RegisterServerConnection(engine);
@@ -123,6 +125,7 @@ namespace Game {
         UnregisterSimulation(engine.GetSimulation());
         engine.RemoveGameSystem(SimulationInfoSystem);
         UnregisterNavigationHud(engine);
+        UnregisterCockpitScreens(engine);
         UnregisterMissionsHud(engine);
         UnregisterPlayerWeaponsHud(engine);
         UnregisterServerConnection(engine);

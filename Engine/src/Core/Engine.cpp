@@ -953,6 +953,10 @@ namespace Flux {
                                        {.get = std::move(get), .set = std::move(set), .getText = {}, .options = std::move(options)});
     }
 
+    void Engine::BindInterfaceDrawing(std::string name, InterfaceDrawing draw) {
+        m_interfaceBindings->BindValue(std::move(name), {.draw = std::move(draw)});
+    }
+
     void Engine::UnbindInterfaceValue(std::string_view name) {
         m_interfaceBindings->UnbindValue(name);
     }
@@ -1111,7 +1115,9 @@ namespace Flux {
                                                                                         bool needsRect, bool inScene) {
         const Interface::Document* document = nullptr;
         Interface::DrawOptions options{.textures = [this](std::string_view path) { return LoadAssetTexture(path); },
-                                       .placeholders = placeholders};
+                                       .placeholders = placeholders,
+                                       .drawings = [this](std::string_view name, UI::DrawList& target, const Interface::Rect& rect,
+                                                          float scale) { m_interfaceBindings->Paint(name, target, rect, scale); }};
         if (m_gameState != GameState::Stopped && GetProject() && !file.empty()) {
             // En jeu : la copie de l'entité (NullEntity : celle du menu du projet), que la souris modifie.
             if (InterfaceLibrary::Instance* instance =
