@@ -35,8 +35,8 @@ namespace Flux {
             std::uint32_t unused;
         };
         static_assert(sizeof(RayModelData) == 32);
-        // Géométrie : x, premier indice dans la page. Primitive : x, premier indice ; y, nombre d'indices ; z, case
-        // du matériau.
+        // Géométrie : x, premier indice dans la page ; y, 1 si ses matériaux n'ont qu'une face. Primitive : x, premier
+        // indice ; y, nombre d'indices ; z, case du matériau.
         using RayPart = std::array<std::uint32_t, 4>;
         // Pages de géométrie : de quoi tenir la station et quelques vaisseaux dans une seule (32 + 16 Mo) ; les
         // modèles animés à part (os et poids à côté de chaque sommet). Un modèle plus grand a sa propre page.
@@ -888,7 +888,9 @@ namespace Flux {
         std::vector<RayPart> parts;
         for (const ModelPrimitive& primitive : model.shadowPrimitives) {
             if (primitive.indexCount > 0) {
-                parts.push_back({primitive.firstIndex, 0, 0, 0});
+                // Une géométrie ne mêle pas les matériaux à une et à deux faces (ShadowKind, Model.cpp) : le premier suffit.
+                const bool singleSided = primitive.material < model.materials.size() && !model.materials[primitive.material].doubleSided;
+                parts.push_back({primitive.firstIndex, singleSided ? 1u : 0u, 0, 0});
             }
         }
         const auto geometryCount = static_cast<std::uint32_t>(parts.size());

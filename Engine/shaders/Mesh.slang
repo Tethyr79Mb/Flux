@@ -323,7 +323,7 @@ struct RayModelData
 {
     uint2 vertices;      // premier sommet du modèle (ModelVertex : position, normale, uv, 8 flottants)
     uint2 indices;       // indices de sa page (relatifs au premier sommet du modèle)
-    uint firstGeometry;  // dans rayParts : x, premier indice de chaque géométrie de sa structure, dans l'ordre
+    uint firstGeometry;  // dans rayParts, chaque géométrie de sa structure, dans l'ordre : x premier indice, y 1 si une face
     uint firstPrimitive; // puis ses primitives, dans l'ordre des indices : x premier indice, y nombre, z matériau
     uint primitiveCount;
     uint unused;
