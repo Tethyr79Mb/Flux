@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <numbers>
 #include <string>
+#include <string_view>
 
 namespace Game {
     using namespace Flux;
@@ -139,30 +140,48 @@ namespace Game {
         // l'avant vers -z ; les roues touchent le sol 1,66 m plus bas. Train et verrière sont des modèles à part pour
         // pouvoir les animer : le train (squelette, animation « Rentrer ») est affiché sorti tant que le jeu ne le
         // rentre pas, la verrière a son origine sur sa charnière arrière (elle s'ouvrira en tournant autour de x).
-        void AddManta(Scene& scene, Entity ship) {
+        // « version » : ce qui change d'un Manta à l'autre ; train, siège, canons et roues sont communs.
+        struct MantaVersion
+        {
+            std::string_view files; // début du chemin des modèles : + ".glb", "-loin.glb", "-collision.glb"…
+            Math::Vector3d nozzle;  // sortie de la tuyère droite ; la gauche est en face
+            float flameWidth;
+            float flameHeight;
+            Math::Vector3d lever; // pivot du levier du train, contre la paroi du tableau de bord
+            float leverYaw;       // degrés
+        };
+        // Deux tuyères rondes à volets (sortie de 0,84 m de diamètre à z 11,2).
+        constexpr MantaVersion Manta{.files = "Modeles/Raie/Raie", .nozzle = {0.92, 0.04, 11.21}, .flameWidth = 0.8f, .flameHeight = 0.8f,
+                                     .lever = {-0.8786, 0.5627, -0.305}, .leverYaw = 68.0f};
+        // MK 7, variante de Bruno (2026-12-22) : tuyères rectangulaires, plus écartées, et tableau de bord à trois écrans.
+        constexpr MantaVersion MantaMk7{.files = "Modeles/Raie-MkVII/Raie-MkVII", .nozzle = {1.42, 0.04, 11.1}, .flameWidth = 1.5f,
+                                        .flameHeight = 0.3f, .lever = {-0.742, 0.628, -0.158}, .leverYaw = 73.2f};
+
+        void AddManta(Scene& scene, Entity ship, const MantaVersion& version) {
+            const auto file = [&](std::string_view end) { return std::string(version.files).append(end); };
             const Entity hull = scene.CreateEntity("Coque", ship);
             ModelComponent& model = scene.Add<ModelComponent>(hull);
-            model.model = "Modeles/Raie/Raie.glb";
-            model.farModel = "Modeles/Raie/Raie-loin.glb"; // 5 600 triangles au lieu de 55 000 (plus 10 500 pour les volets)
+            model.model = file(".glb");
+            model.farModel = file("-loin.glb"); // 5 000 à 6 000 triangles, au lieu de 65 000 à 100 000 avec les volets
             model.farDistance = 1500.0f;
             ColliderComponent& collider = scene.Add<ColliderComponent>(hull);
             collider.shape = ColliderShape::Mesh;
-            collider.mesh = "Modeles/Raie/Raie-collision.glb";
+            collider.mesh = file("-collision.glb");
             RimLightComponent& rim = scene.Add<RimLightComponent>(hull);
             rim.intensity = 0.8f;
             rim.sharpness = 4.0f;
             const Entity glass = scene.CreateEntity("Verrière", ship);
             scene.Get<TransformComponent>(glass).position = {0.0, 1.5605, 2.48}; // charnière, derrière la vitre
-            scene.Add<ModelComponent>(glass).model = "Modeles/Raie/Raie-verriere-mobile.glb";
+            scene.Add<ModelComponent>(glass).model = file("-verriere-mobile.glb");
             // Collision de la verrière fermée, dans le repère du vaisseau (comme pour le Chasseur).
             const Entity glassStop = scene.CreateEntity("Verrière (collision)", ship);
             ColliderComponent& glassCollider = scene.Add<ColliderComponent>(glassStop);
             glassCollider.shape = ColliderShape::Mesh;
-            glassCollider.mesh = "Modeles/Raie/Raie-verriere.glb";
+            glassCollider.mesh = file("-verriere.glb");
             // Volets des tuyères : modèle animé à part (clip « Ouvrir », 0 s fermés, 1 s ouverts) pour que la coque reste
             // un modèle fixe (paquets, LOD, reflets en ray tracing). Posés fermés ; le jeu les ouvrira avec la poussée.
             const Entity nozzles = scene.CreateEntity("Volets des tuyères", ship);
-            scene.Add<ModelComponent>(nozzles).model = "Modeles/Raie/Raie-tuyeres.glb";
+            scene.Add<ModelComponent>(nozzles).model = file("-tuyeres.glb");
             const Entity gear = scene.CreateEntity("Train d'atterrissage", ship);
             scene.Add<ModelComponent>(gear).model = "Modeles/Raie/Raie-train.glb";
             // Une boîte par roue (roulette avant sous le nez, jambes principales sous l'aile), pour se poser dessus.
@@ -178,8 +197,8 @@ namespace Game {
             // posée en bas (train sorti) ; le jeu le relèvera en le tournant autour de son x quand le train rentrera.
             const Entity lever = scene.CreateEntity("Levier du train", ship);
             TransformComponent& leverTransform = scene.Get<TransformComponent>(lever);
-            leverTransform.position = {-0.8786, 0.5627, -0.305};
-            leverTransform.rotation = Math::Quaternionf::FromAxisAngle({0.0f, 1.0f, 0.0f}, 68.0f * std::numbers::pi_v<float> / 180.0f);
+            leverTransform.position = version.lever;
+            leverTransform.rotation = Math::Quaternionf::FromAxisAngle({0.0f, 1.0f, 0.0f}, version.leverYaw * std::numbers::pi_v<float> / 180.0f);
             scene.Add<ModelComponent>(lever).model = "Modeles/Raie/Raie-levier-train.glb";
             const Entity seat = scene.CreateEntity("Poste de pilotage", ship);
             SeatComponent& component = scene.Add<SeatComponent>(seat);
@@ -198,13 +217,12 @@ namespace Game {
             sound.followShipSpeed = true;
             sound.minDistance = 6.0f;
             sound.maxDistance = 150.0f;
-            // Deux tuyères rondes à volets (sortie de 0,84 m de diamètre à z 11,2).
-            for (const double x : {-0.92, 0.92}) {
+            for (const double x : {-version.nozzle.x, version.nozzle.x}) {
                 const Entity thruster = scene.CreateEntity(x < 0.0 ? "Réacteur gauche" : "Réacteur droit", ship);
-                scene.Get<TransformComponent>(thruster).position = {x, 0.04, 11.21};
+                scene.Get<TransformComponent>(thruster).position = {x, version.nozzle.y, version.nozzle.z};
                 ThrusterComponent& flame = scene.Add<ThrusterComponent>(thruster);
-                flame.width = 0.8f;
-                flame.height = 0.8f;
+                flame.width = version.flameWidth;
+                flame.height = version.flameHeight;
                 flame.length = 5.0f;
             }
             // Deux canons fixes dans les emplantures (pas de modèle d'arme : le tube fait partie de la coque) ; l'emport
@@ -220,6 +238,27 @@ namespace Game {
                 arms.cone = 0.0f;
                 arms.muzzle = 0.0f;
                 arms.group = 1;
+            }
+        }
+
+        // Les trois écrans du tableau de bord du MK 7, 3 mm devant leur dalle de verre (éteinte dans le modèle).
+        void AddMantaScreens(Scene& scene, Entity ship) {
+            struct Screen { const char* name; const char* file; Math::Vector3d center; float yaw; float tilt; float width; float height; };
+            constexpr float Radians = std::numbers::pi_v<float> / 180.0f;
+            for (const Screen& screen :
+                 {Screen{"Écran de navigation", "Interfaces/Cockpit/MantaNavigation.fluxui", {-0.4067, 0.6757, -0.595}, 17.5f, -22.8f, 0.244f, 0.272f},
+                  Screen{"Écran de vol", "Interfaces/Cockpit/MantaVol.fluxui", {0.0, 0.6757, -0.6465}, 0.0f, -23.75f, 0.426f, 0.275f},
+                  Screen{"Écran des systèmes", "Interfaces/Cockpit/MantaMoteurs.fluxui", {0.4067, 0.6757, -0.595}, -17.5f, -22.8f, 0.244f, 0.272f}}) {
+                const Entity entity = scene.CreateEntity(screen.name, ship);
+                TransformComponent& transform = scene.Get<TransformComponent>(entity);
+                transform.position = screen.center;
+                transform.rotation = Math::Quaternionf::FromAxisAngle({0.0f, 1.0f, 0.0f}, screen.yaw * Radians)
+                                     * Math::Quaternionf::FromAxisAngle({1.0f, 0.0f, 0.0f}, screen.tilt * Radians);
+                WorldScreenComponent& component = scene.Add<WorldScreenComponent>(entity);
+                component.file = screen.file;
+                component.width = screen.width;
+                component.height = screen.height;
+                component.resolution = 768;
             }
         }
 
@@ -503,7 +542,15 @@ namespace Game {
                                      AddFighterAgility(scene.Add<ShipComponent>(entity));
                                      scene.Add<HealthComponent>(entity, HealthComponent{.health = 400.0f});
                                      scene.Add<WarpDriveComponent>(entity);
-                                     AddManta(scene, entity);
+                                     AddManta(scene, entity, Manta);
+                                 }});
+        extensions.AddPlaceItem({.category = "Physique (en mode Jouer)", .label = "Chasseur Manta MK 7", .name = "Manta MK 7",
+                                 .icon = UI::Icon::Ship, .distance = FighterDistance, .build = [](Scene& scene, Entity entity) {
+                                     AddFighterAgility(scene.Add<ShipComponent>(entity));
+                                     scene.Add<HealthComponent>(entity, HealthComponent{.health = 400.0f});
+                                     scene.Add<WarpDriveComponent>(entity);
+                                     AddManta(scene, entity, MantaMk7);
+                                     AddMantaScreens(scene, entity);
                                  }});
         extensions.AddPlaceItem({.category = "Physique (en mode Jouer)", .label = "Station (maquette)", .name = "Station",
                                  .icon = UI::Icon::Ship, .distance = StationDistance, .level = true, .below = 12.0,

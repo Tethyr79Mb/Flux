@@ -20,7 +20,7 @@ namespace Flux {
     }
 
     void InterfaceBindings::BindValue(std::string name, Value value) {
-        value.category = "Jeu";
+        value.category = value.draw ? "Dessins du jeu" : "Jeu";
         m_gameValues.insert_or_assign(std::move(name), std::move(value));
     }
 
@@ -144,6 +144,12 @@ namespace Flux {
                 }
             }
             Sync(element.children, changed, actions, rebinding, rebindingGamepad);
+        }
+    }
+
+    void InterfaceBindings::Paint(std::string_view name, UI::DrawList& list, const Interface::Rect& rect, float scale) const {
+        if (const Value* value = Find(name); value && value->draw) {
+            value->draw(list, rect.min, rect.max, scale);
         }
     }
 

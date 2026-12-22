@@ -40,7 +40,7 @@ namespace {
 bool RunPlaceItemsTests() {
     EditorExtensions extensions;
     Game::RegisterPlaceItems(extensions);
-    CHECK(extensions.GetPlaceItems().size() == 5);
+    CHECK(extensions.GetPlaceItems().size() == 6);
     CHECK(extensions.FindPlaceItem("Rien de tel") == nullptr);
 
     {
@@ -73,6 +73,22 @@ bool RunPlaceItemsTests() {
         CHECK(Count<Game::DockComponent>(scene) == 4);
         CHECK(Count<Game::MissionGiverComponent>(scene) == 1);
         CHECK(extensions.FindPlaceItem("Station (maquette)")->level);
+    }
+    {
+        Scene scene;
+        Entity manta = NullEntity;
+        CHECK(Build(extensions, "Chasseur Manta MK 7", scene, manta));
+        CHECK(scene.TryGet<ShipComponent>(manta) && scene.TryGet<HealthComponent>(manta));
+        CHECK(Count<SeatComponent>(scene) == 1 && Count<HardpointComponent>(scene) == 2 && Count<ThrusterComponent>(scene) == 2);
+        // Trois écrans, chacun tourné vers les yeux du pilote.
+        CHECK(Count<WorldScreenComponent>(scene) == 3);
+        const auto seats = scene.GetRegistry().view<const SeatComponent>();
+        const Math::Vector3f eye = scene.Get<SeatComponent>(*seats.begin()).eye;
+        for (const Entity entity : scene.GetRegistry().view<const WorldScreenComponent>()) {
+            const TransformComponent& screen = scene.Get<TransformComponent>(entity);
+            const Math::Vector3f toEye = Math::Normalize(eye - Math::Vector3f(screen.position));
+            CHECK(Math::Dot(toEye, screen.rotation.Rotate(Math::Vector3f{0.0f, 0.0f, 1.0f})) > 0.85f); // à moins de 32°
+        }
     }
     {
         Scene scene;

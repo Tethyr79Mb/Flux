@@ -1,0 +1,217 @@
+{
+  "format": "flux.ui",
+  "version": 1,
+  "nextId": 8,
+  "elements": [
+    {
+      "id": 1,
+      "type": "frame",
+      "name": "Fond",
+      "anchor": "stretch",
+      "position": [
+        0,
+        0
+      ],
+      "size": [
+        0,
+        0
+      ],
+      "background": [
+        0.01,
+        0.025,
+        0.04,
+        1.0
+      ],
+      "border": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "borderWidth": 0.0,
+      "radius": 0.0,
+      "children": [
+        {
+          "id": 2,
+          "type": "text",
+          "name": "Titre",
+          "anchor": "center",
+          "position": [
+            0,
+            -480
+          ],
+          "size": [
+            880,
+            73
+          ],
+          "text": "NAVIGATION",
+          "fontSize": 56,
+          "textColor": [
+            0.55,
+            0.85,
+            1.0,
+            1.0
+          ],
+          "align": "center",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0
+        },
+        {
+          "id": 3,
+          "type": "frame",
+          "name": "Ligne",
+          "anchor": "center",
+          "position": [
+            0,
+            -430
+          ],
+          "size": [
+            880,
+            4
+          ],
+          "background": [
+            0.55,
+            0.85,
+            1.0,
+            0.35
+          ],
+          "border": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "borderWidth": 0.0,
+          "radius": 0.0
+        },
+        {
+          "id": 4,
+          "type": "frame",
+          "name": "Carte",
+          "anchor": "center",
+          "position": [
+            0,
+            -70
+          ],
+          "size": [
+            880,
+            680
+          ],
+          "background": [
+            0.004,
+            0.012,
+            0.022,
+            1.0
+          ],
+          "border": [
+            0.55,
+            0.85,
+            1.0,
+            0.35
+          ],
+          "borderWidth": 3.0,
+          "radius": 0.0,
+          "binding": "Cockpit : carte"
+        },
+        {
+          "id": 5,
+          "type": "text",
+          "name": "Destination",
+          "anchor": "center",
+          "position": [
+            0,
+            335
+          ],
+          "size": [
+            880,
+            86
+          ],
+          "text": "{}",
+          "fontSize": 66,
+          "textColor": [
+            0.9,
+            0.97,
+            1.0,
+            1.0
+          ],
+          "align": "center",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": "Navigation : destination"
+        },
+        {
+          "id": 6,
+          "type": "text",
+          "name": "Distance",
+          "anchor": "center",
+          "position": [
+            0,
+            415
+          ],
+          "size": [
+            880,
+            78
+          ],
+          "text": "{}",
+          "fontSize": 60,
+          "textColor": [
+            0.9,
+            0.97,
+            1.0,
+            1.0
+          ],
+          "align": "center",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": "Navigation : distance"
+        },
+        {
+          "id": 7,
+          "type": "text",
+          "name": "État",
+          "anchor": "center",
+          "position": [
+            0,
+            485
+          ],
+          "size": [
+            880,
+            57
+          ],
+          "text": "{}",
+          "fontSize": 44,
+          "textColor": [
+            0.55,
+            0.85,
+            1.0,
+            0.6
+          ],
+          "align": "center",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": "Navigation : état"
+        }
+      ]
+    }
+  ]
+}
