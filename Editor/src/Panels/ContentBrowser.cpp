@@ -564,6 +564,9 @@ namespace FluxEditor {
             const UI::TextureInfo* image = thumbnail ? thumbnail : ownIcon ? nullptr : GetIcon(engine, entry);
             const UI::Context::TileResult tile = m_list ? ui.ListRow(label, icon, cells, selected, image)
                                                         : ui.Tile(label, icon, badge, color, selected, tileWidth, image);
+            // Nom complet du fichier, extension comprise : le nom d'une vignette est coupé, et plusieurs fichiers
+            // commençant de même s'y confondent.
+            ui.SetItemTooltip(entry.name);
             if (tile.clicked && !scene) {
                 m_selected = entry.path;
             }

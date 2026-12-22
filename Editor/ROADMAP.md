@@ -106,7 +106,7 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
   outils de texte contextuels. Limites : Windows + Visual Studio seulement ; un changement d'en-tête public du moteur
   demande de relancer l'éditeur.
 - 🔧 Contenu : chemin cliquable, mode liste (nom, type, taille, date de modification ; colonnes cachées si le
-  panneau est étroit), vignettes plus petites dont Ctrl + molette change la taille. Limites : mode et taille non
+  panneau est étroit), vignettes plus petites dont Ctrl + molette change la taille, nom complet du fichier en info-bulle. Limites : mode et taille non
   retenus d'un lancement à l'autre.
 - 🔧 Aperçus dans Contenu : planche de vignettes partagée (256 cases de 128 pixels en une seule image d'interface,
   vignettes des matériaux comprises) ; images réduites en arrière-plan ; modèles dessinés un par un dans le studio du
