@@ -102,7 +102,10 @@ namespace Flux::Planetology {
                 const std::vector<std::uint32_t> part = BuildTileIndices(step);
                 indices.insert(indices.end(), part.begin(), part.end());
             }
-            auto buffer = m_device.CreateBuffer({indices.size() * sizeof(std::uint32_t), RHI::BufferUsage::Index}, indices.data());
+            // Avec le ray tracing, lus aussi par la construction des structures du sol proche (RayGround).
+            const RHI::BufferUsage usage = m_device.HasRayTracing() ? RHI::BufferUsage::Index | RHI::BufferUsage::AccelerationInput
+                                                                    : RHI::BufferUsage::Index;
+            auto buffer = m_device.CreateBuffer({indices.size() * sizeof(std::uint32_t), usage}, indices.data());
             if (!buffer) {
                 Log::Error("Planète : {}", buffer.error());
                 return;

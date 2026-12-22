@@ -143,6 +143,9 @@ struct FrameData
     float4 waterUp;
     float4 waterOptics;
     float4 waterColor;
+    // Sol dans les rayons des reflets (RayGround) : xy, adresse de ses sommets copiés (RayGroundVertex) ; zw, des
+    // indices communs des tuiles.
+    uint4 rayGround;
 };
 
 // Doit correspondre à LightData dans MeshRenderer.cpp : une lumière de la scène.
@@ -333,6 +336,13 @@ struct RayModelData
 };
 // Case d'un modèle sans table (DrawData::normal[2].w) : ses reflets sont gris.
 static const uint NoRayModel = 0xFFFFFFFFu;
+// Masques des instances de la structure des rayons (RayTracingScene::RayMask…) : les ombres ne voient que les objets ;
+// les reflets voient aussi le sol proche (RayGround), dont la forme copiée, plus grossière que celle dessinée,
+// l'ombrerait lui-même.
+static const uint RayMaskObjects = 0x01u;
+static const uint RayMaskAll = 0xFFu;
+// Bit de l'indice d'une instance du sol (MeshRenderer::RayGroundFlag) ; le reste : ses données dans draws.
+static const uint RayGroundFlag = 0x800000u;
 [[vk::binding(3, 2)]] StructuredBuffer<RayModelData> rayModels;
 [[vk::binding(4, 2)]] StructuredBuffer<uint4> rayParts;
 
@@ -802,8 +812,8 @@ float StrataBeds(float c, float footprint, uint seed, float joint, inout float b
 // Couleur, rugosité et saillie des strates en un point de la roche (strata : StrataCoordinate ; lithology : Lithology).
 // Trois rangs : bancs, groupes de ~5 bancs, formations de ~25 (de loin, seules les formations restent). Nettes dans le
 // calcaire (clair, joints marneux) et le grès (bandes ocre, rousses, crème), en coulées épaisses dans le basalte (joints
-// rouillés), presque rien dans le granit. À appeler hors de toute branche par pixel (dérivées à l'écran).
-Strata RockStrata(PlanetData planet, float strata, float3 lithology, float3 local, float distance)
+// rouillés), presque rien dans le granit. footprint : largeur du pixel en bancs (fwidth de StrataPosition).
+Strata RockStrataAt(PlanetData planet, float c, float footprint, float3 lithology, float distance)
 {
     Strata result;
     result.tint = float3(1.0);
@@ -812,9 +822,6 @@ Strata RockStrata(PlanetData planet, float strata, float3 lithology, float3 loca
     if (planet.strata.x <= 0.0) {
         return result;
     }
-    // Bancs pas tout à fait réguliers : ondulés d'un tiers de banc sur une vingtaine de mètres.
-    const float c = strata + (PlanetNoise(local * (1.0 / 19.0) + 7.0) - 0.5) * 0.6 * saturate(2.0 - distance / 1500.0);
-    const float footprint = fwidth(c);
     const float basalt = saturate(1.0 - lithology.x - lithology.y - lithology.z);
     const float sediment = lithology.y + lithology.z;
     float bump = 0.0;
@@ -842,6 +849,19 @@ Strata RockStrata(PlanetData planet, float strata, float3 lithology, float3 loca
     result.bump = (bedBump * 0.12 + setBump * 0.5 + bump * 1.5) * planet.strata.y * (sediment + 0.6 * basalt) * strength
                 * saturate(2.0 - distance / 600.0);
     return result;
+}
+
+// Position dans les strates : bancs pas tout à fait réguliers, ondulés d'un tiers de banc sur une vingtaine de mètres.
+float StrataPosition(float strata, float3 local, float distance)
+{
+    return strata + (PlanetNoise(local * (1.0 / 19.0) + 7.0) - 0.5) * 0.6 * saturate(2.0 - distance / 1500.0);
+}
+
+// Strates au pixel, leur finesse par les dérivées à l'écran : à appeler hors de toute branche par pixel.
+Strata RockStrata(PlanetData planet, float strata, float3 lithology, float3 local, float distance)
+{
+    const float c = StrataPosition(strata, local, distance);
+    return RockStrataAt(planet, c, fwidth(c), lithology, distance);
 }
 
 // Fissures de la roche (diaclases) : des lignes presque verticales, plus sombres et en creux, de quelques mètres à
@@ -1417,7 +1437,7 @@ float TracedSunVisibility(float3 worldPosition, float3 normal)
     ray.TMin = 0.0;
     ray.TMax = MaxTracedShadow;
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
-    query.TraceRayInline(sceneStructure, 0, 0xFF, ray);
+    query.TraceRayInline(sceneStructure, 0, RayMaskObjects, ray);
     query.Proceed();
     return query.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 0.0 : 1.0;
 }
@@ -2931,16 +2951,15 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
                          float4(0.0, surface.roughness, occlusion, surface.f0.x / GBufferSpecular));
 }
 
-// Sol sans images : couleurs unies de la planète, avec un grain de bruit (couleur et petit relief) de près. Renvoie la
-// couleur diffuse ; `normal` reçoit le petit relief.
-float3 UntexturedGround(PlanetSurface v, PlanetData planet, float3 local, inout float3 normal, float distance, float macro,
-                        float rock, float beach, float grassy, float desert, float patches, float temperature, float foot,
-                        float scree, float litter, float dryGround, float snow, float3 lithology, Strata strata, float3 horizonTint,
-                        out float roughness)
+// Sol sans images : couleurs unies de la planète, avec un grain de bruit de près (`fine`, aussi pour le petit relief).
+// Sans dérivées à l'écran : sert aussi aux rayons des reflets (RayGroundSurface).
+float3 UntexturedGroundColor(PlanetData planet, float3 local, float distance, float macro, float rock, float beach, float grassy,
+                             float desert, float patches, float temperature, float foot, float scree, float litter, float dryGround,
+                             float snow, float3 lithology, Strata strata, float3 horizonTint, out float roughness, out float fine)
 {
     const float near = saturate(1.0 - distance / 120.0);
-    const float fine = PlanetNoise(local * (1.0 / 3.1)) * 0.55 + PlanetNoise(local * (1.0 / 0.93)) * 0.3 * near
-                     + PlanetNoise(local * (1.0 / 0.29)) * 0.15 * saturate(1.0 - distance / 30.0) - 0.5;
+    fine = PlanetNoise(local * (1.0 / 3.1)) * 0.55 + PlanetNoise(local * (1.0 / 0.93)) * 0.3 * near
+         + PlanetNoise(local * (1.0 / 0.29)) * 0.15 * saturate(1.0 - distance / 30.0) - 0.5;
     const float dry = saturate(macro * 1.6 + 0.5);
     float3 grassColor = planet.grass.rgb * lerp(float3(0.8, 0.85, 0.9), float3(1.35, 1.2, 0.85), dry);
     grassColor = lerp(grassColor, planet.soil.rgb * float3(1.6, 1.45, 1.1), smoothstep(6.0, -4.0, temperature) * 0.7);
@@ -2956,14 +2975,24 @@ float3 UntexturedGround(PlanetSurface v, PlanetData planet, float3 local, inout 
     // Éboulis : la couleur de la roche sans ses strates, un peu plus claire (cailloux cassés, poussière).
     ground = lerp(ground, planet.rock * float4(PlanetLithologyTint(planet, lithology, GroundScree) * (0.95 + macro * 0.5), 1.0), scree);
     ground = lerp(ground, planet.snow, snow);
-    const float3 color = ground.rgb * (1.0 + fine * lerp(0.3, 0.5, rock) * saturate(1.0 - distance / 400.0));
+    roughness = saturate(ground.w + strata.roughness * rock);
+    return ground.rgb * (1.0 + fine * lerp(0.3, 0.5, rock) * saturate(1.0 - distance / 400.0));
+}
 
+// Sol sans images, avec son petit relief. Renvoie la couleur diffuse ; `normal` reçoit le petit relief.
+float3 UntexturedGround(PlanetSurface v, PlanetData planet, float3 local, inout float3 normal, float distance, float macro,
+                        float rock, float beach, float grassy, float desert, float patches, float temperature, float foot,
+                        float scree, float litter, float dryGround, float snow, float3 lithology, Strata strata, float3 horizonTint,
+                        out float roughness)
+{
+    float fine;
+    const float3 color = UntexturedGroundColor(planet, local, distance, macro, rock, beach, grassy, desert, patches, temperature,
+                                               foot, scree, litter, dryGround, snow, lithology, strata, horizonTint, roughness, fine);
     // Petit relief (bosses, cailloux) par les dérivées à l'écran du grain, plus marqué dans la roche.
     const float bump = fine * lerp(0.04, 0.12, rock) * (1.0 - snow * 0.7) * saturate(1.0 - distance / 200.0);
     // Les bancs mêlés selon la part de roche, sans multiplier leur hauteur par elle (voir PlanetGBuffer).
     const float3 rockNormal = BumpNormal(normal, v.worldPosition, bump + strata.bump);
     normal = normalize(lerp(BumpNormal(normal, v.worldPosition, bump), rockNormal, rock * (1.0 - snow)));
-    roughness = saturate(ground.w + strata.roughness * rock);
     return color * params.color.rgb;
 }
 
