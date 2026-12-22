@@ -454,6 +454,7 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
     float4 reflectedRay = float4(0.0);
     if (f.shadowOptions.w != 0 && kind == 1 && surface.roughness < TracedReflectionRoughness) {
         const float3 weight = ambientSpecularWeight;
+        const float3 traceWeight = ambientSpecularColor * occlusion; // celle de la matière seule
         const float3 previous = ambientSpecular;
         const float3 sky = ambientSkySpecular;
         const float3 mainDirection = ambientReflectDirection; // les rayons touchés réécrivent la variable globale
@@ -470,7 +471,9 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
         }
         const float keep = 1.0 - smoothstep(TracedReflectionFade, TracedReflectionRoughness, surface.roughness);
         lit -= weight * previous * keep;
-        reflected = weight * keep;
+        // Sans l'occlusion de l'écran : le rayon sait déjà ce qui cache la lumière, elle assombrissait deux fois. Et
+        // son bruit, multiplié après le lissage, redonnait du grain à un reflet propre (vu par Bruno le 2026-12-22).
+        reflected = traceWeight * keep;
         reflectedRay = float4(BoundRay(Radiance(traced)), distance);
         if (surface.roughness > 0.02 && JustRevealed(id.xy, size, worldPosition)) {
             // Moyenne pondérée comme celle du lissage (ReflectionLumaWeight) : une moyenne simple serait plus claire que
