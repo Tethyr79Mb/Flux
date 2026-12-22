@@ -169,6 +169,17 @@ namespace Flux {
         RHI::Extent outputExtent;
         UI::TextureId outputId = UI::FontTexture;
         bool outputDrawn = false; // l'image a été dessinée au moins une fois (sinon son contenu est indéfini)
+        // Renderer::ReadViewImage : copie de l'image demandée à la prochaine image dessinée, relue par le CPU quand
+        // le GPU a fini cette image (son numéro revient), puis gardée pour TakeViewImage.
+        bool readRequested = false;
+        struct PendingRead
+        {
+            std::unique_ptr<RHI::Buffer> buffer;
+            std::uint32_t frameIndex = 0;
+            RHI::Extent extent;
+        };
+        std::optional<PendingRead> pendingRead;
+        std::optional<ImageData> readImage;
         const Scene* requestScene = nullptr;
         const Camera* requestCamera = nullptr;
         // Mesures de la vue ; celles de l'image entière (attentes, présentation) vont dans celles de la vue principale.
@@ -1340,6 +1351,39 @@ namespace Flux {
             return jobs ? std::min(jobs->GetWorkerCount() + 1, MaxLists) : 1;
         }
 
+        // Copie de l'image de la vue (déjà dessinée, lisible par les shaders) vers un buffer lu par le CPU plus tard.
+        void RequestRead(RHI::CommandList& commands, RenderView& view, std::uint32_t frameIndex) {
+            // Un buffer le temps d'une lecture : rare (vignettes), pas la peine de le garder.
+            auto buffer = device->CreateBuffer({.size = std::uint64_t{view.outputExtent.width} * view.outputExtent.height * 4,
+                                                .usage = RHI::BufferUsage::Storage, .memory = RHI::MemoryType::Readback});
+            view.readRequested = false;
+            if (!buffer) {
+                Log::Error("lecture de l'image d'une vue : {}", buffer.error());
+                return;
+            }
+            commands.CopyTextureToBuffer(*view.output, **buffer);
+            view.pendingRead.emplace(RenderView::PendingRead{std::move(*buffer), frameIndex, view.outputExtent});
+        }
+
+        void FinishRead(RenderView& view) {
+            RenderView::PendingRead pending = std::move(*view.pendingRead);
+            view.pendingRead.reset();
+            ImageData image;
+            image.size = {static_cast<int>(pending.extent.width), static_cast<int>(pending.extent.height)};
+            image.rgba.resize(static_cast<std::size_t>(pending.buffer->GetSize()));
+            pending.buffer->Read(image.rgba.data(), image.rgba.size());
+            // Même format que la fenêtre : BGRA sur la plupart des PC, à remettre dans l'ordre d'ImageData.
+            const RHI::Format format = device->GetSwapchainFormat();
+            const bool bgra = format == RHI::Format::BGRA8Srgb || format == RHI::Format::BGRA8Unorm;
+            for (std::size_t i = 0; i < image.rgba.size(); i += 4) {
+                if (bgra) {
+                    std::swap(image.rgba[i], image.rgba[i + 2]);
+                }
+                image.rgba[i + 3] = 255; // l'alpha de l'image finale ne veut rien dire
+            }
+            view.readImage = std::move(image);
+        }
+
         // Image de la vue de plus à `extent` : recréée quand la taille change (le GPU attendu : l'image en vol
         // la lit peut-être encore), et montrée à la même place de l'interface.
         bool ResizeOutput(RenderView& view, RHI::Extent extent) {
@@ -1349,7 +1393,9 @@ namespace Flux {
             if (view.output) {
                 device->WaitIdle();
             }
-            auto created = device->CreateRenderTarget(device->GetSwapchainFormat(), extent, true);
+            // Lisible par le CPU (ReadViewImage : vignettes de l'éditeur) ; une vue de plus est petite, rien à gagner à
+            // s'en passer.
+            auto created = device->CreateRenderTarget(device->GetSwapchainFormat(), extent, true, false, 1, true);
             if (!created) {
                 Log::Error("image d'une vue : {}", created.error());
                 return false;
@@ -1456,6 +1502,13 @@ namespace Flux {
             }
             frameBegun = true;
             prepareStart = Clock::now();
+            // Copies des vues demandées par ReadViewImage, écrites par l'image qui avait ce numéro : finie, le GPU
+            // vient de la rendre.
+            for (const std::unique_ptr<RenderView>& view : views) {
+                if (view && view->pendingRead && view->pendingRead->frameIndex == device->GetFrameIndex()) {
+                    FinishRead(*view);
+                }
+            }
             // Mesures de la vue principale seulement : les vues de plus n'écrivent pas d'heures du GPU (cases communes).
             RenderTimings& timings = main.timings;
             timings.prepareSky = timings.prepareEntities = timings.prepareGround = timings.prepareGroundVisit = timings.prepareGroundTiles = timings.prepareTrees = timings.prepareUploads = 0.0;
@@ -1496,6 +1549,9 @@ namespace Flux {
                 view->Record(commands, presentedFrame + 1, false, workers);
                 commands.Use(*view->output, RHI::TextureAccess::Sampled);
                 view->outputDrawn = true;
+                if (view->readRequested && !view->pendingRead) {
+                    RequestRead(commands, *view, frameIndex);
+                }
             }
             main.workersActive = workersActive;
             if (!main.Prepare(scene, camera, hidden, frameIndex)) {
@@ -1672,6 +1728,21 @@ namespace Flux {
         view->requestScene = &scene;
         view->requestCamera = &camera;
         return UI::TextureInfo{view->outputId, size};
+    }
+
+    bool Renderer::ReadViewImage(ViewId id) {
+        RenderView* view = m_impl->FindView(id);
+        if (!view) {
+            return false;
+        }
+        view->readRequested = true;
+        view->readImage.reset();
+        return true;
+    }
+
+    std::optional<ImageData> Renderer::TakeViewImage(ViewId id) {
+        RenderView* view = m_impl->FindView(id);
+        return view ? std::exchange(view->readImage, std::nullopt) : std::nullopt;
     }
 
     std::optional<UI::TextureInfo> Renderer::GetViewImage(ViewId id) const {

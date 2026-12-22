@@ -39,6 +39,20 @@ namespace FluxEditor {
         }
     }
 
+    namespace {
+        // Pas écrite (dossier en lecture seule...) : la vignette sert quand même, refaite au prochain lancement.
+        void WriteCache(const fs::path& file, const ImageData& image) {
+            if (file.empty()) {
+                return;
+            }
+            const std::vector<std::uint8_t> png = EncodePng(image);
+            std::error_code error;
+            fs::create_directories(file.parent_path(), error);
+            std::ofstream stream(file, std::ios::binary | std::ios::trunc);
+            stream.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
+        }
+    }
+
     bool ThumbnailAtlas::IsImage(const fs::path& path) {
         std::string extension = Platform::ToUtf8(path.extension());
         std::ranges::transform(extension, extension.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
@@ -85,7 +99,7 @@ namespace FluxEditor {
     }
 
     ThumbnailAtlas::Result ThumbnailAtlas::Compute(Job job) {
-        Result result{.key = std::move(job.key), .time = job.time};
+        Result result{.key = job.key, .time = job.time};
         // Vignette du disque, si elle est plus récente que l'image.
         if (!job.cacheFile.empty() && WriteTime(job.cacheFile) >= job.time && job.time != fs::file_time_type{}) {
             if (auto cached = LoadImageFile(job.cacheFile); cached && std::max(cached->size.x, cached->size.y) <= SlotSize) {
@@ -93,23 +107,49 @@ namespace FluxEditor {
                 return result;
             }
         }
+        if (job.model) {
+            result.render = true; // à dessiner par le GPU, sur le fil principal
+            result.job = std::move(job);
+            return result;
+        }
         auto image = LoadImageFile(job.source);
         if (!image || image->size.x <= 0 || image->size.y <= 0) {
             return result;
         }
         result.image = Shrink(*image, SlotSize);
-        if (!job.cacheFile.empty()) {
-            const std::vector<std::uint8_t> png = EncodePng(*result.image);
-            std::error_code error;
-            fs::create_directories(job.cacheFile.parent_path(), error);
-            std::ofstream file(job.cacheFile, std::ios::binary | std::ios::trunc);
-            file.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
-            // Pas écrite (dossier en lecture seule...) : la vignette sert quand même, recalculée au prochain lancement.
-        }
+        WriteCache(job.cacheFile, *result.image);
         return result;
     }
 
     const UI::TextureInfo* ThumbnailAtlas::GetImage(const fs::path& source, bool cache) {
+        return Get(source, cache, false);
+    }
+
+    const UI::TextureInfo* ThumbnailAtlas::GetModel(const fs::path& source) {
+        return Get(source, true, true);
+    }
+
+    std::optional<ThumbnailAtlas::RenderRequest> ThumbnailAtlas::TakeRenderRequest() {
+        while (!m_renderQueue.empty()) {
+            RenderRequest request = std::move(m_renderQueue.front());
+            m_renderQueue.pop_front();
+            // Encore utile : la case existe toujours (pas cédée) et le fichier n'a pas changé depuis.
+            if (const auto found = m_slots.find(request.key); found != m_slots.end() && found->second.time == request.time) {
+                return request;
+            }
+        }
+        return std::nullopt;
+    }
+
+    void ThumbnailAtlas::Deliver(const RenderRequest& request, std::optional<ImageData> image) {
+        if (image) {
+            image = Shrink(*image, SlotSize);
+            WriteCache(request.cacheFile, *image);
+        }
+        Store(request.key, request.time, std::move(image));
+    }
+
+    const UI::TextureInfo* ThumbnailAtlas::Get(const fs::path& source, bool cache, bool model) {
         const std::string key = Platform::ToGenericUtf8(source.lexically_normal());
         auto [found, created] = m_slots.try_emplace(key);
         Slot& slot = found->second;
@@ -130,7 +170,7 @@ namespace FluxEditor {
                     cacheFile = m_cacheDirectory / relative;
                     cacheFile += ".png";
                 }
-                m_queue.push_back({key, source, std::move(cacheFile), time});
+                m_queue.push_back({key, source, std::move(cacheFile), time, model});
             }
         }
         if (slot.index < 0 || slot.info.id == UI::FontTexture) {
@@ -184,27 +224,38 @@ namespace FluxEditor {
         m_dirty = true;
     }
 
+    void ThumbnailAtlas::Store(const std::string& key, fs::file_time_type time, std::optional<ImageData> image) {
+        const auto found = m_slots.find(key);
+        if (found == m_slots.end()) {
+            return; // case cédée entre-temps
+        }
+        Slot& slot = found->second;
+        slot.queued = false;
+        if (time != slot.time) {
+            slot.checked = {}; // la source a encore changé pendant le calcul : redemandée au prochain Get
+        } else if (!image) {
+            slot.failed = true;
+        } else {
+            if (slot.index < 0) {
+                slot.index = TakeSlot();
+            }
+            if (slot.index >= 0) {
+                Place(slot, *image);
+            } else {
+                slot.checked = {}; // pas de case libre pour l'instant : redemandée plus tard
+            }
+        }
+    }
+
     void ThumbnailAtlas::Update(Renderer& renderer) {
         ++m_frame;
         if (m_job.valid() && m_job.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
             Result done = m_job.get();
-            if (const auto found = m_slots.find(done.key); found != m_slots.end()) {
-                Slot& slot = found->second;
-                slot.queued = false;
-                if (done.time != slot.time) {
-                    slot.checked = {}; // la source a encore changé pendant le calcul : redemandée au prochain GetImage
-                } else if (!done.image) {
-                    slot.failed = true;
-                } else {
-                    if (slot.index < 0) {
-                        slot.index = TakeSlot();
-                    }
-                    if (slot.index >= 0) {
-                        Place(slot, *done.image);
-                    } else {
-                        slot.checked = {}; // pas de case libre pour l'instant : redemandée plus tard
-                    }
-                }
+            if (done.render) {
+                const Job& job = done.job;
+                m_renderQueue.push_back({job.key, job.source, job.cacheFile, job.time});
+            } else {
+                Store(done.key, done.time, std::move(done.image));
             }
         }
         // Suivante : la plus ancienne demande encore utile (une case vue récemment).

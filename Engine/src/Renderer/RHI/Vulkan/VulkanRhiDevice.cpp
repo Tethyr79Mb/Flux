@@ -276,7 +276,7 @@ namespace Flux::Vk {
 
     std::expected<std::unique_ptr<RHI::Texture>, std::string> RhiDevice::CreateRenderTarget(RHI::Format format, RHI::Extent extent,
                                                                                             bool sampled, bool storage,
-                                                                                            std::uint32_t mipLevels) {
+                                                                                            std::uint32_t mipLevels, bool copyable) {
         const bool depth = format == RHI::Format::D32Float;
         const VkImageAspectFlags aspect = depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
         VkImageUsageFlags usage = depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
@@ -285,6 +285,9 @@ namespace Flux::Vk {
         }
         if (storage && !depth) {
             usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+        }
+        if (copyable && !depth) {
+            usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         }
         if (depth) {
             mipLevels = 1;

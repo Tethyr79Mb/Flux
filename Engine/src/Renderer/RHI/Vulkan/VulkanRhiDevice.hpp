@@ -75,7 +75,7 @@ namespace Flux::Vk {
                                                                                       std::uint32_t depth, bool mipmaps) override;
         std::expected<std::unique_ptr<RHI::Texture>, std::string> CreateRenderTarget(RHI::Format format, RHI::Extent extent,
                                                                                      bool sampled, bool storage,
-                                                                                     std::uint32_t mipLevels) override;
+                                                                                     std::uint32_t mipLevels, bool copyable) override;
         std::expected<std::unique_ptr<RHI::Texture>, std::string> CreateCubeRenderTarget(RHI::Format format,
                                                                                             std::uint32_t size,
                                                                                             std::uint32_t mipLevels) override;

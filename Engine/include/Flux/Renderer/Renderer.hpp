@@ -174,6 +174,11 @@ namespace Flux {
         std::optional<UI::TextureInfo> DrawView(ViewId view, const Scene& scene, const Camera& camera, Math::Vector2i size);
         // L'image de la vue telle que dessinée la dernière fois ; nullopt avant le premier dessin.
         std::optional<UI::TextureInfo> GetViewImage(ViewId view) const;
+        // Pixels de l'image de la vue (vignette d'un modèle), copiés à la prochaine image où elle est dessinée
+        // (DrawView), puis lus par le CPU quand le GPU a fini cette image : prêts deux ou trois images plus tard dans
+        // TakeViewImage (une seule fois). false : vue inconnue.
+        bool ReadViewImage(ViewId view);
+        std::optional<ImageData> TakeViewImage(ViewId view);
         void SetViewGrid(ViewId view, bool visible);
         void SetViewGBufferView(ViewId view, GBufferView mode);
         // Flammes des réacteurs montrées à pleine poussée, quels que soient les moteurs : dans l'éditeur, jeu arrêté,

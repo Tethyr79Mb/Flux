@@ -38,6 +38,7 @@ bool RunEnvironmentGpuTests();
 bool RunExposureTests();
 bool RunExposureGpuTests();
 bool RunOverlayGpuTests();
+bool RunTextureReadTests();
 bool RunAudioTests();
 bool RunInputTests();
 bool RunSimulationClockTests();
