@@ -1,7 +1,7 @@
 {
   "format": "flux.ui",
   "version": 1,
-  "nextId": 17,
+  "nextId": 18,
   "elements": [
     {
       "id": 1,
@@ -485,25 +485,55 @@
         {
           "id": 16,
           "type": "text",
-          "name": "Mode",
+          "name": "Train : nom",
           "anchor": "center",
           "position": [
-            0,
+            -220,
             480
           ],
           "size": [
-            880,
+            440,
             68
           ],
-          "text": "{}",
+          "text": "TRAIN",
           "fontSize": 52,
           "textColor": [
             0.55,
             0.85,
             1.0,
+            0.6
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0
+        },
+        {
+          "id": 17,
+          "type": "text",
+          "name": "Train",
+          "anchor": "center",
+          "position": [
+            220,
+            480
+          ],
+          "size": [
+            440,
+            78
+          ],
+          "text": "{}",
+          "fontSize": 60,
+          "textColor": [
+            0.9,
+            0.97,
+            1.0,
             1.0
           ],
-          "align": "center",
+          "align": "right",
           "background": [
             0.0,
             0.0,
@@ -511,7 +541,7 @@
             0.0
           ],
           "radius": 0.0,
-          "binding": "Vol : mode"
+          "binding": "Vol : train"
         }
       ]
     }

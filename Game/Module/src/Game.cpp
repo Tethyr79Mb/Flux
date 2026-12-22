@@ -45,6 +45,7 @@ namespace {
         actions.Add(std::string(Navigation::AutopilotAction), "Vaisseau", Key::L);
         // Vers la destination que vise le nez (station, planète, objectif de mission) ; en warp : le couper.
         actions.Add(std::string(Navigation::WarpAction), "Vaisseau", Key::J);
+        actions.Add(std::string(LandingGear::Action), "Vaisseau", Key::G);
         constexpr std::array GroupKeys{Key::Digit1, Key::Digit2, Key::Digit3, Key::Digit4, Key::Digit5,
                                        Key::Digit6, Key::Digit7, Key::Digit8, Key::Digit9, Key::Digit0};
         constexpr std::array GroupPadKeys{Key::GamepadRightTrigger, Key::GamepadUp, Key::GamepadRight, Key::GamepadDown,
@@ -66,6 +67,7 @@ namespace {
         }
         actions.Remove(Navigation::AutopilotAction);
         actions.Remove(Navigation::WarpAction);
+        actions.Remove(LandingGear::Action);
         for (const std::string_view name : PlayerWeapons::GroupActions) {
             actions.Remove(name);
         }

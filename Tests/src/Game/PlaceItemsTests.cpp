@@ -3,6 +3,7 @@
 #include "../Check.hpp"
 
 #include "Docking.hpp"
+#include "LandingGear.hpp"
 #include "MissionGiver.hpp"
 #include "Warp.hpp"
 #include "PlaceItems.hpp"
@@ -80,6 +81,14 @@ bool RunPlaceItemsTests() {
         CHECK(Build(extensions, "Chasseur Manta MK 7", scene, manta));
         CHECK(scene.TryGet<ShipComponent>(manta) && scene.TryGet<HealthComponent>(manta));
         CHECK(Count<SeatComponent>(scene) == 1 && Count<HardpointComponent>(scene) == 2 && Count<ThrusterComponent>(scene) == 2);
+        // Train rentrant : ses roues sont ses enfants, le levier du cockpit le suit.
+        CHECK(Count<Game::LandingGearComponent>(scene) == 1 && Count<Game::LandingGearLeverComponent>(scene) == 1);
+        int wheels = 0;
+        for (const Entity gear : scene.GetRegistry().view<const Game::LandingGearComponent>()) {
+            CHECK(scene.GetParent(gear) == manta && scene.TryGet<AnimatorComponent>(gear));
+            scene.ForEachChild(gear, [&](Entity wheel) { wheels += scene.TryGet<ColliderComponent>(wheel) ? 1 : 0; });
+        }
+        CHECK(wheels == 3);
         // Trois écrans, chacun tourné vers les yeux du pilote.
         CHECK(Count<WorldScreenComponent>(scene) == 3);
         const auto seats = scene.GetRegistry().view<const SeatComponent>();

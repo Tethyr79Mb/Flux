@@ -8,5 +8,5 @@ namespace Flux {
     // lit alors ces fichiers avec un avertissement. La compatibilité de GameModule.dll avec le moteur, elle, est
     // vérifiée seule (empreinte des en-têtes publics, Flux/Core/EngineInterfaceId.hpp) : rien à tenir à la main.
     // Ne jamais la baisser : elle suit l'ancien GameModuleApiVersion, déjà écrit dans les scènes.
-    inline constexpr std::uint32_t SceneFormatVersion = 133;
+    inline constexpr std::uint32_t SceneFormatVersion = 134;
 }
