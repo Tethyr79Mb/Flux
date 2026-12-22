@@ -113,6 +113,9 @@ namespace Flux::Vk {
         device->m_transfer = std::move(*transfer);
 
         Log::Info("Vulkan {} : {}", device->m_adapter.GetApiVersion(), device->m_adapter.GetName());
+        if (!device->m_adapter.HasPushDescriptors()) {
+            Log::Info("Push descriptors absents ou coupés : ressources des passes par une réserve de groupes");
+        }
         return device;
     }
 
@@ -176,6 +179,13 @@ namespace Flux::Vk {
                                 vendors[i].vendorFaultData);
         }
         return text;
+    }
+
+    PFN_vkCmdPushDescriptorSet Device::GetPushDescriptorSet() const {
+        if (!m_adapter.HasPushDescriptors()) {
+            return nullptr;
+        }
+        return m_adapter.GetApiVersionNumber() >= VK_API_VERSION_1_4 ? vkCmdPushDescriptorSet : vkCmdPushDescriptorSetKHR;
     }
 
     void Device::WaitIdle() const {

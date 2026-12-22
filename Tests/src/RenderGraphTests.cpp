@@ -91,6 +91,7 @@ namespace {
         void ClearDepth(const RHI::Rect&, float) override {}
         void BindPipeline(const RHI::Pipeline&) override {}
         void SetBindGroup(std::uint32_t, const RHI::BindGroup&) override {}
+        void PushResources(std::initializer_list<RHI::PushedResource>) override {}
         void BindVertexBuffers(std::uint32_t, std::span<const RHI::Buffer* const>) override {}
         void BindIndexBuffer(const RHI::Buffer&) override {}
         void PushConstants(const void*, std::uint32_t) override {}
