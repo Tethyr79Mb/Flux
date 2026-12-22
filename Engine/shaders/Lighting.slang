@@ -413,6 +413,13 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
     const FrameData f = frame[0];
     // Rayon du pixel sans le décalage d'un sous-pixel (FrameData::cameraRight), à la distance donnée par la profondeur.
     const float depth = lightingDepth.Load(texel).r;
+    if (depth <= 0.0) {
+        // Feuille sans profondeur : gardée par fragmentTree mais pas par la pré-passe, un peu plus stricte
+        // (fragmentTreeDepth), avec le ciel derrière. Sa position serait à l'infini. Le ciel recouvre ensuite la couleur,
+        // mais pas la lumière du soleil à part (lightingSun), que RayShadows.slang ajoutait sur lui : des points blancs
+        // clignotaient au bord des cimes.
+        return;
+    }
     const float2 clip = (float2(id.xy) + 0.5) / float2(size) * 2.0 - 1.0 - float2(f.cameraRight.w, f.cameraUp.w);
     const float3 worldPosition = (f.cameraForward.xyz + f.cameraRight.xyz * clip.x - f.cameraUp.xyz * clip.y) * (params.color.x / depth);
     const float4 normals = gbufferNormals.Load(texel);
