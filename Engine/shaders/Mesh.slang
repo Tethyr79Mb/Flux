@@ -3813,8 +3813,9 @@ void fragmentShadow(ShadowOutput input)
 
 // Pré-passe du feuillage (vertexTreeDepth) : la même couverture tramée que fragmentTree, un peu plus stricte (margin)
 // pour que tout pixel gardé ici le soit aussi là-bas, sans quoi la feuille de devant, trouvée par la pré-passe mais
-// jetée à l'éclairage, laisserait un trou. L'inverse ne coûte qu'un pixel éclairé en trop. Les cartes d'ombres
-// gardent le seuil net (fragmentShadow) : une ombre tramée grésillerait sous le filtrage.
+// jetée à l'éclairage, laisserait un trou. L'inverse ne coûte qu'un pixel éclairé en trop, ou rien devant le ciel : sans
+// profondeur, computeLighting le saute. Les cartes d'ombres gardent le seuil net (fragmentShadow) : une ombre tramée
+// grésillerait sous le filtrage.
 [shader("fragment")]
 void fragmentTreeDepth(ShadowOutput input)
 {
