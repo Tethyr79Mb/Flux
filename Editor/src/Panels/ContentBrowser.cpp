@@ -225,6 +225,16 @@ namespace FluxEditor {
         }
     }
 
+    ContentBrowser::ViewState ContentBrowser::GetViewState() const {
+        return {.folder = m_folder == m_root ? std::filesystem::path{} : m_folder, .list = m_list, .tileWidth = m_tileWidth};
+    }
+
+    void ContentBrowser::SetViewState(const ViewState& state) {
+        m_restoreFolder = state.folder;
+        m_list = state.list;
+        m_tileWidth = std::clamp(state.tileWidth, MinTileWidth, MaxTileWidth);
+    }
+
     void ContentBrowser::Update(Engine& engine, SceneDocument& document, double deltaSeconds) {
         const Project* project = engine.GetProject();
         const std::filesystem::path root = project ? project->assetsDirectory : std::filesystem::path{};
@@ -232,6 +242,12 @@ namespace FluxEditor {
         if (root != m_root || m_sinceScan >= ScanInterval) {
             if (root != m_root) {
                 m_folder = root;
+                // Dossier de la session précédente, s'il est dans ces assets (sinon : un autre projet).
+                const std::filesystem::path restore = std::exchange(m_restoreFolder, {}).lexically_normal();
+                const std::filesystem::path relative = restore.lexically_relative(root.lexically_normal());
+                if (!restore.empty() && !relative.empty() && *relative.begin() != "..") {
+                    m_folder = restore;
+                }
                 m_selected.clear();
                 if (m_thumbnails && project) {
                     // Aperçus des images et des modèles gardés à côté du projet, hors des assets (dossier ignoré par Git).

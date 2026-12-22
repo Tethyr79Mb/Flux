@@ -199,6 +199,21 @@ namespace FluxEditor {
         }
     }
 
+    void SceneDocument::RestoreOpenScenes(const std::vector<std::filesystem::path>& scenes) {
+        std::vector<std::filesystem::path> open;
+        for (const std::filesystem::path& scene : scenes) {
+            const std::filesystem::path normal = scene.lexically_normal();
+            if (!scene.empty() && std::ranges::none_of(open, [&](const std::filesystem::path& p) { return p.lexically_normal() == normal; })) {
+                open.push_back(scene);
+            }
+        }
+        const std::filesystem::path normal = m_path.lexically_normal();
+        if (std::ranges::none_of(open, [&](const std::filesystem::path& p) { return p.lexically_normal() == normal; })) {
+            open.insert(open.begin(), m_path); // m_path vide : la scène sans titre, en tête aussi
+        }
+        m_openScenes = std::move(open);
+    }
+
     void SceneDocument::CloseScene(Engine& engine, std::size_t index) {
         if (index >= m_openScenes.size() || m_openScenes.size() < 2) {
             return;
