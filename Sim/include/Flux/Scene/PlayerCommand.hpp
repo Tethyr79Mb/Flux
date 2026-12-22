@@ -33,6 +33,12 @@ namespace Flux {
         // Manche du pilote (ShipInput::stickYaw et stickPitch) : -1 à 1.
         float stickYaw = 0.0f;
         float stickPitch = 0.0f;
+        // Axes analogiques du pilote (stick gauche de la manette), -1 à 1, ajoutés aux touches du même sens
+        // (ShipInput::thrust, strafe, lift, roll) : poussée vers l'avant, glisser à droite, monter, rouler à droite.
+        float thrust = 0.0f;
+        float strafe = 0.0f;
+        float lift = 0.0f;
+        float roll = 0.0f;
         // D'où regarde le joueur et vers où (unitaire, monde) : visée, verrouillage d'une cible.
         Math::WorldPosition viewPosition{};
         Math::Vector3f viewForward{0.0f, 0.0f, -1.0f};
@@ -48,9 +54,9 @@ namespace Flux {
         }
     };
 
-    // Commande en octets, du client au serveur (taille fixe : 120 octets). ReadCommand rend false pour un message
-    // tronqué ; ce qu'un client modifié pourrait envoyer hors des bornes (marche plus longue que 1, manche hors de -1 à
-    // 1, vue non unitaire, nombres invalides) est ramené dans les bornes : le serveur n'a jamais à s'en méfier.
+    // Commande en octets, du client au serveur (taille fixe : 136 octets). ReadCommand rend false pour un message
+    // tronqué ; ce qu'un client modifié pourrait envoyer hors des bornes (marche plus longue que 1, manche ou axes hors de
+    // -1 à 1, vue non unitaire, nombres invalides) est ramené dans les bornes : le serveur n'a jamais à s'en méfier.
     FLUX_SIM_API void WriteCommand(ByteWriter& writer, const PlayerCommand& command);
     FLUX_SIM_API bool ReadCommand(ByteReader& reader, PlayerCommand& command);
 

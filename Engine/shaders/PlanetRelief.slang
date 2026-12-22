@@ -49,6 +49,8 @@ static const uint ScaleContinent = 0;
 static const uint ScaleZone = 1;
 static const uint ScaleMountain = 2;
 static const uint ScaleCrater = 3;
+static const uint ScaleUndulation = 4;
+static const float UndulationLand = 0.5;
 
 // Couches du relief, comme Layers dans Planet.cpp : premières et dernières octaves, gain, échelle, érosion et octaves
 // dont la pente compte.
@@ -61,7 +63,7 @@ struct Layer
     float erosion;
     uint erodedOctaves;
 };
-static const Layer Layers[10] = {
+static const Layer Layers[11] = {
     { 0, 5, 0.5, ScaleContinent, 0.0, 0 },   // continents
     { 1, 3, 0.5, ScaleZone, 0.0, 0 },     // zones des chaînes de montagnes
     { 2, 5, 0.5, ScaleZone, 0.0, 0 },     // zones de collines
@@ -72,12 +74,14 @@ static const Layer Layers[10] = {
     { 3, 6, 0.5, ScaleZone, 0.0, 0 },     // petite déformation
     { 3, 7, 0.5, ScaleMountain, 0.0, 0 }, // ravines
     { 0, 10, 0.5, ScaleCrater, 0.0, 0 },  // cratères
+    { 0, 3, 0.5, ScaleUndulation, 0.0, 0 }, // ondulations des plaines
 };
 
 // Octaves qu'une couche perd plus tôt (Terrain::GetScaleShift, GetZoneShift, GetContinentShift et GetCraterShift, 8 bits
 // chacun dans options.w).
 uint OctaveShift(uint scale)
 {
+    if (scale == ScaleUndulation) { return uint(tile.shape[5].z); } // Terrain::GetUndulationShift
     const uint at = scale == ScaleMountain ? 0u : scale == ScaleZone ? 8u : scale == ScaleContinent ? 16u : 24u;
     return (tile.options.w >> at) & 0xFFu;
 }
@@ -559,8 +563,10 @@ float Height(float3 delta, uint octaves, out float2 zones)
     const float gullies = mountainZone > 0.0 ? Gullies(large, direction, octaves, slope, mountainZone) : 0.0;
     const float roughness = detailShape.x + detailShape.y * hillZone + detailShape.z * mountainZone;
     const float detail = Fbm(delta, direction, 5, octaves, toSlope * roughness);
+    const float undulation = tile.shape[5].y * (UndulationLand + (1.0 - UndulationLand) * land) * (1.0 - mountainZone);
+    const float undulations = undulation > 0.0 ? Fbm(delta, direction, 10, octaves, 0.0) : 0.0;
     const float height = -0.4 + 0.45 * land + 0.15 * continents + MountainWeight * mountainZone * (ChainBase + PeakHeight * peaks)
-                       + gullies + detailShape.w * hillZone * hills + roughness * detail;
+                       + gullies + detailShape.w * hillZone * hills + roughness * detail + undulation * undulations;
     return relief * clamp(height, -1.0, 1.0) + craters;
 }
 

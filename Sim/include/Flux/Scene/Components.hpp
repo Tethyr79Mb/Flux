@@ -108,6 +108,10 @@ namespace Flux {
         // par leur nom ; un os absent du parent garde sa place de repos sous son propre parent. L'entité est
         // ramenée sur son parent (Attachments::Update) : les os des deux modèles sont alors dans le même repère.
         bool followParent = false;
+        // Poids des formes du modèle (morph targets : visage, silhouette), « nom=poids » par ligne
+        // (ParseMorphWeights) ; une forme absente garde le poids du fichier. Un vêtement qui suit son parent prend
+        // d'abord ceux du parent (formes de même nom), puis les siens.
+        std::string morphs;
     };
 
     // Lumière de contour (« rim light ») : les bords de l'objet vus de profil s'éclairent de cette couleur, comme en
@@ -289,6 +293,10 @@ namespace Flux {
         float gullyDetail = 1.5f; // place laissée aux ravines fines sur les flancs des grandes (1 : peu, 3 : beaucoup)
         float erosion = 1.0f;
         float warp = 1.0f;
+        // Ondulations douces des plaines (pas des collines) : écart en mètres entre creux et bosses (0 : aucune), et
+        // longueur d'onde de la plus grande (les deux suivantes font sa moitié et son quart). Effacées dans les montagnes.
+        float undulationHeight = 120.0f;
+        float undulationWidth = 6000.0f;
         std::int32_t seed = 1;
         // Sol, choisi au pixel (shaders/Mesh.slang, fragmentPlanet) : roche dans les pentes (color, roughness), plage
         // de sable jusqu'à beachHeight mètres au-dessus du niveau de la mer (elle suit la mer), neige au-dessus de
@@ -339,9 +347,21 @@ namespace Flux {
         float groundScaleDistance = 40.0f;
         float groundAverageDistance = 8000.0f;
         float groundMacroTint = 1.0f;
+        // Litière (feuilles et brindilles) sous les forêts, à la place de l'herbe, et terre sèche craquelée sur le plat
+        // des régions sèches, entre le désert et la prairie : 0 aucune, 1 normale, jusqu'à 2 (plus étendue). Avec les
+        // textures du sol (litiere, sec) ; sans elles, une teinte de la terre.
+        float litter = 1.0f;
+        float dryGround = 1.0f;
         float temperature = 20.0f;      // °C à l'équateur, au niveau zéro
         float poleTemperature = -30.0f; // °C aux pôles
         float humidity = 0.5f;          // 0 : planète désertique, 1 : très humide
+        // Climat sec (Mars) : pas de ceintures de pluie selon la latitude (équateur humide, forêts tempérées), rien ne
+        // pousse (ni herbe, ni arbres, ni forêts au loin) ; le sable couvre le plus sec même quand il gèle, la terre nue
+        // le reste. Sur Terre, le sable ne vient qu'au chaud et la neige dès qu'il gèle.
+        bool dryClimate = false;
+        // °C sous lesquels le sol se couvre de neige (entièrement 6 °C plus bas) : -2 comme sur Terre ; bien plus bas
+        // pour une planète froide et sèche, dont seuls les pôles portent une calotte (Mars : -100 environ).
+        float frostTemperature = -2.0f;
         float beachHeight = 10.0f; // m au-dessus du niveau de la mer (seaLevel)
         float snowLevel = 65.0f;
         // Océan : une surface lisse au niveau de la mer (seaLevel, en % du relief comme le sable), au-dessus du fond qui
@@ -349,6 +369,14 @@ namespace Flux {
         bool ocean = true;
         float seaLevel = 0.0f;
         Math::LinearColor waterColor{0.01f, 0.045f, 0.07f};
+        // Dégradé de l'eau : shallowWaterColor près du bord, waterColor au large ; à shallowWaterDepth m de fond, l'eau
+        // a fait les deux tiers du chemin vers waterColor.
+        Math::LinearColor shallowWaterColor{0.03f, 0.16f, 0.16f};
+        float shallowWaterDepth = 12.0f;
+        // Vue sous la mer : distance où l'on ne voit presque plus rien (m) et teinte de la lumière qui porte le plus loin
+        // (le reste s'éteint plus vite : le rouge d'abord dans l'eau de mer).
+        float waterClarity = 30.0f;
+        Math::LinearColor waterTint{0.25f, 0.8f, 1.0f};
         // Vagues (Flux/Planetology/OceanWaves.hpp) : une mer levée par un vent de waveWind (m/s) soufflant vers
         // waveDirection (degrés depuis l'est, vers le nord) sur waveFetch (km, la distance sur laquelle il souffle :
         // plus elle est longue, plus la houle est haute et longue). waveChoppiness : crêtes pointues (0 : vagues rondes) ;

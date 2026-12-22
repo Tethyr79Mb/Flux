@@ -101,6 +101,8 @@ namespace Flux {
         bool TablesPending() const { return m_tablesWanted || !m_tablesFilled; }
         // Hors de toute passe et avant la passe principale, quand TablesPending ; les quatre tables déjà cibles.
         void BakeTables(RHI::CommandList& commands, std::uint32_t frameIndex);
+        // Caméra sous la mer (MeshRenderer::GetUnderwater) : le fond prend la couleur de l'eau.
+        void SetUnderwater(std::uint32_t frameIndex, const std::array<std::array<float, 4>, 3>& underwater);
         // Nébuleuse du ciel généré à recalculer (nouveau ciel, réglage changé), demandée par Prepare.
         bool BackgroundPending() const { return m_bakePending; }
         // Hors de toute passe et avant la passe principale, quand BackgroundPending ; GetBackground déjà cible.

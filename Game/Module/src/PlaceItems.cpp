@@ -134,7 +134,7 @@ namespace Game {
             }
         }
 
-        // Chasseur « Manta » (nom de code Raie ; modèle du projet, dans Modeles/Raie ; scripts Blender dans Modeles/Chasseur2 des fichiers
+        // Chasseur « Manta » (nom de code Raie ; modèle du projet, dans Modeles/Raie ; scripts Blender dans Modeles/Chasseur2 et Modeles/Raie-tuyeres des fichiers
         // du projet) : aile volante de 14 m de long et 18,8 m d'envergure, sans dérive. Origine : le siège du pilote,
         // l'avant vers -z ; les roues touchent le sol 1,66 m plus bas. Train et verrière sont des modèles à part pour
         // pouvoir les animer : le train (squelette, animation « Rentrer ») est affiché sorti tant que le jeu ne le
@@ -143,7 +143,7 @@ namespace Game {
             const Entity hull = scene.CreateEntity("Coque", ship);
             ModelComponent& model = scene.Add<ModelComponent>(hull);
             model.model = "Modeles/Raie/Raie.glb";
-            model.farModel = "Modeles/Raie/Raie-loin.glb"; // 5 300 triangles au lieu de 53 000
+            model.farModel = "Modeles/Raie/Raie-loin.glb"; // 5 600 triangles au lieu de 55 000 (plus 10 500 pour les volets)
             model.farDistance = 1500.0f;
             ColliderComponent& collider = scene.Add<ColliderComponent>(hull);
             collider.shape = ColliderShape::Mesh;
@@ -159,6 +159,10 @@ namespace Game {
             ColliderComponent& glassCollider = scene.Add<ColliderComponent>(glassStop);
             glassCollider.shape = ColliderShape::Mesh;
             glassCollider.mesh = "Modeles/Raie/Raie-verriere.glb";
+            // Volets des tuyères : modèle animé à part (clip « Ouvrir », 0 s fermés, 1 s ouverts) pour que la coque reste
+            // un modèle fixe (paquets, LOD, reflets en ray tracing). Posés fermés ; le jeu les ouvrira avec la poussée.
+            const Entity nozzles = scene.CreateEntity("Volets des tuyères", ship);
+            scene.Add<ModelComponent>(nozzles).model = "Modeles/Raie/Raie-tuyeres.glb";
             const Entity gear = scene.CreateEntity("Train d'atterrissage", ship);
             scene.Add<ModelComponent>(gear).model = "Modeles/Raie/Raie-train.glb";
             // Une boîte par roue (roulette avant sous le nez, jambes principales sous l'aile), pour se poser dessus.
@@ -183,8 +187,9 @@ namespace Game {
             component.reach = 10.0f;
             // En se relevant, le pilote se retrouve au sol devant le nez, côté gauche (sous l'aile, il n'y a que 1,3 m).
             component.exit = {-1.0f, -1.66f, -4.5f};
-            // Même œil que le Chasseur : le nez plonge pour qu'il voie 14° sous l'horizon par-dessus le tableau de bord.
-            component.eye = {0.0f, 1.15f, 0.2f};
+            // Œil sur les yeux du personnage assis (pose « Assis ») : vue 15° sous l'horizon au centre, 20° sur les côtés ;
+            // les écrans du tableau de bord, plus bas, se voient en baissant la tête.
+            component.eye = {0.0f, 1.21f, -0.15f};
             const Entity engines = scene.CreateEntity("Moteurs", ship);
             scene.Get<TransformComponent>(engines).position = {0.0, 0.1, 9.5};
             SoundComponent& sound = scene.Add<SoundComponent>(engines);
@@ -193,13 +198,13 @@ namespace Game {
             sound.followShipSpeed = true;
             sound.minDistance = 6.0f;
             sound.maxDistance = 150.0f;
-            // Deux tuyères plates au bord de fuite (0,92 x 0,3 m, face arrière à z 10,8).
-            for (const double x : {-0.82, 0.82}) {
+            // Deux tuyères rondes à volets (sortie de 0,84 m de diamètre à z 11,2).
+            for (const double x : {-0.92, 0.92}) {
                 const Entity thruster = scene.CreateEntity(x < 0.0 ? "Réacteur gauche" : "Réacteur droit", ship);
-                scene.Get<TransformComponent>(thruster).position = {x, 0.033, 10.81};
+                scene.Get<TransformComponent>(thruster).position = {x, 0.04, 11.21};
                 ThrusterComponent& flame = scene.Add<ThrusterComponent>(thruster);
-                flame.width = 0.82f;
-                flame.height = 0.25f;
+                flame.width = 0.8f;
+                flame.height = 0.8f;
                 flame.length = 5.0f;
             }
             // Deux canons fixes dans les emplantures (pas de modèle d'arme : le tube fait partie de la coque) ; l'emport

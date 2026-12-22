@@ -116,7 +116,7 @@ namespace Flux {
             std::array<float, 4> cameraRight;
             std::array<float, 4> cameraUp;
             std::array<std::uint32_t, 4> lightCount; // x : lumières ; y : volumes intérieurs ; z : planètes ; w : TemporalView::noiseFrame
-            std::array<float, 8> groundRotations; // GroundTextures::GetMaxAngles, une par GroundLayer ; [6] : fondu des échelles
+            std::array<float, 12> groundRotations; // GroundTextures::GetMaxAngles, une par GroundLayer ; [11] : fondu des échelles
             std::array<InteriorData, MaxInteriors> interiors;
             std::array<Planetology::PlanetGpu, MaxPlanets> planets;
             Planetology::AtmosphereGpu atmosphere;
@@ -134,10 +134,12 @@ namespace Flux {
             std::array<std::uint32_t, 4> probeOptions; // x : sondes dans probes
             // Vagues (MeshRenderer::m_waveFrame) : waveOrigin, waveEast, waveNorth, waveOffsets[2].
             std::array<std::array<float, 4>, 5> waves;
+            // Sous la mer (MeshRenderer::m_underwaterFrame) : waterUp, waterOptics, waterColor.
+            std::array<std::array<float, 4>, 3> underwater;
         };
-        static_assert(sizeof(FrameData) == 576 + 4 * 64 + 3 * 16 + MaxInteriors * sizeof(InteriorData) + MaxPlanets * sizeof(Planetology::PlanetGpu)
+        static_assert(sizeof(FrameData) == 592 + 4 * 64 + 3 * 16 + MaxInteriors * sizeof(InteriorData) + MaxPlanets * sizeof(Planetology::PlanetGpu)
                                                + sizeof(Planetology::AtmosphereGpu) + 128
-                                               + ReflectionProbes::MaxProbes * sizeof(ProbeData) + 6 * 64 + 32 + 5 * 16
+                                               + ReflectionProbes::MaxProbes * sizeof(ProbeData) + 6 * 64 + 32 + 5 * 16 + 3 * 16
                       && ShadowCascadeCount == 4 && TerrainShadowCascadeCount == 2);
 
 
@@ -190,6 +192,7 @@ namespace Flux {
         constexpr std::uint32_t FirstWaveDisplacementSlot = 25;
         constexpr std::uint32_t FirstWaveSlopesSlot = 28;
         constexpr std::uint32_t TileBoxSlot = 31; // boîtes des sommets compacts des tuiles (PlanetTileCompute::GetBoxes)
+        constexpr std::uint32_t MorphSlot = 32;   // écarts des formes des modèles animés (MorphTargets)
         // Les vagues soulèvent les sommets de l'eau jusqu'à cette distance de la caméra (m), puis s'effacent au pixel
         // (normales, écume) jusqu'à la seconde : au-delà, plus fines qu'un pixel, elles ne font que rendre le reflet du
         // soleil plus large (rugosité).
@@ -331,6 +334,11 @@ namespace Flux {
             return std::unexpected(occlusion.error());
         }
         renderer->m_occlusion = std::move(*occlusion);
+        auto morphs = MorphTargets::Create(device);
+        if (!morphs) {
+            return std::unexpected(morphs.error());
+        }
+        renderer->m_morphs = std::move(*morphs);
 
         auto shadowMap = device.CreateRenderTarget(RHI::Format::D32Float, {ShadowMapResolution, ShadowMapResolution}, true);
         if (!shadowMap) {
@@ -377,7 +385,8 @@ namespace Flux {
             RHI::Binding{LightSlot, RHI::BindingType::StorageBuffer, pixels},
             RHI::Binding{EnvironmentSlot, RHI::BindingType::Texture, pixels},
             RHI::Binding{InstanceSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
-            RHI::Binding{TreeSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
+            // Lue aussi par pixel : la litière (Litter.slang) se pose dans le repère de son arbre.
+            RHI::Binding{TreeSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex | RHI::ShaderStage::Fragment},
             RHI::Binding{AirRayleighSlot, RHI::BindingType::Texture, both}, // lue par sommet (sol, eau, arbres) et par pixel
             RHI::Binding{AirMieSlot, RHI::BindingType::Texture, both},
             RHI::Binding{PyramidSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
@@ -401,6 +410,7 @@ namespace Flux {
             RHI::Binding{FirstWaveSlopesSlot + 1, RHI::BindingType::Texture, pixels},
             RHI::Binding{FirstWaveSlopesSlot + 2, RHI::BindingType::Texture, pixels},
             RHI::Binding{TileBoxSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
+            RHI::Binding{MorphSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
             // En dernier : absente sans ray tracing.
             RHI::Binding{SceneStructureSlot, RHI::BindingType::AccelerationStructure, pixels},
         };
@@ -437,6 +447,7 @@ namespace Flux {
                 return std::unexpected("création des buffers de l'image");
             }
             renderer->m_frameGroups[f]->SetBuffer(TileBoxSlot, renderer->m_planets->GetTiles().GetBoxes());
+            renderer->m_frameGroups[f]->SetBuffer(MorphSlot, renderer->m_morphs->GetDeltas(f));
             renderer->m_frameGroups[f]->SetTexture(ShadowMapSlot, *renderer->m_shadowMap, *renderer->m_shadowSampler);
             renderer->m_frameGroups[f]->SetTexture(TerrainShadowMapSlot, *renderer->m_terrainShadowMap, *renderer->m_shadowSampler);
             renderer->m_frameGroups[f]->SetTexture(ShadowDepthSlot, *renderer->m_shadowMap, *renderer->m_shadowDepthSampler);
@@ -672,19 +683,26 @@ namespace Flux {
                 desc.fragmentEntryPoint = kind.fragment;
             }
             if (!kind.materials) {
-                return kind.transparent ? createMain(pipelines.transparent, RHI::CullMode::Back, true)
-                                        : std::expected<void, std::string>{};
+                if (!kind.transparent) {
+                    return {};
+                }
+                // L'eau : vue d'en dessous (caméra sous la mer), ce sont les faces arrière de sa surface.
+                if (auto result = createMain(pipelines.transparent, RHI::CullMode::Back, true); !result) {
+                    return result;
+                }
+                return createMain(pipelines.transparentBack, RHI::CullMode::Front, true);
             }
             if (auto result = createMain(pipelines.opaqueDoubleSided, RHI::CullMode::None, false); !result) {
                 return result;
             }
             if (kind.depthVertex) {
-                // Pré-passe : profondeur seule, pixels sous le seuil jetés ; mêmes attributs que les ombres.
+                // Pré-passe : profondeur seule, pixels non couverts jetés (couverture tramée comme la passe qui
+                // éclaire, voir fragmentTreeDepth) ; mêmes attributs que les ombres.
                 desc.vertexEntryPoint = kind.depthVertex;
                 desc.vertexAttributes = kind.shadowAttributes;
-                desc.fragmentEntryPoint = "fragmentShadow";
-                // Mêmes cibles que la passe où elle est dessinée (celles de createMain), aucune écrite : fragmentShadow
-                // n'écrit que la profondeur.
+                desc.fragmentEntryPoint = "fragmentTreeDepth";
+                // Mêmes cibles que la passe où elle est dessinée (celles de createMain), aucune écrite :
+                // fragmentTreeDepth n'écrit que la profondeur.
                 desc.writeColor = false;
                 for (RHI::ExtraColorTarget& extra : desc.extraColors) {
                     extra.write = false;
@@ -1065,6 +1083,7 @@ namespace Flux {
         // La soustraction des positions se fait en double (secteurs compris) : le GPU ne voit que de petits nombres.
         scene.ComputeRelativeTransforms(camera.position, m_relativeTransforms);
         ClearDraws();
+        m_morphs->Begin(frameIndex);
         m_drawData.clear();
         m_tileData.clear();
         m_riverData = NoRiverData;
@@ -1159,12 +1178,14 @@ namespace Flux {
             } else if (const auto* component = scene.TryGet<ModelComponent>(transform.entity);
                        component && component->visible && !component->model.empty() && !assetsDirectory.empty()) {
                 draw.model = m_models->Find(assetsDirectory, component->model, component->materials);
+                draw.morphs = component->morphs;
                 if (component->followParent) {
                     const Entity parent = scene.GetParent(transform.entity);
                     const auto* body = parent != NullEntity ? scene.TryGet<ModelComponent>(parent) : nullptr;
                     if (body && !body->model.empty()) {
                         draw.poseModel = m_models->Find(assetsDirectory, body->model, body->materials);
                         draw.poseEntity = parent;
+                        draw.poseMorphs = body->morphs;
                     }
                 }
                 if (!component->farModel.empty()) {
@@ -1224,6 +1245,16 @@ namespace Flux {
         }
 
         PoseModels(scene);
+        // Formes : une case par entité gardée qui en a ; les mélanges à refaire sont choisis ici, enregistrés par
+        // MorphModels.
+        for (EntityDraw& draw : m_entityDraws) {
+            if (draw.kept && draw.model->morphs) {
+                draw.morphSlot = m_morphs->Use(draw.transform->entity, *draw.model, draw.poseMorphs, draw.morphs);
+            }
+        }
+        if (m_morphs->End(frameIndex)) {
+            m_frameGroups[frameIndex]->SetBuffer(MorphSlot, m_morphs->GetDeltas(frameIndex));
+        }
         for (EntityDraw& draw : m_entityDraws) {
             if (!draw.kept) {
                 continue;
@@ -1234,6 +1265,12 @@ namespace Flux {
             }
             if (!model.skeleton.joints.empty()) {
                 draw.data.normal[1][3] = std::bit_cast<float>(draw.firstJoint);
+            }
+            // Place de ses écarts moins son premier sommet : le shader y ajoute l'indice du sommet dans la page.
+            if (draw.morphSlot != EntityDraw::NoMorph) {
+                if (const std::optional<std::uint32_t> base = m_morphs->GetDeltaBase(draw.morphSlot, frameIndex)) {
+                    draw.data.ground = {std::bit_cast<float>(*base - model.resources.firstVertex), 1.0f, 0.0f, 0.0f};
+                }
             }
             m_drawData.push_back(draw.data);
             // Blocs d'un grand modèle : chacun écarté à part, du champ ici et des cascades au rangement des ombres.
@@ -1569,7 +1606,32 @@ namespace Flux {
         m_waveFrame[4] = {fractions[4], fractions[5], static_cast<float>(m_waves->GetCascadeCount()), 0.0f};
     }
 
+    // Caméra sous la mer retenue par AddPlanet (sa sphère, sans les vagues : la ligne de flottaison n'est pas encore
+    // suivie) : ce que l'eau voile et absorbe (FrameData::waterUp et suivants, AirTo et fragmentOcean).
+    void MeshRenderer::PrepareUnderwater(float ambient) {
+        m_underwaterFrame = {};
+        const WaveCandidate& sea = m_waveCandidate;
+        const double depth = sea.entity == NullEntity ? 0.0 : sea.sea - Math::Length(sea.camera);
+        m_underwater = depth > 0.0;
+        if (!m_underwater) {
+            return;
+        }
+        // Absorption par canal : la couleur la plus forte de la teinte s'éteint à 5 % (exp(-3)) à la distance de
+        // visibilité, les autres jusqu'à trois fois plus vite (le rouge disparaît en premier dans l'eau de mer).
+        const float clarity = std::max(sea.clarity, 0.5f);
+        const float strongest = std::max({sea.tint.r, sea.tint.g, sea.tint.b, 1.0e-3f});
+        const auto absorb = [&](float tint) { return 3.0f / clarity * (1.0f + 2.0f * (1.0f - std::clamp(tint / strongest, 0.0f, 1.0f))); };
+        const Math::Vector3f up(sea.rotation.Rotate(Math::Normalize(sea.camera)));
+        m_underwaterFrame[0] = ToArray(up, static_cast<float>(depth));
+        m_underwaterFrame[1] = {absorb(sea.tint.r), absorb(sea.tint.g), absorb(sea.tint.b), static_cast<float>(sea.sea)};
+        m_underwaterFrame[2] = {sea.color.r, sea.color.g, sea.color.b, ambient * 0.05f};
+    }
+
     void MeshRenderer::SimulateOcean(RHI::CommandList& commands) {
+        if (!HasOceanWaves()) {
+            m_waves->Prepare(commands); // une fois, scène sans mer visible au départ
+            return;
+        }
         const double time = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_start).count();
         const float seconds = m_waveTime >= 0.0 ? static_cast<float>(time - m_waveTime) : 0.0f;
         m_waveTime = time;
@@ -1665,7 +1727,8 @@ namespace Flux {
                 m_planetData[index].strata = {std::min(planet.strata, 1.0f), std::max(planet.strataThickness, 0.2f),
                                               std::max(planet.strataFolds, 0.0f), 0.0f};
             }
-            m_planetData[index].rocks = {planet.rockLine * 0.01f * planet.relief, Planetology::GetRockCosine(planet), 0.0f, 0.0f};
+            m_planetData[index].rocks = {planet.rockLine * 0.01f * planet.relief, Planetology::GetRockCosine(planet),
+                                         std::clamp(planet.litter, 0.0f, 2.0f), std::clamp(planet.dryGround, 0.0f, 2.0f)};
             // Textures du sol à plusieurs échelles : la plus petite en puissance de 2 (de 1 à 8 m), pour que ses
             // quatre tailles (x1 à x64) divisent GroundPeriod un nombre pair de fois (pavage sans couture entre tuiles).
             const float groundScale = std::exp2(std::round(std::log2(std::clamp(planet.groundScale, 1.0f, 8.0f))));
@@ -1696,7 +1759,11 @@ namespace Flux {
                                         static_cast<float>(transform.position.z), static_cast<float>(lowest)};
             m_planetData[index].light = {albedo.r, albedo.g, albedo.b,
                                          planet.atmosphere > 0.0f ? std::max(planet.atmosphereHeight, 100.0f) : 0.0f};
-            if (vegetation && !biomes.biomes.empty()) {
+            m_planetData[index].shallowWater = {planet.shallowWaterColor.r, planet.shallowWaterColor.g, planet.shallowWaterColor.b,
+                                                std::max(planet.shallowWaterDepth, 0.5f)};
+            m_planetData[index].dry = {planet.dryClimate ? 1.0f : 0.0f, planet.frostTemperature, 0.0f, 0.0f};
+            // Climat sec : pas d'arbres (GetSowSettings), donc pas de forêts sur le sol au loin non plus.
+            if (vegetation && !biomes.biomes.empty() && !planet.dryClimate) {
                 // Les forêts sur le sol à partir de la moitié de la portée, entières à la portée, où les arbres
                 // finissent de rapetisser (voir computeCull) : elles prennent leur relais au loin. Selon les biomes ;
                 // elles s'arrêtent sur les pentes trop raides pour toutes les espèces.
@@ -1736,7 +1803,8 @@ namespace Flux {
                                                 .fetch = std::clamp(planet.waveFetch, 1.0f, 2000.0f) * 1000.0f,
                                                 .spread = std::clamp(planet.waveSpread, 0.2f, 4.0f),
                                                 .choppiness = std::clamp(planet.waveChoppiness, 0.0f, 2.0f),
-                                                .seed = std::bit_cast<std::uint32_t>(planet.seed)}};
+                                                .seed = std::bit_cast<std::uint32_t>(planet.seed)},
+                                   .clarity = planet.waterClarity, .tint = planet.waterTint, .color = planet.waterColor};
             }
         }
         // Ce que les vagues soulèvent au-dessus de la mer : celles de l'image d'avant (une seule mer en a).
@@ -1782,7 +1850,8 @@ namespace Flux {
                                    // Altitude du centre en double : un float à des milliers de km du centre ne garde
                                    // que 0,5 m, trop peu pour des strates de 1 m (StrataCoordinate).
                                    static_cast<float>(Math::Length(tile.local) - static_cast<double>(planet.radius))},
-                                  TileBoxColumns(tile.tile), {}, {}, {}});
+                                  // tint.x : profondeur des jupes, que l'eau remonte au bord (vertexOcean).
+                                  TileBoxColumns(tile.tile), {tile.skirt, 0.0f, 0.0f, 0.0f}, {}, {}});
         }
         // Mer retenue pour les vagues : celle-ci, si une autre plus proche ne la remplace pas ensuite.
         if (ocean && m_waveCandidate.entity == transform.entity) {
@@ -2053,8 +2122,10 @@ namespace Flux {
         frame.forestCascade = {m_forestStart, m_forestSplit, m_forestEnd, m_forestShadows ? 1.0f : 0.0f};
         // w : secondes écoulées (vagues des océans), repartent de 0 toutes les heures pour garder leur précision.
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_start).count();
+        PrepareUnderwater(sky.ambient);
         PrepareWaves();
         frame.waves = m_waveFrame;
+        frame.underwater = m_underwaterFrame;
         frame.cameraForward = ToArray(camera.GetForward(), static_cast<float>(std::fmod(seconds, 3600.0)));
         // w : tangente du rayon apparent du soleil, la pénombre d'une ombre par mètre entre l'obstacle et le sol.
         frame.toSun = ToArray(sky.toSun, std::tan(sky.sunRadius));
@@ -2167,7 +2238,7 @@ namespace Flux {
         std::ranges::copy(m_ground.GetMaxAngles(), frame.groundRotations.begin());
         // Part de chaque échelle des textures du sol où elle passe en fondu à la suivante (deux lectures) : moitié
         // en configuration recommandée, un quart sans mesh shaders (repli GTX 1060), transitions plus courtes.
-        frame.groundRotations[6] = m_device.HasMeshShaders() ? 0.5f : 0.25f;
+        frame.groundRotations[11] = m_device.HasMeshShaders() ? 0.5f : 0.25f;
         std::ranges::copy(m_planetData, frame.planets.begin());
         frame.atmosphere = sky.atmosphere;
         if (m_planetMesh || m_modelMesh.opaque) {
@@ -3100,6 +3171,10 @@ namespace Flux {
         m_occlusion->Record(commands, frameIndex);
     }
 
+    void MeshRenderer::MorphModels(RHI::CommandList& commands, std::uint32_t frameIndex) {
+        m_morphs->Record(commands, frameIndex);
+    }
+
     void MeshRenderer::BuildDepthPyramid(RHI::CommandList& commands, std::uint32_t frameIndex, const RHI::Texture& depth,
                                          RHI::Extent size) {
         m_occlusion->BuildPyramid(commands, frameIndex, depth, size);
@@ -3276,11 +3351,12 @@ namespace Flux {
 
     void MeshRenderer::DrawOcean(RHI::CommandList& commands, std::uint32_t frameIndex) const {
         BindState state;
-        DrawTiles(commands, state, frameIndex, OceanPass, *m_ocean.transparent);
+        const RHI::Pipeline& pipeline = m_underwater ? *m_ocean.transparentBack : *m_ocean.transparent;
+        DrawTiles(commands, state, frameIndex, OceanPass, pipeline);
         // Eau des rivières : le même programme, ses propres sommets, un appel (après les tuiles : leur eau est derrière
         // ou ailleurs).
         if (m_riverData != NoRiverData) {
-            BindPipeline(commands, state, frameIndex, *m_ocean.transparent);
+            BindPipeline(commands, state, frameIndex, pipeline);
             const RHI::BindGroup* group = m_groundGroup ? m_groundGroup : &m_models->GetWhiteGroup();
             if (group != state.group) {
                 state.group = group;

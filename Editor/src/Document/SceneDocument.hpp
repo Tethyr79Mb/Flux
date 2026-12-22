@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace Flux {
     class Engine;
@@ -49,6 +50,15 @@ namespace FluxEditor {
         // Le fichier de la scène ouverte a été renommé : la suite s'enregistre sous le nouveau nom.
         void FileRenamed(const std::filesystem::path& from, const std::filesystem::path& to);
 
+        // Scènes ouvertes, en onglets au-dessus de la vue (ViewTabs), dans l'ordre d'ouverture. Une seule est chargée :
+        // un onglet la remplace par la sienne (en proposant d'enregistrer d'abord). Chemin vide : la scène sans titre,
+        // qui n'a d'onglet que tant qu'elle est affichée.
+        const std::vector<std::filesystem::path>& GetOpenScenes() const { return m_openScenes; }
+        int GetActiveScene() const;
+        void ShowScene(Flux::Engine& engine, std::size_t index);
+        // Ferme l'onglet ; celui de la scène affichée passe d'abord à sa voisine. Le dernier onglet reste.
+        void CloseScene(Flux::Engine& engine, std::size_t index);
+
         private:
         void NewScene(Flux::Engine& engine);
         void Open(Flux::Engine& engine);
@@ -58,8 +68,11 @@ namespace FluxEditor {
         // Propose d'enregistrer les modifications ; false si l'utilisateur annule (ou si l'enregistrement échoue).
         bool ConfirmDiscard(Flux::Engine& engine);
         std::filesystem::path DialogDirectory(const Flux::Engine& engine) const;
+        // m_path vient de changer (previous avant) : son onglet prend la place de celui d'avant s'il n'en a pas.
+        void TrackOpenScene(const std::filesystem::path& previous);
 
         std::filesystem::path m_path; // vide : scène jamais enregistrée par l'éditeur
+        std::vector<std::filesystem::path> m_openScenes;
         bool m_modified = false;
         bool m_locked = false;
         bool m_replaced = false;

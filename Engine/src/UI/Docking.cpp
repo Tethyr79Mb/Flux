@@ -225,7 +225,7 @@ namespace Flux::UI {
             float textX = min.x + style.framePadding.x + 4.0f;
             if (tabPanel.icon != Icon::None) {
                 const float iconSize = std::round(style.fontSize);
-                DrawIcon(dockChrome, tabPanel.icon, {textX, std::round(0.5f * (min.y + max.y - iconSize))}, iconSize);
+                DrawIcon(dockChrome, tabPanel.icon, {textX, std::round(0.5f * (min.y + max.y - iconSize))}, iconSize, style.text);
                 textX += iconSize + 6.0f;
             }
             dockChrome.AddText({textX, node.min.y + style.framePadding.y + 1.0f}, tabPanel.title, style.fontSize,

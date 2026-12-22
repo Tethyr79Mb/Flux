@@ -18,6 +18,7 @@ namespace Flux {
 
 namespace FluxEditor {
     class MaterialPanel;
+    class ThumbnailAtlas;
 
     // Panneau « Bibliothèque de matériaux » : les .fluxmat du dossier Materiaux/ des assets en vignettes, rangés par
     // sous-dossier (catégories), avec une recherche et un filtre par surface. Un clic pose le matériau sur la partie
@@ -31,6 +32,8 @@ namespace FluxEditor {
         static std::span<const std::string_view> GetSurfaceLabels();
 
         void SetMaterialPanel(MaterialPanel* panel) { m_materials = panel; }
+        // Planche où afficher les vignettes (sans elle, chacune prendrait une des 256 images d'interface du moteur).
+        void SetThumbnails(ThumbnailAtlas* thumbnails) { m_thumbnails = thumbnails; }
         // Ce qui recevra le prochain matériau cliqué (une partie d'un modèle ou d'un objet) ; montre le panneau.
         // id : pour IsTarget ; label : affiché en tête du panneau ; assign : pose le .fluxmat (relatif aux assets).
         using AssignFunction = std::function<void(Flux::Engine&, const std::string& file)>;
@@ -66,6 +69,7 @@ namespace FluxEditor {
         MaterialPanel* m_materials = nullptr;
         std::vector<Entry> m_entries;
         std::chrono::steady_clock::time_point m_scanned{};
+        ThumbnailAtlas* m_thumbnails = nullptr;
         std::future<Thumbnail> m_job; // une vignette à la fois, hors du fil de l'image
         std::filesystem::path m_jobPath;
         std::string m_targetId; // vide : aucune cible

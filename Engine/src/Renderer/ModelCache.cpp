@@ -18,9 +18,11 @@ namespace Flux {
         constexpr std::uint32_t MaxMaterials = 4096;
         constexpr std::uint32_t MaxLayers = 4096;
         // Modèles fixes dans le ray tracing, et leurs pièces (géométries de la structure et primitives) : 16 par modèle
-        // en moyenne. Au-delà, un modèle reste dans les ombres mais ses reflets sont gris.
-        constexpr std::uint32_t MaxRayModels = 4096;
-        constexpr std::uint32_t MaxRayParts = 65536;
+        // en moyenne. Au-delà, un modèle reste dans les ombres mais ses reflets sont gris. 65 536 pièces ne suffisaient
+        // plus à la station (message « tables des reflets en rayons pleines ») : 4 Mo pour les pièces, 0,5 Mo pour les
+        // modèles, sans coût par image.
+        constexpr std::uint32_t MaxRayModels = 16384;
+        constexpr std::uint32_t MaxRayParts = 262144;
 
         // Doivent correspondre à RayModelData et RayPart dans shaders/Mesh.slang.
         struct RayModelData
@@ -570,6 +572,25 @@ namespace Flux {
         model.animated = data.IsAnimated();
         if (model.animated) {
             model.skeleton = data.skeleton;
+        }
+        if (model.animated && !data.morphs.IsEmpty()) {
+            const ModelMorphs& morphs = data.morphs;
+            static_assert(sizeof(ModelMorphDelta) == 32, "ModelMorphDelta doit correspondre à shaders/Morph.slang");
+            const std::uint64_t offsetBytes = morphs.offsets.size() * sizeof(std::uint32_t);
+            const std::uint64_t deltaBytes = morphs.deltas.size() * sizeof(ModelMorphDelta);
+            auto buffer = m_device.CreateBuffer({offsetBytes + std::max<std::uint64_t>(deltaBytes, sizeof(ModelMorphDelta)),
+                                                 RHI::BufferUsage::Storage});
+            if (!buffer) {
+                return fail("formes du modèle : " + buffer.error());
+            }
+            model.morphs = std::move(*buffer);
+            model.morphNames = morphs.names;
+            model.morphDefaults = morphs.defaults;
+            model.morphDeltaWord = static_cast<std::uint32_t>(morphs.offsets.size());
+            if (!m_device.WriteBuffer(*model.morphs, 0, morphs.offsets.data(), offsetBytes, false)
+                || (deltaBytes > 0 && !m_device.WriteBuffer(*model.morphs, offsetBytes, morphs.deltas.data(), deltaBytes, false))) {
+                return fail("envoi des formes au GPU");
+            }
         }
 
         // Couleurs (couleur de base, émissive) en sRGB, ramenées en linéaire à la lecture ; données (métal-rugosité,

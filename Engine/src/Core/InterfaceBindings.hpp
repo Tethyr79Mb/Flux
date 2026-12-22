@@ -44,9 +44,9 @@ namespace Flux {
         void ClearGame();
 
         // Interfaces en jeu : les éléments liés affichent leur valeur, ou la changent (changed : touché par le
-        // joueur). rebinding : action dont on attend la nouvelle touche.
+        // joueur). rebinding : action dont on attend la nouvelle touche (rebindingGamepad : son bouton de manette).
         void Sync(std::vector<Interface::Element>& elements, std::uint32_t changed, const InputActions& actions,
-                  std::string_view rebinding) const;
+                  std::string_view rebinding, bool rebindingGamepad) const;
 
         // Bouton cliqué pendant le dessin : pas tout de suite, la scène est en cours de parcours.
         void QueueAction(Interface::ButtonAction action, std::string target) { m_actions.emplace_back(action, std::move(target)); }

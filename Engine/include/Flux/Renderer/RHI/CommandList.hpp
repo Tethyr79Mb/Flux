@@ -125,6 +125,10 @@ namespace Flux::RHI {
         // le résultat est lisible par la suite et par le CPU (Readback, après Device::Submit). Hors d'une passe.
         virtual void CopyBuffer(const Buffer& source, std::uint64_t sourceOffset, Buffer& target, std::uint64_t targetOffset,
                                 std::uint64_t size) = 0;
+        // Pixels d'une texture 2D (niveau 0, 4 octets par pixel, lignes à la suite) copiés dans `target` (au moins
+        // largeur × hauteur × 4 octets, Readback pour le CPU), après tout ce qui précède ; la texture garde son usage.
+        // Texture créée lisible (Device::CreateRenderTarget, copyable). Hors d'une passe.
+        virtual void CopyTextureToBuffer(const Texture& texture, Buffer& target) = 0;
         // Ray tracing (Device::HasRayTracing), hors d'une passe. Construit les structures basses, toutes en même temps :
         // chacune prend sa place de travail à la suite dans `scratch` (BufferUsage::AccelerationScratch, au moins la
         // somme de leurs GetScratchSize), qu'aucune autre commande en vol n'utilise. Elles sont ensuite lisibles par

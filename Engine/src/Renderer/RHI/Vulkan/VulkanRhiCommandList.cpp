@@ -576,6 +576,48 @@ namespace Flux::Vk {
         QueueMemoryBarrier(barrier);
     }
 
+    void RhiCommandList::CopyTextureToBuffer(const RHI::Texture& texture, RHI::Buffer& target) {
+        const auto& rhiTexture = static_cast<const RhiTexture&>(texture);
+        const Image& image = rhiTexture.GetImage();
+        const AccessInfo use = Describe(rhiTexture.GetAccess(), m_meshShaders);
+        const auto transition = [&](VkImageLayout from, VkImageLayout to, VkPipelineStageFlags2 srcStage, VkAccessFlags2 srcAccess,
+                                    VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess) {
+            VkImageMemoryBarrier2 barrier{};
+            barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER_2;
+            barrier.srcStageMask = srcStage;
+            barrier.srcAccessMask = srcAccess;
+            barrier.dstStageMask = dstStage;
+            barrier.dstAccessMask = dstAccess;
+            barrier.oldLayout = from;
+            barrier.newLayout = to;
+            barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            barrier.image = image.GetHandle();
+            barrier.subresourceRange = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+            QueueImageBarrier(barrier);
+        };
+        transition(use.layout, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, use.stages, use.write ? use.access : VK_ACCESS_2_NONE,
+                   VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_TRANSFER_READ_BIT);
+        FlushBarriers();
+        const VkExtent2D extent = image.GetExtent();
+        VkBufferImageCopy region{};
+        region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
+        region.imageExtent = {extent.width, extent.height, 1};
+        vkCmdCopyImageToBuffer(m_commandBuffer, image.GetHandle(), VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                               static_cast<RhiBuffer&>(target).GetHandle(), 1, &region);
+        // Retour à l'usage d'avant (rien à attendre pour la lecture : la copie n'écrit pas la texture), et copie
+        // lisible par le CPU une fois l'image finie.
+        transition(VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, use.layout, VK_PIPELINE_STAGE_2_COPY_BIT, VK_ACCESS_2_NONE, use.stages,
+                   use.access);
+        VkMemoryBarrier2 toHost{};
+        toHost.sType = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2;
+        toHost.srcStageMask = VK_PIPELINE_STAGE_2_COPY_BIT;
+        toHost.srcAccessMask = VK_ACCESS_2_TRANSFER_WRITE_BIT;
+        toHost.dstStageMask = VK_PIPELINE_STAGE_2_HOST_BIT;
+        toHost.dstAccessMask = VK_ACCESS_2_HOST_READ_BIT;
+        QueueMemoryBarrier(toHost);
+    }
+
     void RhiCommandList::BuildBottomLevels(std::span<RHI::AccelerationStructure* const> structures, const RHI::Buffer& scratch) {
         if (structures.empty()) {
             return;

@@ -9,7 +9,10 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
 
 ### Fenêtre et panneaux
 - ✅ Panneaux ancrés en onglets avec glisser-déposer, panneaux flottants redimensionnables, disposition enregistrée.
-- ✅ Thèmes : Sombre (gris neutres et accent bleu, façon Unreal / Unity), Clair, Graphite, Ars Solaris.
+- ✅ Thèmes : Sombre (gris neutres et accent bleu), Clair, Graphite, Ars Solaris, sur trois niveaux (fond, panneaux,
+  champs) ; barre de titre Windows sombre sauf avec Clair.
+- ✅ Police Inter (OFL) pour l'interface de l'éditeur ; densité Compacte (par défaut, texte 13 px, marges serrées) ou
+  Confortable (Paramètres > Interface).
 - 🔧 Taille de l'interface (Paramètres > Interface, 80 % à 200 %) : texte, marges, boutons et arrondis. À améliorer :
   les largeurs fixées par le code (panneaux à leur première ouverture, vignettes du Contenu) ne suivent pas.
 - ✅ Barre de menus (Fichier, Édition…), dialogues Windows natifs, étoile dans le titre si la scène est modifiée.
@@ -18,7 +21,7 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
 - ✅ Barre d'outils : nouvelle scène, ouvrir, enregistrer, annuler / rétablir, Jouer et Pause au milieu, Paramètres à droite.
 - 🔧 Paramètres : catégories à icônes à gauche (Graphiques, Son, Touches, Interface, Système), réglages en groupes
   titrés avec une aide sous chacun, préréglages Bas à Ultra, « Rétablir par défaut » par page, recherche des touches.
-  Limites : V-Sync non enregistrée ; pas de seconde touche ni de manette ; pas d'aperçu du thème avant de le choisir.
+  Limites : V-Sync non enregistrée ; pas de seconde touche (où sont les boutons de la manette) ; pas d'aperçu du thème avant de le choisir.
 - ✅ Console.
 - 🔧 Vue seule en plein écran (F11, Fenêtre > Vue seule ; Échap ou F11 pour sortir) : la vue 3D ou le jeu (F5) sur
   tout l'écran, sans panneaux ni aides ; Alt+Entrée garde le plein écran avec les panneaux. Capture F12 en PNG sans
@@ -30,12 +33,13 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
 ### Scène
 - ✅ Onglet « Scènes » : scènes en vignettes rangées en dossiers, objets regroupés par type avec icônes, glisser-déposer pour l'ordre et la hiérarchie (l'objet garde sa place dans le monde).
 - ✅ Inspecteur généré depuis les composants (listes déroulantes, couleurs avec sélecteur Windows, choix de fichiers).
+- ✅ Formes (morph targets) d'un modèle animé dans l'inspecteur (Modèle 3D) : un curseur par forme, « Tout remettre à zéro ».
 - 🔧 Inspecteur en onglets à icônes, comme les Propriétés de Blender : une colonne à gauche (Objet, puis un onglet
   par composant, ou par groupe de réglages avec `.Group` : Relief, Sol, Climat, Océan, Atmosphère pour la planète),
   un seul onglet affiché, retenu d'une entité à l'autre. Limites : seule la planète a des groupes (le ciel en
   mériterait), les composants du jeu partagent la même icône, la colonne prend environ 40 pixels aux libellés.
 - ✅ Barre d'outils « Texte » : poser un texte à l'écran, choisir sa police (dossier `Polices/` du projet, « Ajouter
-  une police... » la copie), sa taille et sa couleur ; sur le texte sélectionné (annulable), sinon pour le prochain.
+  une police... » la copie), sa taille et sa couleur, montrées quand un texte est sélectionné (annulable).
 - 🔧 Étiquette flottante (« Placer » > Interface, 2026-11-16) : un texte accroché à un objet, face à l'écran, de taille
   constante, dans la vue et dans le jeu ; un clic dessus sélectionne l'objet. Limites : toujours par-dessus la 3D
   (pas cachée par les objets devant), police de l'interface seulement.
@@ -84,6 +88,31 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
 - ⬜ Signets de caméra (retrouver un point de vue exact).
 
 ## Prochaines étapes
+
+### Interface plus professionnelle (Bruno, 2026-12-16, plan en 6 étapes)
+- ✅ Fondations : police, densité, couleurs des thèmes, barre de titre sombre.
+- ✅ Icônes Lucide (ISC) d'un seul style, dans l'atlas de la police (MSDF, un appel de dessin), teintées par famille
+  d'objets ; `Engine/tools/MakeIconFont.py` refait `Icons.ttf` quand une icône s'ajoute.
+- ✅ Inspecteur : en-tête de l'objet (icône, nom, genre), filtre des réglages sur tous les composants, unités en
+  grisé dans les champs (tirées du libellé « (m) »), menu ⋮ par composant (valeurs par défaut, copier, coller,
+  revenir au prefab, retirer).
+- 🔧 Panneau Scène en vraie hiérarchie (nœud de la scène, racines dans l'ordre de la scène), filtre par type, marque
+  des exemplaires de prefab, œil de visibilité ; scènes dans Contenu, ouvertes en onglets au-dessus de la vue (une
+  seule chargée, l'onglet la remplace). Limites : l'œil seulement sur les modèles et décalques (champ « Visible »
+  enregistré, enfants non cachés) ; onglets ouverts non retenus d'un lancement à l'autre.
+- 🔧 Barre d'outils : sélecteur Scène / Interface / Modèle (dernier onglet de chaque sorte), « Recompiler le jeu »
+  (cible GameModule compilée en arrière-plan dans l'environnement de Visual Studio, rechargée en gardant la scène,
+  erreurs dans la console), « Code » (ouvre dans Visual Studio la définition du composant affiché par l'inspecteur),
+  outils de texte contextuels. Limites : Windows + Visual Studio seulement ; un changement d'en-tête public du moteur
+  demande de relancer l'éditeur.
+- 🔧 Contenu : chemin cliquable, mode liste (nom, type, taille, date de modification ; colonnes cachées si le
+  panneau est étroit), vignettes plus petites dont Ctrl + molette change la taille, nom complet du fichier en info-bulle. Limites : mode et taille non
+  retenus d'un lancement à l'autre.
+- 🔧 Aperçus dans Contenu : planche de vignettes partagée (256 cases de 128 pixels en une seule image d'interface,
+  vignettes des matériaux comprises) ; images réduites en arrière-plan ; modèles dessinés un par un dans le studio du
+  visualiseur par une vue hors écran (`ModelThumbnails`) ; gardées dans `Cache/Vignettes/Contenu`. Limites : environ
+  une seconde par modèle la première fois ; vignette d'un modèle pas refaite quand seules ses textures changent.
+- ⬜ Plus tard : onglet Shaders (rechargement à chaud, erreurs, éditeur de texte).
 
 ### Confort d'édition
 - ⬜ Dupliquer (Ctrl+D), copier / coller des objets de la scène.

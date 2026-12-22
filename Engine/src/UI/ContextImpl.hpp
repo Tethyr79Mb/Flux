@@ -15,6 +15,7 @@
 #include <optional>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace Flux::UI {
@@ -344,6 +345,13 @@ namespace Flux::UI {
         // Arbres : nœuds dépliés, et dernier clic pour reconnaître un double-clic.
         std::unordered_map<WidgetId, bool> treeOpen;
         std::optional<bool> nextTreeOpen;
+        Icon nextTreeButton = Icon::None; // SetNextTreeNodeExtras
+        bool nextTreeButtonDim = false;
+        Icon nextTreeBadge = Icon::None;
+        // Unité du prochain champ (SetNextUnit), passée à rowUnit par LabeledRow : les champs numériques de la ligne
+        // l'affichent en grisé après la valeur.
+        std::string nextUnit;
+        std::string rowUnit;
         Icon nextPanelIcon = Icon::None;
         // Info-bulle : widget survolé et depuis quand ; texte à dessiner à la fin de la frame (vide : aucune).
         WidgetId tooltipId = 0;
@@ -471,6 +479,7 @@ namespace Flux::UI {
 
         // Libellé à gauche d'une ligne de champ ; retourne le rectangle restant pour le champ.
         std::pair<Vector2f, Vector2f> LabeledRow(std::string_view label) {
+            rowUnit = std::exchange(nextUnit, {});
             const Vector2f min = ItemRect({RowWidth(), FrameHeight()});
             const float labelWidth = std::floor(RowWidth() * style.labelFraction);
             ClippedText({min.x, min.y + style.framePadding.y}, min.x + labelWidth - style.itemSpacing,

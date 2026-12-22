@@ -8,6 +8,7 @@
 #include "Planetology/GroundTextures.hpp"
 #include "Planetology/OceanWavesGpu.hpp"
 #include "Renderer/ModelCache.hpp"
+#include "Renderer/MorphTargets.hpp"
 #include "Renderer/OcclusionCulling.hpp"
 #include "Renderer/RayTracingScene.hpp"
 #include "Renderer/ReflectionProbes.hpp"
@@ -106,10 +107,14 @@ namespace Flux {
         void SowTrees(RHI::CommandList& commands, std::uint32_t frameIndex);
         void CullTrees(RHI::CommandList& commands, std::uint32_t frameIndex);
         void CullHidden(RHI::CommandList& commands, std::uint32_t frameIndex);
+        // Formes des modèles animés dont les poids ont changé (MorphTargets), avant les dessins.
+        void MorphModels(RHI::CommandList& commands, std::uint32_t frameIndex);
         // Vagues de la mer la plus proche de la caméra (OceanWavesGpu), avant la passe principale ; rien à faire à cette
         // image si HasOceanWaves est faux : aucun océan dans la scène, ou aucune eau de cette mer dans le champ assez
         // près pour que les shaders lisent les vagues (caméra trop haute, regard loin de la mer).
         bool HasOceanWaves() const { return m_wavePlanetIndex >= 0 && m_wavesSeen; }
+        // SimulateOcean a encore à faire : vagues à calculer, ou textures à rendre lisibles une première fois.
+        bool NeedsOceanStep() const { return HasOceanWaves() || !m_waves->IsReady(); }
         void SimulateOcean(RHI::CommandList& commands);
         // Après la passe principale (sa profondeur lisible), de taille `size` : de quoi écarter à l'image suivante ce
         // qui sera caché (OcclusionCulling).
@@ -236,7 +241,10 @@ namespace Flux {
         void DrawGround(RHI::CommandList& commands, std::uint32_t frameIndex) const;
         void DrawOcean(RHI::CommandList& commands, std::uint32_t frameIndex) const;
         // Une planète de l'image a des nuages (dessinés par Planetology::CloudRenderer).
-        bool HasClouds() const { return m_hasClouds; }
+        // Sous la mer, les nuages ne se voient pas : la surface, qui n'écrit pas la profondeur, ne les cacherait pas.
+        bool HasClouds() const { return m_hasClouds && !m_underwater; }
+        // Caméra sous la mer : ce que le fond du ciel en reprend (SkyRenderer::SetUnderwater), FrameData::waterUp et suivants.
+        const std::array<std::array<float, 4>, 3>& GetUnderwater() const { return m_underwaterFrame; }
         // Hauteur de la caméra au-dessus du haut de la couche de nuages la plus proche (m), négative dedans ou dessous ;
         // très grande sans nuages (Planetology::CloudRenderer::SetCameraHeight).
         float GetCloudHeight() const { return m_cloudHeight; }
@@ -248,6 +256,7 @@ namespace Flux {
 
         private:
         void PrepareWaves();
+        void PrepareUnderwater(float ambient);
         // Une entité à dessiner : son modèle et ses matrices, calculées pour l'image.
         struct MeshDraw
         {
@@ -346,6 +355,11 @@ namespace Flux {
             const GpuModel* poseModel = nullptr;
             Entity poseEntity = NullEntity;
             std::uint32_t firstJoint = 0; // modèle animé : ses os dans m_jointMatrices
+            // Formes (ModelComponent::morphs) : poids de l'entité et ceux de son parent suivi ; sa case dans m_morphs.
+            std::string_view morphs;
+            std::string_view poseMorphs;
+            static constexpr std::uint32_t NoMorph = 0xFFFFFFFFu;
+            std::uint32_t morphSlot = NoMorph;
             // Calculé :
             bool kept = false; // en vue ou dans une ombre
             bool inView = false;
@@ -629,6 +643,7 @@ namespace Flux {
         Planetology::VegetationLibrary m_vegetationLibrary; // biomes des planètes
         std::vector<Planetology::VegetationRenderer::Models> m_treeModels; // de chaque espèce, à cette image
         std::unique_ptr<OcclusionCulling> m_occlusion;
+        std::unique_ptr<MorphTargets> m_morphs;
         bool m_occlusionActive = false; // les entités de la passe principale de l'image sont testées
         Pipelines m_static;
         // Modèles animés : un second flux de sommets (os et poids), lus avec les matrices des os.
@@ -711,6 +726,8 @@ namespace Flux {
             double sea = 0.0;      // rayon de la mer (m)
             int index = -1;        // dans m_planetData
             Planetology::OceanWaveSettings settings;
+            float clarity = 0.0f;           // m (PlanetComponent::waterClarity)
+            Math::LinearColor tint, color;  // waterTint, waterColor
             bool seen = false;     // une tuile de sa mer est dans le champ à moins de WaveNormalRange
         };
         WaveCandidate m_waveCandidate;
@@ -719,6 +736,8 @@ namespace Flux {
         float m_waveMargin = 0.0f;                // m : ce que les vagues soulèvent au plus (sphères des tuiles d'eau)
         double m_waveTime = -1.0;                 // s, à la dernière simulation
         std::array<std::array<float, 4>, 5> m_waveFrame{}; // FrameData::waveOrigin à waveOffsets
+        std::array<std::array<float, 4>, 3> m_underwaterFrame{}; // FrameData::waterUp à waterColor
+        bool m_underwater = false; // la caméra est sous la mer retenue (m_waveCandidate)
         bool m_hasClouds = false; // une planète de l'image a des nuages
         float m_cloudHeight = std::numeric_limits<float>::max();
         std::chrono::steady_clock::time_point m_start = std::chrono::steady_clock::now(); // vagues
