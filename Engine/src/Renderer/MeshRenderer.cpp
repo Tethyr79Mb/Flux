@@ -696,12 +696,13 @@ namespace Flux {
                 return result;
             }
             if (kind.depthVertex) {
-                // Pré-passe : profondeur seule, pixels sous le seuil jetés ; mêmes attributs que les ombres.
+                // Pré-passe : profondeur seule, pixels non couverts jetés (couverture tramée comme la passe qui
+                // éclaire, voir fragmentTreeDepth) ; mêmes attributs que les ombres.
                 desc.vertexEntryPoint = kind.depthVertex;
                 desc.vertexAttributes = kind.shadowAttributes;
-                desc.fragmentEntryPoint = "fragmentShadow";
-                // Mêmes cibles que la passe où elle est dessinée (celles de createMain), aucune écrite : fragmentShadow
-                // n'écrit que la profondeur.
+                desc.fragmentEntryPoint = "fragmentTreeDepth";
+                // Mêmes cibles que la passe où elle est dessinée (celles de createMain), aucune écrite :
+                // fragmentTreeDepth n'écrit que la profondeur.
                 desc.writeColor = false;
                 for (RHI::ExtraColorTarget& extra : desc.extraColors) {
                     extra.write = false;
