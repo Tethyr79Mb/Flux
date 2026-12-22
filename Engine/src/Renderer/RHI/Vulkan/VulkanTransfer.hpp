@@ -131,6 +131,11 @@ namespace Flux::Vk {
         {
             Batch batch;
             VkCommandBuffer graphics = VK_NULL_HANDLE; // partie graphique en cours d'enregistrement
+            // Zones de buffer copiées depuis la dernière barrière du lot : une copie qui en recouvre une attend la
+            // précédente (deux écritures sans ordre, SYNC-HAZARD-WRITE-AFTER-WRITE). Gardé hors du lot (pas d'allocation
+            // à chaque lot).
+            std::vector<VkBufferCopy> written;
+            std::vector<VkBuffer> writtenBuffers;
         };
         // Partie graphique d'un lot asynchrone soumis : part quand ses copies sont finies.
         struct AsyncPart
@@ -150,6 +155,7 @@ namespace Flux::Vk {
         std::expected<Staged, std::string> Stage(const void* data, VkDeviceSize size, VkDeviceSize alignment);
         // Commence le lot de copies (et la partie graphique) au premier envoi.
         bool BeginBatch();
+        static void CopyBarrier(VkCommandBuffer commands); // copies d'avant finies avant les suivantes
         bool BeginGraphics();
         // Commence un command buffer d'un recycleur ; faux sur échec.
         static bool BeginCommands(CommandRecycler& recycler, VkCommandBuffer& commands);

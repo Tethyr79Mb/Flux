@@ -643,7 +643,8 @@ namespace Flux {
                 targets.reflectionRays = graph.CreateTexture("reflets en rayons", Lifetime::Frame, reflection);
                 targets.reflectionWeight = graph.CreateTexture("poids des reflets en rayons", Lifetime::Frame, reflection);
                 targets.reflectionFiltered = graph.CreateTexture("reflets en rayons lissés", Lifetime::Frame, reflection);
-                targets.reflectionHistory = graph.CreateTexture("historique des reflets en rayons", Lifetime::Previous, reflection);
+                targets.reflectionHistory = graph.CreateTexture("historique des reflets en rayons", Lifetime::Previous,
+                                                                {RayReflectionRenderer::HistoryFormat, TextureSize::Render, true, true});
             }
             const auto sceneColor = targets.sceneColor;
             const auto motion = targets.motion;
@@ -670,7 +671,7 @@ namespace Flux {
                 .Step("objets cachés", [this](RHI::CommandList& commands) { meshes->CullHidden(commands, frame.index); })
                 .Step("formes des personnages", [this](RHI::CommandList& commands) { meshes->MorphModels(commands, frame.index); })
                 .Step("vagues de l'océan", [this](RHI::CommandList& commands) { meshes->SimulateOcean(commands); },
-                      [this] { return meshes->HasOceanWaves(); });
+                      [this] { return meshes->NeedsOceanStep(); });
             // Structures du ray tracing : celles des modèles qui viennent d'apparaître, puis celle de la scène, refaite à
             // chaque image. Avant les passes qui y lanceront des rayons.
             const auto rayScene = graph.AddResource("scène du ray tracing");
@@ -941,6 +942,7 @@ namespace Flux {
                     .When(reflections)
                     .Reads(cpu)
                     .Reads(sceneDepth)
+                    .Reads(gbufferNormals)
                     .Reads(targets.reflectionWeight)
                     .Reads(targets.reflectionFiltered)
                     .Reads(targets.reflectionHistory)

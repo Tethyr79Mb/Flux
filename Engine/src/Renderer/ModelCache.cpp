@@ -18,9 +18,11 @@ namespace Flux {
         constexpr std::uint32_t MaxMaterials = 4096;
         constexpr std::uint32_t MaxLayers = 4096;
         // Modèles fixes dans le ray tracing, et leurs pièces (géométries de la structure et primitives) : 16 par modèle
-        // en moyenne. Au-delà, un modèle reste dans les ombres mais ses reflets sont gris.
-        constexpr std::uint32_t MaxRayModels = 4096;
-        constexpr std::uint32_t MaxRayParts = 65536;
+        // en moyenne. Au-delà, un modèle reste dans les ombres mais ses reflets sont gris. 65 536 pièces ne suffisaient
+        // plus à la station (message « tables des reflets en rayons pleines ») : 4 Mo pour les pièces, 0,5 Mo pour les
+        // modèles, sans coût par image.
+        constexpr std::uint32_t MaxRayModels = 16384;
+        constexpr std::uint32_t MaxRayParts = 262144;
 
         // Doivent correspondre à RayModelData et RayPart dans shaders/Mesh.slang.
         struct RayModelData

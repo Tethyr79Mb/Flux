@@ -1579,6 +1579,7 @@ static float3 ambientReflectDirection = float3(0.0, 1.0, 0.0);
 static float3 ambientSkySpecular = float3(0.0);
 static float3 ambientSpecular = float3(0.0);
 static float3 ambientSpecularWeight = float3(0.0);
+static float3 ambientSpecularColor = float3(0.0); // le même poids, sans l'occlusion
 
 // specularOcclusion : part des reflets gardée, si elle diffère de `occlusion` (négative : la même ; Lighting.slang la tire
 // de l'occlusion ambiante de l'écran).
@@ -1610,6 +1611,7 @@ float3 Ambient(Surface s, float3 worldPosition, float occlusion, float inside, f
     const float a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
     const float2 scaleBias = float2(-1.04, 1.04) * a004 + r.zw;
     const float3 specular = s.f0 * scaleBias.x + scaleBias.y;
+    ambientSpecularColor = specular;
     ambientSpecularWeight = specular * (specularOcclusion < 0.0 ? occlusion : specularOcclusion);
     return s.diffuse * diffuseLight * occlusion + specularLight * ambientSpecularWeight;
 }

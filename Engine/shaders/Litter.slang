@@ -30,7 +30,7 @@ float LitterHalfHeight(float radius)
 
 // Coin `corner` (bits 0, 1, 2 : x, y, z ; LitterRenderer::m_indices) de la boîte de l'arbre.
 [shader("vertex")]
-LitterVertexOutput vertexLitter(uint corner : SV_VertexID, uint instance : SV_VulkanInstanceID)
+LitterVertexOutput vertexLitter(uint corner : SV_VulkanVertexID, uint instance : SV_VulkanInstanceID)
 {
     const float4 placement = treeInstances[instance * 2];
     float4 rotation = treeInstances[instance * 2 + 1];
