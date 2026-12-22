@@ -39,14 +39,21 @@ namespace FluxEditor {
                 return;
             }
             m_request = std::move(*request);
-            // Géométrie seule (sans images ni préparation) : la taille du modèle, pour le cadrer et poser le sol.
-            m_bounds = std::async(std::launch::async, [path = m_request.source]() -> std::expected<Math::Box3f, std::string> {
-                auto model = LoadModelFile(path, false, false);
-                if (!model) {
-                    return std::unexpected(model.error());
-                }
-                return model->bounds;
-            });
+            if (m_request.kind == ThumbnailAtlas::Kind::Material) {
+                // Sphère de diamètre 1 m, centrée : rien à lire pour la cadrer.
+                std::promise<std::expected<Math::Box3f, std::string>> sphere;
+                sphere.set_value(Math::Box3f{{-0.5f, -0.5f, -0.5f}, {0.5f, 0.5f, 0.5f}});
+                m_bounds = sphere.get_future();
+            } else {
+                // Géométrie seule (sans images ni préparation) : la taille du modèle, pour le cadrer et poser le sol.
+                m_bounds = std::async(std::launch::async, [path = m_request.source]() -> std::expected<Math::Box3f, std::string> {
+                    auto model = LoadModelFile(path, false, false);
+                    if (!model) {
+                        return std::unexpected(model.error());
+                    }
+                    return model->bounds;
+                });
+            }
             m_step = Step::Bounds;
         }
 
@@ -95,10 +102,7 @@ namespace FluxEditor {
         if (m_model == NullEntity) {
             m_model = scene.CreateEntity("Modèle");
             scene.Add<ModelComponent>(m_model);
-            m_ground = scene.CreateEntity("Sol");
-            MeshRendererComponent& ground = scene.Add<MeshRendererComponent>(m_ground);
-            ground.color = {0.18f, 0.18f, 0.18f}; // comme le visualiseur : gris moyen, mat
-            ground.roughness = 0.85f;
+            m_ground = scene.CreateEntity("Sol"); // son aspect : plus bas, selon la vignette
 
             // Studio du visualiseur (ModelViewer::Lighting par défaut) : la vignette ressemble à ce qu'il montre.
             SkyComponent& sky = scene.Add<SkyComponent>(scene.CreateEntity("Ciel"));
@@ -118,8 +122,27 @@ namespace FluxEditor {
         }
 
         const Project* project = engine.GetProject();
+        const std::filesystem::path assets = project ? project->assetsDirectory : std::filesystem::path{};
+        const bool material = m_request.kind == ThumbnailAtlas::Kind::Material;
         ModelComponent& model = scene.Get<ModelComponent>(m_model);
-        model.model = project ? Platform::ToGenericUtf8(m_request.source.lexically_relative(project->assetsDirectory)) : std::string{};
+        if (material) {
+            // La sphère de l'éditeur (chemin absolu : pris tel quel par le rendu) porte le matériau par son seul
+            // matériau glTF, « Sphere ».
+            model.model = Platform::ToGenericUtf8(Platform::GetExecutableDirectory() / "assets" / "editeur" / "Sphere.glb");
+            model.materials = "Sphere=" + Platform::ToGenericUtf8(m_request.source.lexically_relative(assets));
+        } else {
+            model.model = Platform::ToGenericUtf8(m_request.source.lexically_relative(assets));
+            model.materials.clear();
+        }
+        // Une sphère seule sur le fond du studio, comme les vignettes de matériaux habituelles ; un modèle, posé sur
+        // son sol (son ombre le situe).
+        if (material) {
+            scene.Remove<MeshRendererComponent>(m_ground);
+        } else if (!scene.TryGet<MeshRendererComponent>(m_ground)) {
+            MeshRendererComponent& ground = scene.Add<MeshRendererComponent>(m_ground);
+            ground.color = {0.18f, 0.18f, 0.18f}; // comme le visualiseur : gris moyen, mat
+            ground.roughness = 0.85f;
+        }
 
         // Sol sous le modèle, bien plus grand que lui (son bord se perd dans le fond), comme ModelViewer::Load.
         const Vector3f size = bounds.GetSize();
@@ -130,11 +153,13 @@ namespace FluxEditor {
         groundTransform.position = {center.x, bounds.min.y - 0.5 * thickness, center.z};
         groundTransform.scale = {extent, thickness, extent};
 
-        // Cadrage du visualiseur (ModelViewer::Frame) : de trois quarts, un peu au-dessus.
-        const float radius = std::max(0.5f * Math::Length(size), 0.05f);
-        const double distance = 0.8 * radius / std::sin(0.5 * static_cast<double>(m_camera.verticalFov));
+        // Cadrage du visualiseur (ModelViewer::Frame) : de trois quarts, un peu au-dessus. La sphère d'un matériau
+        // remplit presque l'image (un peu de fond autour pour la voir ronde).
+        const float radius = material ? 0.5f : std::max(0.5f * Math::Length(size), 0.05f);
+        const double fill = material ? 1.08 : 0.8;
+        const double distance = fill * radius / std::sin(0.5 * static_cast<double>(m_camera.verticalFov));
         m_camera.yaw = 0.6f;
-        m_camera.pitch = -0.35f;
+        m_camera.pitch = material ? -0.25f : -0.35f;
         m_camera.roll = 0.0f;
         m_camera.position = {};
         m_camera.position.offset = Vector3d(center) - Vector3d(m_camera.GetForward()) * distance;
