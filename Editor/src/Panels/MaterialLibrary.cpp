@@ -1,4 +1,5 @@
 #include "Panels/MaterialLibrary.hpp"
+#include "Panels/ThumbnailAtlas.hpp"
 
 #include "Panels/MaterialPanel.hpp"
 
@@ -269,15 +270,14 @@ namespace FluxEditor {
                 if (column++ % columns != 0) {
                     ui.SameLine();
                 }
-                std::optional<UI::TextureInfo> image;
-                if (entry.thumbnailReady && project) {
-                    image = engine.GetRenderer().LoadTexture(entry.thumbnail);
-                }
+                const UI::TextureInfo* image = entry.thumbnailReady && project && m_thumbnails
+                                                   ? m_thumbnails->GetImage(entry.thumbnail, false) // déjà petite : pas de cache
+                                                   : nullptr;
                 const bool specified = entry.surface != SurfaceKind::Unspecified;
                 ui.PushId(entry.relative);
                 const UI::Context::TileResult tile =
                     ui.Tile(entry.name, UI::Icon::Image, specified ? SurfaceLabels[static_cast<std::size_t>(entry.surface)] : std::string_view{},
-                            Math::LinearColor::FromSrgb8(70, 96, 140), entry.relative == m_selected, TileWidth, image ? &*image : nullptr);
+                            Math::LinearColor::FromSrgb8(70, 96, 140), entry.relative == m_selected, TileWidth, image);
                 ui.SetItemTooltip(m_targetId.empty() ? entry.relative : entry.relative + "\nClic : poser sur " + m_targetLabel);
                 if (tile.clicked) {
                     m_selected = entry.relative;

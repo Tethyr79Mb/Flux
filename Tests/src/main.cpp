@@ -29,6 +29,7 @@ int main() {
         {"reflets et lumière du ciel sur le GPU", RunEnvironmentGpuTests},
         {"exposition automatique et courbe de tons", RunExposureTests},
         {"mesure de la lumière sur le GPU", RunExposureGpuTests},
+        {"images de l'interface sur le GPU", RunOverlayGpuTests},
         {"son", RunAudioTests},
         {"actions d'entrée", RunInputTests},
         {"pas de simulation et touches retenues", RunSimulationClockTests},

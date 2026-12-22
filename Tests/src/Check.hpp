@@ -37,6 +37,7 @@ bool RunSkyTests();
 bool RunEnvironmentGpuTests();
 bool RunExposureTests();
 bool RunExposureGpuTests();
+bool RunOverlayGpuTests();
 bool RunAudioTests();
 bool RunInputTests();
 bool RunSimulationClockTests();

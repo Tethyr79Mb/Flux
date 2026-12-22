@@ -4,6 +4,7 @@
 #include "Interface/InterfaceEditor.hpp"
 #include "Panels/MaterialPanel.hpp"
 #include "Panels/ModelViewer.hpp"
+#include "Panels/ThumbnailAtlas.hpp"
 #include "Panels/VegetationPanel.hpp"
 #include "Search.hpp"
 
@@ -232,6 +233,10 @@ namespace FluxEditor {
             if (root != m_root) {
                 m_folder = root;
                 m_selected.clear();
+                if (m_thumbnails && project) {
+                    // Aperçus des images gardés à côté du projet, hors des assets (dossier ignoré par Git).
+                    m_thumbnails->SetCacheDirectory(project->file.parent_path() / "Cache" / "Vignettes" / "Images", root);
+                }
             }
             m_root = root;
             m_sinceScan = 0.0;
@@ -546,7 +551,11 @@ namespace FluxEditor {
             ui.PushId(entry.name);
             const UI::Context::ListColumn cells[] = {{entry.type, 7.0f * em}, {entry.size, 5.5f * em}, {entry.date, 9.0f * em}};
             const std::string label = scene ? SceneName(entry.path) : entry.name;
-            const UI::TextureInfo* image = ownIcon ? nullptr : GetIcon(engine, entry);
+            // Une image se montre elle-même dès que sa vignette est prête ; avant, et pour le reste, l'icône du système.
+            const UI::TextureInfo* thumbnail = m_thumbnails && !entry.directory && ThumbnailAtlas::IsImage(entry.path)
+                                                 ? m_thumbnails->GetImage(entry.path)
+                                                 : nullptr;
+            const UI::TextureInfo* image = thumbnail ? thumbnail : ownIcon ? nullptr : GetIcon(engine, entry);
             const UI::Context::TileResult tile = m_list ? ui.ListRow(label, icon, cells, selected, image)
                                                         : ui.Tile(label, icon, badge, color, selected, tileWidth, image);
             if (tile.clicked && !scene) {

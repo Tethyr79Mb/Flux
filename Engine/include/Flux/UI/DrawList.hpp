@@ -39,11 +39,14 @@ namespace Flux::UI {
     using TextureId = std::uint32_t;
     inline constexpr TextureId FontTexture = 0;
 
-    // Texture chargée : de quoi la dessiner à sa taille.
+    // Texture chargée : de quoi la dessiner à sa taille. Une partie d'une planche (vignettes) a size à la taille de la
+    // partie, et son rectangle dans la texture en uvMin / uvMax.
     struct TextureInfo
     {
         TextureId id = FontTexture;
         Math::Vector2i size; // pixels
+        Math::Vector2f uvMin{0.0f, 0.0f};
+        Math::Vector2f uvMax{1.0f, 1.0f};
     };
 
     // Police chargée pour la liste : la police et la texture de son atlas. Celle de l'interface est FontTexture ;

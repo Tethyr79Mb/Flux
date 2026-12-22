@@ -108,8 +108,9 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
 - 🔧 Contenu : chemin cliquable, mode liste (nom, type, taille, date de modification ; colonnes cachées si le
   panneau est étroit), vignettes plus petites dont Ctrl + molette change la taille. Limites : mode et taille non
   retenus d'un lancement à l'autre.
-- ⬜ Aperçus dans Contenu : images et modèles en vignettes (planche de vignettes partagée : le moteur garde au plus
-  256 images d'interface ; modèles rendus hors écran par une vue du moteur).
+- 🔨 Aperçus dans Contenu : planche de vignettes partagée (256 cases de 128 pixels en une seule image d'interface,
+  vignettes des matériaux comprises) ; images réduites en arrière-plan, gardées dans `Cache/Vignettes/Images`. Reste :
+  modèles rendus hors écran par une vue du moteur.
 - ⬜ Plus tard : onglet Shaders (rechargement à chaud, erreurs, éditeur de texte).
 
 ### Confort d'édition
