@@ -510,6 +510,10 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   par un vrai interstice, tuyères à lèvres en dents de scie, siège éjectable, levier du train (pièce à part, `Raie-levier-train.glb`), marquages en décalque (nom MANTA, série, sauvetage, ne pas marcher). À faire : actionner le levier avec le train, braquer les gouvernes (pièces à part dans `Raie.glb`, fusionnées pour l'instant),
   rentrer le train (animation « Rentrer » de `Raie-train.glb`, boîtes de collision des roues) et ouvrir la verrière (pivot de `Raie-verriere-mobile.glb`
   autour de sa charnière) depuis le jeu ; collision concave du cockpit pour y marcher (enveloppe convexe aujourd'hui) ; détail de près (une texture unique sur 18 m : matériaux multicouches à faire), occlusion non cuite.
+- 🔧 Frégate « Bulwark » (Placer > Frégate Bulwark) : 36 x 28 m, pilote et équipier côte à côte, atelier, cabine et sas
+  praticables, collision concave (9 000 triangles), version lointaine (11 000), 4 tourelles, 3 réacteurs ; 288 000 triangles,
+  coque et intérieur en deux modèles. À faire : ascenseur du sas (sortie provisoire par le siège de l'équipier), pattes
+  rentrantes, tourelles qui tournent, vrais écrans, pièces destructibles, détail répété de la peinture vue de près.
 - ✅ Vaisseau sans pilote soumis à la gravité près d'une planète ou dans son atmosphère, pas dans l'espace (« Tombe
   sans pilote », décochable pour une station).
 - ✅ Station, étape 1 : maquette en cubes (Placer > Station) : hangar de 140 x 30 x 100 m ouvert sur l'espace avec

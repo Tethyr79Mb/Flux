@@ -26,6 +26,7 @@
 #include <Jolt/Physics/Collision/Shape/CapsuleShape.h>
 #include <Jolt/Physics/Collision/Shape/ConvexHullShape.h>
 #include <Jolt/Physics/Collision/Shape/MeshShape.h>
+#include <Jolt/Physics/Collision/Shape/OffsetCenterOfMassShape.h>
 #include <Jolt/Physics/Collision/Shape/RotatedTranslatedShape.h>
 #include <Jolt/Physics/Collision/Shape/ScaledShape.h>
 #include <Jolt/Physics/Collision/Shape/SphereShape.h>
@@ -571,7 +572,10 @@ namespace Flux {
                     Log::Warning("« {} » : enveloppe de collision du vaisseau impossible ({}), il traversera le décor",
                                  scene.Get<NameComponent>(ship).name, result.GetError().c_str());
                 } else {
-                    shape = result.Get();
+                    // Jolt place une forme par son centre de masse, ici on la place par l'origine du vaisseau : le
+                    // centre est ramené sur elle. Sinon un vaisseau au train bas s'enfonçait d'autant dans le sol.
+                    const JPH::Shape* envelope = result.Get();
+                    shape = new JPH::OffsetCenterOfMassShape(envelope, -envelope->GetCenterOfMass());
                 }
             }
             return shipShapes.emplace(ship, shape).first->second.GetPtr();

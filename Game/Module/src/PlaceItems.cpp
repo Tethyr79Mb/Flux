@@ -20,6 +20,7 @@ namespace Game {
 
     namespace {
         constexpr double FighterDistance = 32.0; // m de la caméra : le chasseur fait 20 m de long et 15 m d'envergure
+        constexpr double FrigateDistance = 60.0; // la frégate fait 36 m de long et 28 m de large
         constexpr double StationDistance = 250.0; // la station fait 142 x 31 x 119 m
         constexpr double OrbitalStationDistance = 600.0; // de la porte du hangar du joueur ; la tour fait 4 km de haut
 
@@ -259,6 +260,116 @@ namespace Game {
                 component.width = screen.width;
                 component.height = screen.height;
                 component.resolution = 768;
+            }
+        }
+
+        // Frégate « Bulwark » (modèle du projet, dans Modeles/Bulwark ; scripts Blender dans Modeles/Bulwark/modele des
+        // fichiers du projet) : 36 x 28 m, pilote et équipier côte à côte, puis atelier, cabine et sas de plain-pied.
+        // Origine : le plancher du cockpit entre les deux sièges, l'avant vers -z ; les patins touchent le sol 5,17 m
+        // plus bas. Pattes sorties, tourelles et ascenseur immobiles pour l'instant : on monte par le siège du pilote
+        // (F sous le nez) et on ressort par celui de l'équipier.
+        void AddBulwark(Scene& scene, Entity frigate) {
+            constexpr double Ground = -5.17;
+            // La coque et l'intérieur sont deux modèles : dehors, l'intérieur n'est qu'un petit supplément derrière la
+            // verrière, simplifié avec la distance ; au loin, une version de 11 000 triangles remplace le tout.
+            const Entity hull = scene.CreateEntity("Coque", frigate);
+            ModelComponent& model = scene.Add<ModelComponent>(hull);
+            model.model = "Modeles/Bulwark/Bulwark.glb";
+            model.farModel = "Modeles/Bulwark/Bulwark-loin.glb";
+            model.farDistance = 1500.0f;
+            // Un seul maillage pour la coque, les cloisons, la verrière, les pattes et les meubles : on marche à bord.
+            ColliderComponent& collider = scene.Add<ColliderComponent>(hull);
+            collider.shape = ColliderShape::Mesh;
+            collider.mesh = "Modeles/Bulwark/Bulwark-collision.glb";
+            RimLightComponent& rim = scene.Add<RimLightComponent>(hull);
+            rim.intensity = 0.6f;
+            rim.sharpness = 4.0f;
+            const Entity rooms = scene.CreateEntity("Intérieur", frigate);
+            scene.Add<ModelComponent>(rooms).model = "Modeles/Bulwark/Bulwark-interieur.glb";
+
+            // Pièces fermées : la lumière du ciel n'y entre pas (le cockpit, sous sa verrière, la garde).
+            const Entity volume = scene.CreateEntity("Volume intérieur", frigate);
+            scene.Get<TransformComponent>(volume).position = {0.0, 1.15, 11.9};
+            InteriorComponent& interior = scene.Add<InteriorComponent>(volume);
+            interior.size = {4.6f, 2.4f, 18.6f};
+            interior.luminance = 20.0f;
+            interior.fade = 0.3f;
+            // Huit lampes seulement, pour 19 dans le modèle : chacune compte pour chaque pixel éclairé. Portées courtes,
+            // car elles traversent les cloisons.
+            struct Lamp { const char* name; Math::Vector3d position; Math::LinearColor color; float lumens; float range; };
+            for (const Lamp& lamp : {Lamp{"Lampe du cockpit", {0.0, 2.3, 1.6}, {1.0f, 0.84f, 0.66f}, 2500.0f, 4.0f},
+                                     Lamp{"Lampe de l'atelier", {0.0, 2.05, 4.75}, {1.0f, 0.96f, 0.9f}, 9000.0f, 5.0f},
+                                     Lamp{"Lampe de l'établi", {-1.6, 1.7, 4.6}, {1.0f, 0.95f, 0.88f}, 2500.0f, 2.5f},
+                                     Lamp{"Lampe de la cuisine", {0.0, 2.0, 8.9}, {1.0f, 0.88f, 0.72f}, 5000.0f, 5.0f},
+                                     Lamp{"Lampe du repas", {-1.5, 1.75, 12.4}, {1.0f, 0.8f, 0.56f}, 4000.0f, 4.0f},
+                                     Lamp{"Lampe des couchettes", {0.0, 2.0, 15.4}, {1.0f, 0.82f, 0.62f}, 3500.0f, 4.5f},
+                                     Lamp{"Lampe du sas", {0.0, 1.9, 18.9}, {0.92f, 0.96f, 1.0f}, 7000.0f, 5.0f},
+                                     Lamp{"Lampe du vestiaire", {1.2, 1.9, 19.1}, {0.55f, 0.78f, 1.0f}, 1500.0f, 2.5f}}) {
+                const Entity entity = scene.CreateEntity(lamp.name, frigate);
+                scene.Get<TransformComponent>(entity).position = lamp.position;
+                LightComponent& light = scene.Add<LightComponent>(entity);
+                light.color = lamp.color;
+                light.lumens = lamp.lumens;
+                light.range = lamp.range;
+            }
+
+            // Sièges : l'assise est à 1,05 m du plancher (assis, les fesses sont 0,43 m au-dessus de l'origine du siège).
+            const Math::Vector3f eye{0.0f, 1.21f, -0.15f}; // comme le Manta : sur les yeux du personnage assis
+            const Entity pilot = scene.CreateEntity("Poste de pilotage", frigate);
+            scene.Get<TransformComponent>(pilot).position = {-0.95, 0.62, 0.05};
+            SeatComponent& pilotSeat = scene.Add<SeatComponent>(pilot);
+            pilotSeat.pilot = true;
+            pilotSeat.reach = 12.0f; // depuis le sol, 5 m plus bas, au pied du nez
+            pilotSeat.eye = eye;
+            pilotSeat.exit = {0.95f, -0.6f, 1.85f}; // debout derrière les sièges, face à la porte de l'atelier
+            const Entity crew = scene.CreateEntity("Siège de l'équipier", frigate);
+            scene.Get<TransformComponent>(crew).position = {0.95, 0.62, 0.05};
+            SeatComponent& crewSeat = scene.Add<SeatComponent>(crew);
+            crewSeat.reach = 2.2f;
+            crewSeat.eye = eye;
+            // Provisoire, tant que l'ascenseur ne porte personne : en se relevant, au sol à gauche du nez.
+            crewSeat.exit = {-7.95f, static_cast<float>(Ground) - 0.55f, -7.0f};
+
+            const Entity engines = scene.CreateEntity("Moteurs", frigate);
+            scene.Get<TransformComponent>(engines).position = {0.0, 0.5, 23.0};
+            SoundComponent& sound = scene.Add<SoundComponent>(engines);
+            sound.file = "Sons/Reacteur.wav";
+            sound.pitch = 0.75f; // plus grave qu'un chasseur
+            sound.loop = true;
+            sound.followShipSpeed = true;
+            sound.minDistance = 10.0f;
+            sound.maxDistance = 250.0f;
+            struct Engine { const char* name; Math::Vector3d nozzle; float diameter; };
+            for (const Engine& engine : {Engine{"Réacteur central", {0.0, -0.27, 26.2}, 2.4f},
+                                         Engine{"Réacteur gauche", {-6.4, 1.98, 25.0}, 1.9f},
+                                         Engine{"Réacteur droit", {6.4, 1.98, 25.0}, 1.9f}}) {
+                const Entity thruster = scene.CreateEntity(engine.name, frigate);
+                scene.Get<TransformComponent>(thruster).position = engine.nozzle;
+                ThrusterComponent& flame = scene.Add<ThrusterComponent>(thruster);
+                flame.width = engine.diameter;
+                flame.height = engine.diameter;
+                flame.length = 9.0f;
+            }
+
+            // Quatre tourelles doubles, sur l'axe de leurs canons. Elles font partie de la coque et ne tournent pas encore :
+            // le tir reste près de l'avant.
+            struct Turret { const char* name; Math::Vector3d pivot; std::int32_t group; };
+            for (const Turret& turret : {Turret{"Tourelle du dessus gauche", {-6.0, 2.2, 4.05}, 1},
+                                         Turret{"Tourelle du dessus droite", {6.0, 2.2, 4.05}, 1},
+                                         Turret{"Tourelle du flanc gauche", {-13.42, -0.62, 8.55}, 2},
+                                         Turret{"Tourelle du flanc droit", {13.42, -0.62, 8.55}, 2}}) {
+                const Entity hardpoint = scene.CreateEntity(turret.name, frigate);
+                scene.Get<TransformComponent>(hardpoint).position = turret.pivot;
+                scene.Add<HardpointComponent>(hardpoint, HardpointComponent{.kind = WeaponKind::Gun, .size = 2});
+                const Entity weapon = scene.CreateEntity("Canons doubles", hardpoint);
+                WeaponComponent& arms = scene.Add<WeaponComponent>(weapon);
+                arms.kind = WeaponKind::Gun;
+                arms.size = 2;
+                arms.group = turret.group;
+                arms.cone = 8.0f;
+                arms.muzzle = 4.1f;
+                arms.fireRate = 4.0f;
+                arms.damage = 25.0f;
             }
         }
 
@@ -551,6 +662,19 @@ namespace Game {
                                      scene.Add<WarpDriveComponent>(entity);
                                      AddManta(scene, entity, MantaMk7);
                                      AddMantaScreens(scene, entity);
+                                 }});
+        extensions.AddPlaceItem({.category = "Physique (en mode Jouer)", .label = "Frégate Bulwark", .name = "Bulwark",
+                                 .icon = UI::Icon::Ship, .distance = FrigateDistance, .level = true, .below = 3.0,
+                                 .build = [](Scene& scene, Entity entity) {
+                                     // Lourde : plus lente et plus longue à virer qu'un chasseur, mais bien plus solide.
+                                     ShipComponent& ship = scene.Add<ShipComponent>(entity);
+                                     ship.maxSpeed = 80.0f;
+                                     ship.acceleration = 7.0f;
+                                     ship.turnRate = {25.0f, 20.0f, 35.0f};
+                                     ship.turnAcceleration = {25.0f, 20.0f, 35.0f};
+                                     scene.Add<HealthComponent>(entity, HealthComponent{.health = 2000.0f});
+                                     scene.Add<WarpDriveComponent>(entity);
+                                     AddBulwark(scene, entity);
                                  }});
         extensions.AddPlaceItem({.category = "Physique (en mode Jouer)", .label = "Station (maquette)", .name = "Station",
                                  .icon = UI::Icon::Ship, .distance = StationDistance, .level = true, .below = 12.0,
