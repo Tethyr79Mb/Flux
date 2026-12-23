@@ -21,6 +21,7 @@ namespace Game {
     namespace {
         constexpr double FighterDistance = 32.0; // m de la caméra : le chasseur fait 20 m de long et 15 m d'envergure
         constexpr double FrigateDistance = 60.0; // la frégate fait 36 m de long et 28 m de large
+        constexpr double FrigateFoot = 5.17;     // de ses patins au plancher du cockpit
         constexpr double StationDistance = 250.0; // la station fait 142 x 31 x 119 m
         constexpr double OrbitalStationDistance = 600.0; // de la porte du hangar du joueur ; la tour fait 4 km de haut
 
@@ -269,7 +270,6 @@ namespace Game {
         // plus bas. Pattes sorties, tourelles et ascenseur immobiles pour l'instant : on monte par le siège du pilote
         // (F sous le nez) et on ressort par celui de l'équipier.
         void AddBulwark(Scene& scene, Entity frigate) {
-            constexpr double Ground = -5.17;
             // La coque et l'intérieur sont deux modèles : dehors, l'intérieur n'est qu'un petit supplément derrière la
             // verrière, simplifié avec la distance ; au loin, une version de 11 000 triangles remplace le tout.
             const Entity hull = scene.CreateEntity("Coque", frigate);
@@ -289,11 +289,14 @@ namespace Game {
 
             // Pièces fermées : la lumière du ciel n'y entre pas (le cockpit, sous sa verrière, la garde).
             const Entity volume = scene.CreateEntity("Volume intérieur", frigate);
-            scene.Get<TransformComponent>(volume).position = {0.0, 1.15, 11.9};
+            scene.Get<TransformComponent>(volume).position = {0.0, 1.15, 12.1};
             InteriorComponent& interior = scene.Add<InteriorComponent>(volume);
-            interior.size = {4.6f, 2.4f, 18.6f};
+            interior.size = {4.6f, 2.4f, 18.2f}; // commence derrière la cloison du cockpit, fondu compris
             interior.luminance = 20.0f;
             interior.fade = 0.3f;
+            // Depuis l'atelier, on voit le cockpit en plein jour par la porte : l'œil doit pouvoir s'y habituer, sinon
+            // (7 par défaut, pour une pièce fermée) il est presque blanc.
+            interior.maxEv100 = 14.0f;
             // Huit lampes seulement, pour 19 dans le modèle : chacune compte pour chaque pixel éclairé. Portées courtes,
             // car elles traversent les cloisons.
             struct Lamp { const char* name; Math::Vector3d position; Math::LinearColor color; float lumens; float range; };
@@ -328,7 +331,7 @@ namespace Game {
             crewSeat.reach = 2.2f;
             crewSeat.eye = eye;
             // Provisoire, tant que l'ascenseur ne porte personne : en se relevant, au sol à gauche du nez.
-            crewSeat.exit = {-7.95f, static_cast<float>(Ground) - 0.55f, -7.0f};
+            crewSeat.exit = {-7.95f, -static_cast<float>(FrigateFoot) - 0.55f, -7.0f};
 
             const Entity engines = scene.CreateEntity("Moteurs", frigate);
             scene.Get<TransformComponent>(engines).position = {0.0, 0.5, 23.0};
@@ -349,6 +352,8 @@ namespace Game {
                 flame.width = engine.diameter;
                 flame.height = engine.diameter;
                 flame.length = 9.0f;
+                // Sans lumière jetée autour : elle n'a pas d'ombre et traverserait la coque jusqu'à la cabine.
+                flame.lightLumens = 0.0f;
             }
 
             // Quatre tourelles doubles, sur l'axe de leurs canons. Elles font partie de la coque et ne tournent pas encore :
@@ -664,7 +669,7 @@ namespace Game {
                                      AddMantaScreens(scene, entity);
                                  }});
         extensions.AddPlaceItem({.category = "Physique (en mode Jouer)", .label = "Frégate Bulwark", .name = "Bulwark",
-                                 .icon = UI::Icon::Ship, .distance = FrigateDistance, .level = true, .below = 3.0,
+                                 .icon = UI::Icon::Ship, .distance = FrigateDistance, .level = true, .below = 3.0, .foot = FrigateFoot,
                                  .build = [](Scene& scene, Entity entity) {
                                      // Lourde : plus lente et plus longue à virer qu'un chasseur, mais bien plus solide.
                                      ShipComponent& ship = scene.Add<ShipComponent>(entity);

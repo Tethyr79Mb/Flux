@@ -104,6 +104,8 @@ bool RunPlaceItemsTests() {
             pilots += seat.pilot ? 1 : 0;
         }
         CHECK(pilots == 1);
+        // Posée sur ses patins dès la première fois, avant l'arrivée de ses modèles.
+        CHECK(extensions.FindPlaceItem("Frégate Bulwark")->foot > 5.0);
     }
     {
         Scene scene;
