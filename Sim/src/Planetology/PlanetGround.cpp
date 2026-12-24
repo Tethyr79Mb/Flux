@@ -36,7 +36,7 @@ namespace Flux::Planetology {
         constexpr double MaxProbeDisc = 200.0;
 
         JPH::RVec3 ToJolt(const Math::Vector3d& v) {
-            return {static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z)};
+            return {v.x, v.y, v.z};
         }
 
         // Maillage Jolt d'une tuile, sommets relatifs à `center` (repère de la planète). nullptr si Jolt le refuse.
@@ -512,7 +512,7 @@ namespace Flux::Planetology {
 
     void PlanetGround::Shift(JPH::PhysicsSystem& system, const Math::Vector3d& shift) {
         JPH::BodyInterface& bodies = system.GetBodyInterface();
-        const JPH::Vec3 offset(static_cast<float>(shift.x), static_cast<float>(shift.y), static_cast<float>(shift.z));
+        const JPH::RVec3 offset = ToJolt(shift);
         for (auto& [entity, state] : m_planets) {
             state.position += shift;
             for (const auto* tiles : {&state.tiles, &state.plains}) {

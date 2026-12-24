@@ -127,6 +127,53 @@ namespace {
         return true;
     }
 
+    // Deux joueurs très loin l'un de l'autre, chacun sur son sol : le second, loin de l'origine du monde physique, marche
+    // et tient debout comme le premier (en float, il avançait de 3 m au lieu de 1,8 à 1 000 km, de 0 à 10 000 km). Un
+    // vaisseau sans pilote se pose à côté de chacun.
+    bool PlayersFarApart() {
+        for (const double distance : {1.0e5, 1.0e6, 1.0e7, 1.0e8}) {
+            Simulation simulation;
+            Scene& scene = simulation.GetScene();
+            std::array<Entity, 2> players{};
+            std::array<Entity, 2> ships{};
+            for (std::size_t i = 0; i < 2; ++i) {
+                const double x = static_cast<double>(i) * distance;
+                const Entity floor = scene.CreateEntity("Sol");
+                scene.Get<TransformComponent>(floor).position = {x, -0.5, 0.0};
+                scene.Get<TransformComponent>(floor).scale = {60.0f, 1.0f, 60.0f};
+                scene.Add<ColliderComponent>(floor);
+                players[i] = scene.CreateEntity("Joueur");
+                scene.Get<TransformComponent>(players[i]).position = {x, 0.0, 0.0};
+                scene.Add<CharacterComponent>(players[i]);
+                ships[i] = scene.CreateEntity("Vaisseau");
+                scene.Get<TransformComponent>(ships[i]).position = {x, 2.0, 15.0};
+                scene.Add<ShipComponent>(ships[i]);
+                scene.Add<ColliderComponent>(scene.CreateEntity("Coque", ships[i])).size = {6.0f, 1.6f, 8.0f};
+            }
+            simulation.Start();
+            for (int step = 0; step < 120; ++step) {
+                for (const Entity player : players) {
+                    PlayerCommand command;
+                    command.move = {step < 60 ? 1.0f : 0.0f, 0.0f, 0.0f};
+                    simulation.SetPlayerCommand(player, command);
+                }
+                simulation.Step(SimulationClock::StepSeconds);
+            }
+            const auto place = [&](Entity entity, std::size_t i) {
+                const Math::WorldPosition origin{{}, {static_cast<double>(i) * distance, 0.0, 0.0}};
+                return Math::Delta(origin, scene.GetWorldPosition(entity));
+            };
+            const Math::Vector3d near = place(players[0], 0);
+            const Math::Vector3d far = place(players[1], 1);
+            CHECK(near.x > 1.5 && std::abs(near.y) < 0.03);
+            CHECK(Math::Length(far - near) < 1.0e-3);
+            CHECK(scene.Get<ShipComponent>(ships[0]).grounded && scene.Get<ShipComponent>(ships[1]).grounded);
+            CHECK(std::abs(place(ships[0], 0).y - 0.8) < 0.01);
+            CHECK(Math::Length(place(ships[1], 1) - place(ships[0], 0)) < 1.0e-3);
+        }
+        return true;
+    }
+
     // Deux joueurs aux commandes de deux vaisseaux, en l'air sous la gravité : aucun ne tombe, chacun ne mène que le
     // sien. Un client les voit assis à leur poste, avec la vitesse de leur vaisseau.
     bool TwoPilots() {
@@ -390,5 +437,5 @@ namespace {
 
 bool RunSimulationTests() {
     return FlightStateNorthAndGround() && StagesInOrder() && ProjectilesMoveAndAreForgotten() && InteractionTakenOnce() && TwoPlayers()
-        && TwoPilots() && CommandBytes() && ReplicatedCharactersAnimate() && ActionsKeepTheirBits();
+        && TwoPilots() && PlayersFarApart() && CommandBytes() && ReplicatedCharactersAnimate() && ActionsKeepTheirBits();
 }
