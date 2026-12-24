@@ -500,6 +500,10 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
 - ✅ Armes, étape 2 : cibles et dégâts. Chaque projectile lance son segment de l'image contre tous les mondes
   physiques (`PhysicsWorld::CastRay`, le tireur ignoré) ; composant « Points de vie » sur la cible ou un ancêtre,
   détruite avec ses enfants à 0 (sauf si elle porte le joueur) ; éclat lumineux à l'impact ; Placer > Cible.
+- 🔧 Tourelles orientables (`Turrets.cpp`, Placer > Tourelle double, montées sur la Bulwark) : socle et canons à part, à vitesse
+  fixe ; elles suivent la cible verrouillée en avance, se lèvent par-dessus la coque (dégagement mesuré sur la collision) et ne
+  tirent ni avant d'être alignées, ni si une partie du vaisseau est devant. Limites : seules celles du vaisseau piloté tournent,
+  les canons n'ont pas de collision ; pas de poste de tireur.
 - ✅ Armes, étape 3 : missiles guidés. Verrouillage de la cible au centre de la vue à l'appui sur une touche de tir, gardé hors du viseur tant qu'elle est à portée ; les tourelles visent la cible en avance ; tir automatique (un appui active le groupe, ses armes tirent seules à portée, un nouvel appui l'arrête) (marque à quatre
   coins et distance à l'écran), un missile par appui sur la touche de son groupe, ailes à tour de rôle,
   4 missiles par lance-missiles (champ « Missiles emportés »), poursuite en avance sur un vaisseau qui vole,
@@ -511,13 +515,13 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
 - 🔧 Second chasseur « Manta » (Placer > Chasseur Manta, fichiers `Raie*.glb` : nom de code) : aile volante de 14 x 18,8 m, 53 000 triangles, 11 matériaux,
   textures 4096 calculées dans l'espace UV (scripts dans `Modeles/Chasseur2` des fichiers du projet), peinture diélectrique à rugosité variée (panneaux, traînées dans le sens du vent, saleté, suie des tuyères), éclats de métal nu aux joints, rivets ; verrière orange
   jusqu'au nez, cockpit praticable (passage de 65 cm à côté du siège), deux canons fixes, gouvernes séparées de l'aile
-  par un vrai interstice, tuyères à lèvres en dents de scie, siège éjectable, levier du train (pièce à part, `Raie-levier-train.glb`), marquages en décalque (nom MANTA, série, sauvetage, ne pas marcher). Train rentrant (G, 2026-12-22, `LandingGear.cpp`) : levier et collision des roues suivis, bloqué au sol, sorti seul à l'amarrage ou posé sur le ventre ; un Manta posé avant est à reposer. Variante MK 7 (tuyères rectangulaires, trois écrans). À faire : braquer les gouvernes (pièces à part dans `Raie.glb`, fusionnées pour l'instant),
+  par un vrai interstice, tuyères à lèvres en dents de scie, siège éjectable, levier du train (pièce à part, `Raie-levier-train.glb`), marquages en décalque (nom MANTA, série, sauvetage, ne pas marcher). Train rentrant (G, 2026-12-22, `LandingGear.cpp`) : levier et collision des roues suivis, bloqué au sol, sorti seul à l'amarrage ou posé sur le ventre ; un Manta posé avant est à reposer. Variante MK 7 (tuyères rectangulaires, trois écrans, peinture anthracite à liserés bleus). À faire : braquer les gouvernes (pièces à part dans `Raie.glb`, fusionnées pour l'instant),
   ouvrir les volets des tuyères avec la poussée et ouvrir la verrière (pivot de `Raie-verriere-mobile.glb`
   autour de sa charnière) depuis le jeu ; collision concave du cockpit pour y marcher (enveloppe convexe aujourd'hui) ; détail de près (une texture unique sur 18 m : matériaux multicouches à faire), occlusion non cuite.
 - 🔧 Frégate « Bulwark » (Placer > Frégate Bulwark) : 36 x 28 m, pilote et équipier côte à côte, atelier, cabine et sas
   praticables, collision concave (9 000 triangles), version lointaine (11 000), 4 tourelles, 3 réacteurs ; 290 000 triangles,
   coque et intérieur en deux modèles. À faire : ascenseur du sas (sortie provisoire par le siège de l'équipier), pattes
-  rentrantes, tourelles qui tournent, vrais écrans, pièces destructibles, détail répété de la peinture vue de près.
+  rentrantes, vrais écrans, pièces destructibles, détail répété de la peinture vue de près.
 - ✅ Vaisseau sans pilote soumis à la gravité près d'une planète ou dans son atmosphère, pas dans l'espace (« Tombe
   sans pilote », décochable pour une station). Posé, il repose vraiment sur ses roues (2026-12-22 : il s'enfonçait de 28 cm pour le Manta).
 - ✅ Station, étape 1 : maquette en cubes (Placer > Station) : hangar de 140 x 30 x 100 m ouvert sur l'espace avec

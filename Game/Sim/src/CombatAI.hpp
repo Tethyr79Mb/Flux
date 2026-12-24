@@ -60,6 +60,7 @@ namespace Game {
         void Steer(Flux::Scene& scene, double deltaSeconds, std::span<const Flux::Entity> targets);
 
         // Tir de ceux qui ont leur cible devant eux ; après la physique, comme les armes du joueur.
-        void Fire(Flux::Scene& scene, double deltaSeconds, std::vector<Flux::Projectile>& projectiles);
+        void Fire(Flux::Scene& scene, double deltaSeconds, std::vector<Flux::Projectile>& projectiles,
+                  const Flux::PhysicsWorld* physics = nullptr);
     }
 }
