@@ -4,6 +4,7 @@
 
 #include "Flux/Core/Simulation.hpp"
 #include "Flux/Physics/PhysicsWorld.hpp"
+#include "Flux/Planetology/Planet.hpp"
 #include "Flux/Scene/Components.hpp"
 #include "Flux/Scene/Replication.hpp"
 #include "Flux/Scene/SceneSerializer.hpp"
@@ -131,7 +132,7 @@ namespace {
     // et tient debout comme le premier (en float, il avançait de 3 m au lieu de 1,8 à 1 000 km, de 0 à 10 000 km). Un
     // vaisseau sans pilote se pose à côté de chacun.
     bool PlayersFarApart() {
-        for (const double distance : {1.0e5, 1.0e6, 1.0e7, 1.0e8}) {
+        for (const double distance : {1.0e5, 1.0e6, 1.0e7, 1.0e8, 1.5e11}) {
             Simulation simulation;
             Scene& scene = simulation.GetScene();
             std::array<Entity, 2> players{};
@@ -163,6 +164,8 @@ namespace {
                 const Math::WorldPosition origin{{}, {static_cast<double>(i) * distance, 0.0, 0.0}};
                 return Math::Delta(origin, scene.GetWorldPosition(entity));
             };
+            // Chacun son monde physique quand ils sont loin : le tri des collisions de Jolt reste en float.
+            CHECK(simulation.GetPhysics()->GetRegionCount() == (distance > 2.0e6 ? 2 : 1));
             const Math::Vector3d near = place(players[0], 0);
             const Math::Vector3d far = place(players[1], 1);
             CHECK(near.x > 1.5 && std::abs(near.y) < 0.03);
@@ -170,6 +173,119 @@ namespace {
             CHECK(scene.Get<ShipComponent>(ships[0]).grounded && scene.Get<ShipComponent>(ships[1]).grounded);
             CHECK(std::abs(place(ships[0], 0).y - 0.8) < 0.01);
             CHECK(Math::Length(place(ships[1], 1) - place(ships[0], 0)) < 1.0e-3);
+        }
+        return true;
+    }
+
+    // Régions physiques qui se rejoignent puis se séparent : les objets et les personnages passent d'un monde à l'autre
+    // sans perdre leur vitesse, donc tombent tous pareil.
+    bool RegionsJoinAndSplit() {
+        Simulation simulation;
+        Scene& scene = simulation.GetScene();
+        const auto add = [&](const char* name, double x, double y) {
+            const Entity entity = scene.CreateEntity(name);
+            scene.Get<TransformComponent>(entity).position = {x, y, 0.0};
+            return entity;
+        };
+        const auto addBox = [&](double x) {
+            const Entity box = add("Caisse", x, 1000.0);
+            scene.Add<ColliderComponent>(box).simulatePhysics = true;
+            return box;
+        };
+        const Entity near = add("Près", 0.0, 1000.0);
+        const Entity far = add("Loin", 1.8e6, 1000.0);
+        const Entity bridge = add("Entre les deux", 4.0e8, 1000.0);
+        for (const Entity player : {near, far, bridge}) {
+            scene.Add<CharacterComponent>(player);
+        }
+        const Entity nearBox = addBox(5.0);
+        const Entity farBox = addBox(1.8e6 + 5.0);
+        const auto height = [&](Entity entity) { return scene.Get<TransformComponent>(entity).position.y; };
+        const auto run = [&](int regions) {
+            for (int step = 0; step < 30; ++step) {
+                simulation.Step(SimulationClock::StepSeconds);
+            }
+            CHECK(simulation.GetPhysics()->GetRegionCount() == regions);
+            CHECK(std::abs(height(farBox) - height(nearBox)) < 1.0e-3);
+            CHECK(std::abs(height(far) - height(near)) < 1.0e-3);
+            return true;
+        };
+        simulation.Start();
+        CHECK(run(3));
+        // À 900 km de chacun, le troisième relie les deux autres.
+        scene.Get<TransformComponent>(bridge).position.x = 0.9e6;
+        CHECK(run(1));
+        // Il repart : 1 800 km, pas encore assez loin pour séparer ceux qui étaient ensemble.
+        scene.Get<TransformComponent>(bridge).position.x = 4.0e8;
+        CHECK(run(2));
+        scene.Get<TransformComponent>(near).position.x = -3.0e5;
+        CHECK(run(3));
+        // Deux secondes de chute libre : une vitesse perdue en route se verrait en mètres.
+        CHECK(height(farBox) < 1000.0 - 18.0 && height(far) < 1000.0 - 18.0);
+        // Les deux autres s'en vont : le dernier garde son monde, et sa chute.
+        scene.DestroyEntity(near);
+        scene.DestroyEntity(bridge);
+        const double before = height(far);
+        for (int step = 0; step < 30; ++step) {
+            simulation.Step(SimulationClock::StepSeconds);
+        }
+        CHECK(simulation.GetPhysics()->GetRegionCount() == 1 && height(far) < before - 9.0);
+        return true;
+    }
+
+    // Vaisseau et son passager emmenés d'un coup (ou en warp) d'une station à une planète très lointaine : le sol y est
+    // avant eux, ils s'y posent au lieu de passer au travers.
+    bool ShipArrivesOnFarPlanet() {
+        for (const bool warp : {false, true}) {
+            Simulation simulation;
+            Scene& scene = simulation.GetScene();
+            const Entity floor = scene.CreateEntity("Station");
+            scene.Get<TransformComponent>(floor).position = {0.0, -0.5, 0.0};
+            scene.Get<TransformComponent>(floor).scale = {60.0f, 1.0f, 60.0f};
+            scene.Add<ColliderComponent>(floor);
+            const Entity planet = scene.CreateEntity("Planète");
+            const Math::Vector3d center{2.0e11, 3.0e10, 0.0};
+            scene.Get<TransformComponent>(planet).position = center;
+            const Planetology::Terrain terrain(scene.Add<PlanetComponent>(planet));
+            const Entity ship = scene.CreateEntity("Vaisseau");
+            scene.Get<TransformComponent>(ship).position = {0.0, 2.0, 0.0};
+            scene.Add<ShipComponent>(ship);
+            const Entity hull = scene.CreateEntity("Coque", ship);
+            scene.Add<ColliderComponent>(hull).size = {6.0f, 1.0f, 8.0f};
+            const Entity player = scene.CreateEntity("Joueur", ship);
+            scene.Get<TransformComponent>(player).position = {0.0, 0.5, 0.0};
+            scene.Add<CharacterComponent>(player);
+            simulation.Start();
+            const auto run = [&](int steps) {
+                for (int step = 0; step < steps; ++step) {
+                    simulation.Step(SimulationClock::StepSeconds);
+                }
+            };
+            run(30);
+
+            const Math::Vector3d up = Math::Normalize(Math::Vector3d{0.4, 1.0, 0.2});
+            const double ground = terrain.GetRadius() + terrain.GetHeight(up, terrain.GetOctaves(terrain.GetMaxLevel()));
+            if (warp) {
+                scene.Get<ShipComponent>(ship).passThrough = true;
+                scene.GetRegistry().remove<SectorComponent>(ship);
+                scene.Get<TransformComponent>(ship).position = center * 0.5;
+                run(1);
+            }
+            TransformComponent& transform = scene.Get<TransformComponent>(ship);
+            scene.GetRegistry().remove<SectorComponent>(ship);
+            transform.position = center + up * (ground + 3.0);
+            transform.rotation = Math::Quaternionf::FromTo({0.0f, 1.0f, 0.0f}, Math::Vector3f(up));
+            if (warp) {
+                run(1);
+                scene.Get<ShipComponent>(ship).passThrough = false;
+            }
+            // 5 m par pas : si le sol n'arrive qu'au pas suivant, il est déjà dessous.
+            scene.Get<ShipComponent>(ship).velocity = {0.0f, -300.0f, 0.0f};
+            run(180);
+            const double altitude = Math::Length(Math::Delta(scene.GetWorldPosition(planet), scene.GetWorldPosition(ship))) - ground;
+            CHECK(scene.Get<ShipComponent>(ship).grounded);
+            CHECK(altitude > 0.0 && altitude < 3.0);
+            CHECK(std::abs(scene.Get<TransformComponent>(player).position.y - 0.5) < 0.05);
         }
         return true;
     }
@@ -437,5 +553,5 @@ namespace {
 
 bool RunSimulationTests() {
     return FlightStateNorthAndGround() && StagesInOrder() && ProjectilesMoveAndAreForgotten() && InteractionTakenOnce() && TwoPlayers()
-        && TwoPilots() && PlayersFarApart() && CommandBytes() && ReplicatedCharactersAnimate() && ActionsKeepTheirBits();
+        && TwoPilots() && PlayersFarApart() && RegionsJoinAndSplit() && ShipArrivesOnFarPlanet() && CommandBytes() && ReplicatedCharactersAnimate() && ActionsKeepTheirBits();
 }

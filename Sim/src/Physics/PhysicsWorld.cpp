@@ -206,10 +206,21 @@ namespace Flux {
     }
 
     namespace {
-        // Un monde Jolt : celui de la scène, ou celui d'un vaisseau (ShipComponent), dont les corps sont dans son
-        // repère.
+        // Ce qu'une région du dehors a de plus qu'un vaisseau : son ancre, et le sol et la gravité des planètes.
+        struct Region {
+            explicit Region(unsigned groundThreads) : ground(Layers::NonMoving, groundThreads) {}
+
+            Math::WorldPosition anchor; // origine de son monde Jolt
+            Planetology::PlanetGround ground;
+            std::vector<Planetology::PlanetGround::Probe> probes;
+            bool retired = false; // plus aucun joueur : ses corps passent dans les autres, puis elle disparaît
+        };
+
+        // Un monde Jolt : une région du dehors (UpdateRegions), ou celui d'un vaisseau (ShipComponent), dont les corps
+        // sont dans son repère.
         struct Grid {
-            Entity frame = NullEntity; // vaisseau ; NullEntity : le monde, autour de l'ancre
+            Entity frame = NullEntity; // vaisseau ; NullEntity : une région du dehors, autour de son ancre
+            std::unique_ptr<Region> region; // seulement pour une région
             std::unique_ptr<JPH::PhysicsSystem> system;
             std::unordered_map<Entity, JPH::BodyID> bodies;
             std::unordered_map<Entity, Character> characters;
@@ -217,16 +228,17 @@ namespace Flux {
             // cinématique qui le suit, vue du dehors. On s'y cogne, on y monte par la rampe. Clé : l'entité copiée ;
             // donnée du corps : le vaisseau, comme sa coque.
             std::unordered_map<Entity, JPH::BodyID> mirrors;
-            // Repère du vaisseau par rapport à l'ancre, pour cette mise à jour : les corps n'y voient ni sa position
-            // ni sa rotation, seulement son échelle (celle de ses enfants dans le monde).
+            // Repère du vaisseau (ou de la région : une place seulement) par rapport à la référence (Impl::anchor), pour
+            // cette mise à jour : les corps n'y voient ni sa position ni sa rotation, seulement son échelle (celle de ses
+            // enfants dans le monde).
             Math::Vector3d framePosition;
             Math::Quaternionf frameRotation;
             Math::Vector3f frameScale{1.0f, 1.0f, 1.0f};
 
-            // Transformation relative à l'ancre ramenée dans le repère de ce monde.
+            // Transformation relative à la référence ramenée dans le repère de ce monde.
             RelativeTransform InFrame(const RelativeTransform& transform) const {
                 if (frame == NullEntity) {
-                    return transform;
+                    return {transform.entity, transform.position - framePosition, transform.rotation, transform.scale};
                 }
                 const Math::Quaternionf inverse = frameRotation.Conjugate();
                 return {transform.entity, inverse.Rotate(transform.position - framePosition),
@@ -242,10 +254,29 @@ namespace Flux {
         ObjectPairs objectPairs;
         std::shared_ptr<PhysicsContext> context; // partagé avec les autres mondes ; le sien si on n'en donne pas
         PhysicsContext::Impl& shared;
-        std::vector<std::unique_ptr<Grid>> grids; // [0] : le monde ; puis un par vaisseau
+        std::vector<std::unique_ptr<Grid>> grids; // [0] : la première région ; puis un par vaisseau, et les autres régions
+
+        // Où regardent les régions : les joueurs, groupés quand ils sont tout près l'un de l'autre (UpdateRegions).
+        struct Focus {
+            Math::WorldPosition position;
+            Grid* region = nullptr;
+            int group = 0;
+        };
+        std::vector<Focus> focuses;
+        std::vector<Focus> warping;
+        std::vector<std::pair<Grid*, int>> claims; // de AssignRegions, gardés pour ne rien allouer à chaque pas
+        std::vector<Grid*> kept;
+        // Un joueur au dernier pas.
+        struct KnownPlayer {
+            Grid* region = nullptr;
+            Math::WorldPosition position;
+            bool warps = false;
+        };
+        std::unordered_map<Entity, KnownPlayer> knownPlayers;
+        int regionCount = 1;
 
         bool anchored = false;
-        Math::WorldPosition anchor; // origine du monde de la scène
+        Math::WorldPosition anchor; // référence des `transforms` : l'ancre de la première région
         std::vector<RelativeTransform> transforms;
         // Place de chaque entité dans `transforms`, par numéro d'entité (sans sa version) : FindTransform sert pour
         // chaque corps à chaque pas, une recherche dans toute la liste coûtait corps x entités.
@@ -263,6 +294,8 @@ namespace Flux {
         // Vitesse de marche d'un personnage qui change de monde, dans le repère du nouveau : son corps y est recréé à
         // la synchronisation suivante, et il s'arrêterait net en passant la rampe.
         std::unordered_map<Entity, JPH::Vec3> carriedWalk;
+        // Vitesses d'un objet simulé ou d'un personnage qui change de région, reprises par son nouveau corps.
+        std::unordered_map<Entity, std::pair<JPH::Vec3, JPH::Vec3>> carriedVelocity;
         Entity player = NullEntity;
         bool warnedChild = false;
         bool warnedMeshSimulated = false;
@@ -272,9 +305,6 @@ namespace Flux {
         std::unordered_set<Entity> disabledColliders; // ColliderComponent::enabled à false, déjà sans corps
         std::vector<Entity> pilotedShips; // MoveShips : ceux des joueurs aux commandes (pas d'allocation par image)
         std::vector<Entity> leavingShips; // LeaveCarriers, gardé d'une image à l'autre : pas d'allocation
-        // Sol et gravité des planètes, dans le monde de la scène.
-        Planetology::PlanetGround planetGround{Layers::NonMoving};
-        std::vector<Planetology::PlanetGround::Probe> probes;
         // Réglages du monde (WorldComponent) : densité de l'air hors planètes, et freinage k de l'air (dv/dt = -k ·
         // densité · |v| · v), tiré de la vitesse de chute limite sur Terre (g = k · v²).
         float worldAir = 0.0f;
@@ -286,7 +316,6 @@ namespace Flux {
         }
 
         ~Impl() {
-            planetGround.Clear(*grids.front()->system);
             for (const std::unique_ptr<Grid>& grid : grids) {
                 DestroyGrid(*grid);
             }
@@ -304,10 +333,19 @@ namespace Flux {
             const JPH::uint maxBodyPairs = world ? 65536 : 8192;
             const JPH::uint maxContacts = world ? 10240 : 4096;
             grid->system->Init(maxBodies, BodyMutexes, maxBodyPairs, maxContacts, broadPhaseLayers, objectVsBroadPhase, objectPairs);
+            if (world) {
+                grid->region = std::make_unique<Region>(grids.empty() ? 4u : 1u);
+                if (!grids.empty()) {
+                    grid->system->SetGravity(grids.front()->system->GetGravity());
+                }
+            }
             return grid;
         }
 
         static void DestroyGrid(Grid& grid) {
+            if (grid.region) {
+                grid.region->ground.Clear(*grid.system);
+            }
             grid.characters.clear(); // leurs corps internes vivent dans le système
             JPH::BodyInterface& bodyInterface = grid.system->GetBodyInterface();
             for (auto* map : {&grid.bodies, &grid.mirrors}) {
@@ -322,12 +360,42 @@ namespace Flux {
             grid.system.reset();
         }
 
+        // Monde d'un vaisseau (nullptr : pas encore créé, ou frame n'en est pas un).
         Grid* FindGrid(Entity frame) {
+            if (frame == NullEntity) {
+                return nullptr;
+            }
             const auto found = std::ranges::find(grids, frame, [](const std::unique_ptr<Grid>& grid) { return grid->frame; });
             return found == grids.end() ? nullptr : found->get();
         }
 
-        // Transformation d'une entité par rapport à l'ancre, d'après la liste calculée pour cette mise à jour.
+        // Région du dehors où est ce point (par rapport à la référence) : celle du joueur le plus proche.
+        Grid& RegionAt(const Math::Vector3d& position) const {
+            Grid* best = grids.front().get();
+            if (regionCount > 1) {
+                double nearest = std::numeric_limits<double>::max();
+                for (const Focus& focus : focuses) {
+                    const double distance = Math::Length(position - Math::Delta(anchor, focus.position));
+                    if (distance < nearest) {
+                        nearest = distance;
+                        best = focus.region;
+                    }
+                }
+            }
+            return *best;
+        }
+        Grid& RegionAt(const Math::WorldPosition& position) const { return RegionAt(Math::Delta(anchor, position)); }
+
+        // Monde où vit une entité : celui de son vaisseau, sinon la région où elle est. nullptr : pas encore placée.
+        Grid* FindHolder(const Scene& scene, Entity entity) {
+            if (const Entity ship = scene.GetShip(entity); ship != NullEntity) {
+                return FindGrid(ship);
+            }
+            const RelativeTransform* transform = FindTransform(entity);
+            return transform ? &RegionAt(transform->position) : nullptr;
+        }
+
+        // Transformation d'une entité par rapport à la référence, d'après la liste calculée pour cette mise à jour.
         const RelativeTransform* FindTransform(Entity entity) const {
             const auto index = static_cast<std::size_t>(entt::to_entity(entity));
             if (entity == NullEntity || index >= transformIndex.size()) {
@@ -361,10 +429,15 @@ namespace Flux {
             if (grid.frame != NullEntity) {
                 return 0.0f;
             }
-            if (!planetGround.HasPlanets()) {
+            if (!grid.region->ground.HasPlanets()) {
                 return worldAir;
             }
-            return planetGround.GetAir({position.GetX(), position.GetY(), position.GetZ()}, worldAir);
+            return grid.region->ground.GetAir({position.GetX(), position.GetY(), position.GetZ()}, worldAir);
+        }
+
+        Math::Vector3f GetOutsideGravity(const Math::WorldPosition& position, const Math::Vector3f& base) const {
+            const Region& region = *RegionAt(position).region;
+            return region.ground.GetGravity(Math::Delta(region.anchor, position), base);
         }
 
         // Vitesse freinée par l'air pendant un pas : implicite (v / (1 + k·ρ·|v|·dt)), stable même très vite.
@@ -375,48 +448,216 @@ namespace Flux {
         // Gravité en ce point d'un monde (dans son repère) : celle du vaisseau à bord, celle des planètes ou du monde dehors.
         JPH::Vec3 GravityAt(const Grid& grid, JPH::RVec3Arg position) const {
             const JPH::Vec3 gravity = grid.system->GetGravity();
-            if (grid.frame != NullEntity || !planetGround.HasPlanets()) {
+            if (grid.frame != NullEntity || !grid.region->ground.HasPlanets()) {
                 return gravity;
             }
             const Math::Vector3d at{position.GetX(), position.GetY(), position.GetZ()};
-            return ToJolt(planetGround.GetGravity(at, FromJolt(gravity)));
+            return ToJolt(grid.region->ground.GetGravity(at, FromJolt(gravity)));
         }
 
-        // Ancre trop loin du joueur : les places sont en double, mais le premier tri de Jolt (broadphase) est en float et
-        // grossit les boîtes avec la distance (1 m à 10 000 km). Le monde de la scène est décalé pour que l'ancre soit sur
-        // lui.
-        void Recenter(const Scene& scene) {
-            constexpr double RecenterDistance = 1000.0; // m
-            if (player == NullEntity || !scene.IsValid(player)) {
-                return;
-            }
-            const Math::WorldPosition focus = scene.GetWorldPosition(player);
-            const Math::Vector3d offset = Math::Delta(anchor, focus);
+        // Ancre trop loin des joueurs de la région : les places sont en double, mais le premier tri de Jolt (broadphase)
+        // est en float et grossit les boîtes avec la distance (1 m à 10 000 km, 8 mm à 100 km). Le monde de la région est
+        // décalé pour que l'ancre soit sur focus.
+        void Recenter(const Scene& scene, Grid& world, const Math::WorldPosition& focus) {
+            constexpr double RecenterDistance = 1.0e5; // m
+            Region& region = *world.region;
+            const Math::Vector3d offset = Math::Delta(region.anchor, focus);
             if (Math::Length(offset) < RecenterDistance) {
                 return;
             }
-            Grid& world = *grids.front();
             JPH::BodyInterface& bodyInterface = world.system->GetBodyInterface();
             const JPH::RVec3 shift = -ToJolt(offset);
             for (auto* map : {&world.bodies, &world.mirrors}) {
                 for (const auto& [entity, id] : *map) {
-                    if (!id.IsInvalid()) {
-                        bodyInterface.SetPosition(id, bodyInterface.GetPosition(id) + shift, JPH::EActivation::DontActivate);
+                    if (id.IsInvalid()) {
+                        continue;
                     }
+                    // Un décor immobile reprend sa place exacte : ajouté décalage après décalage (un warp en fait des
+                    // milliers), l'arrondi le ferait glisser.
+                    const bool still = scene.IsValid(entity) && bodyInterface.GetMotionType(id) == JPH::EMotionType::Static;
+                    bodyInterface.SetPosition(id, still ? ToJolt(Math::Delta(focus, scene.GetWorldPosition(entity)))
+                                                        : bodyInterface.GetPosition(id) + shift, JPH::EActivation::DontActivate);
                 }
             }
             for (const auto& [entity, character] : world.characters) {
                 character.character->SetPosition(character.character->GetPosition() + shift);
             }
-            planetGround.Shift(*world.system, offset * -1.0);
-            anchor = focus;
+            region.ground.Shift(*world.system, offset * -1.0);
+            region.anchor = focus;
+        }
+
+        // Une région (un monde Jolt et son ancre) par groupe de joueurs : sur un serveur, chacun a une physique précise et
+        // un tri des collisions efficace, où qu'il soit. Tout le reste va dans la région du joueur le plus proche
+        // (RegionAt). Deux groupes sont toujours à plus de JoinDistance l'un de
+        // l'autre (GroupFocuses) : la limite entre deux régions passe
+        // toujours à des centaines de kilomètres de tout joueur, personne ne la voit. En solo, une seule région.
+        // Rend vrai si un monde est apparu ou si un joueur arrive quelque part d'un coup : le sol est à faire avant de
+        // bouger.
+        bool UpdateRegions(const Scene& scene) {
+            constexpr double ShareDistance = 1.0e5; // m : un seul point pour les joueurs voisins
+            constexpr double JumpDistance = 1.0e4;  // m en un pas, hors warp : téléporté
+            bool prepare = false;
+            focuses.clear();
+            warping.clear();
+            std::erase_if(knownPlayers, [&](const auto& entry) { return !scene.IsValid(entry.first); });
+            for (const auto [entity, character] : scene.GetRegistry().view<const CharacterComponent>().each()) {
+                if (!character.player) {
+                    continue;
+                }
+                const Math::WorldPosition position = scene.GetWorldPosition(entity);
+                bool warps = false; // en warp, il file sans collision : il ne fait ni ne rejoint de région en passant
+                for (Entity ship = scene.GetShip(entity); ship != NullEntity; ship = scene.GetShip(ship)) {
+                    warps = warps || scene.Get<ShipComponent>(ship).passThrough;
+                }
+                const auto [found, added] = knownPlayers.try_emplace(entity);
+                KnownPlayer& known = found->second;
+                // Arrivé dans la partie, sorti de warp ou téléporté : rien n'est encore fait autour de lui.
+                prepare = prepare || (!warps && (added || known.warps || Math::Length(Math::Delta(known.position, position)) > JumpDistance));
+                known.position = position;
+                known.warps = warps;
+                std::vector<Focus>& points = warps ? warping : focuses;
+                if (!std::ranges::any_of(points, [&](const Focus& focus) {
+                        return focus.region == known.region && Math::Length(Math::Delta(focus.position, position)) < ShareDistance;
+                    })) {
+                    points.push_back({position, known.region, static_cast<int>(points.size())});
+                }
+            }
+            if (focuses.empty()) {
+                focuses.swap(warping); // tous en warp (le solo) : ils gardent leur monde, recentré sur eux
+            }
+            GroupFocuses();
+            prepare = AssignRegions() || prepare;
+            // Chaque région autour de son joueur le plus proche de l'ancre.
+            for (const std::unique_ptr<Grid>& grid : grids) {
+                if (grid->region && !grid->region->retired) {
+                    if (const Focus* focus = NearestFocus(*grid)) {
+                        Recenter(scene, *grid, focus->position);
+                    }
+                }
+            }
+            anchor = grids.front()->region->anchor;
+            for (const std::unique_ptr<Grid>& grid : grids) {
+                if (grid->region) {
+                    grid->framePosition = Math::Delta(anchor, grid->region->anchor);
+                }
+            }
+            for (auto& [entity, known] : knownPlayers) {
+                known.region = &RegionAt(known.position);
+            }
+            return prepare;
+        }
+
+        // Groupes de points proches, de proche en proche : même numéro.
+        void GroupFocuses() {
+            constexpr double JoinDistance = 1.0e6;  // m
+            constexpr double SplitDistance = 2.0e6; // déjà ensemble : séparés seulement plus loin (pas d'allers-retours)
+            for (std::size_t i = 0; i < focuses.size(); ++i) {
+                for (std::size_t j = 0; j < i; ++j) {
+                    const bool together = focuses[i].region != nullptr && focuses[i].region == focuses[j].region;
+                    if (focuses[i].group == focuses[j].group
+                        || Math::Length(Math::Delta(focuses[i].position, focuses[j].position)) > (together ? SplitDistance : JoinDistance)) {
+                        continue;
+                    }
+                    const int from = focuses[i].group;
+                    const int to = focuses[j].group;
+                    for (Focus& focus : focuses) {
+                        focus.group = focus.group == from ? to : focus.group;
+                    }
+                }
+            }
+        }
+
+        // Point de la région le plus proche de son ancre ; nullptr : aucun.
+        const Focus* NearestFocus(const Grid& grid) const {
+            const Focus* nearest = nullptr;
+            for (const Focus& focus : focuses) {
+                if (focus.region == &grid
+                    && (!nearest || Math::Length(Math::Delta(grid.region->anchor, focus.position))
+                                        < Math::Length(Math::Delta(grid.region->anchor, nearest->position)))) {
+                    nearest = &focus;
+                }
+            }
+            return nearest;
+        }
+
+        // Une région par groupe : il garde une de celles de ses joueurs (la plus peuplée de corps), sinon une nouvelle.
+        // Faux si rien n'a changé.
+        bool AssignRegions() {
+            if (focuses.empty()) {
+                return false; // personne (serveur vide) : les régions restent, sans joueur pour les départager
+            }
+            // Une région partagée par deux groupes (ils se séparent) reste à celui qui est près de son ancre : le décor
+            // autour d'elle n'a pas à changer de monde.
+            claims.clear();
+            for (const std::unique_ptr<Grid>& grid : grids) {
+                if (grid->region) {
+                    if (const Focus* nearest = NearestFocus(*grid)) {
+                        claims.emplace_back(grid.get(), nearest->group);
+                    } else if (regionCount == 1) {
+                        claims.emplace_back(grid.get(), focuses.front().group); // premier joueur arrivé
+                    }
+                }
+            }
+            bool changed = false;
+            kept.clear();
+            for (std::size_t i = 0; i < focuses.size(); ++i) {
+                const int group = focuses[i].group;
+                if (std::ranges::find(focuses, group, &Focus::group) - focuses.begin() != static_cast<std::ptrdiff_t>(i)) {
+                    continue; // groupe déjà servi
+                }
+                Grid* region = nullptr;
+                for (const auto& [grid, owner] : claims) {
+                    if (owner == group && (!region || grid->bodies.size() > region->bodies.size())) {
+                        region = grid;
+                    }
+                }
+                if (!region) {
+                    grids.push_back(CreateGrid(NullEntity));
+                    region = grids.back().get();
+                    region->region->anchor = focuses[i].position;
+                    changed = true;
+                }
+                kept.push_back(region);
+                for (Focus& focus : focuses) {
+                    if (focus.group == group) {
+                        focus.region = region;
+                    }
+                }
+            }
+            for (const std::unique_ptr<Grid>& grid : grids) {
+                if (grid->region && !std::ranges::contains(kept, grid.get())) {
+                    grid->region->retired = true;
+                    changed = true;
+                }
+            }
+            if (changed) {
+                // La première de la liste sert de référence et répond quand il n'y en a qu'une : jamais une retirée.
+                std::ranges::stable_partition(grids, [](const std::unique_ptr<Grid>& grid) { return grid->region && !grid->region->retired; });
+                regionCount = static_cast<int>(kept.size());
+            }
+            return changed;
+        }
+
+        // Régions vidées par Synchronize.
+        void RemoveRetiredRegions() {
+            std::erase_if(grids, [](const std::unique_ptr<Grid>& grid) {
+                if (!grid->region || !grid->region->retired) {
+                    return false;
+                }
+                DestroyGrid(*grid);
+                return true;
+            });
         }
 
         // Ce qui peut toucher le sol d'une planète : personnages, vaisseaux à la racine, objets simulés du monde.
         void CollectProbes(const Scene& scene) {
-            probes.clear();
+            for (const std::unique_ptr<Grid>& grid : grids) {
+                if (grid->region) {
+                    grid->region->probes.clear();
+                }
+            }
             const auto speedOf = [&](Entity entity) {
-                if (const Grid* grid = FindGrid(scene.GetShip(entity))) {
+                if (const Grid* grid = FindHolder(scene, entity)) {
                     if (const auto found = grid->characters.find(entity); found != grid->characters.end()) {
                         return static_cast<double>(found->second.character->GetLinearVelocity().Length());
                     }
@@ -425,7 +666,9 @@ namespace Flux {
             };
             for (const Entity entity : scene.GetRegistry().view<const CharacterComponent>()) {
                 const double speed = speedOf(entity);
-                probes.push_back({Math::Delta(anchor, scene.GetWorldPosition(entity)), 20.0 + speed, speed});
+                const Math::WorldPosition position = scene.GetWorldPosition(entity);
+                Region& region = *RegionAt(position).region;
+                region.probes.push_back({Math::Delta(region.anchor, position), 20.0 + speed, speed});
             }
             for (const auto [entity, ship] : scene.GetRegistry().view<const ShipComponent>().each()) {
                 if (scene.GetParent(entity) != NullEntity || ship.passThrough) {
@@ -434,35 +677,50 @@ namespace Flux {
                 const JPH::Shape* shape = GetShipShape(scene, entity);
                 const double size = shape ? shape->GetLocalBounds().GetExtent().Length() : 10.0;
                 const double speed = Math::Length(ship.velocity);
-                const Math::Vector3d position = Math::Delta(anchor, scene.GetWorldPosition(entity));
-                probes.push_back({position, size + 20.0 + speed, speed});
+                Region& region = *RegionAt(scene.GetWorldPosition(entity)).region;
+                const Math::Vector3d position = Math::Delta(region.anchor, scene.GetWorldPosition(entity));
+                region.probes.push_back({position, size + 20.0 + speed, speed});
                 // Rapide : le sol de là où il sera dans un quart, une demie et une seconde (le disque autour de lui est
                 // borné, voir Planetology::PlanetGround::Request).
                 const Math::Vector3d velocity(scene.GetWorldRotation(entity).Rotate(ship.velocity));
                 for (const double ahead : {0.25, 0.5, 1.0}) {
                     if (speed * ahead > 100.0) {
-                        probes.push_back({position + velocity * ahead, size + 20.0 + speed, speed});
+                        region.probes.push_back({position + velocity * ahead, size + 20.0 + speed, speed});
                     }
                 }
             }
-            const Grid& world = *grids.front();
-            const JPH::BodyInterface& bodyInterface = world.system->GetBodyInterface();
-            for (const auto& [entity, id] : world.bodies) {
-                if (id.IsInvalid() || bodyInterface.GetMotionType(id) != JPH::EMotionType::Dynamic) {
+            for (const std::unique_ptr<Grid>& grid : grids) {
+                if (!grid->region) {
                     continue;
                 }
-                // Endormi aussi : son sol doit rester là pour quand on le réveillera.
-                const JPH::RVec3 position = bodyInterface.GetCenterOfMassPosition(id);
-                const double speed = bodyInterface.IsActive(id) ? bodyInterface.GetLinearVelocity(id).Length() : 0.0;
-                const double size = bodyInterface.GetShape(id)->GetLocalBounds().GetExtent().Length();
-                probes.push_back({{position.GetX(), position.GetY(), position.GetZ()}, size + 5.0 + speed, speed});
+                const JPH::BodyInterface& bodyInterface = grid->system->GetBodyInterface();
+                for (const auto& [entity, id] : grid->bodies) {
+                    if (id.IsInvalid() || bodyInterface.GetMotionType(id) != JPH::EMotionType::Dynamic) {
+                        continue;
+                    }
+                    // Endormi aussi : son sol doit rester là pour quand on le réveillera.
+                    const JPH::RVec3 position = bodyInterface.GetCenterOfMassPosition(id);
+                    const double speed = bodyInterface.IsActive(id) ? bodyInterface.GetLinearVelocity(id).Length() : 0.0;
+                    const double size = bodyInterface.GetShape(id)->GetLocalBounds().GetExtent().Length();
+                    grid->region->probes.push_back({{position.GetX(), position.GetY(), position.GetZ()}, size + 5.0 + speed, speed});
+                }
+            }
+        }
+
+        void UpdateGround(const Scene& scene, bool wait) {
+            CollectProbes(scene);
+            for (const std::unique_ptr<Grid>& grid : grids) {
+                if (grid->region) {
+                    Region& region = *grid->region;
+                    region.ground.Update(scene, region.anchor, region.probes, *grid->system, shared.assetsDirectory, wait);
+                }
             }
         }
 
         // Objets simulés du monde : près d'une planète, Jolt les tire vers le bas du monde, on corrige vers son centre ;
         // dans l'air, ils sont freinés.
         void ApplyOutsideForces(const Grid& grid) {
-            const bool planets = planetGround.HasPlanets();
+            const bool planets = grid.region && grid.region->ground.HasPlanets();
             if (grid.frame != NullEntity || (!planets && worldAir <= 0.0f)) {
                 return;
             }
@@ -492,14 +750,14 @@ namespace Flux {
             const entt::registry& registry = scene.GetRegistry();
             for (const auto [entity, character] : registry.view<const CharacterComponent>().each()) {
                 if (character.player) {
-                    anchor = scene.GetWorldPosition(entity);
+                    anchor = grids.front()->region->anchor = scene.GetWorldPosition(entity);
                     anchored = true;
                     return;
                 }
             }
             const auto first = [&](auto view) {
                 if (view.begin() != view.end()) {
-                    anchor = scene.GetWorldPosition(*view.begin());
+                    anchor = grids.front()->region->anchor = scene.GetWorldPosition(*view.begin());
                     anchored = true;
                 }
             };
@@ -752,12 +1010,6 @@ namespace Flux {
 
         void MoveShips(Scene& scene, double deltaSeconds) {
             LeaveCarriers(scene);
-            const Grid* worldGrid = nullptr;
-            for (const std::unique_ptr<Grid>& grid : grids) {
-                if (grid->frame == NullEntity) {
-                    worldGrid = grid.get();
-                }
-            }
             // Vaisseaux aux commandes d'un joueur, quel qu'il soit : ils ne tombent pas (quelques-uns, cherchés un par un).
             pilotedShips.clear();
             for (const auto [entity, character] : scene.GetRegistry().view<const CharacterComponent>().each()) {
@@ -765,7 +1017,7 @@ namespace Flux {
                     pilotedShips.push_back(ship);
                 }
             }
-            // Lu dans la scène, pas dans planetGround : au premier pas, il ne connaît pas encore les planètes.
+            // Lu dans la scène, pas dans le sol des planètes : au premier pas, il ne connaît pas encore les planètes.
             const auto planets = scene.GetRegistry().view<const PlanetComponent>();
             const bool hasPlanets = planets.begin() != planets.end();
             for (const auto [entity, ship] : scene.GetRegistry().view<ShipComponent>().each()) {
@@ -777,7 +1029,8 @@ namespace Flux {
                 // physique de la station : posé sur le pont, il ne tourne plus quand on s'assoit aux commandes (il
                 // tournait sur place, et vu du cockpit la station semblait s'incliner). Sauf mené par le pilote
                 // automatique, qui le pose lui-même sur son quai.
-                const Grid* grid = worldGrid;
+                const Math::WorldPosition place = scene.GetWorldPosition(entity);
+                const Grid* grid = root ? &RegionAt(place) : nullptr;
                 if (!root) {
                     const auto found = std::ranges::find(grids, parent, [](const std::unique_ptr<Grid>& candidate) { return candidate->frame; });
                     grid = found != grids.end() && !ship.autopilot ? found->get() : nullptr;
@@ -802,7 +1055,7 @@ namespace Flux {
                 // (les corps n'y voient que son échelle).
                 const JPH::Vec3 scale = grid ? ToJolt(grid->frameScale) : JPH::Vec3::sOne();
                 const JPH::RVec3 origin = !shape ? JPH::RVec3::sZero()
-                                         : root ? ToJolt(Math::Delta(anchor, scene.GetWorldPosition(entity)))
+                                         : root ? ToJolt(Math::Delta(grid->region->anchor, place))
                                                 : JPH::RVec3(transform.position.x * scale.GetX(), transform.position.y * scale.GetY(),
                                                              transform.position.z * scale.GetZ());
                 if (shape) {
@@ -850,9 +1103,9 @@ namespace Flux {
                     } else if (falls) {
                         const float delta = static_cast<float>(deltaSeconds);
                         JPH::Vec3 gravity = grid->system->GetGravity(); // dans un hangar : celle du pont
-                        if (root && !FindCarrierGravity(scene, entity, scene.GetWorldPosition(entity), gravity)) {
-                            gravity = hasPlanets ? ToJolt(planetGround.GetGravity({start.GetX(), start.GetY(), start.GetZ()}, Math::Vector3f{}))
-                                                 : worldGrid->system->GetGravity();
+                        if (root && !FindCarrierGravity(scene, entity, place, gravity)) {
+                            gravity = hasPlanets ? ToJolt(grid->region->ground.GetGravity({start.GetX(), start.GetY(), start.GetZ()}, Math::Vector3f{}))
+                                                 : grid->system->GetGravity();
                         }
                         JPH::Vec3 velocity = ToJolt(transform.rotation.Rotate(ship.velocity)) + gravity * delta;
                         if (const float air = AirAt(*grid, start); air > 0.0f) {
@@ -985,6 +1238,9 @@ namespace Flux {
             const JPH::BodyID id = grid.system->GetBodyInterface().CreateAndAddBody(
                 settings, moving ? JPH::EActivation::Activate : JPH::EActivation::DontActivate);
             grid.bodies.emplace(entity, id);
+            if (const auto carried = carriedVelocity.find(entity); carried != carriedVelocity.end() && simulated && grid.region) {
+                grid.system->GetBodyInterface().SetLinearAndAngularVelocity(id, carried->second.first, carried->second.second);
+            }
         }
 
         // Maillage de collision d'une entité : son fichier, ou à défaut celui de son modèle. Lu une fois par fichier.
@@ -1033,6 +1289,9 @@ namespace Flux {
             if (const auto carried = carriedWalk.find(entity); carried != carriedWalk.end()) {
                 character.walk = carried->second;
             }
+            if (const auto carried = carriedVelocity.find(entity); carried != carriedVelocity.end()) {
+                character.character->SetLinearVelocity(carried->second.first);
+            }
             grid.characters.emplace(entity, std::move(character));
         }
 
@@ -1076,7 +1335,11 @@ namespace Flux {
             const auto worlds = scene.GetRegistry().view<const WorldComponent>();
             if (worlds.begin() != worlds.end()) {
                 const WorldComponent& world = worlds.get<const WorldComponent>(*worlds.begin());
-                SetGridGravity(*grids.front(), JPH::Vec3(0.0f, -std::max(world.gravity, 0.0f), 0.0f));
+                for (const std::unique_ptr<Grid>& grid : grids) {
+                    if (grid->region) {
+                        SetGridGravity(*grid, JPH::Vec3(0.0f, -std::max(world.gravity, 0.0f), 0.0f));
+                    }
+                }
                 worldAir = std::max(world.air, 0.0f);
                 airDrag = DragFor(world.terminalSpeed);
             } else {
@@ -1115,18 +1378,29 @@ namespace Flux {
                     const auto [entity, id] = entry;
                     const auto* collider = scene.IsValid(entity) ? scene.TryGet<ColliderComponent>(entity) : nullptr;
                     if (collider && collider->enabled && !scene.TryGet<CharacterComponent>(entity)
-                        && scene.GetShip(entity) == grid->frame) {
+                        && FindHolder(scene, entity) == grid.get()) {
                         return false;
                     }
                     if (!id.IsInvalid()) {
+                        if (grid->region && bodyInterface.GetMotionType(id) == JPH::EMotionType::Dynamic) {
+                            carriedVelocity[entity] = {bodyInterface.GetLinearVelocity(id), bodyInterface.GetAngularVelocity(id)};
+                        }
                         bodyInterface.RemoveBody(id);
                         bodyInterface.DestroyBody(id);
                     }
                     return true;
                 });
                 std::erase_if(grid->characters, [&](const auto& entry) {
-                    const Entity entity = entry.first;
-                    return !scene.IsValid(entity) || !scene.TryGet<CharacterComponent>(entity) || scene.GetParent(entity) != grid->frame;
+                    const auto& [entity, character] = entry;
+                    if (!scene.IsValid(entity) || !scene.TryGet<CharacterComponent>(entity) || scene.GetParent(entity) != grid->frame) {
+                        return true;
+                    }
+                    if (!grid->region || FindHolder(scene, entity) == grid.get()) {
+                        return false;
+                    }
+                    carriedWalk[entity] = character.walk; // passe dans une autre région : même repère, même élan
+                    carriedVelocity[entity] = {character.character->GetLinearVelocity(), JPH::Vec3::sZero()};
+                    return true;
                 });
             }
 
@@ -1141,7 +1415,7 @@ namespace Flux {
                 if (scene.GetParent(entity) != frame) {
                     continue;
                 }
-                Grid* grid = FindGrid(frame);
+                Grid* grid = FindHolder(scene, entity);
                 const RelativeTransform* transform = FindTransform(entity);
                 if (grid && transform && !grid->characters.contains(entity)) {
                     CreateCharacter(*grid, entity, component, grid->InFrame(*transform));
@@ -1151,19 +1425,21 @@ namespace Flux {
                 if (!collider.enabled || registry.all_of<CharacterComponent>(entity)) {
                     continue;
                 }
-                Grid* grid = FindGrid(scene.GetShip(entity));
+                Grid* grid = FindHolder(scene, entity);
                 const RelativeTransform* transform = FindTransform(entity);
                 if (grid && transform && !grid->bodies.contains(entity)) {
                     CreateBody(scene, *grid, entity, collider, grid->InFrame(*transform));
                 }
             }
             carriedWalk.clear();
+            carriedVelocity.clear();
             SynchronizeMirrors(scene);
+            RemoveRetiredRegions();
         }
 
         // Monde où vit le vaisseau d'un monde de vaisseau (celui de la scène, ou d'un vaisseau plus grand).
         Grid* FindOuterGrid(const Scene& scene, const Grid& grid) {
-            return grid.frame == NullEntity ? nullptr : FindGrid(scene.GetShip(grid.frame));
+            return grid.frame == NullEntity ? nullptr : FindHolder(scene, grid.frame);
         }
 
         // Copies, dans le monde qui l'entoure, des décors immobiles de chaque vaisseau : sans elles, on traverserait
@@ -1175,7 +1451,7 @@ namespace Flux {
                     const auto [entity, id] = entry;
                     // Gardée tant que l'original existe, dans un vaisseau qui vit dans ce monde.
                     if (scene.IsValid(entity)) {
-                        const Grid* inner = FindGrid(scene.GetShip(entity));
+                        const Grid* inner = FindHolder(scene, entity);
                         if (inner && FindOuterGrid(scene, *inner) == outer.get()) {
                             const auto source = inner->bodies.find(entity);
                             if (source != inner->bodies.end() && !source->second.IsInvalid()) {
@@ -1248,9 +1524,8 @@ namespace Flux {
         // Point d'un monde (dans son repère) ramené dans celui d'un autre.
         static Math::Vector3d Convert(const Grid& from, const Grid& to, JPH::RVec3Arg point) {
             Math::Vector3d position{point.GetX(), point.GetY(), point.GetZ()};
-            if (from.frame != NullEntity) {
-                position = from.framePosition + Math::Vector3d(from.frameRotation.Rotate(Math::Vector3f(position)));
-            }
+            position = from.framePosition
+                     + (from.frame != NullEntity ? Math::Vector3d(from.frameRotation.Rotate(Math::Vector3f(position))) : position);
             return to.InFrame({NullEntity, position, {}, {1.0f, 1.0f, 1.0f}}).position;
         }
 
@@ -1312,7 +1587,12 @@ namespace Flux {
         void TransferCharacters(Scene& scene) {
             constexpr double Cooldown = 0.5; // secondes
             std::erase_if(transfers, [&](const auto& entry) { return time - entry.second >= Cooldown; });
-            std::vector<std::pair<Entity, Grid*>> moves;
+            struct Move {
+                Entity entity;
+                const Grid* from;
+                Grid* target;
+            };
+            std::vector<Move> moves;
             for (const std::unique_ptr<Grid>& grid : grids) {
                 for (const auto& [entity, character] : grid->characters) {
                     const auto last = transfers.find(entity);
@@ -1320,12 +1600,11 @@ namespace Flux {
                         continue;
                     }
                     if (Grid* target = FindTransfer(scene, *grid, character)) {
-                        moves.emplace_back(entity, target);
+                        moves.push_back({entity, grid.get(), target});
                     }
                 }
             }
-            for (const auto& [entity, target] : moves) {
-                const Grid* from = FindGrid(scene.GetShip(entity));
+            for (const auto& [entity, from, target] : moves) {
                 const Character& character = from->characters.at(entity);
                 const JPH::CharacterVirtual& body = *character.character;
                 const Math::Vector3d position = Convert(*from, *target, body.GetPosition());
@@ -1489,7 +1768,7 @@ namespace Flux {
                                       unscale(position.GetZ(), scale.z)};
                 return;
             }
-            Math::WorldPosition world = anchor;
+            Math::WorldPosition world = grid.region->anchor;
             world += Math::Vector3d{position.GetX(), position.GetY(), position.GetZ()};
             transform.position = world.offset;
             if (world.sector != Math::Vector3i64{}) {
@@ -1526,6 +1805,7 @@ namespace Flux {
                     return;
                 }
             }
+            UpdateRegions(scene);
             ComputeTransforms(scene);
             Synchronize(scene);
             for (const Entity entity : scene.GetRegistry().view<const ShipComponent>()) {
@@ -1534,8 +1814,7 @@ namespace Flux {
                 }
             }
             // Le sol des planètes autour de tout ce qui peut le toucher, sans attendre : rien ne tombe au travers.
-            CollectProbes(scene);
-            planetGround.Update(scene, anchor, probes, *grids.front()->system, shared.assetsDirectory, true);
+            UpdateGround(scene, true);
         }
 
         void Update(Scene& scene, double deltaSeconds, std::span<const std::pair<Entity, CharacterInput>> inputs) {
@@ -1557,12 +1836,17 @@ namespace Flux {
                     return; // rien de physique dans la scène
                 }
             }
-            Recenter(scene);
+            if (UpdateRegions(scene)) {
+                // Région nouvelle, ou joueur déplacé d'un coup (d'une station à une planète) : le décor et le sol de là-bas
+                // doivent exister avant que les vaisseaux bougent, sinon ils passent au travers.
+                ComputeTransforms(scene);
+                Synchronize(scene);
+                UpdateGround(scene, true);
+            }
             MoveShips(scene, deltaSeconds);
             ComputeTransforms(scene);
             Synchronize(scene);
-            CollectProbes(scene);
-            planetGround.Update(scene, anchor, probes, *grids.front()->system, shared.assetsDirectory, false);
+            UpdateGround(scene, false);
 
             accumulator = std::min(accumulator + deltaSeconds, static_cast<double>(StepSeconds * MaxStepsPerUpdate));
             const int steps = static_cast<int>(accumulator / StepSeconds);
@@ -1628,7 +1912,10 @@ namespace Flux {
                 const Filter filter(*grid, aboard);
                 const Math::Quaternionf inverse = grid->frameRotation.Conjugate();
                 const bool world = grid->frame == NullEntity;
-                const Math::Vector3d origin = world ? start : inverse.Rotate(start - grid->framePosition);
+                if (world && grid.get() != &RegionAt(start)) {
+                    continue; // une autre région du dehors
+                }
+                const Math::Vector3d origin = world ? start - grid->framePosition : inverse.Rotate(start - grid->framePosition);
                 const Math::Vector3f direction = world ? sweep : inverse.Rotate(sweep);
                 const JPH::RShapeCast cast(sphere, JPH::Vec3::sOne(), JPH::RMat44::sTranslation(ToJolt(origin)),
                                            ToJolt(direction));
@@ -1683,7 +1970,10 @@ namespace Flux {
                 }
                 const Math::Quaternionf inverse = grid->frameRotation.Conjugate();
                 const bool world = grid->frame == NullEntity;
-                const Math::Vector3d origin = world ? start : inverse.Rotate(start - grid->framePosition);
+                if (world && grid.get() != &RegionAt(start)) {
+                    continue; // une autre région du dehors
+                }
+                const Math::Vector3d origin = world ? start - grid->framePosition : inverse.Rotate(start - grid->framePosition);
                 const Math::Vector3f direction = world ? segment : inverse.Rotate(segment);
                 const JPH::RRayCast ray(ToJolt(origin), ToJolt(direction));
                 JPH::RayCastResult hit;
@@ -1748,7 +2038,11 @@ namespace Flux {
     }
 
     void PhysicsWorld::SetGravity(const Math::Vector3f& gravity) {
-        m_impl->grids.front()->system->SetGravity(ToJolt(gravity));
+        for (const std::unique_ptr<Grid>& grid : m_impl->grids) {
+            if (grid->region) {
+                grid->system->SetGravity(ToJolt(gravity));
+            }
+        }
     }
 
     void PhysicsWorld::SetAssetsDirectory(const std::filesystem::path& directory) {
@@ -1776,7 +2070,7 @@ namespace Flux {
         if (!impl.anchored) {
             return FromJolt(UpFrom(base));
         }
-        const Math::Vector3f gravity = impl.planetGround.GetGravity(Math::Delta(impl.anchor, scene.GetWorldPosition(entity)), FromJolt(base));
+        const Math::Vector3f gravity = impl.GetOutsideGravity(scene.GetWorldPosition(entity), FromJolt(base));
         return FromJolt(UpFrom(ToJolt(gravity)));
     }
 
@@ -1796,7 +2090,7 @@ namespace Flux {
         if (!impl.anchored) {
             return base;
         }
-        return impl.planetGround.GetGravity(Math::Delta(impl.anchor, scene.GetWorldPosition(entity)), base);
+        return impl.GetOutsideGravity(scene.GetWorldPosition(entity), base);
     }
 
     float PhysicsWorld::GetOutsideAir(const Scene& scene, Entity entity) const {
@@ -1804,7 +2098,9 @@ namespace Flux {
         if (!scene.IsValid(entity) || !impl.anchored) {
             return impl.worldAir;
         }
-        return impl.planetGround.GetAir(Math::Delta(impl.anchor, scene.GetWorldPosition(entity)), impl.worldAir);
+        const Math::WorldPosition position = scene.GetWorldPosition(entity);
+        const Region& region = *impl.RegionAt(position).region;
+        return region.ground.GetAir(Math::Delta(region.anchor, position), impl.worldAir);
     }
 
     Entity PhysicsWorld::GetPlayer() const {
@@ -1829,12 +2125,24 @@ namespace Flux {
         return count;
     }
 
+    int PhysicsWorld::GetRegionCount() const {
+        return m_impl->regionCount;
+    }
+
     int PhysicsWorld::GetGroundTileCount() const {
-        return m_impl->planetGround.GetTileCount();
+        int count = 0;
+        for (const std::unique_ptr<Grid>& grid : m_impl->grids) {
+            count += grid->region ? grid->region->ground.GetTileCount() : 0;
+        }
+        return count;
     }
 
     int PhysicsWorld::GetGroundTreeCount() const {
-        return m_impl->planetGround.GetTreeCount();
+        int count = 0;
+        for (const std::unique_ptr<Grid>& grid : m_impl->grids) {
+            count += grid->region ? grid->region->ground.GetTreeCount() : 0;
+        }
+        return count;
     }
 
     float PhysicsWorld::CastCamera(const Scene& scene, Entity player, const Math::WorldPosition& from,
