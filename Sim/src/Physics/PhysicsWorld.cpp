@@ -266,6 +266,7 @@ namespace Flux {
         // Enveloppe convexe de chaque vaisseau (ses collisions immobiles, dans son repère), pour qu'il bute sur le
         // décor ; nullptr : rien de solide, il passe partout.
         std::unordered_map<Entity, JPH::RefConst<JPH::Shape>> shipShapes;
+        std::unordered_set<Entity> disabledColliders; // ColliderComponent::enabled à false, déjà sans corps
         std::vector<Entity> leavingShips; // LeaveCarriers, gardé d'une image à l'autre : pas d'allocation
         // Sol et gravité des planètes, dans le monde de la scène.
         Planetology::PlanetGround planetGround{Layers::NonMoving};
@@ -518,7 +519,7 @@ namespace Flux {
                 points.push_back(position + rotation.Rotate(Math::Vector3f{local.x * scale.x, local.y * scale.y, local.z * scale.z}));
             };
             if (const auto* collider = scene.TryGet<ColliderComponent>(entity);
-                collider && !collider->simulatePhysics && !collider->cameraOnly) {
+                collider && collider->enabled && !collider->simulatePhysics && !collider->cameraOnly) {
                 if (collider->shape == ColliderShape::Mesh) {
                     if (const CollisionMesh* mesh = FindMesh(scene, entity, *collider); mesh && mesh->shape) {
                         // Enveloppe du maillage, calculée une fois à sa lecture (quelques centaines de points).
@@ -1073,14 +1074,36 @@ namespace Flux {
             }
         }
 
+        // Collisions coupées ou remises par le jeu : l'enveloppe de leur vaisseau est à recalculer.
+        void SynchronizeDisabled(const Scene& scene) {
+            std::erase_if(disabledColliders, [&](Entity entity) {
+                if (!scene.IsValid(entity)) {
+                    return true;
+                }
+                const auto* collider = scene.TryGet<ColliderComponent>(entity);
+                if (collider && !collider->enabled) {
+                    return false;
+                }
+                shipShapes.erase(scene.GetShip(entity));
+                return true;
+            });
+            for (const auto [entity, collider] : scene.GetRegistry().view<const ColliderComponent>().each()) {
+                if (!collider.enabled && disabledColliders.insert(entity).second) {
+                    shipShapes.erase(scene.GetShip(entity));
+                }
+            }
+        }
+
         // Nouvelles entités, entités détruites, composants ajoutés ou retirés, entités passées d'un repère à l'autre.
         void Synchronize(Scene& scene) {
             SynchronizeGrids(scene);
+            SynchronizeDisabled(scene);
             for (const std::unique_ptr<Grid>& grid : grids) {
                 JPH::BodyInterface& bodyInterface = grid->system->GetBodyInterface();
                 std::erase_if(grid->bodies, [&](const auto& entry) {
                     const auto [entity, id] = entry;
-                    if (scene.IsValid(entity) && scene.TryGet<ColliderComponent>(entity) && !scene.TryGet<CharacterComponent>(entity)
+                    const auto* collider = scene.IsValid(entity) ? scene.TryGet<ColliderComponent>(entity) : nullptr;
+                    if (collider && collider->enabled && !scene.TryGet<CharacterComponent>(entity)
                         && scene.GetShip(entity) == grid->frame) {
                         return false;
                     }
@@ -1114,7 +1137,7 @@ namespace Flux {
                 }
             }
             for (const auto [entity, collider] : registry.view<const ColliderComponent>().each()) {
-                if (registry.all_of<CharacterComponent>(entity)) {
+                if (!collider.enabled || registry.all_of<CharacterComponent>(entity)) {
                     continue;
                 }
                 Grid* grid = FindGrid(scene.GetShip(entity));

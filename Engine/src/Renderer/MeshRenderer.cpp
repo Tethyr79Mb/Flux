@@ -3432,7 +3432,9 @@ namespace Flux {
     }
 
     void MeshRenderer::BindScene(RHI::CommandList& commands, std::uint32_t frameIndex) const {
-        commands.SetBindGroup(0, m_models->GetWhiteGroup());
+        // Les textures du sol quand elles sont prêtes : le sol touché par un rayon de reflet les lit (même forme de
+        // groupe que le blanc).
+        commands.SetBindGroup(0, m_groundGroup ? *m_groundGroup : m_models->GetWhiteGroup());
         commands.SetBindGroup(1, *m_frameGroups[frameIndex]);
         commands.SetBindGroup(2, m_models->GetSceneGroup());
     }

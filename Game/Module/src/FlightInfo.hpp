@@ -30,6 +30,7 @@ namespace Game::FlightInfo {
         float pitch = 0.0f;
         float roll = 0.0f;
         int heading = -1; // cap depuis le nord vers l'est, en degrés ; -1 : aucun (pôle, nez à la verticale, espace)
+        float gear = -1.0f; // train, de 0 (sorti) à 1 (rentré) ; -1 : il ne rentre pas
         Flux::Entity ship = Flux::NullEntity;
     };
     const Readout& GetReadout();

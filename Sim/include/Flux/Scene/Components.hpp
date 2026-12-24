@@ -644,6 +644,8 @@ namespace Flux {
         float friction = 0.5f;
         float restitution = 0.0f;   // rebond : 0 aucun, 1 parfait
         float gravityFactor = 1.0f; // 0 : flotte (dans l'espace)
+        // Pendant le jeu (non enregistré) : false, comme sans collision (roue d'un train rentré) ; réglages gardés.
+        bool enabled = true;
     };
 
     // Étape d'un personnage qui s'assoit (SeatComponent) : les animations « s'asseoir » et « se lever » se jouent
@@ -801,6 +803,10 @@ namespace Flux {
         std::string animation{}; // sans graphe : nom dans le fichier du modèle (vide : la première)
         float speed = 1.0f;      // vitesse de lecture (2 : deux fois plus vite)
         bool loop = true;        // sans graphe : sinon, s'arrête sur sa dernière image
+
+        // Pendant le jeu (non enregistré), sans graphe : de 0 (début) à 1 (fin), l'animation montre ce moment au lieu
+        // d'avancer seule (pièce menée par le jeu : train, volets). Négatif : elle avance.
+        float position = -1.0f;
 
         // Lecture en cours (non enregistrée), couche par couche.
         std::array<AnimatorLayer, MaxLayers> layers{};

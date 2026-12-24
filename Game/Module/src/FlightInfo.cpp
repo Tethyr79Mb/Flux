@@ -1,5 +1,6 @@
 #include "FlightInfo.hpp"
 
+#include "LandingGear.hpp"
 #include "Weapons.hpp"
 
 #include <Flux/Core/Engine.hpp>
@@ -59,6 +60,7 @@ namespace Game {
         constexpr const char* ThrottleValue = "Vol : poussée (0 à 1)";
         constexpr const char* AirLevelValue = "Vol : air (0 à 1)";
         constexpr const char* HullText = "Vol : coque";
+        constexpr const char* GearText = "Vol : train";
         constexpr const char* HullValue = "Vol : coque (0 à 1)";
 
         // Nombre à la française, en m ou km selon sa taille.
@@ -333,6 +335,9 @@ namespace Game {
             if (const auto* health = scene.TryGet<HealthComponent>(ship); health && GetMaxHealth(*health) > 0.0f) {
                 g_readout.hull = std::clamp(health->health / GetMaxHealth(*health), 0.0f, 1.0f);
             }
+            if (const LandingGearComponent* gear = LandingGear::Find(scene, ship)) {
+                g_readout.gear = std::max(gear->progress, 0.0f);
+            }
             if (flight.nearPlanet) {
                 MeasureAttitude(g_readout, scene.GetWorldRotation(ship), flight);
             }
@@ -431,6 +436,12 @@ namespace Game {
             engine.BindInterfaceText(HullText, [] {
                 return g_readout.piloting ? std::format("{:.0f} %", g_readout.hull * 100.0f) : std::string("-");
             });
+            engine.BindInterfaceText(GearText, [] {
+                return std::string(!g_readout.piloting || g_readout.gear < 0.0f ? "-"
+                                   : g_readout.gear == 0.0f                     ? "Sorti"
+                                   : g_readout.gear == 1.0f                     ? "Rentré"
+                                                                                : "En mouvement");
+            });
             engine.BindInterfaceValue(HullValue, [] { return static_cast<double>(g_readout.hull); });
         }
 
@@ -472,7 +483,7 @@ namespace Game {
         engine.RemoveGameSystem(ResetSystem);
         engine.GetInputActions().Remove(HideHudAction);
         for (const char* name : {SpeedValue, AltitudeValue, VerticalValue, AirValue, ModeValue, TravelValue, HeadingValue, ThrottleText,
-                                 ThrottleValue, AirLevelValue, HullText, HullValue}) {
+                                 ThrottleValue, AirLevelValue, HullText, HullValue, GearText}) {
             engine.UnbindInterfaceValue(name);
         }
         Reset(engine, 0.0);
