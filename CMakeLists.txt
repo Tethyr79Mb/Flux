@@ -44,6 +44,9 @@ if(MSVC)
     # Sources en UTF-8 (accents des chaînes et des commentaires) : sans ça, MSVC les lit dans la page de code de Windows.
     # /Zc:__cplusplus : __cplusplus donne la vraie version du standard (MSVC reste sinon à 199711L).
     add_compile_options(/utf-8 /Zc:__cplusplus)
+    # Release : un .pdb avec le nom des fonctions, pour que les rapports de plantage les nomment (Diagnostics.hpp). Seule
+    # l'édition de liens change : même code, rien à recompiler. /DEBUG couperait sinon /OPT:REF et /OPT:ICF.
+    add_link_options($<$<CONFIG:Release>:/DEBUG> $<$<CONFIG:Release>:/OPT:REF> $<$<CONFIG:Release>:/OPT:ICF>)
 endif()
 
 # Processeur minimum : AVX2 (Intel Haswell 2013, AMD Ryzen 2017), pour tout le projet et ses dépendances (décision de
