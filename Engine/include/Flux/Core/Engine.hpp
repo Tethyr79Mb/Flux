@@ -44,6 +44,7 @@ namespace Flux {
     class DebugDraw;
     class Notice;
     class InputActions;
+    struct GamepadSettings;
     class InterfaceBindings;
     class InterfaceLibrary;
     class JobSystem;
@@ -219,6 +220,12 @@ namespace Flux {
         //                                [](double v) { g_niveau = static_cast<int>(v); });
         void BindInterfaceChoice(std::string name, std::vector<std::string> options, std::function<double()> get,
                                  std::function<void(double)> set);
+        // Dessin du jeu dans un cadre d'une interface (champ « Liaison » du cadre) : ce que les éléments ne savent pas
+        // faire (horizon artificiel, carte, cadran). Appelé à chaque image où le cadre est visible, sous ses enfants ;
+        // min et max : le cadre, en pixels ; scale : pixels par pixel de référence. Retiré comme une valeur.
+        //     engine.BindInterfaceDrawing("Radar", [](UI::DrawList& list, Math::Vector2f min, Math::Vector2f max, float scale) { ... });
+        using InterfaceDrawing = std::function<void(UI::DrawList& list, Math::Vector2f min, Math::Vector2f max, float scale)>;
+        void BindInterfaceDrawing(std::string name, InterfaceDrawing draw);
         void UnbindInterfaceValue(std::string_view name);
         // Valeur liable, pour l'éditeur : son nom, sa catégorie (« Graphismes », « Son », « Informations », « Jeu »
         // pour celles du jeu, « Touches » pour les touches des actions) et ses choix (valeur à choix seulement).
@@ -246,6 +253,9 @@ namespace Flux {
         // Noms des matériaux du modèle 3D de l'entité (ModelComponent), dans l'ordre du fichier ; vide sans modèle ou
         // tant qu'il n'est pas chargé.
         std::vector<std::string> GetMaterialNames(Entity entity);
+        // Noms des formes (morph targets) du modèle 3D de l'entité, dans l'ordre du fichier ; vide sans forme ou tant
+        // que le modèle n'est pas chargé.
+        std::vector<std::string> GetMorphNames(Entity entity);
         // Aperçu d'un matériau multicouche (.fluxmat) ou de la liste des matériaux d'un modèle, réglés dans l'éditeur
         // sans être enregistrés : `text` remplace le fichier pour le rendu ; vide : le fichier de nouveau.
         void PreviewMaterial(const std::filesystem::path& file, std::string text);
@@ -296,10 +306,15 @@ namespace Flux {
         bool IsActionDown(std::string_view name) const;
         bool WasActionPressed(std::string_view name) const;
         // Réassignation de la touche principale d'une action (bouton d'interface « Changer une touche ») : la
-        // prochaine touche enfoncée la remplace, Échap annule.
-        void StartKeyRebinding(std::string action);
+        // prochaine touche enfoncée la remplace, Échap annule. gamepad : son bouton de manette (« Changer un bouton de
+        // manette »), seuls les boutons de la manette comptent, Échap ou Menu annulent.
+        void StartKeyRebinding(std::string action, bool gamepad = false);
         const std::string& GetKeyRebinding() const { return m_rebindingAction; }
+        bool IsGamepadRebinding() const { return m_rebindingGamepad; }
+        // Clavier et souris par défaut ; la manette garde les siens.
         void ResetInputActions();
+        // Boutons et réglages de la manette par défaut.
+        void ResetGamepad();
 
         // Mise à jour du jeu, à chaque pas de simulation (deltaSeconds = SimulationClock::StepSeconds, jamais en
         // pause) ; un module de jeu doit la retirer (nullptr) avant d'être déchargé.
@@ -442,9 +457,13 @@ namespace Flux {
         bool m_escapeUsed = false;         // Échap a déjà servi à une interface dans cette image
         double m_fps = 0.0; // moyenne de la dernière seconde (« Images par seconde »)
         std::string m_rebindingAction; // action dont on attend la nouvelle touche
+        bool m_rebindingGamepad = false; // ... ou le nouveau bouton de manette
+        bool m_inputActionsDirty = false; // réglage de la manette changé : Touches.json à écrire, curseur lâché
         bool m_keyCaptured = false;    // une touche a servi à la réassignation à cette image : le jeu ne la voit pas
         void CaptureKeyRebinding();
         void SaveInputActions() const;
+        // Réglages de la manette (onglet Manette des options) : enregistrés avec les touches, donnés à la fenêtre.
+        void SetGamepadSettings(const GamepadSettings& settings);
         InterfaceFunction m_gameQuitHandler;
         std::vector<Impact> m_impacts; // éclats des projectiles arrivés (GetProjectileHits), à dessiner
 

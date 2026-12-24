@@ -10,6 +10,8 @@ namespace Flux {
     namespace {
         // Liaison d'un texte ou d'un bouton aux touches d'une action d'entrée : « Touche : Avancer ».
         constexpr std::string_view KeyBindingPrefix = "Touche : ";
+        // ... et à son bouton de manette : « Manette : Avancer ».
+        constexpr std::string_view GamepadBindingPrefix = "Manette : ";
     }
 
     void InterfaceBindings::SetEngineValue(std::string name, std::string_view category, Value value) {
@@ -18,7 +20,7 @@ namespace Flux {
     }
 
     void InterfaceBindings::BindValue(std::string name, Value value) {
-        value.category = "Jeu";
+        value.category = value.draw ? "Dessins du jeu" : "Jeu";
         m_gameValues.insert_or_assign(std::move(name), std::move(value));
     }
 
@@ -40,6 +42,7 @@ namespace Flux {
         }
         for (const InputAction& action : actions.GetActions()) {
             values.push_back({std::string(KeyBindingPrefix) + action.name, "Touches", {}});
+            values.push_back({std::string(GamepadBindingPrefix) + action.name, "Manette", {}});
         }
         return values;
     }
@@ -69,13 +72,17 @@ namespace Flux {
     }
 
     void InterfaceBindings::Sync(std::vector<Interface::Element>& elements, std::uint32_t changed, const InputActions& actions,
-                                 std::string_view rebinding) const {
+                                 std::string_view rebinding, bool rebindingGamepad) const {
         for (Interface::Element& element : elements) {
             if (element.binding.starts_with(KeyBindingPrefix)) {
                 // « Touche : Avancer » : les touches de l'action, sur un texte ou un bouton.
                 const std::string_view action = std::string_view(element.binding).substr(KeyBindingPrefix.size());
-                element.boundText = rebinding == action ? std::string("Appuyez sur une touche...")
-                                                                : actions.GetKeysText(action);
+                element.boundText = rebinding == action && !rebindingGamepad ? std::string("Appuyez sur une touche...")
+                                                                             : actions.GetKeysText(action);
+            } else if (element.binding.starts_with(GamepadBindingPrefix)) {
+                const std::string_view action = std::string_view(element.binding).substr(GamepadBindingPrefix.size());
+                element.boundText = rebinding == action && rebindingGamepad ? std::string("Appuyez sur un bouton...")
+                                                                            : actions.GetGamepadText(action);
             } else if (!element.binding.empty()) {
                 if (const Value* value = Find(element.binding)) {
                     const bool touched = element.id == changed && value->set;
@@ -136,7 +143,13 @@ namespace Flux {
                     }
                 }
             }
-            Sync(element.children, changed, actions, rebinding);
+            Sync(element.children, changed, actions, rebinding, rebindingGamepad);
+        }
+    }
+
+    void InterfaceBindings::Paint(std::string_view name, UI::DrawList& list, const Interface::Rect& rect, float scale) const {
+        if (const Value* value = Find(name); value && value->draw) {
+            value->draw(list, rect.min, rect.max, scale);
         }
     }
 
@@ -173,6 +186,12 @@ namespace Flux {
                     break;
                 case Interface::ButtonAction::ResetKeys:
                     engine.ResetInputActions();
+                    break;
+                case Interface::ButtonAction::RebindGamepad:
+                    engine.StartKeyRebinding(std::move(target), true);
+                    break;
+                case Interface::ButtonAction::ResetGamepad:
+                    engine.ResetGamepad();
                     break;
                 case Interface::ButtonAction::CallFunction:
                     if (const auto found = m_functions.find(target); found != m_functions.end()) {

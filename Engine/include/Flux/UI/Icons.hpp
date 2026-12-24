@@ -85,6 +85,13 @@ namespace Flux::UI {
         Copy,
         Paste,
         Trash,       // corbeille : retirer
+        // Panneau Scène.
+        Eye,         // œil : objet visible
+        EyeOff,      // œil barré : objet caché
+        Filter,      // entonnoir de lignes : filtrer par type
+        Code,        // chevrons « </> » : ouvrir le code source
+        Build,       // marteau : recompiler
+        List,        // lignes à puces : affichage en liste
     };
 
     // Couleur propre à l'icône (famille d'objets, état d'une commande), ou neutral pour une icône sans famille.

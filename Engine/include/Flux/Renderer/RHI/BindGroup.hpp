@@ -23,6 +23,33 @@ namespace Flux::RHI {
         std::span<const Binding> bindings;
         // Groupes de ce type vivants en même temps, au plus (réservés d'avance) ; au-delà, CreateBindGroup échoue.
         std::uint32_t maxGroups = 1;
+        // Ressources données au moment de dessiner (CommandList::PushResources), sans groupe : CreateBindGroup refuse ce
+        // layout, maxGroups ne compte pas. Textures et buffers seulement, MaxPushedResources au plus, et un seul layout
+        // de ce genre par pipeline.
+        bool pushed = false;
+    };
+
+    inline constexpr std::uint32_t MaxPushedResources = 16;
+
+    // Une ressource pour CommandList::PushResources. Vit le temps de l'appel ; la texture ou le buffer, jusqu'à ce que
+    // le GPU ait fini l'image.
+    struct PushedResource
+    {
+        // Texture lue par un sampler (BindingType::Texture).
+        PushedResource(std::uint32_t slotIndex, const Texture& read, const Sampler& with)
+            : slot(slotIndex), type(BindingType::Texture), texture(&read), sampler(&with) {}
+        // Buffer entier (BindingType::StorageBuffer).
+        PushedResource(std::uint32_t slotIndex, const Buffer& whole)
+            : slot(slotIndex), type(BindingType::StorageBuffer), buffer(&whole) {}
+        // Niveau 0 d'une texture écrite par un compute shader (BindingType::StorageTexture).
+        PushedResource(std::uint32_t slotIndex, const Texture& written)
+            : slot(slotIndex), type(BindingType::StorageTexture), texture(&written) {}
+
+        std::uint32_t slot;
+        BindingType type;
+        const Texture* texture = nullptr;
+        const Sampler* sampler = nullptr;
+        const Buffer* buffer = nullptr;
     };
 
     class BindGroupLayout {

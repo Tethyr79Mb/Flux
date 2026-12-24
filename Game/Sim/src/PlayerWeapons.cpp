@@ -57,6 +57,7 @@ namespace Game::PlayerWeapons {
             }
             input.target = state.lockTarget;
             input.active = state.activeGroups;
+            input.physics = simulation.GetPhysics();
             state.activeGroups &= static_cast<std::uint16_t>(~Weapons::Update(scene, ship, deltaSeconds, input, simulation.GetProjectiles()));
         }
     }

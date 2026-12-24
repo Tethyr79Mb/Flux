@@ -53,6 +53,8 @@ namespace Flux::Planetology {
         const RHI::Buffer& GetVertices(std::uint32_t page) const { return *m_pages[page].vertices; }
         // Boîte de quantification de chaque case (TileBox, MaxPages * TilesPerPage), écrite avec ses sommets.
         const RHI::Buffer& GetBoxes() const { return *m_boxes; }
+        // Nombre de fois que la case a été recalculée (Add) : une copie de ses sommets faite avant ne vaut plus.
+        std::uint32_t GetGeneration(std::uint32_t tile) const { return m_generations[tile]; }
         // Boîte de chaque paquet des tuiles de la page (Meshlet), pour les mesh shaders du sol.
         const RHI::Buffer& GetMeshlets(std::uint32_t page) const { return *m_pages[page].meshlets; }
         // Boîte englobante d'un paquet de TileMeshletQuads x TileMeshletQuads mailles d'une tuile (TileMeshletCount par
@@ -126,5 +128,6 @@ namespace Flux::Planetology {
         std::vector<Page> m_pages;
         std::unique_ptr<RHI::Buffer> m_boxes;
         std::uint32_t m_tileCount = 0; // cases créées
+        std::vector<std::uint32_t> m_generations; // par case (GetGeneration)
     };
 }

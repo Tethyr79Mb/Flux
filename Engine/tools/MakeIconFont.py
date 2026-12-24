@@ -86,6 +86,12 @@ ICONS = [
     "copy",                  # Copy
     "clipboard-paste",       # Paste
     "trash-2",               # Trash
+    "eye",                   # Eye
+    "eye-off",               # EyeOff
+    "list-filter",           # Filter
+    "code",                  # Code
+    "hammer",                # Build
+    "list",                  # List
 ]
 
 FIRST = 0xE000

@@ -357,6 +357,7 @@ namespace Flux::UI {
             bool open = false;
             bool clicked = false;
             bool doubleClicked = false;
+            bool buttonClicked = false; // bouton du bout de la ligne (SetNextTreeNodeExtras)
         };
         // defaultOpen ne sert qu'à la première apparition du nœud.
         // icon : pictogramme devant le nom (type de l'objet...).
@@ -365,6 +366,10 @@ namespace Flux::UI {
         void TreePop();
         // Force l'état déplié du prochain TreeNode (pour montrer une sélection faite ailleurs, par exemple).
         void SetNextTreeNodeOpen(bool open);
+        // Pictogrammes au bout de la prochaine ligne d'arbre, contre le bord droit : button, cliquable (l'œil de
+        // visibilité ; buttonDim : grisé, comme un objet caché), puis badge à sa gauche, une simple marque (prefab).
+        // Icon::None : rien à cette place.
+        void SetNextTreeNodeExtras(Icon button, bool buttonDim, Icon badge = Icon::None);
 
         // Vignette d'une grille (explorateur de fichiers) : une icône, une bande de couleur portant badge (court texte
         // du type : « 3D », « Image » ; pas de bande s'il est vide), le nom dessous (raccourci s'il déborde).
@@ -377,6 +382,21 @@ namespace Flux::UI {
         };
         TileResult Tile(std::string_view label, Icon icon, std::string_view badge, Math::LinearColor badgeColor, bool selected,
                         float width, const TextureInfo* image = nullptr);
+        // Liste en colonnes (explorateur en mode liste) : ListHeader puis une ListRow par élément. Le nom prend la place
+        // qui reste à gauche ; les colonnes suivent, chacune de sa largeur. Celles qui ne tiennent pas (le nom réduit à
+        // moins de huit fois la taille du texte) sont cachées en partant de la dernière, dans l'en-tête comme dans les
+        // lignes. Clic et double-clic comme Tile ; image : remplace le pictogramme, comme pour Tile.
+        struct ListColumn
+        {
+            std::string_view text;
+            float width = 0.0f;
+        };
+        void ListHeader(std::string_view name, std::span<const ListColumn> columns);
+        TileResult ListRow(std::string_view label, Icon icon, std::span<const ListColumn> columns, bool selected,
+                           const TextureInfo* image = nullptr);
+        // Molette de la souris pas encore prise par une zone qui défile, retirée : la suite de la frame ne la voit plus
+        // (Ctrl + molette pour la taille des vignettes, par exemple). 0 si rien.
+        float TakeWheel();
 
         // Zone de taille donnée dans le panneau, avec son propre défilement (molette au-dessus d'elle) : deux
         // colonnes qui défilent chacune de leur côté, par exemple. width ou height <= 0 : tout ce qui reste de la

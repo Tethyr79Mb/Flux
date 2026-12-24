@@ -10,7 +10,7 @@ namespace Flux {
         using Json = nlohmann::ordered_json;
 
         constexpr std::string_view FormatName = "flux.input";
-        constexpr int FormatVersion = 1;
+        constexpr int FormatVersion = 2; // 2 : bouton de la manette, réglages « manette »
 
         bool IsValidKey(Key key) {
             const auto scancode = static_cast<std::size_t>(key);
@@ -18,10 +18,13 @@ namespace Flux {
         }
     }
 
-    InputActionId InputActions::Add(std::string name, std::string category, Key primary, Key secondary) {
-        const InputActionKeys defaults{primary, secondary};
+    InputActionId InputActions::Add(std::string name, std::string category, Key primary, Key secondary, Key gamepad) {
+        const InputActionKeys defaults{primary, secondary, gamepad};
         const auto chosen = m_chosen.find(name);
-        const InputActionKeys keys = chosen != m_chosen.end() ? chosen->second : defaults;
+        InputActionKeys keys = chosen != m_chosen.end() ? chosen->second : defaults;
+        if (m_gamepadDefault.contains(name)) {
+            keys[GamepadKeySlot] = gamepad;
+        }
         if (InputAction* action = FindMutable(name)) {
             action->category = std::move(category);
             action->defaults = defaults;
@@ -96,6 +99,9 @@ namespace Flux {
             return false;
         }
         action->keys[slot] = key;
+        if (const auto legacy = m_gamepadDefault.find(name); legacy != m_gamepadDefault.end()) {
+            m_gamepadDefault.erase(legacy); // ses touches sont maintenant toutes écrites
+        }
         if (action->keys == action->defaults) {
             if (const auto found = m_chosen.find(name); found != m_chosen.end()) {
                 m_chosen.erase(found);
@@ -107,17 +113,43 @@ namespace Flux {
     }
 
     void InputActions::ResetToDefaults() {
-        m_chosen.clear();
         for (InputAction& action : m_actions) {
-            action.keys = action.defaults;
+            for (std::size_t slot = 0; slot < GamepadKeySlot; ++slot) {
+                SetKey(action.name, slot, action.defaults[slot]);
+            }
         }
+    }
+
+    void InputActions::ResetGamepadToDefaults() {
+        for (InputAction& action : m_actions) {
+            SetKey(action.name, GamepadKeySlot, action.defaults[GamepadKeySlot]);
+        }
+        m_gamepad = {};
+    }
+
+    void InputActions::SetGamepadSettings(const GamepadSettings& settings) {
+        m_gamepad = settings;
+        m_gamepad.leftDeadZone = std::clamp(m_gamepad.leftDeadZone, 0.0f, MaxGamepadDeadZone);
+        m_gamepad.rightDeadZone = std::clamp(m_gamepad.rightDeadZone, 0.0f, MaxGamepadDeadZone);
+        m_gamepad.rightExponent = std::clamp(m_gamepad.rightExponent, GamepadCurves.front(), GamepadCurves.back());
+        m_gamepad.rightSensitivity = std::clamp(m_gamepad.rightSensitivity, MinGamepadSensitivity, MaxGamepadSensitivity);
+    }
+
+    std::string InputActions::GetGamepadText(std::string_view name) const {
+        const InputAction* action = Find(name);
+        if (!action || action->keys[GamepadKeySlot] == Key::Unknown) {
+            return "(aucun)";
+        }
+        const Key key = action->keys[GamepadKeySlot];
+        return m_namer ? m_namer(key) : GetKeyName(key);
     }
 
     std::string InputActions::GetKeysText(std::string_view name) const {
         const InputAction* action = Find(name);
         std::string text;
         if (action) {
-            for (const Key key : action->keys) {
+            for (std::size_t slot = 0; slot < GamepadKeySlot; ++slot) {
+                const Key key = action->keys[slot];
                 if (key == Key::Unknown) {
                     continue;
                 }
@@ -139,12 +171,20 @@ namespace Flux {
             }
             actions[name] = std::move(list);
         }
-        const Json json{{"format", FormatName}, {"version", FormatVersion}, {"actions", actions}};
+        Json json{{"format", FormatName}, {"version", FormatVersion}, {"actions", actions}};
+        if (m_gamepad != GamepadSettings{}) {
+            json["manette"] = Json{{"leftDeadZone", m_gamepad.leftDeadZone}, {"rightDeadZone", m_gamepad.rightDeadZone},
+                                   {"rightExponent", m_gamepad.rightExponent},
+                                   {"rightSensitivity", m_gamepad.rightSensitivity},
+                                   {"invertVertical", m_gamepad.invertVertical}};
+        }
         return json.dump(2);
     }
 
     std::expected<void, std::string> InputActions::LoadFromString(std::string_view text) {
         std::map<std::string, InputActionKeys, std::less<>> chosen;
+        std::set<std::string, std::less<>> gamepadDefault;
+        GamepadSettings gamepad;
         try {
             const Json json = Json::parse(text);
             if (json.value("format", std::string{}) != FormatName) {
@@ -163,15 +203,30 @@ namespace Flux {
                     keys[slot] = scancode > 0 && scancode < static_cast<int>(Input::KeyCount) ? static_cast<Key>(scancode)
                                                                                                 : Key::Unknown;
                 }
+                if (list.size() <= GamepadKeySlot) {
+                    gamepadDefault.insert(name); // écrit avant la manette : son bouton reste celui par défaut
+                }
                 chosen.insert_or_assign(name, keys);
+            }
+            if (const auto found = json.find("manette"); found != json.end() && found->is_object()) {
+                gamepad.leftDeadZone = found->value("leftDeadZone", gamepad.leftDeadZone);
+                gamepad.rightDeadZone = found->value("rightDeadZone", gamepad.rightDeadZone);
+                gamepad.rightExponent = found->value("rightExponent", gamepad.rightExponent);
+                gamepad.rightSensitivity = found->value("rightSensitivity", gamepad.rightSensitivity);
+                gamepad.invertVertical = found->value("invertVertical", gamepad.invertVertical);
             }
         } catch (const std::exception& error) {
             return std::unexpected(std::string("fichier de touches illisible : ") + error.what());
         }
         m_chosen = std::move(chosen);
+        m_gamepadDefault = std::move(gamepadDefault);
+        SetGamepadSettings(gamepad);
         for (InputAction& action : m_actions) {
             const auto found = m_chosen.find(action.name);
             action.keys = found != m_chosen.end() ? found->second : action.defaults;
+            if (m_gamepadDefault.contains(action.name)) {
+                action.keys[GamepadKeySlot] = action.defaults[GamepadKeySlot];
+            }
         }
         return {};
     }

@@ -110,6 +110,8 @@ static const float ImpostorBacklitLeak = 0.5;
 static const float TracedReflectionFade = 0.45;
 static const float TracedReflectionRoughness = 0.6;
 static const float MaxTracedReflection = 5000.0;
+// Rayons par pixel là où le sol vient d'apparaître (JustRevealed) : pas d'historique pour y moyenner le grain.
+static const int NewPixelRays = 4;
 
 uint64_t RayAddress(uint2 address)
 {
@@ -189,19 +191,59 @@ float3 ShadeRayHit(Surface s, float3 position, float3 geometryNormal, float3 emi
          + SceneLights(position, s) + emissive;
 }
 
-// Deux nombres dans [0, 1[ propres au pixel et à l'image (hachage PCG), pour tirer la direction du rayon.
+// Deux nombres dans [0, 1[ propres au pixel et à l'image, pour tirer la direction du rayon : bruit à gradient
+// entrelacé (Jimenez 2014) décalé à chaque image, bien réparti entre voisins (proche d'un bruit bleu). Le hasard pur
+// d'avant laissait des paquets de pixels voisins viser la même direction : grain plus gros, plus dur à lisser. Les deux
+// nombres doivent rester indépendants (x et y échangés, pas différents par image) : liés, tout le sol visait la même part
+// du reflet à chaque image, et clignotait.
+float ReflectionGradientNoise(float2 pixel)
+{
+    return frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
+}
+
 float2 ReflectionNoise(uint2 pixel, uint frameNumber)
 {
-    uint state = pixel.x * 1973u + pixel.y * 9277u + frameNumber * 26699u;
-    float2 result;
-    [unroll]
-    for (int i = 0; i < 2; ++i) {
-        state = state * 747796405u + 2891336453u;
-        uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
-        word = (word >> 22u) ^ word;
-        result[i] = float(word >> 8u) * (1.0 / 16777216.0);
+    const float n = float(frameNumber % 64u);
+    return frac(float2(ReflectionGradientNoise(float2(pixel)) + n * 0.7548776662,
+                       ReflectionGradientNoise(float2(pixel.yx) + float2(47.0, 17.0)) + n * 0.5698402910));
+}
+
+// Poids d'un reflet très lumineux réduit (Karis 2014) : un seul rayon qui touche le soleil ou une lampe ne fait pas
+// une tache claire de la largeur du lissage.
+float ReflectionLumaWeight(float3 color)
+{
+    return 1.0 / (1.0 + dot(color, float3(0.2126, 0.7152, 0.0722)));
+}
+
+// Un rayon qui touche une lampe par chance vaut des centaines de fois ses voisins : borné dès le tir (en luminance, après
+// exposition), sinon il faisait une paillette là où le lissage est faible (vitre).
+float3 BoundRay(float3 radiance)
+{
+    return radiance * min(1.0, 16.0 / max(dot(radiance, float3(0.2126, 0.7152, 0.0722)), 1.0e-4));
+}
+
+// Le pixel vient-il d'apparaître ? Son chemin des dernières images (4 fois le dernier pas) sort de l'écran, ou passe sous un
+// objet nettement plus proche (le personnage que suit la caméra). Approché : le Resolve seul connaît l'historique.
+bool JustRevealed(uint2 pixel, uint2 size, float3 worldPosition)
+{
+    const FrameData f = frame[0];
+    const float4 before = Transform(f.previousViewProjection, worldPosition + f.cameraDelta.xyz);
+    if (before.w <= 0.0) {
+        return true;
     }
-    return result;
+    const float2 now = (float2(pixel) + 0.5) / float2(size);
+    const float2 step = before.xy / before.w * 0.5 + 0.5 - now;
+    if (length(step * float2(size)) < 0.25) {
+        return false; // caméra fixe
+    }
+    const float depth = lightingDepth.Load(int3(pixel, 0)).r;
+    for (int k = 1; k <= 4; ++k) {
+        const float2 at = now + step * float(k);
+        if (any(at < 0.0) || any(at >= 1.0) || lightingDepth.Load(int3(int2(at * float2(size)), 0)).r > depth * 1.25) {
+            return true; // profondeur inversée : plus grande, plus proche
+        }
+    }
+    return false;
 }
 
 // Direction du reflet tirée selon les normales visibles de GGX (Heitz 2018, calottes sphériques de Dupuy et Benyoub
@@ -222,6 +264,175 @@ float3 ReflectionSample(float3 normal, float3 toEye, float roughness, float2 u)
     return reflect(-toEye, microNormal);
 }
 
+// Faces cachées traversées au plus par un rayon (TracedReflection) ; ensuite, il est compté comme manqué.
+static const int MaxHiddenFaces = 4;
+
+// Le rayon arrive-t-il par derrière sur une géométrie à une seule face ? L'écran ne la dessine pas de ce côté : un reflet
+// ne la montre pas non plus. Le champ bleu de la porte de la station, opaque du dehors et invisible du hangar, éclairait
+// pourtant son sol (la structure du ray tracing garde les deux faces, pour les ombres).
+bool HiddenFace(DrawData draw, uint geometry, uint primitive, float3 direction)
+{
+    const uint slot = asuint(draw.normal[2].w);
+    if (slot == NoRayModel) {
+        return false;
+    }
+    const RayModelData model = rayModels[slot];
+    const uint4 part = rayParts[model.firstGeometry + geometry];
+    if (part.y == 0u) {
+        return false; // deux faces
+    }
+    uint* indices = (uint*)RayAddress(model.indices);
+    float* vertices = (float*)RayAddress(model.vertices);
+    const uint first = part.x + 3u * primitive;
+    // Sens des sommets dans le monde, comme à l'écran (une échelle négative le retourne aussi).
+    const float3 p0 = Transform(draw.world, RayVertexPosition(vertices, indices[first])).xyz;
+    const float3 p1 = Transform(draw.world, RayVertexPosition(vertices, indices[first + 1u])).xyz;
+    const float3 p2 = Transform(draw.world, RayVertexPosition(vertices, indices[first + 2u])).xyz;
+    return dot(cross(p1 - p0, p2 - p0), direction) > 0.0;
+}
+
+// Sol proche dans les rayons (RayGround) : ses sommets copiés par shaders/RayGround.slang, VertexWords mots chacun,
+// Planetology::TileVertexCount par case (doivent correspondre).
+static const uint RayGroundTileVertices = 1221;
+static const uint RayGroundVertexWords = 6;
+
+float3 RayGroundPosition(uint* vertices, uint i)
+{
+    const uint w = i * RayGroundVertexWords;
+    return float3(asfloat(vertices[w]), asfloat(vertices[w + 1u]), asfloat(vertices[w + 2u]));
+}
+
+// Sol au point touché, comme PlanetGBuffer mais sans images : chaque matière par sa couleur moyenne (GroundAverage,
+// le plus petit niveau de ses images), teintée comme dans ShadeGroundLayer. Vu dans un reflet, souvent flou et
+// petit, le détail des images ne se verrait guère ; leur lecture demande aussi les dérivées à l'écran, que le point
+// touché n'a pas.
+Surface RayGroundSurface(PlanetVertexOutput input, float3 toEye)
+{
+    const PlanetSurface v = input.base;
+    const DrawData draw = draws[v.draw];
+    const PlanetData planet = frame[0].planets[asuint(draw.rim.w)];
+    const float3 local = input.planetPosition;
+    const float3 up = normalize(local);
+    const float altitude = length(local) - planet.shape.x;
+    float3 normal = normalize(v.normal);
+    const float3 localNormal = float3(dot(normal, draw.normal[0].xyz), dot(normal, draw.normal[1].xyz), dot(normal, draw.normal[2].xyz));
+    const float flatness = dot(localNormal, up);
+    const float distance = length(v.worldPosition);
+    const GroundCover cover = GetGroundCover(planet, local, flatness, altitude, float3(input.climate, input.geology.w), input.riverBed,
+                                             input.forest, distance);
+    // Sans dérivées : les bancs fondus en leur teinte moyenne (un demi-banc par pixel), les groupes et formations gardés.
+    const Strata strata = RockStrataAt(planet, StrataPosition(input.strata, local, distance), 0.5, input.geology.xyz, distance);
+    Surface surface;
+    surface.toEye = toEye;
+    surface.f0 = float3(0.04);
+    if (planet.climate.w > 0.0) {
+        float weights[GroundLayers] = { 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+        CoverGround(weights, GroundGrass, cover.grassy * (1.0 - cover.patches));
+        CoverGround(weights, GroundDry, cover.dry);
+        CoverGround(weights, GroundSand, max(cover.desert, cover.beach));
+        CoverGround(weights, GroundLitter, cover.litter);
+        CoverGround(weights, GroundSoil, cover.foot);
+        CoverGround(weights, planet.beach.z > 0.0 ? GroundMoon : GroundRock, cover.rock);
+        CoverGround(weights, GroundScree, cover.scree);
+        CoverGround(weights, GroundSnow, cover.snow);
+        float3 color = float3(0.0);
+        float roughness = 0.0;
+        [unroll]
+        for (uint layer = 0; layer < GroundLayers; ++layer) {
+            if (weights[layer] > GroundMinimumWeight) {
+                const GroundSample average = GroundAverage(layer, localNormal);
+                float3 layerColor = planet.beach.z > 0.0 ? float3(dot(average.color, float3(0.2126, 0.7152, 0.0722))) : average.color;
+                layerColor *= GroundTint(planet, layer) * PlanetLithologyTint(planet, input.geology.xyz, layer);
+                if (layer == GroundSoil) {
+                    layerColor *= SoilHorizonTint(cover, input.climate.y);
+                }
+                if (layer == GroundRock) {
+                    layerColor *= strata.tint;
+                }
+                if (layer == GroundGrass) {
+                    layerColor *= GrassDryTint(cover.temperature, cover.macro, 0.0);
+                }
+                color += layerColor * weights[layer];
+                roughness += average.occlusionRoughness.y * weights[layer];
+            }
+        }
+        surface.diffuse = color * (0.9 + cover.macro * 0.4);
+        surface.roughness = saturate(roughness);
+    } else {
+        float fine;
+        surface.diffuse = UntexturedGroundColor(planet, local, distance, cover.macro, cover.rock, cover.beach, cover.grassy,
+                                                cover.desert, cover.patches, cover.temperature, cover.foot, cover.scree, cover.litter,
+                                                cover.dry, cover.snow, input.geology.xyz, strata, SoilHorizonTint(cover, input.climate.y),
+                                                surface.roughness, fine);
+    }
+    surface.normal = normal;
+    // Pré sous les brins, bord de l'eau mouillé, forêts au loin : comme PlanetGBuffer.
+    if (planet.forest.y > 0.0) {
+        const float3 meadow = GrassBaseColor(planet) * GrassDryTint(cover.temperature, cover.macro, 0.0) * (0.9 + cover.macro * 0.4)
+                            * GrassMeadowShade;
+        const float meadowShare = saturate(GrassShare(cover) * 1.5);
+        surface.diffuse = lerp(surface.diffuse, meadow, meadowShare);
+        surface.f0 = lerp(surface.f0, float3(0.01), meadowShare);
+        surface.roughness = lerp(surface.roughness, 1.0, meadowShare);
+    }
+    surface.diffuse *= GroundMacroTint(planet, local, cover.macro, distance);
+    const float aboveSea = planet.water.w > 0.0 ? length(local) - planet.water.w : 1.0e6;
+    const float soaked = max(smoothstep(0.1, 0.3, input.riverBed) * (1.0 - smoothstep(0.6, 0.8, input.riverBed)),
+                             1.0 - smoothstep(0.3, 1.5, aboveSea));
+    surface.diffuse *= 1.0 - 0.35 * soaked;
+    surface.roughness = lerp(surface.roughness, 0.45, soaked);
+    if (planet.forest.y > 0.0 && input.forest > 0.0) {
+        const float relief = max(planet.shape.y, 1.0);
+        const float treeLine = min(planet.shape.z - 0.1 * relief, planet.rocks.x);
+        const float canopy = input.forest * smoothstep(planet.forest.w, planet.forest.w * 2.0, distance)
+                           * smoothstep(planet.forest.z - 0.03, planet.forest.z + 0.03, flatness)
+                           * smoothstep(treeLine, treeLine - 0.02 * relief, altitude) * (1.0 - cover.beach) * (1.0 - cover.snow)
+                           * (1.0 - cover.rock) * (1.0 - cover.scree);
+        surface.diffuse = lerp(surface.diffuse, input.forestColor, canopy);
+        surface.roughness = lerp(surface.roughness, 0.8, canopy);
+    }
+    return surface;
+}
+
+// Lumière renvoyée par le sol au point touché : triangle `primitive` de la tuile de données `drawIndex` (son quart ou
+// toute, depuis son premier indice, DrawData::tint.z ; sa case dans RayGround, tint.y).
+float3 RayGroundHit(uint drawIndex, uint primitive, float2 barycentrics, float3 direction, float3 position)
+{
+    const FrameData f = frame[0];
+    const DrawData draw = draws[drawIndex];
+    uint* indices = (uint*)RayAddress(f.rayGround.zw);
+    uint* vertices = (uint*)RayAddress(f.rayGround.xy) + asuint(draw.tint.y) * RayGroundTileVertices * RayGroundVertexWords;
+    const uint first = asuint(draw.tint.z) + 3u * primitive;
+    const uint i0 = indices[first];
+    const uint i1 = indices[first + 1u];
+    const uint i2 = indices[first + 2u];
+    const float3 weights = float3(1.0 - barycentrics.x - barycentrics.y, barycentrics.x, barycentrics.y);
+    const float3 p0 = RayGroundPosition(vertices, i0);
+    const float3 p1 = RayGroundPosition(vertices, i1);
+    const float3 p2 = RayGroundPosition(vertices, i2);
+    TileVertexData v;
+    v.position = p0 * weights.x + p1 * weights.y + p2 * weights.z;
+    v.normal = normalize(UnpackTileNormal(vertices[i0 * RayGroundVertexWords + 3u]) * weights.x
+                       + UnpackTileNormal(vertices[i1 * RayGroundVertexWords + 3u]) * weights.y
+                       + UnpackTileNormal(vertices[i2 * RayGroundVertexWords + 3u]) * weights.z);
+    // Zones et sol rangés en bits (PackZones, PackGround) : pas de moyenne, ceux du sommet le plus proche.
+    const uint nearest = weights.x >= weights.y && weights.x >= weights.z ? i0 : (weights.y >= weights.z ? i1 : i2);
+    v.uv = float2(asfloat(vertices[nearest * RayGroundVertexWords + 4u]), asfloat(vertices[nearest * RayGroundVertexWords + 5u]));
+    v.morphOffset = float3(0.0);
+    v.morphNormal = v.normal;
+    v.lake = NoLakeDepth;
+    const PlanetVertexOutput input = PlanetVertex(drawIndex, v);
+    const Surface s = RayGroundSurface(input, -direction);
+    // Face du triangle vue par le rayon, dans le monde (colonnes de la rotation de la planète, comme les normales).
+    const float3 edgeCross = cross(p1 - p0, p2 - p0);
+    float3 geometryNormal = normalize(draw.normal[0].xyz * edgeCross.x + draw.normal[1].xyz * edgeCross.y
+                                      + draw.normal[2].xyz * edgeCross.z);
+    if (dot(geometryNormal, direction) > 0.0) {
+        geometryNormal = -geometryNormal;
+    }
+    return ShadeRayHit(s, position, geometryNormal, float3(0.0));
+}
+
 // Reflet en rayon depuis `origin` (surface de normale `normal`) dans `direction`. pixelAngle : angle du cône du rayon
 // (un pixel de la vue, élargi par la rugosité). false si le rayon ne touche aucun modèle ; `distance` : celle du point
 // touché.
@@ -237,16 +448,33 @@ bool TracedReflection(float3 origin, float3 normal, float3 direction, float pixe
     ray.TMin = 0.0;
     ray.TMax = MaxTracedReflection;
     RayQuery<RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
-    query.TraceRayInline(sceneStructure, 0, 0xFF, ray);
-    while (query.Proceed()) {
-    }
-    if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) {
-        return false;
+    for (int hidden = 0;; ++hidden) {
+        query.TraceRayInline(sceneStructure, 0, RayMaskAll, ray);
+        while (query.Proceed()) {
+        }
+        if (query.CommittedStatus() != COMMITTED_TRIANGLE_HIT) {
+            return false;
+        }
+        const uint instance = query.CommittedInstanceID();
+        if ((instance & RayGroundFlag) != 0u
+            || !HiddenFace(draws[instance], query.CommittedGeometryIndex(), query.CommittedPrimitiveIndex(), direction)) {
+            break;
+        }
+        if (hidden == MaxHiddenFaces) {
+            return false;
+        }
+        ray.TMin = query.CommittedRayT() * 1.00001 + 1.0e-4; // le même rayon, repris juste derrière cette face
     }
     const float t = query.CommittedRayT();
     distance = t;
     const float3 position = ray.Origin + direction * t;
-    const DrawData draw = draws[query.CommittedInstanceID()];
+    const uint instance = query.CommittedInstanceID();
+    if ((instance & RayGroundFlag) != 0u) {
+        radiance = RayGroundHit(instance & ~RayGroundFlag, query.CommittedPrimitiveIndex(), query.CommittedTriangleBarycentrics(),
+                                direction, position);
+        return true;
+    }
+    const DrawData draw = draws[instance];
     const uint slot = asuint(draw.normal[2].w);
     Surface s;
     s.toEye = -direction;
@@ -335,6 +563,13 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
     const FrameData f = frame[0];
     // Rayon du pixel sans le décalage d'un sous-pixel (FrameData::cameraRight), à la distance donnée par la profondeur.
     const float depth = lightingDepth.Load(texel).r;
+    if (depth <= 0.0) {
+        // Feuille sans profondeur : gardée par fragmentTree mais pas par la pré-passe, un peu plus stricte
+        // (fragmentTreeDepth), avec le ciel derrière. Sa position serait à l'infini. Le ciel recouvre ensuite la couleur,
+        // mais pas la lumière du soleil à part (lightingSun), que RayShadows.slang ajoutait sur lui : des points blancs
+        // clignotaient au bord des cimes.
+        return;
+    }
     const float2 clip = (float2(id.xy) + 0.5) / float2(size) * 2.0 - 1.0 - float2(f.cameraRight.w, f.cameraUp.w);
     const float3 worldPosition = (f.cameraForward.xyz + f.cameraRight.xyz * clip.x - f.cameraUp.xyz * clip.y) * (params.color.x / depth);
     const float4 normals = gbufferNormals.Load(texel);
@@ -412,11 +647,13 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
     float4 reflectedRay = float4(0.0);
     if (f.shadowOptions.w != 0 && kind == 1 && surface.roughness < TracedReflectionRoughness) {
         const float3 weight = ambientSpecularWeight;
+        const float3 traceWeight = ambientSpecularColor * occlusion; // celle de la matière seule
         const float3 previous = ambientSpecular;
         const float3 sky = ambientSkySpecular;
+        const float3 mainDirection = ambientReflectDirection; // les rayons touchés réécrivent la variable globale
         float3 direction = ReflectionSample(surface.normal, surface.toEye, surface.roughness, ReflectionNoise(id.xy, f.lightCount.w));
         if (dot(direction, geometryNormal) <= 0.0) {
-            direction = ambientReflectDirection; // tirée sous la face : la direction principale du lobe
+            direction = mainDirection; // tirée sous la face : la direction principale du lobe
         }
         const float pixelAngle = 2.0 * length(f.cameraUp.xyz) / float(size.y);
         float3 traced;
@@ -427,8 +664,32 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
         }
         const float keep = 1.0 - smoothstep(TracedReflectionFade, TracedReflectionRoughness, surface.roughness);
         lit -= weight * previous * keep;
-        reflected = weight * keep;
-        reflectedRay = float4(Radiance(traced), distance);
+        // Sans l'occlusion de l'écran : le rayon sait déjà ce qui cache la lumière, elle assombrissait deux fois. Et
+        // son bruit, multiplié après le lissage, redonnait du grain à un reflet propre (vu par Bruno le 2026-12-22).
+        reflected = traceWeight * keep;
+        reflectedRay = float4(BoundRay(Radiance(traced)), distance);
+        if (surface.roughness > 0.02 && JustRevealed(id.xy, size, worldPosition)) {
+            // Moyenne pondérée comme celle du lissage (ReflectionLumaWeight) : une moyenne simple serait plus claire que
+            // le sol déjà stabilisé autour.
+            float total = ReflectionLumaWeight(reflectedRay.rgb);
+            float4 sum = float4(reflectedRay.rgb, 1.0 / max(distance, 1.0e-3)) * total;
+            for (int i = 1; i < NewPixelRays; ++i) {
+                direction = ReflectionSample(surface.normal, surface.toEye, surface.roughness,
+                                             ReflectionNoise(id.xy, f.lightCount.w + uint(i) * 13u));
+                if (dot(direction, geometryNormal) <= 0.0) {
+                    direction = mainDirection;
+                }
+                if (!TracedReflection(worldPosition, geometryNormal, direction,
+                                      pixelAngle + surface.roughness * surface.roughness, traced, distance)) {
+                    traced = sky;
+                }
+                const float3 radiance = BoundRay(Radiance(traced));
+                const float w = ReflectionLumaWeight(radiance);
+                sum += float4(radiance, 1.0 / max(distance, 1.0e-3)) * w;
+                total += w;
+            }
+            reflectedRay = float4(sum.rgb / total, total / sum.a);
+        }
     }
 #endif
     // Sous la mer, la lumière du jour s'éteint en descendant (couleur par couleur).
@@ -457,8 +718,10 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
 [[vk::binding(11, 3)]] Sampler2D reflectionWeightRead;
 [[vk::binding(12, 3)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> reflectionFiltered;
 [[vk::binding(13, 3)]] Sampler2D reflectionFilteredRead;
-[[vk::binding(14, 3)]] Sampler2D reflectionHistory; // filtrage bilinéaire
-[[vk::binding(15, 3)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> reflectionHistoryWrite;
+// Historique en 32 bits. L'alpha porte la profondeur du pixel et le nombre d'images mêlées (5 bits bas) ; les 8 bits bas
+// du rouge, du vert et du bleu portent sa rugosité et sa normale (la couleur n'y perd que 1/32768).
+[[vk::binding(14, 3)]] Sampler2D reflectionHistory; // lu texel par texel
+[[vk::binding(15, 3)]] [[vk::image_format("rgba32f")]] RWTexture2D<float4> reflectionHistoryWrite;
 
 // Voisins lus par le lissage, et sa demi-largeur la plus grande (pixels) : au-delà, l'historique finit le travail.
 static const int ReflectionTaps = 16;
@@ -477,13 +740,6 @@ float3 ReflectionPosition(uint2 pixel, uint2 size, float viewDepth)
     return (f.cameraForward.xyz + f.cameraRight.xyz * clip.x - f.cameraUp.xyz * clip.y) * viewDepth;
 }
 
-// Poids d'un reflet très lumineux réduit (Karis 2014) : un seul rayon qui touche le soleil ou une lampe ne fait pas
-// une tache claire de la largeur du lissage.
-float ReflectionLumaWeight(float3 color)
-{
-    return 1.0 / (1.0 + dot(color, float3(0.2126, 0.7152, 0.0722)));
-}
-
 float3 ReflectionCompress(float3 color)
 {
     return color * ReflectionLumaWeight(color);
@@ -493,6 +749,63 @@ float3 ReflectionCompress(float3 color)
 float3 ReflectionExpand(float3 color)
 {
     return color / max(1.0 - dot(color, float3(0.2126, 0.7152, 0.0722)), 1.0e-3);
+}
+
+static const uint HistoryDepthMask = ~0x1Fu;
+
+float4 PackReflectionHistory(float3 color, float roughness, float2 encodedNormal, float viewDepth, uint count)
+{
+    const uint3 low = uint3(saturate(float3(roughness, encodedNormal)) * 255.0 + 0.5);
+    const uint3 high = asuint(max(color, float3(1.0e-6))) & ~uint3(0xFFu);
+    return float4(asfloat(high | low), asfloat((asuint(viewDepth) & HistoryDepthMask) | count));
+}
+
+// Historique lu en `uv`, filtré entre ses 4 texels ; ne comptent que ceux qui montraient la même surface :
+// - même profondeur (l'inverse attendu est donné) : sinon le sol découvert derrière le personnage reprenait le sien, et
+//   sa silhouette granuleuse traînait. Tolérance : 3 % plus deux fois la pente (sol vu en rasant) ;
+// - même normale et même rugosité, à peu de chose près : l'image réfléchie glisse sur le sol, et sans ce test un joint,
+//   une grille ou la plaque voisine (un peu plus rugueuse) laissait une traînée sombre derrière elle.
+// `valid` : part du filtre gardée (0 : rien) ; `frames` : images déjà mêlées.
+float3 ReadReflectionHistory(float2 uv, float2 size, float roughness, float3 normal, float expectedInverse, float slope,
+                             out float valid, out float frames)
+{
+    valid = 0.0;
+    frames = 0.0;
+    if (any(uv < 0.0) || any(uv > 1.0) || expectedInverse <= 0.0) {
+        return float3(0.0);
+    }
+    const float expected = 1.0 / expectedInverse;
+    const float tolerance = 0.03 * expected + 2.0 * slope;
+    const float2 at = uv * size - 0.5;
+    const float2 t = frac(at);
+    const int2 base = int2(floor(at));
+    float3 sum = float3(0.0);
+    [unroll]
+    for (int k = 0; k < 4; ++k) {
+        const int2 offset = int2(k & 1, k >> 1);
+        const int2 texel = base + offset;
+        if (any(texel < 0) || any(texel >= int2(size))) {
+            continue;
+        }
+        const float4 value = reflectionHistory.Load(int3(texel, 0));
+        const uint packed = asuint(value.a);
+        const float depth = asfloat(packed & HistoryDepthMask);
+        const float3 surface = float3(asuint(value.rgb) & 0xFFu) / 255.0;
+        if (depth > 0.0 && abs(depth - expected) < tolerance && abs(surface.x - roughness) < 0.03
+            && dot(DecodeOctahedron(surface.yz), normal) > 0.99) {
+            const float w = (offset.x == 1 ? t.x : 1.0 - t.x) * (offset.y == 1 ? t.y : 1.0 - t.y);
+            sum += value.rgb * w;
+            frames += float(packed & 0x1Fu) * w;
+            valid += w;
+        }
+    }
+    if (valid <= 0.01) {
+        valid = 0.0;
+        frames = 0.0;
+        return float3(0.0);
+    }
+    frames /= valid;
+    return sum / valid;
 }
 
 [shader("compute")]
@@ -519,16 +832,20 @@ void computeReflectionFilter(uint3 id : SV_DispatchThreadID)
     // vu à la distance de l'image réfléchie (pixel + point touché), en pixels. Un ciel manqué compte pour loin.
     const float pixelAngle = 2.0 * length(frame[0].cameraUp.xyz) / float(size.y);
     const float spread = alpha * center.a / (viewDepth + center.a) / pixelAngle;
-    const float radius = min(0.5 * spread, MaxReflectionRadius);
+    // Au moins 1,5 pixel dès que la surface n'est pas un miroir parfait : sur la vitre du hangar (rugosité ~0,05),
+    // le flou calculé restait sous un demi-pixel, le lissage était sauté et le grain des rayons restait.
+    const float radius = min(max(0.5 * spread, roughness > 0.02 ? 1.5 : 0.0), MaxReflectionRadius);
     if (radius < 0.75) {
         reflectionFiltered[id.xy] = center;
         return;
     }
     // Spirale de voisins (angle d'or), tournée par pixel et par image : le motif change, l'historique le moyenne.
-    const float rotation = ReflectionNoise(id.xy, frame[0].lightCount.w).x * 2.0 * Pi;
+    const float rotation = ReflectionNoise(id.xy + uint2(13u, 71u), frame[0].lightCount.w + 7u).x * 2.0 * Pi;
     const float normalPower = 8.0 / max(alpha, 0.02);
     float centerWeight = ReflectionLumaWeight(center.rgb);
-    float4 sum = float4(center.rgb, center.a) * centerWeight;
+    // Distance du point touché en moyenne des inverses : un rayon sorti par la porte (5 km) noyait ceux qui touchent
+    // un mur à quelques mètres ; elle sert à retrouver l'image réfléchie à l'image précédente.
+    float4 sum = float4(center.rgb, 1.0 / max(center.a, 1.0e-3)) * centerWeight;
     float total = centerWeight;
     for (int i = 0; i < ReflectionTaps; ++i) {
         const float r = radius * sqrt((float(i) + 0.5) / float(ReflectionTaps));
@@ -548,10 +865,10 @@ void computeReflectionFilter(uint3 id : SV_DispatchThreadID)
                       * pow(saturate(dot(tapNormal, normal)), normalPower)
                       * saturate(1.0 - abs(tapWeight.a - roughness) * 8.0)
                       * ReflectionLumaWeight(value.rgb);
-        sum += value * w;
+        sum += float4(value.rgb, 1.0 / max(value.a, 1.0e-3)) * w;
         total += w;
     }
-    reflectionFiltered[id.xy] = sum / total;
+    reflectionFiltered[id.xy] = float4(sum.rgb / total, total / sum.a);
 }
 
 [shader("compute")]
@@ -574,10 +891,10 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
     // Mélange fait en valeurs comprimées (Karis 2014, c / (1 + luminance)) : un rayon qui touche une lampe ou une
     // bande lumineuse vaut des centaines de fois le reste ; même pour un dixième en valeurs linéaires, il faisait une
     // paillette qui clignote d'image en image. Comprimé, il ne peut plus dépasser de beaucoup ses voisins.
-    const float3 current = ReflectionCompress(reflectionFilteredRead.Load(int3(pixel, 0)).rgb);
+    const float3 center = ReflectionCompress(reflectionFilteredRead.Load(int3(pixel, 0)).rgb);
     // Boîte des voisins 3 x 3 de cette image (mêmes surfaces seulement) où ramener l'historique.
-    float3 low = current;
-    float3 high = current;
+    float3 low = center;
+    float3 high = center;
     [unroll]
     for (int y = -1; y <= 1; ++y) {
         [unroll]
@@ -590,26 +907,114 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
             }
         }
     }
-    // Part de cette image : toute sur un miroir (son reflet bouge avec la caméra, l'historique le traînerait), un
-    // dixième sur une surface rugueuse (le bruit d'un seul rayon s'y moyenne sur une dizaine d'images).
-    float part = lerp(1.0, 0.1, smoothstep(0.05, 0.3, roughness));
-    float3 result = current;
-    if (params.color.w > 0.0 && part < 1.0) {
-        // Le point de la surface à l'image précédente (caméra seulement : les modèles tracés sont fixes ; y vers le
-        // bas, comme le clip de Vulkan).
-        const float3 position = ReflectionPosition(id.xy, size, ReflectionViewDepth(pixel));
+    // Historique au même point de la surface à l'image précédente (caméra seulement : les modèles tracés sont fixes ;
+    // y vers le bas, comme le clip de Vulkan). Son alpha garde la profondeur du pixel et le nombre
+    // d'images mêlées (0 : pas de reflet là).
+    const float viewDepth = ReflectionViewDepth(pixel);
+    const float3 position = ReflectionPosition(id.xy, size, viewDepth);
+    const float2 encodedNormal = gbufferNormals.Load(int3(pixel, 0)).xy;
+    const float3 normal = DecodeOctahedron(encodedNormal);
+    float3 history = float3(0.0);
+    float valid = 0.0;
+    float frames = 0.0;
+    float motion = 0.0; // pixels parcourus par le reflet depuis l'image précédente
+    if (params.color.w > 0.0) {
         const float4 clip = Transform(f.previousViewProjection, position + f.cameraDelta.xyz);
-        const float2 previousUv = clip.w > 0.0 ? clip.xy / clip.w * 0.5 + 0.5 : float2(-1.0);
-        if (all(previousUv >= 0.0) && all(previousUv <= 1.0)) {
-            const float4 old = reflectionHistory.SampleLevel(previousUv, 0.0);
-            if (old.a > 0.0) {
-                const float3 clamped = clamp(ReflectionCompress(old.rgb * f.environment.y), low, high);
-                result = lerp(clamped, current, part);
+        const float2 surfaceUv = clip.w > 0.0 ? clip.xy / clip.w * 0.5 + 0.5 : float2(-1.0);
+        // Un reflet net bouge avec l'image réfléchie, pas avec la surface : sur une vitre ou un sol lisse, il est
+        // repris là où était l'image réfléchie (le rayon de la caméra prolongé de la distance du point touché, derrière
+        // le miroir). Sans cela, la part de l'historique devait rester faible sur ces surfaces (il traînait) et le
+        // grain des rayons autour des reflets des lampes ne se calmait jamais. Surface rugueuse : la surface elle-même.
+        const float hitDistance = min(reflectionFilteredRead.Load(int3(pixel, 0)).a, 1.0e5);
+        const float4 virtualClip = Transform(f.previousViewProjection, position + normalize(position) * hitDistance + f.cameraDelta.xyz);
+        const float2 virtualUv = virtualClip.w > 0.0 ? virtualClip.xy / virtualClip.w * 0.5 + 0.5 : surfaceUv;
+        // Jusqu'à la fin des reflets en rayons (0,6) : à 0,35 (sol du hangar), suivre la surface faisait glisser un
+        // ancien reflet mal placé sur le sol quand la caméra bougeait (bord du reflet de la porte en retard, taches).
+        const float2 previousUv = lerp(virtualUv, surfaceUv, smoothstep(0.45, 0.7, roughness));
+        // Glissement du reflet sur la surface seulement : caméra qui tourne sur place, l'historique est exact.
+        motion = length((previousUv - surfaceUv) * float2(size));
+        if (clip.w > 0.0) {
+            const int2 last = int2(size) - 1;
+            const float right = ReflectionViewDepth(min(pixel + int2(1, 0), last));
+            const float left = ReflectionViewDepth(max(pixel - int2(1, 0), int2(0)));
+            const float down = ReflectionViewDepth(min(pixel + int2(0, 1), last));
+            const float up = ReflectionViewDepth(max(pixel - int2(0, 1), int2(0)));
+            const float slope = max(min(abs(right - viewDepth), abs(left - viewDepth)), min(abs(down - viewDepth), abs(up - viewDepth)));
+            // Profondeur attendue au texel lu : 1 / profondeur varie en ligne droite sur l'écran le long d'un plan ; sa
+            // pente (côté le plus doux, pour ignorer un bord) prolonge le plan jusqu'à l'image réfléchie.
+            const float inverse = 1.0 / viewDepth;
+            const float ix0 = right > 0.0 ? 1.0 / right - inverse : 0.0;
+            const float ix1 = left > 0.0 ? inverse - 1.0 / left : 0.0;
+            const float iy0 = down > 0.0 ? 1.0 / down - inverse : 0.0;
+            const float iy1 = up > 0.0 ? inverse - 1.0 / up : 0.0;
+            const float2 gradient = float2(abs(ix0) < abs(ix1) ? ix0 : ix1, abs(iy0) < abs(iy1) ? iy0 : iy1);
+            const float expectedInverse = 1.0 / clip.w + dot(gradient, (previousUv - surfaceUv) * float2(size));
+            history = ReadReflectionHistory(previousUv, float2(size), roughness, normal, expectedInverse, slope, valid, frames);
+            // Image refléchie perdue (hors de l'écran, sur une grille, un joint) : la surface elle-même.
+            if (valid < 0.5) {
+                float surfaceValid;
+                float surfaceFrames;
+                const float3 surfaceHistory = ReadReflectionHistory(surfaceUv, float2(size), roughness, normal, 1.0 / clip.w, slope,
+                                                                    surfaceValid, surfaceFrames);
+                if (surfaceValid > valid) {
+                    history = surfaceHistory;
+                    valid = surfaceValid;
+                    frames = min(surfaceFrames, 8.0); // reflet un peu déplacé : il cède plus vite
+                }
             }
         }
     }
+    // Sol découvert (derrière un personnage qui passe, au bord de l'écran) : sans historique, le reflet n'est que le
+    // rayon de cette image : il est moyenné plus large (16 voisins de même surface,
+    // jusqu'à 12 pixels) pour ne pas repartir granuleux.
+    // Les 16 premières images aussi, de moins en moins (à 4, le grain restait visible derrière le personnage). Dès un peu de rugosité (le grain vient de là) : le reflet bleu
+    // de la porte sur le sol du hangar, lisse, gardait son grain sur le bord de l'écran qui se découvre en tournant.
+    const float fresh = saturate(1.0 - valid * saturate(frames / 16.0)) * smoothstep(0.02, 0.08, roughness);
+    float3 current = center;
+    if (fresh > 0.0) {
+        const float radius = 12.0 * fresh;
+        const float rotation = ReflectionNoise(id.xy + uint2(29u, 5u), f.lightCount.w + 3u).y * 2.0 * Pi;
+        float3 sum = center;
+        float total = 1.0;
+        for (int i = 0; i < 16; ++i) {
+            const float r = radius * sqrt((float(i) + 0.5) / 16.0);
+            const float angle = rotation + float(i) * 2.39996;
+            const int2 tap = clamp(pixel + int2(round(float2(cos(angle), sin(angle)) * r)), int2(0), int2(size) - 1);
+            const float4 tapWeight = reflectionWeightRead.Load(int3(tap, 0));
+            if (tapWeight.a < 0.0) {
+                continue;
+            }
+            const float3 tapPosition = ReflectionPosition(uint2(tap), size, ReflectionViewDepth(tap));
+            const float3 tapNormal = DecodeOctahedron(gbufferNormals.Load(int3(tap, 0)).xy);
+            const float w = saturate(1.0 - abs(dot(tapPosition - position, normal)) / (0.03 * viewDepth))
+                          * pow(saturate(dot(tapNormal, normal)), 16.0)
+                          * saturate(1.0 - abs(tapWeight.a - roughness) * 8.0);
+            sum += ReflectionCompress(reflectionFilteredRead.Load(int3(tap, 0)).rgb) * w;
+            total += w;
+        }
+        current = sum / total;
+    }
+    // Part de cette image : toute sur un miroir parfait (rayon sans bruit), un cinquième sur une surface lisse, un
+    // vingtième sur une surface rugueuse (le bruit d'un seul rayon s'y moyenne sur une vingtaine d'images). Un
+    // historique court compte moins : moyenne exacte des images déjà vues (1 / nombre). Sans cela, le sol découvert
+    // (corps du personnage qui disparaît en passant à la première personne) gardait sa première valeur, plus floue,
+    // et sa silhouette s'effaçait lentement.
+    // En mouvement, l'image réfléchie retrouvée n'est qu'approchée (plan supposé, distance moyenne) : cette image
+    // compte davantage (jusqu'à un quart), et l'historique revient à 95 % à l'arrêt.
+    const float part = roughness < 0.02 ? 1.0
+                     : max(lerp(0.2, 0.05, smoothstep(0.05, 0.3, roughness)), 0.25 * saturate(motion / 8.0));
+    const float count = min(round(frames) + 1.0, 31.0);
+    float3 result = current;
+    if (valid > 0.01 && part < 1.0) {
+        // Boîte élargie sur une surface rugueuse à l'arrêt : la boîte des seuls voisins bruités ramenait
+        // l'historique vers le grain de cette image. En mouvement, elle se resserre pour chasser un reflet périmé.
+        const float3 middle = 0.5 * (low + high);
+        const float3 spread = 0.5 * (high - low) * (1.0 + 3.0 * smoothstep(0.15, 0.4, roughness) * (1.0 - saturate(motion / 2.0)));
+        const float3 clamped = clamp(ReflectionCompress(history * f.environment.y), middle - spread, middle + spread);
+        result = lerp(clamped, current, lerp(1.0, max(part, 1.0 / count), saturate(valid)));
+    }
     result = ReflectionExpand(result);
-    reflectionHistoryWrite[id.xy] = float4(result, 1.0);
+    reflectionHistoryWrite[id.xy] = PackReflectionHistory(result, roughness, encodedNormal, viewDepth, uint(count));
     lightingColor[id.xy] = float4(min(lightingColor[id.xy].rgb + weight.rgb * result, float3(60000.0)), 1.0);
 }
 #endif

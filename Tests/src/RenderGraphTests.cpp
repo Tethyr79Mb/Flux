@@ -91,6 +91,7 @@ namespace {
         void ClearDepth(const RHI::Rect&, float) override {}
         void BindPipeline(const RHI::Pipeline&) override {}
         void SetBindGroup(std::uint32_t, const RHI::BindGroup&) override {}
+        void PushResources(std::initializer_list<RHI::PushedResource>) override {}
         void BindVertexBuffers(std::uint32_t, std::span<const RHI::Buffer* const>) override {}
         void BindIndexBuffer(const RHI::Buffer&) override {}
         void PushConstants(const void*, std::uint32_t) override {}
@@ -102,6 +103,7 @@ namespace {
         void ComputeBarrier(RHI::ComputeReaders) override {}
         void GenerateMipmaps(const RHI::Texture&) override {}
         void CopyBuffer(const RHI::Buffer&, std::uint64_t, RHI::Buffer&, std::uint64_t, std::uint64_t) override {}
+        void CopyTextureToBuffer(const RHI::Texture&, RHI::Buffer&) override {}
         void BuildBottomLevels(std::span<RHI::AccelerationStructure* const>, const RHI::Buffer&) override {}
         void BuildTopLevel(RHI::AccelerationStructure&, std::span<const RHI::AccelerationInstance>, const RHI::Buffer&) override {}
         void WriteTimestamp(std::uint32_t slot) override { log.push_back("heure " + std::to_string(slot)); }

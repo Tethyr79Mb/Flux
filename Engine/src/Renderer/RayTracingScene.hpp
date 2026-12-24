@@ -27,6 +27,15 @@ namespace Flux {
         // shaders. Sans effet si son modèle n'a pas de structure basse (animé, verre seul) ; si elle n'est pas encore
         // construite, demandée pour cette image dans la limite du budget. true si l'entité est dans la structure haute.
         bool Add(const GpuModel& model, const Math::Matrix4f& world, std::uint32_t index);
+        // Masques des instances, comme dans shaders/Mesh.slang (RayMask…) : les ombres ne voient que les objets, les
+        // reflets voient aussi le sol (sa forme dans les rayons, plus grossière que celle dessinée, l'ombrerait lui-même).
+        static constexpr std::uint8_t RayMaskObjects = 0x01;
+        static constexpr std::uint8_t RayMaskGround = 0x02;
+        // Une structure basse qui n'est pas celle d'un modèle (le sol proche, RayGround) : comme Add. `built` dit si
+        // elle est construite ; sinon elle l'est à cette image (même budget), par BuildBottomLevels, qui doit donc
+        // suivre l'écriture de ses sommets. `built` doit vivre jusqu'à la fin de l'image.
+        bool AddStructure(RHI::AccelerationStructure& structure, bool& built, const Math::Matrix4f& world, std::uint32_t index,
+                          std::uint8_t mask);
         // Fin de la préparation : prépare la structure haute et les mémoires de travail de l'image (agrandies au
         // besoin). false si la mémoire manque : rien n'est construit à cette image.
         bool End(std::uint32_t frameIndex);
@@ -64,7 +73,7 @@ namespace Flux {
         // De l'image en préparation, gardés d'une image à l'autre pour ne pas allouer.
         std::vector<RHI::AccelerationInstance> m_instances;
         std::vector<RHI::AccelerationStructure*> m_toBuild;
-        std::vector<const GpuModel*> m_toBuildModels; // leurs modèles (bottomLevelBuilt rendu faux si End échoue)
+        std::vector<bool*> m_toBuildFlags; // « construite » de chacune (rendu faux si End échoue)
         std::uint64_t m_toBuildScratch = 0;
         std::vector<const RHI::AccelerationStructure*> m_used; // structures basses désignées (comptées une fois)
         bool m_ready = false; // End a réussi : les constructions de l'image peuvent s'enregistrer

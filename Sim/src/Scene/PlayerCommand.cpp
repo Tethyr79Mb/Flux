@@ -33,6 +33,10 @@ namespace Flux {
         writer.Write(command.move);
         writer.Write(command.stickYaw);
         writer.Write(command.stickPitch);
+        writer.Write(command.thrust);
+        writer.Write(command.strafe);
+        writer.Write(command.lift);
+        writer.Write(command.roll);
         writer.Write(command.viewPosition.sector);
         writer.Write(command.viewPosition.offset);
         writer.Write(command.viewForward);
@@ -46,6 +50,10 @@ namespace Flux {
         read.move = Clean(reader.Read<Math::Vector3f>(), 1.0f);
         read.stickYaw = Clean(reader.Read<float>(), 1.0f);
         read.stickPitch = Clean(reader.Read<float>(), 1.0f);
+        read.thrust = Clean(reader.Read<float>(), 1.0f);
+        read.strafe = Clean(reader.Read<float>(), 1.0f);
+        read.lift = Clean(reader.Read<float>(), 1.0f);
+        read.roll = Clean(reader.Read<float>(), 1.0f);
         read.viewPosition.sector = reader.Read<Math::Vector3i64>();
         read.viewPosition.offset = reader.Read<Math::Vector3d>();
         read.viewForward = Clean(reader.Read<Math::Vector3f>(), 1.0f);

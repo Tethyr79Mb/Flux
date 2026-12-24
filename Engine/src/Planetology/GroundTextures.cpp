@@ -22,9 +22,9 @@
 namespace Flux::Planetology {
     namespace {
         constexpr std::array<std::string_view, static_cast<std::size_t>(GroundLayer::Count)> LayerNames{
-            "roche", "herbe", "terre", "sable", "neige", "lune", "eboulis"};
-        // Plus grand côté gardé : au-delà, l'image est réduite de moitié jusqu'à tenir (7 couches x 2 tableaux de
-        // 2048² avec leurs mips : 310 Mo sans compression).
+            "roche", "herbe", "terre", "sable", "neige", "lune", "eboulis", "litiere", "sec"};
+        // Plus grand côté gardé : au-delà, l'image est réduite de moitié jusqu'à tenir (9 couches x 2 tableaux de
+        // 2048² avec leurs mips : 400 Mo sans compression, 100 Mo en BC7).
         constexpr int MaxSize = 2048;
         constexpr auto CheckInterval = std::chrono::seconds(2);
         constexpr std::string_view SettingsFile = "matieres.json";
@@ -267,10 +267,14 @@ namespace Flux::Planetology {
                                                                std::tuple{"occlusion", Channel::Occlusion, false},
                                                                std::tuple{"hauteur", Channel::Height, false}}) {
                     std::filesystem::path path = FindImage(directory, LayerNames[layer], suffix);
-                    // Sans image de lune ni d'éboulis : celle de la roche (la couleur décide pour toute la matière).
-                    if ((layer == static_cast<std::uint32_t>(GroundLayer::Moon) || layer == static_cast<std::uint32_t>(GroundLayer::Scree))
-                        && FindImage(directory, LayerNames[layer], "couleur").empty()) {
-                        path = FindImage(directory, LayerNames[static_cast<std::size_t>(GroundLayer::Rock)], suffix);
+                    // Sans image de lune ni d'éboulis : celle de la roche ; sans litière ni terre sèche : celle de la terre
+                    // (la couleur décide pour toute la matière).
+                    const auto stand = static_cast<GroundLayer>(layer);
+                    const bool rocky = stand == GroundLayer::Moon || stand == GroundLayer::Scree;
+                    const bool earthy = stand == GroundLayer::Litter || stand == GroundLayer::Dry;
+                    if ((rocky || earthy) && FindImage(directory, LayerNames[layer], "couleur").empty()) {
+                        const GroundLayer substitute = rocky ? GroundLayer::Rock : GroundLayer::Soil;
+                        path = FindImage(directory, LayerNames[static_cast<std::size_t>(substitute)], suffix);
                     }
                     if (!path.empty()) {
                         jobs.push_back({std::move(path), layer, channel});

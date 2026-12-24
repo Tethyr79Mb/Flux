@@ -506,7 +506,7 @@ namespace FluxEditor {
                 ui.SectionTitle(category);
             }
             ui.PushId(row);
-            const bool waiting = engine.GetKeyRebinding() == action.name;
+            const bool waiting = engine.GetKeyRebinding() == action.name && !engine.IsGamepadRebinding();
             if (ui.LabelButton(action.name, waiting ? std::string("Appuyez sur une touche...") : actions.GetKeysText(action.name),
                                waiting)) {
                 engine.StartKeyRebinding(action.name);

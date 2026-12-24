@@ -108,6 +108,10 @@ namespace Flux {
         // par leur nom ; un os absent du parent garde sa place de repos sous son propre parent. L'entité est
         // ramenée sur son parent (Attachments::Update) : les os des deux modèles sont alors dans le même repère.
         bool followParent = false;
+        // Poids des formes du modèle (morph targets : visage, silhouette), « nom=poids » par ligne
+        // (ParseMorphWeights) ; une forme absente garde le poids du fichier. Un vêtement qui suit son parent prend
+        // d'abord ceux du parent (formes de même nom), puis les siens.
+        std::string morphs;
     };
 
     // Lumière de contour (« rim light ») : les bords de l'objet vus de profil s'éclairent de cette couleur, comme en
@@ -343,6 +347,11 @@ namespace Flux {
         float groundScaleDistance = 40.0f;
         float groundAverageDistance = 8000.0f;
         float groundMacroTint = 1.0f;
+        // Litière (feuilles et brindilles) sous les forêts, à la place de l'herbe, et terre sèche craquelée sur le plat
+        // des régions sèches, entre le désert et la prairie : 0 aucune, 1 normale, jusqu'à 2 (plus étendue). Avec les
+        // textures du sol (litiere, sec) ; sans elles, une teinte de la terre.
+        float litter = 1.0f;
+        float dryGround = 1.0f;
         float temperature = 20.0f;      // °C à l'équateur, au niveau zéro
         float poleTemperature = -30.0f; // °C aux pôles
         float humidity = 0.5f;          // 0 : planète désertique, 1 : très humide
@@ -647,6 +656,8 @@ namespace Flux {
         float friction = 0.5f;
         float restitution = 0.0f;   // rebond : 0 aucun, 1 parfait
         float gravityFactor = 1.0f; // 0 : flotte (dans l'espace)
+        // Pendant le jeu (non enregistré) : false, comme sans collision (roue d'un train rentré) ; réglages gardés.
+        bool enabled = true;
     };
 
     // Étape d'un personnage qui s'assoit (SeatComponent) : les animations « s'asseoir » et « se lever » se jouent
@@ -804,6 +815,10 @@ namespace Flux {
         std::string animation{}; // sans graphe : nom dans le fichier du modèle (vide : la première)
         float speed = 1.0f;      // vitesse de lecture (2 : deux fois plus vite)
         bool loop = true;        // sans graphe : sinon, s'arrête sur sa dernière image
+
+        // Pendant le jeu (non enregistré), sans graphe : de 0 (début) à 1 (fin), l'animation montre ce moment au lieu
+        // d'avancer seule (pièce menée par le jeu : train, volets). Négatif : elle avance.
+        float position = -1.0f;
 
         // Lecture en cours (non enregistrée), couche par couche.
         std::array<AnimatorLayer, MaxLayers> layers{};

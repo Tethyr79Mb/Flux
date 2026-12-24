@@ -1,5 +1,7 @@
 #include "Piloting.hpp"
 
+#include <algorithm>
+
 #include <Flux/Core/Log.hpp>
 #include <Flux/Core/Simulation.hpp>
 #include <Flux/Scene/Components.hpp>
@@ -27,10 +29,12 @@ namespace Game::Piloting {
 
     ShipInput ReadShipInput(const PlayerCommand& command, const PilotActions& actions) {
         ShipInput input;
-        input.thrust = command.GetAxis(actions.forward, actions.back);
-        input.strafe = command.GetAxis(actions.right, actions.left);
-        input.lift = command.GetAxis(actions.up, actions.down);
-        input.roll = command.GetAxis(actions.rollRight, actions.rollLeft);
+        // Touches et stick de la manette additionnés, bornés : les deux à fond ne vont pas plus vite qu'un seul.
+        const auto axis = [](float keys, float analog) { return std::clamp(keys + analog, -1.0f, 1.0f); };
+        input.thrust = axis(command.GetAxis(actions.forward, actions.back), command.thrust);
+        input.strafe = axis(command.GetAxis(actions.right, actions.left), command.strafe);
+        input.lift = axis(command.GetAxis(actions.up, actions.down), command.lift);
+        input.roll = axis(command.GetAxis(actions.rollRight, actions.rollLeft), command.roll);
         input.brake = command.IsDown(actions.brake);
         input.boost = command.IsDown(actions.boost);
         input.travel = command.WasPressed(actions.travel);

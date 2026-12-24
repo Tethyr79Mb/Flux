@@ -128,17 +128,20 @@ namespace {
         command.step = 1234;
         command.move = {0.6f, 0.0f, 0.8f};
         command.stickYaw = -0.5f;
+        command.thrust = 0.75f;
+        command.roll = -1.0f;
         command.viewPosition = {{1, -2, 3}, {4.5, 6.0, -7.25}};
         command.viewForward = {0.0f, 1.0f, 0.0f};
         command.held[3] = true;
         command.pressed[100] = true;
         ByteWriter writer;
         WriteCommand(writer, command);
-        CHECK(writer.GetBytes().size() == 120);
+        CHECK(writer.GetBytes().size() == 136);
         ByteReader reader(writer.GetBytes());
         PlayerCommand read;
         CHECK(ReadCommand(reader, read));
         CHECK(read.step == 1234 && read.move == command.move && read.stickYaw == -0.5f);
+        CHECK(read.thrust == 0.75f && read.roll == -1.0f && read.strafe == 0.0f && read.lift == 0.0f);
         CHECK(read.viewPosition == command.viewPosition && read.viewForward == command.viewForward);
         CHECK(read.held == command.held && read.pressed == command.pressed);
 
@@ -146,12 +149,14 @@ namespace {
         command.move = {30.0f, 0.0f, 40.0f};
         command.stickPitch = 9.0f;
         command.stickYaw = std::nanf("");
+        command.lift = -3.0f;
         command.viewForward = {};
         writer.Clear();
         WriteCommand(writer, command);
         ByteReader cheated(writer.GetBytes());
         CHECK(ReadCommand(cheated, read));
         CHECK(std::abs(Math::Length(read.move) - 1.0f) < 1.0e-5f && read.stickPitch == 1.0f && read.stickYaw == 0.0f);
+        CHECK(read.lift == -1.0f);
         CHECK(std::abs(Math::Length(read.viewForward) - 1.0f) < 1.0e-5f);
 
         // Tronquée : refusée, la commande d'avant reste.
