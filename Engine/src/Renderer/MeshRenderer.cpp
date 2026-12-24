@@ -2015,31 +2015,36 @@ namespace Flux {
         m_lights.push_back({data, Math::Length(position)});
     }
 
-    // Réacteur : sa flamme (ThrusterRenderer) et la lueur qu'elle jette, une lumière ponctuelle au premier quart de
-    // la flamme, d'autant plus forte et plus loin que la poussée est grande. Sur un vaisseau, la poussée de ses
+    // Réacteur : sa flamme (ThrusterRenderer) et la lueur qu'elle jette, une lumière ponctuelle devant la
+    // tuyère, d'autant plus forte et plus loin que la poussée est grande. Sur un vaisseau, la poussée de ses
     // moteurs ; sans vaisseau, ou dans l'éditeur jeu arrêté (SetThrusterPreview), toujours à fond.
     void MeshRenderer::AddThruster(const Scene& scene, const Camera& camera, float aspect, const RelativeTransform& transform,
                                    const ThrusterComponent& thruster) {
         float throttle = 1.0f;
+        Math::LinearColor color = thruster.color;
         if (const Entity ship = scene.GetShip(transform.entity); ship != NullEntity && !m_thrusterPreview) {
-            throttle = std::clamp(scene.Get<ShipComponent>(ship).throttle, 0.0f, 1.0f);
+            const auto& component = scene.Get<ShipComponent>(ship);
+            throttle = std::clamp(component.throttle, 0.0f, 1.0f);
+            const float warp = std::clamp(component.warpLevel, 0.0f, 1.0f);
+            color = {std::lerp(color.r, thruster.warpColor.r, warp), std::lerp(color.g, thruster.warpColor.g, warp),
+                     std::lerp(color.b, thruster.warpColor.b, warp), color.a};
         }
         const float idle = std::clamp(thruster.idle, 0.0f, 1.0f);
         const float shown = idle + (1.0f - idle) * throttle;
         if (shown <= 0.0f) {
             return;
         }
-        m_thrusters.push_back({transform, &thruster, shown});
+        m_thrusters.push_back({transform, &thruster, shown, color});
         if (thruster.lightLumens <= 0.0f) {
             return;
         }
-        const Math::Vector3f box = ThrusterRenderer::GetBox(thruster, shown);
+        const float diameter = ThrusterRenderer::GetDiameter(thruster);
         RelativeTransform glow = transform;
-        glow.position += Math::Vector3d(transform.rotation.Rotate(Math::Vector3f{0.0f, 0.0f, 0.25f * box.z * transform.scale.z}));
+        glow.position += Math::Vector3d(transform.rotation.Rotate(Math::Vector3f{0.0f, 0.0f, 0.5f * diameter * transform.scale.z}));
         const LightComponent light{.type = LightType::Point,
-                                   .color = thruster.color,
+                                   .color = color,
                                    .lumens = thruster.lightLumens * shown,
-                                   .range = 2.0f * std::max(box.x, box.y) + 2.0f * box.z};
+                                   .range = 12.0f * diameter};
         AddLight(camera, aspect, glow, light);
     }
 

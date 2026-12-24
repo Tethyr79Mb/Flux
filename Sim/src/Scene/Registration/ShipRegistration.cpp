@@ -9,12 +9,17 @@ namespace Flux {
     void RegisterShipComponents(ComponentRegistry& registry) {
         registry.Register<ThrusterComponent>("thruster", "Réacteur")
             .Field("color", "Couleur", &ThrusterComponent::color, {.alpha = false})
+            .Field("warpColor", "Couleur en warp", &ThrusterComponent::warpColor, {.alpha = false})
             .Field("width", "Largeur de la tuyère (m)", &ThrusterComponent::width,
                    {.speed = 0.01, .min = 0.01, .max = 1.0e3, .decimals = 2})
             .Field("height", "Hauteur de la tuyère (m)", &ThrusterComponent::height,
                    {.speed = 0.01, .min = 0.01, .max = 1.0e3, .decimals = 2})
-            .Field("length", "Longueur à fond (m)", &ThrusterComponent::length,
-                   {.speed = 0.05, .min = 0.01, .max = 1.0e4, .decimals = 2})
+            .Field("reach", "Dépassement à fond (diamètres)", &ThrusterComponent::reach,
+                   {.speed = 0.01, .min = 0.0, .max = 20.0, .decimals = 2})
+            .Field("depth", "Profondeur de la tuyère (diamètres)", &ThrusterComponent::depth,
+                   {.speed = 0.01, .min = 0.05, .max = 10.0, .decimals = 2})
+            // Longueur de l'ancienne traînée, en mètres : pas de conversion, la flamme reste maintenant dans la tuyère.
+            .RemovedField("length")
             .Field("intensity", "Éclat", &ThrusterComponent::intensity,
                    {.speed = 0.01, .min = 0.0, .max = 100.0, .decimals = 2})
             .Field("idle", "Poussée au ralenti", &ThrusterComponent::idle,

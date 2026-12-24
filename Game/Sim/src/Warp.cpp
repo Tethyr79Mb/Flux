@@ -40,6 +40,7 @@ namespace Game::Warp {
         constexpr float ChargeAngle = 3.0f;         // ° : plus de travers, il attend d'être tourné
         constexpr float StartAcceleration = 1000.0f; // m/s² au départ...
         constexpr float GrowthTime = 1.0f;          // ...puis sa vitesse est multipliée par e chaque seconde
+        constexpr float CoolTime = 1.5f;            // s : à la sortie, les flammes reprennent leur couleur
         constexpr double BrakeTime = 1.0;           // s : il ne va pas plus vite que la distance restante en BrakeTime
         constexpr double MinSpeed = 2000.0;         // m/s en fin de course, pour finir d'arriver
         constexpr double PlanetMargin = 2000.0;     // m au-dessus de l'atmosphère : on n'entre pas en warp plus près
@@ -237,9 +238,15 @@ namespace Game::Warp {
         const float delta = static_cast<float>(deltaSeconds);
         for (const auto [entity, ship, drive] : scene.GetRegistry().view<ShipComponent, WarpDriveComponent>().each()) {
             if (drive.stage == WarpStage::Off) {
+                ship.warpLevel = std::max(ship.warpLevel - std::max(delta, 0.0f) / CoolTime, 0.0f);
                 continue;
             }
             Fly(scene, entity, ship, drive, delta, deltaSeconds);
+            if (drive.stage != WarpStage::Off) {
+                // Jamais en arrière : un warp relancé avant la fin du refroidissement repart de la couleur du moment.
+                const float level = drive.stage == WarpStage::Cruising ? 1.0f : std::min(drive.charge / ChargeTime, 1.0f);
+                ship.warpLevel = std::max(ship.warpLevel, level);
+            }
             SyncShipControl(scene, entity);
         }
     }

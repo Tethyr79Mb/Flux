@@ -515,7 +515,7 @@ namespace Flux {
                 rayReflections->ResetHistory(); // de même pour les reflets en rayons
             }
             clouds->SetCameraHeight(meshes->GetCloudHeight());
-            thrusters->Prepare(meshes->GetThrusters(), camera, aspect, temporal.jitter, frame.preExposure);
+            thrusters->Prepare(meshes->GetThrusters(), camera, aspect, temporal.jitter, temporal.noiseFrame, frame.preExposure);
             decals->Prepare(meshes->GetDecals(), camera, assetsDirectory, frameIndex);
             if (workers) {
                 workers->Wait(tracersDone);

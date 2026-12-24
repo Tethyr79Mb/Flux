@@ -233,7 +233,6 @@ namespace Game {
                 ThrusterComponent& flame = scene.Add<ThrusterComponent>(thruster);
                 flame.width = version.flameWidth;
                 flame.height = version.flameHeight;
-                flame.length = 5.0f;
             }
             // Deux canons fixes dans les emplantures (pas de modèle d'arme : le tube fait partie de la coque) ; l'emport
             // est sur la bouche du tube.
@@ -360,7 +359,6 @@ namespace Game {
                 ThrusterComponent& flame = scene.Add<ThrusterComponent>(thruster);
                 flame.width = engine.diameter;
                 flame.height = engine.diameter;
-                flame.length = 6.0f * engine.diameter; // les proportions de la flamme du Manta
                 // Sans lumière jetée autour : elle n'a pas d'ombre et traverserait la coque jusqu'à la cabine.
                 flame.lightLumens = 0.0f;
             }

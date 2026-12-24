@@ -147,8 +147,9 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
 - ✅ Diagnostic de plantage GPU : étape bloquée et panne du pilote dans plantage-gpu.txt (repères AMD, VK_EXT_device_fault).
 - ✅ Étapes de l'image nommées pour les outils de mesure (Radeon GPU Profiler, Nsight, RenderDoc), en Debug comme en Release (VK_EXT_debug_utils si présente).
 - ✅ Calcul sur GPU (compute shaders dans le RHI).
-- ✅ Flammes des réacteurs (composant « Réacteur ») : volume de gaz calculé au pixel, longueur et éclat selon la
-  poussée du vaisseau, lumière autour ; à pleine poussée dans l'éditeur (jeu arrêté) pour les régler.
+- 🔧 Flammes des réacteurs (composant « Réacteur ») : torche qui brûle dans la tuyère et en dépasse à forte poussée
+  (Bruno, 2026-12-24), volume calculé au pixel, lumière autour, couleur à part en warp ; à pleine poussée dans
+  l'éditeur (jeu arrêté) pour les régler. Limites : pas d'air chaud qui déforme l'arrière-plan ; tuyère supposée droite.
 
 ### Planètes (Planetology)
 - ✅ Code des planètes réuni dans le domaine Planetology (`Flux::Planetology`, dossiers `Planetology/`).
