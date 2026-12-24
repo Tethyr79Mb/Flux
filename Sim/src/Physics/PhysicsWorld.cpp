@@ -1687,6 +1687,30 @@ namespace Flux {
             }
             return nearest;
         }
+
+        std::optional<PhysicsWorld::RayHit> CastShipRay(Entity ship, const Math::Vector3d& from, const Math::Vector3f& segment,
+                                                        Entity ignored) const {
+            const auto grid = std::ranges::find(grids, ship, &Grid::frame);
+            if (ship == NullEntity || grid == grids.end()) {
+                return std::nullopt;
+            }
+            class Filter final : public JPH::BodyFilter {
+                public:
+                explicit Filter(Entity ignored) : m_ignored(static_cast<JPH::uint64>(entt::to_integral(ignored))) {}
+                bool ShouldCollideLocked(const JPH::Body& body) const override { return body.GetUserData() != m_ignored; }
+
+                private:
+                JPH::uint64 m_ignored;
+            };
+            const JPH::RRayCast ray(JPH::RVec3(ToJolt(from)), ToJolt(segment));
+            JPH::RayCastResult hit;
+            if (!(*grid)->system->GetNarrowPhaseQuery().CastRay(ray, hit, {}, {}, Filter(ignored))) {
+                return std::nullopt;
+            }
+            const auto entity = static_cast<Entity>(
+                static_cast<entt::id_type>((*grid)->system->GetBodyInterfaceNoLock().GetUserData(hit.mBodyID)));
+            return PhysicsWorld::RayHit{entity, hit.mFraction};
+        }
     };
 
     PhysicsWorld::PhysicsWorld(std::shared_ptr<PhysicsContext> context) {
@@ -1779,6 +1803,11 @@ namespace Flux {
     std::optional<PhysicsWorld::RayHit> PhysicsWorld::CastRay(const Scene& scene, const Math::WorldPosition& from,
                                                               const Math::Vector3f& segment, Entity ignoredShip) const {
         return m_impl->CastRay(scene, from, segment, ignoredShip);
+    }
+
+    std::optional<PhysicsWorld::RayHit> PhysicsWorld::CastShipRay(Entity ship, const Math::Vector3d& from,
+                                                                  const Math::Vector3f& segment, Entity ignored) const {
+        return m_impl->CastShipRay(ship, from, segment, ignored);
     }
 
     int PhysicsWorld::GetBodyCount() const {

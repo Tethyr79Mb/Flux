@@ -93,6 +93,10 @@ namespace Flux {
         };
         std::optional<RayHit> CastRay(const Scene& scene, const Math::WorldPosition& from, const Math::Vector3f& segment,
                                       Entity ignoredShip = NullEntity) const;
+        // Même rayon dans le seul monde d'un vaisseau, points dans le repère du vaisseau : ce qu'il a lui-même devant
+        // une de ses pièces (une tourelle et sa coque). ignored : entité jamais touchée (la pièce elle-même).
+        std::optional<RayHit> CastShipRay(Entity ship, const Math::Vector3d& from, const Math::Vector3f& segment,
+                                          Entity ignored = NullEntity) const;
         // Nombre de corps (hors personnages), pour les tests et le panneau Moteur.
         int GetBodyCount() const;
         // Tuiles du sol des planètes déjà faites, pour les tests.

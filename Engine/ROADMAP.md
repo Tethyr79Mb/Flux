@@ -496,6 +496,10 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
 - ✅ Armes, étape 2 : cibles et dégâts. Chaque projectile lance son segment de l'image contre tous les mondes
   physiques (`PhysicsWorld::CastRay`, le tireur ignoré) ; composant « Points de vie » sur la cible ou un ancêtre,
   détruite avec ses enfants à 0 (sauf si elle porte le joueur) ; éclat lumineux à l'impact ; Placer > Cible.
+- 🔧 Tourelles orientables (`Turrets.cpp`, Placer > Tourelle double, montées sur la Bulwark) : socle et canons à part, à vitesse
+  fixe ; elles suivent la cible verrouillée en avance, se lèvent par-dessus la coque (dégagement mesuré sur la collision) et ne
+  tirent ni avant d'être alignées, ni si une partie du vaisseau est devant. Limites : seules celles du vaisseau piloté tournent,
+  les canons n'ont pas de collision ; pas de poste de tireur.
 - ✅ Armes, étape 3 : missiles guidés. Verrouillage de la cible au centre de la vue à l'appui sur une touche de tir, gardé hors du viseur tant qu'elle est à portée ; les tourelles visent la cible en avance ; tir automatique (un appui active le groupe, ses armes tirent seules à portée, un nouvel appui l'arrête) (marque à quatre
   coins et distance à l'écran), un missile par appui sur la touche de son groupe, ailes à tour de rôle,
   4 missiles par lance-missiles (champ « Missiles emportés »), poursuite en avance sur un vaisseau qui vole,
@@ -513,7 +517,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
 - 🔧 Frégate « Bulwark » (Placer > Frégate Bulwark) : 36 x 28 m, pilote et équipier côte à côte, atelier, cabine et sas
   praticables, collision concave (9 000 triangles), version lointaine (11 000), 4 tourelles, 3 réacteurs ; 290 000 triangles,
   coque et intérieur en deux modèles. À faire : ascenseur du sas (sortie provisoire par le siège de l'équipier), pattes
-  rentrantes, tourelles qui tournent, vrais écrans, pièces destructibles, détail répété de la peinture vue de près.
+  rentrantes, vrais écrans, pièces destructibles, détail répété de la peinture vue de près.
 - ✅ Vaisseau sans pilote soumis à la gravité près d'une planète ou dans son atmosphère, pas dans l'espace (« Tombe
   sans pilote », décochable pour une station). Posé, il repose vraiment sur ses roues (2026-12-22 : il s'enfonçait de 28 cm pour le Manta).
 - ✅ Station, étape 1 : maquette en cubes (Placer > Station) : hangar de 140 x 30 x 100 m ouvert sur l'espace avec
