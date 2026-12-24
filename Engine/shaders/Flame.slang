@@ -90,7 +90,7 @@ float3 Emission(float2 q, float s, float outside, float depth, float throttle, f
     }
     const float tip = saturate((t - 0.45) / 0.55);
     // Une tuyère rectangulaire fait une flamme plate, qui s'arrondit à la sortie.
-    const float radius = Section(q, lerp(2.0, 6.0, flat * (1.0 - smoothstep(0.0, 0.3, s))));
+    const float radius = Section(q, lerp(2.0, 3.0, flat * (1.0 - smoothstep(0.0, 0.3, s))));
 
     // Trop loin de l'axe pour qu'aucun bruit y mette du gaz (turbulence nulle : le plus favorable) : rien à calculer.
     const float edge = lerp(0.62, 0.95, smoothstep(0.0, 0.5, t)) * lerp(1.0, 0.8, tip);
@@ -115,7 +115,7 @@ float3 Emission(float2 q, float s, float outside, float depth, float throttle, f
     const float fringe = gas * (1.0 - smoothstep(0.10, 0.6, body));
     // Plus dense dehors, où le trajet est court : sinon ce qui dépasse disparaît devant un ciel de jour.
     const float fade = (1.0 - smoothstep(0.75, 1.0, t)) * lerp(1.0, 1.8, smoothstep(0.0, 0.25, s));
-    return float3(core * 4.0, gas * (0.10 + 1.3 * n1 * n1) * 1.7, fringe * (0.25 + 0.75 * t) * 1.2) * fade;
+    return float3(core * 4.0, gas * (0.10 + 1.3 * n1 * n1) * 1.7, fringe * t * t * 1.3) * fade;
 }
 
 // Le trajet d'un pixel dans la flamme, dans le repère de la tuyère : x et y en rayons, z en diamètres.
@@ -231,7 +231,7 @@ float4 FlameLight(VertexOutput input)
         const float3 p = ray.origin + ray.direction * (ray.start + (i + jitter) * stepLength);
         sum += Emission(p.xy, p.z, ray.outside, depth, throttle, flame.camera.w, seed, ray.flat);
     }
-    sum *= path / steps * lerp(0.75, 1.0, throttle);
+    sum *= path / steps * lerp(0.6, 1.0, throttle); // au ralenti, une lueur : la poussée doit se voir de derrière
 
     // Gaz d'une teinte plus franche que la couleur choisie, que la courbe de tons délaverait ; cœur presque blanc ;
     // franges tirant vers le rose (flamme froide) ou l'orange (flamme chaude).
@@ -239,14 +239,14 @@ float4 FlameLight(VertexOutput input)
     const float3 chosen = flame.color.rgb / peak;
     const float3 tint = pow(chosen, 1.7);
     const float3 warm = lerp(float3(1.0, 0.22, 0.35), float3(1.0, 0.36, 0.05), smoothstep(-0.2, 0.2, chosen.r - chosen.b));
-    float3 light = tint * (1.5 * sum.y + 2.0 * sum.x) + lerp(tint, warm, 0.6) * 0.9 * sum.z
+    float3 light = tint * (1.5 * sum.y + 2.0 * sum.x) + lerp(tint, warm, 0.45) * 0.9 * sum.z
                  + lerp(float3(1.0), chosen, 0.3) * 1.8 * sum.x * sum.x;
-    // Tuyère chauffée : sombre à la sortie, rougeoyante vers le fond, qui est incandescent en son centre. La lueur
-    // s'éteint avant la jonction du fond et de la paroi, sinon le fond se découperait en disque.
-    const float heat = ray.wallDepth * ray.wallDepth;
-    const float glow = 1.0 - smoothstep(0.0, 1.0, Section(ray.wall, lerp(2.0, 3.0, ray.flat)));
-    light += ray.open * lerp(0.35, 1.0, throttle)
-           * (float3(1.0, 0.42, 0.18) * 0.10 * heat + tint * (0.035 + 0.26 * heat)
+    // Tuyère chauffée : sombre à la sortie, claire vers le fond, incandescent en son centre. La lueur s'éteint avant la
+    // jonction du fond et de la paroi, sinon le fond se découperait en disque (ou en panneau, tuyère rectangulaire).
+    const float glow = 1.0 - smoothstep(0.0, 1.0, Section(ray.wall, 2.0));
+    const float heat = ray.wallDepth * ray.wallDepth * lerp(0.35, 1.0, glow);
+    light += ray.open * lerp(0.2, 1.0, throttle)
+           * (float3(1.0, 0.42, 0.18) * 0.03 * heat + tint * (0.03 + 0.30 * heat)
               + smoothstep(0.93, 1.0, ray.wallDepth) * glow * (tint * 0.6 + lerp(float3(1.0), chosen, 0.25) * 2.2 * glow * glow));
     light *= peak;
     // Ce qui dépasse voile aussi le fond, pour garder sa couleur devant un ciel de jour.

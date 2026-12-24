@@ -100,8 +100,8 @@ namespace Flux {
             const auto divide = [](float value, float size) { return value / (std::abs(size) > 1.0e-12f ? size : 1.0e-12f); };
             const Math::Vector3f cameraInBox{divide(local.x, box.x * transform.scale.x), divide(local.y, box.y * transform.scale.y),
                                              divide(local.z, box.z * transform.scale.z)};
-            // Un peu plus vive au ralenti : elle n'est plus qu'une lueur au fond de la tuyère.
-            const float brightness = thruster.intensity * (1.3f - 0.3f * throttle);
+            // Nettement plus sombre au ralenti : de derrière, l'accélération se voit d'abord à la lumière.
+            const float brightness = thruster.intensity * (0.6f + 0.4f * throttle);
             const std::uint32_t seed = static_cast<std::uint32_t>(transform.entity) * 0x9e3779b9u;
             m_flames.push_back({viewProjection * boxToWorld,
                                 {cameraInBox.x, cameraInBox.y, cameraInBox.z, static_cast<float>(seconds)},
