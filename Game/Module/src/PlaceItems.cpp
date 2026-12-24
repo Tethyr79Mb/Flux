@@ -53,6 +53,9 @@ namespace Game {
                 arms.muzzle = 4.1f;
                 arms.fireRate = 4.0f;
                 arms.damage = 12.5f;
+                // Plus large qu'un canon fixe (10°) : en vue extérieure, la caméra plonge de 11° et une cible droit
+                // devant ne se verrouillait pas.
+                arms.lockAngle = 20.0f;
             }
         }
 
