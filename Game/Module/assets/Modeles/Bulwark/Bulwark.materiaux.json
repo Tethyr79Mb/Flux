@@ -2,6 +2,8 @@
   "format": "flux.materials",
   "version": 1,
   "materials": {
-    "Verre": "Materiaux/Verres/Verre-fume.fluxmat"
+    "Verre": "Materiaux/Verres/Verre-fume.fluxmat",
+    "Peau": "Materiaux/Bulwark-coque.fluxmat",
+    "Meca": "Materiaux/Bulwark-coque.fluxmat"
   }
 }

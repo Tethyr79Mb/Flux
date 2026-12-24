@@ -249,7 +249,7 @@ struct MaterialLayerData
     uint dataImage;       // rouge-vert : normale (repère tangent) ; bleu : rugosité ; alpha : métal
     uint maskChannel;     // 0 à 3 ; 4 : partout
     float rotation;       // radians : rotation maximale tirée par case (LayerNoRepeat) ; 0 : image répétée telle quelle
-    uint padding1;
+    uint detail;          // 1 : nuance ce qui est dessous (images centrées sur 0,5) ; 0 : le remplace
     uint padding2;
 };
 
@@ -1854,6 +1854,16 @@ LayeredSurface ApplyMaterialLayers(MaterialData material, float2 uv, LayeredSurf
         }
         const float2 slope = (data.rg * 2.0 - 1.0) * layer.normalScale;
         const float3 detail = float3(slope, sqrt(saturate(1.0 - dot(slope, slope))));
+        if (layer.detail != 0u) {
+            // Au loin, les niveaux réduits des images tendent vers le gris moyen : plus aucun effet. Métal inchangé. Sans
+            // image de données (blanche, normalScale 0), la rugosité ne bouge pas non plus.
+            s.color = saturate(s.color * lerp(float3(1.0), color.rgb * layer.tint.rgb * 2.0, weight));
+            if (layer.dataImage != 0u) {
+                s.roughness = saturate(s.roughness + (data.b - 0.5) * 2.0 * layer.roughness * weight);
+            }
+            s.detail = normalize(float3(s.detail.xy + detail.xy * weight, s.detail.z));
+            continue;
+        }
         s.color = lerp(s.color, color.rgb * layer.tint.rgb, weight);
         s.metallic = lerp(s.metallic, layer.metallic * data.a, weight);
         s.roughness = lerp(s.roughness, layer.roughness * data.b, weight);
