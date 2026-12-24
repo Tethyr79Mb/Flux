@@ -136,10 +136,12 @@ namespace Flux {
             std::array<std::array<float, 4>, 5> waves;
             // Sous la mer (MeshRenderer::m_underwaterFrame) : waterUp, waterOptics, waterColor.
             std::array<std::array<float, 4>, 3> underwater;
+            // Sol dans les rayons (RayGround) : xy, adresse de ses sommets copiés ; zw, des indices communs des tuiles.
+            std::array<std::uint32_t, 4> rayGround;
         };
         static_assert(sizeof(FrameData) == 592 + 4 * 64 + 3 * 16 + MaxInteriors * sizeof(InteriorData) + MaxPlanets * sizeof(Planetology::PlanetGpu)
                                                + sizeof(Planetology::AtmosphereGpu) + 128
-                                               + ReflectionProbes::MaxProbes * sizeof(ProbeData) + 6 * 64 + 32 + 5 * 16 + 3 * 16
+                                               + ReflectionProbes::MaxProbes * sizeof(ProbeData) + 6 * 64 + 32 + 5 * 16 + 3 * 16 + 16
                       && ShadowCascadeCount == 4 && TerrainShadowCascadeCount == 2);
 
 
@@ -305,6 +307,11 @@ namespace Flux {
         renderer->m_models = &models;
         if (device.HasRayTracing()) {
             renderer->m_rayTracing = std::make_unique<RayTracingScene>(device);
+            auto ground = RayGround::Create(device);
+            if (!ground) {
+                return std::unexpected(ground.error());
+            }
+            renderer->m_rayGround = std::move(*ground);
         }
         auto planets = Planetology::PlanetRenderer::Create(device);
         if (!planets) {
@@ -650,13 +657,12 @@ namespace Flux {
             desc.depthClamp = false;
             // scenePass : dessiné dans la passe de la scène (l'eau, mélangée, y est aussi), sinon dans celle des transparents.
             const auto createMain = [&](std::unique_ptr<RHI::Pipeline>& pipeline, RHI::CullMode cullMode, bool transparent,
-                                        bool scenePass = true) {
+                                        bool scenePass = true, RHI::BlendMode transparentBlend = RHI::BlendMode::Premultiplied) {
                 desc.cullMode = cullMode;
                 // Transparents : mélangés à ce qui est déjà dessiné, cachés par les opaques plus proches, mais sans
                 // écrire la profondeur (un transparent ne doit pas masquer ce qui est derrière lui).
                 desc.depthWrite = !transparent;
-                // Prémultiplié : les reflets d'un verre s'ajoutent entiers, quel que soit son alpha (Mesh.slang).
-                desc.blend = transparent ? RHI::BlendMode::Premultiplied : RHI::BlendMode::Opaque;
+                desc.blend = transparent ? transparentBlend : RHI::BlendMode::Opaque;
                 if (kind.gbuffer && !transparent) {
                     setGBufferTargets(desc);
                     return create(pipeline, desc);
@@ -768,7 +774,15 @@ namespace Flux {
             if (auto result = createMain(pipelines.transparent, RHI::CullMode::Back, true, false); !result) {
                 return result;
             }
-            return createMain(pipelines.transparentBack, RHI::CullMode::Front, true, false);
+            if (auto result = createMain(pipelines.transparentBack, RHI::CullMode::Front, true, false); !result) {
+                return result;
+            }
+            // Verre : sa seule sortie est la couleur (deux sources, une cible) ; la cible du mouvement reste sans écriture.
+            desc.fragmentEntryPoint = "fragmentGlass";
+            if (auto result = createMain(pipelines.glass, RHI::CullMode::Back, true, false, RHI::BlendMode::Transmission); !result) {
+                return result;
+            }
+            return createMain(pipelines.glassBack, RHI::CullMode::Front, true, false, RHI::BlendMode::Transmission);
         };
         if (auto result = createAll(m_static, {staticBuffers, staticAttributes, staticShadow, "vertexMain", "vertexShadow",
                                                "fragmentGBuffer", "fragmentGBufferMasked", true, true, true, nullptr, nullptr, true});
@@ -1298,20 +1312,6 @@ namespace Flux {
                 m_drawData.push_back(leaving);
             }
         }
-        // Ray tracing : toutes les entités gardées, en vue ou non (une hors du champ peut faire de l'ombre dedans).
-        // Une entité teintée transparente laisse passer la lumière : pas de rayon arrêté par elle.
-        m_rayShadowsActive = false;
-        m_rayReflectionsActive = false;
-        if (m_rayTracing) {
-            m_rayTracing->Begin();
-            for (std::uint32_t d = 0; d < m_draws.size(); ++d) {
-                m_draws[d].traced = m_draws[d].tint.a >= 1.0f && m_draws[d].fade >= 0.0f
-                                 && m_rayTracing->Add(*m_draws[d].model, m_drawData[d].world, d);
-            }
-            const bool built = m_rayTracing->End(frameIndex);
-            m_rayShadowsActive = built && m_rayTracedShadows;
-            m_rayReflectionsActive = built && m_rayTracedReflections;
-        }
         m_prepareTimes.entities = since(start) - groundMilliseconds;
         // Tuiles manquantes des planètes (calculées au début de l'image suivante, dessinées à partir d'elle).
         Clock::time_point partStart = Clock::now();
@@ -1326,6 +1326,7 @@ namespace Flux {
         if (!m_boundEnvironment[frameIndex]) {
             ClearDraws(); // pas de texture du ciel (mémoire épuisée) : rien plutôt qu'une lecture invalide
         }
+        PrepareRayTracing(frameIndex);
         Upload(camera, aspect, sky, temporal, frameIndex);
         if (!BuildTileCommands(frameIndex)) {
             m_tileDraws.clear();
@@ -1372,8 +1373,61 @@ namespace Flux {
         m_prepareTimes.uploads = since(partStart);
     }
 
+    // Ray tracing : toutes les entités gardées, en vue ou non (une hors du champ peut faire de l'ombre dedans).
+    // Une entité teintée transparente laisse passer la lumière : pas de rayon arrêté par elle. Avec les reflets en
+    // rayons, les tuiles du sol à moins de RayGroundRange (RayGround), vues des seuls reflets (RayMaskGround). Après
+    // PrepareVegetation : les données des tuiles suivent alors toutes celles des entités (leur indice est connu).
+    void MeshRenderer::PrepareRayTracing(std::uint32_t frameIndex) {
+        m_rayShadowsActive = false;
+        m_rayReflectionsActive = false;
+        if (!m_rayTracing) {
+            return;
+        }
+        m_rayTracing->Begin();
+        for (std::uint32_t d = 0; d < m_draws.size(); ++d) {
+            m_draws[d].traced = m_draws[d].tint.a >= 1.0f && m_draws[d].fade >= 0.0f
+                             && m_rayTracing->Add(*m_draws[d].model, m_drawData[d].world, d);
+        }
+        if (m_rayGround) {
+            m_rayGround->Begin(++m_rayFrame);
+            const RHI::Buffer* indices = m_planets->GetIndices();
+            if (m_rayTracedReflections && indices) {
+                const auto firstTile = static_cast<std::uint32_t>(m_drawData.size());
+                // De près à loin : quand les cases ou le budget de l'image manquent, ce sont les plus lointaines qui attendent.
+                m_rayTiles.clear();
+                for (std::uint32_t t = 0; t < m_tileDraws.size(); ++t) {
+                    if (m_tileDraws[t].distance < RayGroundRange) {
+                        m_rayTiles.push_back(t);
+                    }
+                }
+                std::ranges::sort(m_rayTiles, {}, [this](std::uint32_t t) { return m_tileDraws[t].distance; });
+                for (const std::uint32_t t : m_rayTiles) {
+                    const TileDraw& tile = m_tileDraws[t];
+                    const std::uint32_t entry = m_rayGround->Request(m_planets->GetTiles(), *indices, tile.tile, tile.firstIndex,
+                                                                     tile.indexCount);
+                    if (entry == RayGround::NoEntry) {
+                        continue;
+                    }
+                    DrawData& data = m_tileData[tile.data];
+                    if (m_rayTracing->AddStructure(m_rayGround->GetStructure(entry), m_rayGround->GetBuilt(entry), data.world,
+                                                   (firstTile + tile.data) | RayGroundFlag, RayTracingScene::RayMaskGround)) {
+                        // Lus au point touché (RayGroundHit dans Lighting.slang) : sa case et son premier indice.
+                        data.tint[1] = std::bit_cast<float>(entry);
+                        data.tint[2] = std::bit_cast<float>(tile.firstIndex);
+                    }
+                }
+            }
+        }
+        const bool built = m_rayTracing->End(frameIndex);
+        m_rayShadowsActive = built && m_rayTracedShadows;
+        m_rayReflectionsActive = built && m_rayTracedReflections;
+    }
+
     void MeshRenderer::BuildRayTracingModels(RHI::CommandList& commands, std::uint32_t frameIndex) {
         if (m_rayTracing) {
+            if (m_rayGround) {
+                m_rayGround->Copy(commands, m_planets->GetTiles()); // avant la construction de leurs structures
+            }
             m_rayTracing->BuildBottomLevels(commands, frameIndex);
         }
     }
@@ -2233,6 +2287,10 @@ namespace Flux {
         }
         frame.shadowOptions = {m_showShadowCascades ? 1u : 0u, m_shadowTaps, m_rayShadowsActive ? 1u : 0u,
                                m_rayReflectionsActive ? 1u : 0u};
+        const std::uint64_t groundVertices = m_rayGround ? m_rayGround->GetVertexAddress() : 0;
+        const std::uint64_t groundIndices = m_rayGround && m_planets->GetIndices() ? m_planets->GetIndices()->GetDeviceAddress() : 0;
+        frame.rayGround = {static_cast<std::uint32_t>(groundVertices), static_cast<std::uint32_t>(groundVertices >> 32),
+                           static_cast<std::uint32_t>(groundIndices), static_cast<std::uint32_t>(groundIndices >> 32)};
         frame.lightCount = {static_cast<std::uint32_t>(m_lightData.size()), static_cast<std::uint32_t>(m_interiors.size()),
                             static_cast<std::uint32_t>(m_planetData.size()), temporal.noiseFrame};
         std::ranges::copy(m_ground.GetMaxAngles(), frame.groundRotations.begin());
@@ -2775,9 +2833,9 @@ namespace Flux {
                 AddToBatch(pipeline, page, merge);
             };
             if (material.doubleSided) {
-                add(*pipelines.transparentBack, !first);
+                add(material.glass ? *pipelines.glassBack : *pipelines.transparentBack, !first);
             }
-            add(*pipelines.transparent, !first || material.doubleSided);
+            add(material.glass ? *pipelines.glass : *pipelines.transparent, !first || material.doubleSided);
         }
 
         // Ombres : toutes les entités qui en font une dans la cascade, même hors champ ou cachées (le personnage vu
@@ -3374,7 +3432,9 @@ namespace Flux {
     }
 
     void MeshRenderer::BindScene(RHI::CommandList& commands, std::uint32_t frameIndex) const {
-        commands.SetBindGroup(0, m_models->GetWhiteGroup());
+        // Les textures du sol quand elles sont prêtes : le sol touché par un rayon de reflet les lit (même forme de
+        // groupe que le blanc).
+        commands.SetBindGroup(0, m_groundGroup ? *m_groundGroup : m_models->GetWhiteGroup());
         commands.SetBindGroup(1, *m_frameGroups[frameIndex]);
         commands.SetBindGroup(2, m_models->GetSceneGroup());
     }

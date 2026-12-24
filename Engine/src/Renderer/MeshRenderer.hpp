@@ -10,6 +10,7 @@
 #include "Renderer/ModelCache.hpp"
 #include "Renderer/MorphTargets.hpp"
 #include "Renderer/OcclusionCulling.hpp"
+#include "Renderer/RayGround.hpp"
 #include "Renderer/RayTracingScene.hpp"
 #include "Renderer/ReflectionProbes.hpp"
 #include "Planetology/PlanetRenderer.hpp"
@@ -388,6 +389,12 @@ namespace Flux {
         static constexpr float LodHysteresis = 0.75f;
         // Objets hors du champ gardés dans la structure du ray tracing pour les reflets, jusqu'à cette distance (m).
         static constexpr float RayReflectionRange = 500.0f;
+        // Tuiles du sol dans les rayons des reflets (RayGround) jusqu'à cette distance (bord de leur sphère, m) : le
+        // relief d'en face dans une coque ou une vitre. Plus loin, le rayon manqué prend le ciel.
+        static constexpr float RayGroundRange = 2000.0f;
+        // Bit de l'indice d'une instance du sol dans les rayons (le reste : ses données dans l'image), comme dans
+        // Lighting.slang.
+        static constexpr std::uint32_t RayGroundFlag = 0x800000u;
         // Au-delà de cet écart (en multiples de l'écart toléré), le niveau trop grossier est remplacé sans fondu.
         static constexpr float LodSnapPixels = 3.0f;
         // Période (m) des coordonnées des textures du sol : multiple de leurs tailles (GroundScale dans Mesh.slang).
@@ -525,6 +532,8 @@ namespace Flux {
             std::unique_ptr<RHI::Pipeline> maskedDoubleSided;  // seuil d'alpha, faces arrière gardées
             std::unique_ptr<RHI::Pipeline> transparent;        // mélange alpha, profondeur lue mais pas écrite
             std::unique_ptr<RHI::Pipeline> transparentBack;    // idem, faces arrière seules (double face : avant les faces avant)
+            std::unique_ptr<RHI::Pipeline> glass;              // verre (GpuMaterial::glass) : fond filtré par sa transmittance
+            std::unique_ptr<RHI::Pipeline> glassBack;          // idem, faces arrière seules
             std::unique_ptr<RHI::Pipeline> geometryOnly;       // sol des planètes : pixel presque vide, pour la mesure
             // Arbres : pré-passe de profondeur du seuil d'alpha (masked n'éclaire ensuite que la même profondeur).
             std::unique_ptr<RHI::Pipeline> depthMasked;        // faces arrière éliminées
@@ -553,6 +562,7 @@ namespace Flux {
                        const ErosionComponent* erosion, const RimLightComponent* rim,
                        const CloudsComponent* clouds, const VegetationComponent* vegetation, const ViewCone& view,
                        const std::filesystem::path& assetsDirectory, std::uint32_t frameIndex);
+        void PrepareRayTracing(std::uint32_t frameIndex);
         void PrepareVegetation(const Camera& camera, float aspect, const std::filesystem::path& assetsDirectory,
                                std::uint32_t frameIndex);
         // Les nuages d'une planète (ses PlanetGpu::cloud*), dans FrameData.
@@ -620,6 +630,9 @@ namespace Flux {
         RHI::Device& m_device;
         // Détruite après l'attente du GPU (~Renderer), avant le cache des modèles.
         std::unique_ptr<RayTracingScene> m_rayTracing; // nul sans ray tracing
+        std::unique_ptr<RayGround> m_rayGround;        // de même : le sol proche dans les rayons
+        std::uint64_t m_rayFrame = 0;                  // images préparées (RayGround::Begin)
+        std::vector<std::uint32_t> m_rayTiles;         // tuiles à mettre dans les rayons, gardé pour ne pas allouer
         ModelCache* m_models = nullptr; // à Renderer, détruit après les vues
         std::unique_ptr<Planetology::PlanetRenderer> m_planets;
         // Eau des rivières de la première planète qui en a (ruban, dessiné avec l'eau des tuiles) ; sa case dans

@@ -418,6 +418,9 @@ namespace FluxEditor {
             }
             ui.SetItemTooltip("Valeur affichée par l'élément en jeu, et changée quand le joueur le touche.");
         }
+        if (element.type == ElementType::Frame) {
+            ui.TextDisabled("Cadre : lié à un des « Dessins du jeu », peint sous ses enfants en jeu.");
+        }
         if (!element.binding.empty() && element.type == ElementType::Text) {
             ui.TextDisabled("« {} » dans le texte : remplacé par la valeur.");
         }

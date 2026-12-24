@@ -53,6 +53,7 @@ namespace Flux::Vk {
         bool additiveBlend = false;
         bool premultipliedBlend = false; // couleur déjà multipliée par son alpha (transparents de la scène)
         bool decalBlend = false;         // comme alphaBlend, l'alpha de la cible gardé (décalques du G-buffer)
+        bool transmissionBlend = false;  // fond x deuxième sortie + première (verre teinté)
         // Décalage de profondeur (cartes d'ombres) ; 0 et 0 : aucun.
         float depthBiasConstant = 0.0f;
         float depthBiasSlope = 0.0f;

@@ -143,6 +143,9 @@ struct FrameData
     float4 waterUp;
     float4 waterOptics;
     float4 waterColor;
+    // Sol dans les rayons des reflets (RayGround) : xy, adresse de ses sommets copiés (RayGroundVertex) ; zw, des
+    // indices communs des tuiles.
+    uint4 rayGround;
 };
 
 // Doit correspondre à LightData dans MeshRenderer.cpp : une lumière de la scène.
@@ -224,8 +227,11 @@ struct MaterialData
     uint layerCount;
     uint maskImage;
     float parallaxDepth; // en unités d'UV, hauteur dans l'alpha de la carte de normales ; 0 : pas de relief creusé
-    uint padding1;
-    uint padding2;
+    // Verre (fragmentGlass) : part transmise (0 : verre d'un ancien modèle, son alpha la donne), indice de réfraction ;
+    // absorption : rgb, coefficient par mètre (loi de Beer) ; a, épaisseur traversée de face (m).
+    float transmission;
+    float ior;
+    float4 absorption;
 };
 
 // Doit correspondre à MaterialLayerData dans ModelCache.cpp : une couche d'un matériau multicouche, matière répétée
@@ -323,13 +329,20 @@ struct RayModelData
 {
     uint2 vertices;      // premier sommet du modèle (ModelVertex : position, normale, uv, 8 flottants)
     uint2 indices;       // indices de sa page (relatifs au premier sommet du modèle)
-    uint firstGeometry;  // dans rayParts : x, premier indice de chaque géométrie de sa structure, dans l'ordre
+    uint firstGeometry;  // dans rayParts, chaque géométrie de sa structure, dans l'ordre : x premier indice, y 1 si une face
     uint firstPrimitive; // puis ses primitives, dans l'ordre des indices : x premier indice, y nombre, z matériau
     uint primitiveCount;
     uint unused;
 };
 // Case d'un modèle sans table (DrawData::normal[2].w) : ses reflets sont gris.
 static const uint NoRayModel = 0xFFFFFFFFu;
+// Masques des instances de la structure des rayons (RayTracingScene::RayMask…) : les ombres ne voient que les objets ;
+// les reflets voient aussi le sol proche (RayGround), dont la forme copiée, plus grossière que celle dessinée,
+// l'ombrerait lui-même.
+static const uint RayMaskObjects = 0x01u;
+static const uint RayMaskAll = 0xFFu;
+// Bit de l'indice d'une instance du sol (MeshRenderer::RayGroundFlag) ; le reste : ses données dans draws.
+static const uint RayGroundFlag = 0x800000u;
 [[vk::binding(3, 2)]] StructuredBuffer<RayModelData> rayModels;
 [[vk::binding(4, 2)]] StructuredBuffer<uint4> rayParts;
 
@@ -799,8 +812,8 @@ float StrataBeds(float c, float footprint, uint seed, float joint, inout float b
 // Couleur, rugosité et saillie des strates en un point de la roche (strata : StrataCoordinate ; lithology : Lithology).
 // Trois rangs : bancs, groupes de ~5 bancs, formations de ~25 (de loin, seules les formations restent). Nettes dans le
 // calcaire (clair, joints marneux) et le grès (bandes ocre, rousses, crème), en coulées épaisses dans le basalte (joints
-// rouillés), presque rien dans le granit. À appeler hors de toute branche par pixel (dérivées à l'écran).
-Strata RockStrata(PlanetData planet, float strata, float3 lithology, float3 local, float distance)
+// rouillés), presque rien dans le granit. footprint : largeur du pixel en bancs (fwidth de StrataPosition).
+Strata RockStrataAt(PlanetData planet, float c, float footprint, float3 lithology, float distance)
 {
     Strata result;
     result.tint = float3(1.0);
@@ -809,9 +822,6 @@ Strata RockStrata(PlanetData planet, float strata, float3 lithology, float3 loca
     if (planet.strata.x <= 0.0) {
         return result;
     }
-    // Bancs pas tout à fait réguliers : ondulés d'un tiers de banc sur une vingtaine de mètres.
-    const float c = strata + (PlanetNoise(local * (1.0 / 19.0) + 7.0) - 0.5) * 0.6 * saturate(2.0 - distance / 1500.0);
-    const float footprint = fwidth(c);
     const float basalt = saturate(1.0 - lithology.x - lithology.y - lithology.z);
     const float sediment = lithology.y + lithology.z;
     float bump = 0.0;
@@ -839,6 +849,19 @@ Strata RockStrata(PlanetData planet, float strata, float3 lithology, float3 loca
     result.bump = (bedBump * 0.12 + setBump * 0.5 + bump * 1.5) * planet.strata.y * (sediment + 0.6 * basalt) * strength
                 * saturate(2.0 - distance / 600.0);
     return result;
+}
+
+// Position dans les strates : bancs pas tout à fait réguliers, ondulés d'un tiers de banc sur une vingtaine de mètres.
+float StrataPosition(float strata, float3 local, float distance)
+{
+    return strata + (PlanetNoise(local * (1.0 / 19.0) + 7.0) - 0.5) * 0.6 * saturate(2.0 - distance / 1500.0);
+}
+
+// Strates au pixel, leur finesse par les dérivées à l'écran : à appeler hors de toute branche par pixel.
+Strata RockStrata(PlanetData planet, float strata, float3 lithology, float3 local, float distance)
+{
+    const float c = StrataPosition(strata, local, distance);
+    return RockStrataAt(planet, c, fwidth(c), lithology, distance);
 }
 
 // Fissures de la roche (diaclases) : des lignes presque verticales, plus sombres et en creux, de quelques mètres à
@@ -1414,7 +1437,7 @@ float TracedSunVisibility(float3 worldPosition, float3 normal)
     ray.TMin = 0.0;
     ray.TMax = MaxTracedShadow;
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
-    query.TraceRayInline(sceneStructure, 0, 0xFF, ray);
+    query.TraceRayInline(sceneStructure, 0, RayMaskObjects, ray);
     query.Proceed();
     return query.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 0.0 : 1.0;
 }
@@ -1853,8 +1876,6 @@ float3 Radiance(float3 color)
 // intérieur, lumières de la scène. inside : poids du volume intérieur où elle se trouve.
 // Albédo moyen du sol des planètes, pour la lumière qu'il renvoie (herbe, roche et terre autour de 0,15 à 0,3).
 static const float GroundBounceAlbedo = 0.2;
-// Rugosité au-dessous de laquelle un transparent est un verre (MeshColor) ; plus rugueux, il diffuse (fumée, plastique dépoli).
-static const float GlassRoughness = 0.2;
 
 // Lumière renvoyée par les planètes : mêmes calculs que Flux/Planetology/PlanetLight.hpp (PlanetLightTests), toute
 // modification des deux côtés. Voir PlanetLitShare, SphereIrradiance et SunOutsidePlanet là-bas.
@@ -2662,6 +2683,14 @@ struct TransparentOutput
     float2 motion : SV_Target1;
 };
 
+// Verre (RHI::BlendMode::Transmission, mélange à deux sources) : fond x transmittance + couleur. Le mouvement n'est
+// pas écrit (celui du fond reste).
+struct GlassOutput
+{
+    [[vk::location(0)]] float4 color : SV_Target0;                   // reflets, lumière propre, air devant le verre
+    [[vk::location(0), vk::index(1)]] float4 transmittance : SV_Target1; // rgb : part du fond qui traverse
+};
+
 // Sortie d'un pixel de la scène : couleur, mouvement et, avec le ray tracing, la lumière du soleil à part.
 SceneOutput SceneResult(float4 color, float2 motion)
 {
@@ -2922,16 +2951,15 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
                          float4(0.0, surface.roughness, occlusion, surface.f0.x / GBufferSpecular));
 }
 
-// Sol sans images : couleurs unies de la planète, avec un grain de bruit (couleur et petit relief) de près. Renvoie la
-// couleur diffuse ; `normal` reçoit le petit relief.
-float3 UntexturedGround(PlanetSurface v, PlanetData planet, float3 local, inout float3 normal, float distance, float macro,
-                        float rock, float beach, float grassy, float desert, float patches, float temperature, float foot,
-                        float scree, float litter, float dryGround, float snow, float3 lithology, Strata strata, float3 horizonTint,
-                        out float roughness)
+// Sol sans images : couleurs unies de la planète, avec un grain de bruit de près (`fine`, aussi pour le petit relief).
+// Sans dérivées à l'écran : sert aussi aux rayons des reflets (RayGroundSurface).
+float3 UntexturedGroundColor(PlanetData planet, float3 local, float distance, float macro, float rock, float beach, float grassy,
+                             float desert, float patches, float temperature, float foot, float scree, float litter, float dryGround,
+                             float snow, float3 lithology, Strata strata, float3 horizonTint, out float roughness, out float fine)
 {
     const float near = saturate(1.0 - distance / 120.0);
-    const float fine = PlanetNoise(local * (1.0 / 3.1)) * 0.55 + PlanetNoise(local * (1.0 / 0.93)) * 0.3 * near
-                     + PlanetNoise(local * (1.0 / 0.29)) * 0.15 * saturate(1.0 - distance / 30.0) - 0.5;
+    fine = PlanetNoise(local * (1.0 / 3.1)) * 0.55 + PlanetNoise(local * (1.0 / 0.93)) * 0.3 * near
+         + PlanetNoise(local * (1.0 / 0.29)) * 0.15 * saturate(1.0 - distance / 30.0) - 0.5;
     const float dry = saturate(macro * 1.6 + 0.5);
     float3 grassColor = planet.grass.rgb * lerp(float3(0.8, 0.85, 0.9), float3(1.35, 1.2, 0.85), dry);
     grassColor = lerp(grassColor, planet.soil.rgb * float3(1.6, 1.45, 1.1), smoothstep(6.0, -4.0, temperature) * 0.7);
@@ -2947,14 +2975,24 @@ float3 UntexturedGround(PlanetSurface v, PlanetData planet, float3 local, inout 
     // Éboulis : la couleur de la roche sans ses strates, un peu plus claire (cailloux cassés, poussière).
     ground = lerp(ground, planet.rock * float4(PlanetLithologyTint(planet, lithology, GroundScree) * (0.95 + macro * 0.5), 1.0), scree);
     ground = lerp(ground, planet.snow, snow);
-    const float3 color = ground.rgb * (1.0 + fine * lerp(0.3, 0.5, rock) * saturate(1.0 - distance / 400.0));
+    roughness = saturate(ground.w + strata.roughness * rock);
+    return ground.rgb * (1.0 + fine * lerp(0.3, 0.5, rock) * saturate(1.0 - distance / 400.0));
+}
 
+// Sol sans images, avec son petit relief. Renvoie la couleur diffuse ; `normal` reçoit le petit relief.
+float3 UntexturedGround(PlanetSurface v, PlanetData planet, float3 local, inout float3 normal, float distance, float macro,
+                        float rock, float beach, float grassy, float desert, float patches, float temperature, float foot,
+                        float scree, float litter, float dryGround, float snow, float3 lithology, Strata strata, float3 horizonTint,
+                        out float roughness)
+{
+    float fine;
+    const float3 color = UntexturedGroundColor(planet, local, distance, macro, rock, beach, grassy, desert, patches, temperature,
+                                               foot, scree, litter, dryGround, snow, lithology, strata, horizonTint, roughness, fine);
     // Petit relief (bosses, cailloux) par les dérivées à l'écran du grain, plus marqué dans la roche.
     const float bump = fine * lerp(0.04, 0.12, rock) * (1.0 - snow * 0.7) * saturate(1.0 - distance / 200.0);
     // Les bancs mêlés selon la part de roche, sans multiplier leur hauteur par elle (voir PlanetGBuffer).
     const float3 rockNormal = BumpNormal(normal, v.worldPosition, bump + strata.bump);
     normal = normalize(lerp(BumpNormal(normal, v.worldPosition, bump), rockNormal, rock * (1.0 - snow)));
-    roughness = saturate(ground.w + strata.roughness * rock);
     return color * params.color.rgb;
 }
 
@@ -3330,6 +3368,66 @@ TransparentOutput fragmentTransparent(VertexOutput input, bool frontFacing : SV_
     return output;
 }
 
+// Verre (GpuMaterial::glass : Transmission du glTF, ou transparent lisse d'un ancien modèle) : ses reflets s'ajoutent
+// au fond, qu'il laisse passer teinté de sa couleur, moins ce qu'il reflète (Fresnel : presque tout en rasant) et ce
+// que son épaisseur absorbe. Le mélange à deux sources multiplie le fond par une couleur : deux verres l'un derrière
+// l'autre, ou les deux faces d'une bulle, se composent sans copie de l'image. Pas encore de réfraction ni de flou.
+[shader("fragment")]
+GlassOutput fragmentGlass(VertexOutput input, bool frontFacing : SV_IsFrontFace)
+{
+    traceSunHere = true;
+    shadowPixel = input.position.xy;
+    const MaterialData material = materials[input.material];
+    const MeshMaterial m = ReadMeshMaterial(input, frontFacing, true);
+    // Ancien modèle (alphaMode BLEND, sans Transmission) : son alpha est l'opacité, sa couleur de base la teinte (à
+    // pleine clarté : l'alpha seul assombrit), il ne diffuse rien.
+    // Avec Transmission : l'alpha (fondu de l'entité) couvre le verre entier.
+    const bool transmissive = material.transmission > 0.0;
+    const float transmission = transmissive ? material.transmission : 1.0 - m.base.a;
+    const float coverage = transmissive ? m.base.a : 1.0;
+    Surface surface;
+    surface.normal = m.normal;
+    surface.toEye = normalize(-input.worldPosition);
+    // Reflet de face d'après l'indice : ((n - 1) / (n + 1))², 4 % pour 1,5. Un verre d'un ancien modèle reste un
+    // diélectrique quel que soit son métal (0,5 pour la Raie en faisait un miroir orange à 22 %).
+    const float ior = transmissive ? max(material.ior, 1.0) : 1.5;
+    const float r = (ior - 1.0) / (ior + 1.0);
+    const float metallic = transmissive ? m.metallic : 0.0;
+    surface.f0 = lerp(float3(r * r), m.base.rgb, metallic);
+    // La part qui ne traverse pas diffuse comme un matériau ordinaire (verre teinté dans la masse, peint en partie).
+    surface.diffuse = transmissive ? m.base.rgb * (1.0 - metallic) * (1.0 - transmission) : float3(0.0);
+    surface.roughness = m.roughness;
+    // Vu de sa face arrière (de l'intérieur d'une verrière ou d'un hublot, normales tournées vers l'extérieur), son reflet
+    // est l'habitacle, sombre et absent du cube du ciel : on n'y garde que le soleil et les lampes.
+    const float occlusion = frontFacing ? m.occlusion : 0.0;
+    float inside;
+    float3 lit = LightSurface(surface, m.geometryNormal, input.worldPosition, occlusion, CloudShadow(input.worldPosition), inside);
+    lit += MeshUnlit(input, m.normal, surface.toEye, inside);
+
+    // Transmise : 1 - Fresnel (Schlick, du côté de l'œil), teinte de la couleur de base, absorption le long du trajet
+    // réfracté dans l'épaisseur (plus long en biais : Snell).
+    const float nv = saturate(dot(m.normal, surface.toEye));
+    const float3 fresnel = surface.f0 + (1.0 - surface.f0) * pow(1.0 - nv, 5.0);
+    const float3 tint = transmissive ? m.base.rgb * (1.0 - metallic) : m.base.rgb / max(max(m.base.r, max(m.base.g, m.base.b)), 1.0e-4);
+    float3 transmittance = transmission * (1.0 - fresnel) * tint;
+    const float thickness = material.absorption.w;
+    if (thickness > 0.0 && any(material.absorption.rgb > 0.0)) {
+        const float cosRefracted = sqrt(max(1.0 - (1.0 - nv * nv) / (ior * ior), 1.0e-4));
+        transmittance *= exp(-material.absorption.rgb * (thickness / cosRefracted));
+    }
+    // Entité en fondu : le verre ne couvre qu'une part du pixel.
+    transmittance = lerp(float3(1.0), transmittance, coverage);
+    // L'air entre l'œil et le verre est déjà dans le fond : il n'en reste devant que ce que le verre ne laisse pas passer.
+    float3 airTransmittance;
+    const float3 scattered = AirTo(input.worldPosition, airTransmittance);
+    lit = lit * coverage * airTransmittance + scattered * (1.0 - transmittance);
+    sunRadiance = float3(0.0);
+    GlassOutput output;
+    output.color = float4(Radiance(lit), 1.0);
+    output.transmittance = float4(transmittance, 1.0);
+    return output;
+}
+
 // Matériau opaque sans seuil : aucun pixel jeté. Un programme qui peut jeter des pixels oblige le GPU à attendre sa
 // fin pour tester la profondeur ; sans, il écarte avant tout calcul les pixels cachés par un objet plus proche.
 [shader("fragment")]
@@ -3567,36 +3665,16 @@ float4 MeshColor(VertexOutput input, bool frontFacing, bool alphaTest)
     surface.diffuse = base.rgb * (1.0 - metallic);
     surface.f0 = lerp(float3(0.04), base.rgb, metallic);
     surface.roughness = m.roughness;
-    // Verre : un transparent lisse (verrière, hublot). Il ne diffuse presque rien : sa couleur de base peinte sur 30 %
-    // de la surface, éclairée par le soleil, voilait l'écran plus fort que tout ce qu'on voyait à travers (et réglait
-    // l'exposition sur elle). Il ne garde que ses reflets (soleil, ciel, lampes), entiers quel que soit son alpha,
-    // et assombrit le fond de son alpha (mélange prémultiplié, comme le mode « transparent » de Filament). Une ombre
-    // n'y efface que le reflet du soleil : plus de silhouette du pilote peinte sur la verrière.
+    // Transparent rugueux (fumée, plastique dépoli ; les verres passent par fragmentGlass) : mélange prémultiplié, sa
+    // lumière pèse son alpha ; l'air devant lui aussi (derrière, le fond a déjà le sien).
     const bool transparent = params.transparent != 0;
-    // Un verre est un diélectrique : 4 % de reflet de face, quel que soit son métal. Celui du modèle (0,5 pour la Raie,
-    // pour la teinter) en faisait un miroir orange à 22 %, voilant tout ce qu'on voyait à travers.
-    // Vu de sa face arrière (de l'intérieur d'une verrière ou d'un hublot, normales tournées vers l'extérieur), son reflet
-    // est l'habitacle, sombre et absent du cube du ciel : on n'y garde que le soleil et les lampes. Sinon le ciel derrière
-    // le pilote s'étalait sur toute la verrière dès la sortie d'un intérieur.
-    float occlusion = m.occlusion;
-    const bool glass = transparent && surface.roughness <= GlassRoughness;
-    if (glass) {
-        surface.diffuse = float3(0.0);
-        surface.f0 = float3(0.04);
-        if (!frontFacing) {
-            occlusion = 0.0; // n'éteint que le ciel et l'ambiance : le verre n'a plus de diffus
-        }
-    }
-
     float inside;
-    float3 lit = LightSurface(surface, geometryNormal, input.worldPosition, occlusion, CloudShadow(input.worldPosition), inside);
+    float3 lit = LightSurface(surface, geometryNormal, input.worldPosition, m.occlusion, CloudShadow(input.worldPosition), inside);
     lit += MeshUnlit(input, normal, surface.toEye, inside);
-    // Mélange prémultiplié (transparents) : la lumière de la surface pèse son alpha, sauf les reflets d'un verre ;
-    // l'air devant elle aussi (derrière, le fond a déjà le sien).
     const float alpha = transparent ? base.a : 1.0;
     float3 transmittance;
     const float3 scattered = AirTo(input.worldPosition, transmittance);
-    lit = lit * (glass ? 1.0 : alpha) * transmittance + scattered * alpha;
+    lit = lit * alpha * transmittance + scattered * alpha;
     sunRadiance = transparent ? float3(0.0) : Radiance(sunDirect * transmittance);
     // Sonde : la lumière telle quelle, à l'échelle du ciel qu'elle remplace (environmentMap x environment.x).
     return float4(probeCapture ? min(lit, float3(60000.0)) : Radiance(lit), alpha);
@@ -3764,8 +3842,9 @@ void fragmentShadow(ShadowOutput input)
 
 // Pré-passe du feuillage (vertexTreeDepth) : la même couverture tramée que fragmentTree, un peu plus stricte (margin)
 // pour que tout pixel gardé ici le soit aussi là-bas, sans quoi la feuille de devant, trouvée par la pré-passe mais
-// jetée à l'éclairage, laisserait un trou. L'inverse ne coûte qu'un pixel éclairé en trop. Les cartes d'ombres
-// gardent le seuil net (fragmentShadow) : une ombre tramée grésillerait sous le filtrage.
+// jetée à l'éclairage, laisserait un trou. L'inverse ne coûte qu'un pixel éclairé en trop, ou rien devant le ciel : sans
+// profondeur, computeLighting le saute. Les cartes d'ombres gardent le seuil net (fragmentShadow) : une ombre tramée
+// grésillerait sous le filtrage.
 [shader("fragment")]
 void fragmentTreeDepth(ShadowOutput input)
 {

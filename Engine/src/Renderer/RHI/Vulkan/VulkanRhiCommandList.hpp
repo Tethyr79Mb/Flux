@@ -5,6 +5,7 @@
 #include "Flux/Renderer/RHI/CommandList.hpp"
 #include "Flux/Renderer/RHI/RHITypes.hpp"
 #include "Renderer/RHI/Vulkan/Vulkan.hpp"
+#include "Renderer/RHI/Vulkan/VulkanRhiPipeline.hpp"
 
 #include <array>
 #include <atomic>
@@ -13,6 +14,7 @@
 
 namespace Flux::Vk {
     class CommandBatch;
+    class TransientSets;
 
     // Repères d'étapes d'une image (BeginStep) : noms gardés par le CPU, début et fin notés par le GPU dans `buffer`
     // (deux uint32 par étape à partir de `offset`, égaux à `serial` une fois atteints).
@@ -25,22 +27,30 @@ namespace Flux::Vk {
         std::atomic<std::uint32_t>* count = nullptr; // partagé par les listes parallèles de l'image
     };
 
+    // Où une liste enregistre : son command buffer, et la réserve de sets de PushResources qui vit aussi longtemps que
+    // lui (nulle avec les push descriptors).
+    struct CommandTarget
+    {
+        VkCommandBuffer buffer = VK_NULL_HANDLE;
+        TransientSets* sets = nullptr;
+    };
+
     // Liste de commandes de l'image en cours, et l'image de la swapchain où dessine sa passe.
     class RhiCommandList final : public RHI::CommandList {
         public:
         // queryPool : heures notées par WriteTimestamp (VK_NULL_HANDLE : pas d'heures), remise à zéro ici.
         // image VK_NULL_HANDLE : commandes hors des images (Device::Submit), sans passe vers la swapchain.
         // batch : lot qui fournit les command buffers des Fork.
-        void Begin(VkCommandBuffer commandBuffer, VkImage image, VkImageView view, VkExtent2D extent, VkQueryPool queryPool,
+        void Begin(const CommandTarget& target, VkImage image, VkImageView view, VkExtent2D extent, VkQueryPool queryPool,
                    CommandBatch& batch);
         // Liste parallèle de la même soumission que `main` : même image de swapchain, mêmes heures (sans les remettre
         // à zéro), mêmes repères ; pas de Fork.
-        void BeginParallel(VkCommandBuffer commandBuffer, const RhiCommandList& main);
+        void BeginParallel(const CommandTarget& target, const RhiCommandList& main);
         // Liste secondaire d'une passe de `owner` (BeginParallelRenderPass) : mêmes heures et repères ; pas de Fork ni
         // de passe.
-        void BeginSecondary(VkCommandBuffer commandBuffer, const RhiCommandList& owner);
+        void BeginSecondary(const CommandTarget& target, const RhiCommandList& owner);
         // Suite de cette liste dans un autre command buffer (après un Fork) : pipeline et groupes liés ne suivent pas.
-        void ContinueIn(VkCommandBuffer commandBuffer);
+        void ContinueIn(const CommandTarget& target);
         // Termine la passe vers la présentation : l'image de la swapchain passe en lecture pour l'écran.
         void TransitionToPresent();
         // Copie l'image de la swapchain, telle que dessinée jusqu'ici, dans target (Readback, largeur x hauteur x 4
@@ -64,6 +74,7 @@ namespace Flux::Vk {
         void ClearDepth(const RHI::Rect& rect, float depth) override;
         void BindPipeline(const RHI::Pipeline& pipeline) override;
         void SetBindGroup(std::uint32_t index, const RHI::BindGroup& group) override;
+        void PushResources(std::initializer_list<RHI::PushedResource> resources) override;
         void BindVertexBuffers(std::uint32_t first, std::span<const RHI::Buffer* const> buffers) override;
         void BindIndexBuffer(const RHI::Buffer& buffer) override;
         void PushConstants(const void* data, std::uint32_t size) override;
@@ -88,6 +99,8 @@ namespace Flux::Vk {
         void SetDebugLabels(bool enabled) { m_debugLabels = enabled; }
         // Mesh shaders activés : les barrières attendent aussi les étapes de tâche et de maillage.
         void SetMeshShaders(bool enabled) { m_meshShaders = enabled; }
+        // Device::GetPushDescriptorSet ; nulle : PushResources passe par CommandTarget::sets.
+        void SetPushDescriptors(PFN_vkCmdPushDescriptorSet push) { m_pushDescriptorSet = push; }
         // Note la fin de l'étape en cours, s'il y en a une (fin de l'image).
         void EndStep();
         // Cases écrites pendant l'image (bit i : case i).
@@ -108,6 +121,8 @@ namespace Flux::Vk {
                                       VkPipelineStageFlags2 dstStage, VkAccessFlags2 dstAccess);
 
         VkCommandBuffer m_commandBuffer = VK_NULL_HANDLE;
+        TransientSets* m_sets = nullptr;
+        PFN_vkCmdPushDescriptorSet m_pushDescriptorSet = nullptr;
         CommandBatch* m_batch = nullptr; // nul pour une liste secondaire
         bool m_canFork = false;          // liste de l'image (ou de Submit) seulement
         std::span<RHI::CommandList* const> m_secondaries; // de la passe ouverte (BeginParallelRenderPass)
@@ -117,6 +132,7 @@ namespace Flux::Vk {
         VkPipelineLayout m_layout = VK_NULL_HANDLE; // du pipeline lié
         VkPipelineBindPoint m_bindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
         VkShaderStageFlags m_pushStages = 0;
+        PushedLayout m_pushedLayout; // du pipeline lié
         VkQueryPool m_queryPool = VK_NULL_HANDLE;
         std::uint32_t m_writtenTimestamps = 0;
         StepMarkers m_markers;

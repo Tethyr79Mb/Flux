@@ -90,7 +90,7 @@ namespace Flux::Interface {
             Field{"action", "Action", &Element::action, B},
             Field{"target", "Cible", &Element::target, B, Field::Text::ActionTarget},
             Field{"checked", "Cochée", &Element::checked, C},
-            Field{"binding", "Liaison", &Element::binding, C | S | T | B | P | L | E, Field::Text::Binding},
+            Field{"binding", "Liaison", &Element::binding, C | S | T | B | P | L | E | F, Field::Text::Binding},
             Field{"value", "Valeur", &Element::value, S | P, Field::Text::Plain, 0.01f, -1.0e6f, 1.0e6f, 2},
             Field{"minimum", "Minimum", &Element::minimum, S | P, Field::Text::Plain, 0.01f, -1.0e6f, 1.0e6f, 2},
             Field{"maximum", "Maximum", &Element::maximum, S | P, Field::Text::Plain, 0.01f, -1.0e6f, 1.0e6f, 2},
@@ -807,6 +807,11 @@ namespace Flux::Interface {
                     break;
                 case ElementType::Frame:
                     DrawBox(context, rect, element.background, element);
+                    if (context.options.drawings && !element.binding.empty()) {
+                        const Rect visible = Intersect(placed.clip, rect);
+                        context.list.SetClipRect(visible.min, visible.max); // le dessin ne sort pas de son cadre
+                        context.options.drawings(element.binding, context.list, rect, context.scale);
+                    }
                     break;
                 case ElementType::Text:
                     DrawBox(context, rect, element.background, element);

@@ -3,6 +3,7 @@
 #include "../Check.hpp"
 
 #include "Docking.hpp"
+#include "LandingGear.hpp"
 #include "MissionGiver.hpp"
 #include "Warp.hpp"
 #include "PlaceItems.hpp"
@@ -40,7 +41,7 @@ namespace {
 bool RunPlaceItemsTests() {
     EditorExtensions extensions;
     Game::RegisterPlaceItems(extensions);
-    CHECK(extensions.GetPlaceItems().size() == 5);
+    CHECK(extensions.GetPlaceItems().size() == 6);
     CHECK(extensions.FindPlaceItem("Rien de tel") == nullptr);
 
     {
@@ -73,6 +74,30 @@ bool RunPlaceItemsTests() {
         CHECK(Count<Game::DockComponent>(scene) == 4);
         CHECK(Count<Game::MissionGiverComponent>(scene) == 1);
         CHECK(extensions.FindPlaceItem("Station (maquette)")->level);
+    }
+    {
+        Scene scene;
+        Entity manta = NullEntity;
+        CHECK(Build(extensions, "Chasseur Manta MK 7", scene, manta));
+        CHECK(scene.TryGet<ShipComponent>(manta) && scene.TryGet<HealthComponent>(manta));
+        CHECK(Count<SeatComponent>(scene) == 1 && Count<HardpointComponent>(scene) == 2 && Count<ThrusterComponent>(scene) == 2);
+        // Train rentrant : ses roues sont ses enfants, le levier du cockpit le suit.
+        CHECK(Count<Game::LandingGearComponent>(scene) == 1 && Count<Game::LandingGearLeverComponent>(scene) == 1);
+        int wheels = 0;
+        for (const Entity gear : scene.GetRegistry().view<const Game::LandingGearComponent>()) {
+            CHECK(scene.GetParent(gear) == manta && scene.TryGet<AnimatorComponent>(gear));
+            scene.ForEachChild(gear, [&](Entity wheel) { wheels += scene.TryGet<ColliderComponent>(wheel) ? 1 : 0; });
+        }
+        CHECK(wheels == 3);
+        // Trois écrans, chacun tourné vers les yeux du pilote.
+        CHECK(Count<WorldScreenComponent>(scene) == 3);
+        const auto seats = scene.GetRegistry().view<const SeatComponent>();
+        const Math::Vector3f eye = scene.Get<SeatComponent>(*seats.begin()).eye;
+        for (const Entity entity : scene.GetRegistry().view<const WorldScreenComponent>()) {
+            const TransformComponent& screen = scene.Get<TransformComponent>(entity);
+            const Math::Vector3f toEye = Math::Normalize(eye - Math::Vector3f(screen.position));
+            CHECK(Math::Dot(toEye, screen.rotation.Rotate(Math::Vector3f{0.0f, 0.0f, 1.0f})) > 0.85f); // à moins de 32°
+        }
     }
     {
         Scene scene;

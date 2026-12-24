@@ -104,6 +104,45 @@ namespace Flux {
             return {};
         }
 
+        Result ReadColor(const Json& object, const char* key, Math::LinearColor& color) {
+            const auto found = object.find(key);
+            if (found == object.end()) {
+                return {};
+            }
+            if (!found->is_array() || found->size() != 3 || !std::ranges::all_of(*found, &Json::is_number)) {
+                return std::unexpected(std::format("« {} » doit être [rouge, vert, bleu] (linéaire, 0 à 1)", key));
+            }
+            const std::array<float*, 3> channels{&color.r, &color.g, &color.b};
+            for (std::size_t c = 0; c < 3; ++c) {
+                *channels[c] = std::clamp((*found)[c].get<float>(), 0.0f, 1.0f);
+            }
+            return {};
+        }
+
+        Result ReadGlass(const Json& object, MaterialGlass& glass) {
+            if (!object.is_object()) {
+                return std::unexpected("« glass » doit être un objet { ... }");
+            }
+            for (const auto& [key, value] : {std::pair{"transmission", &glass.transmission}, std::pair{"roughness", &glass.roughness},
+                                             std::pair{"ior", &glass.ior}, std::pair{"thickness", &glass.thickness},
+                                             std::pair{"absorptionDistance", &glass.absorptionDistance}}) {
+                if (auto read = ReadNumber(object, key, *value); !read) {
+                    return read;
+                }
+            }
+            for (const auto& [key, color] : {std::pair{"color", &glass.color}, std::pair{"absorptionColor", &glass.absorptionColor}}) {
+                if (auto read = ReadColor(object, key, *color); !read) {
+                    return read;
+                }
+            }
+            glass.transmission = std::clamp(glass.transmission, 0.0f, 1.0f);
+            glass.roughness = std::clamp(glass.roughness, 0.0f, 1.0f);
+            glass.ior = std::clamp(glass.ior, 1.0f, 3.0f);
+            glass.thickness = std::max(glass.thickness, 0.0f);
+            glass.absorptionDistance = std::max(glass.absorptionDistance, 0.0f);
+            return {};
+        }
+
         // Images d'un fichier, lues une fois même si plusieurs couches les partagent.
         class ImageReader {
             public:
@@ -247,6 +286,20 @@ namespace Flux {
             }
             // target peut pointer dans data.materials : rien n'y a été ajouté (PackLayer n'ajoute que des images).
             target.layers = std::move(layers);
+            if (material.glass) {
+                const MaterialGlass& glass = *material.glass;
+                target.transmission = glass.transmission;
+                target.baseColor = {glass.color.r, glass.color.g, glass.color.b, target.baseColor.a};
+                target.metallic = 0.0f;
+                target.roughness = glass.roughness;
+                target.ior = glass.ior;
+                target.thickness = glass.thickness;
+                target.attenuationColor = glass.absorptionColor;
+                target.attenuationDistance = glass.absorptionDistance;
+                // Transmission nulle : un verre opaque n'a pas à passer par la passe triée.
+                target.blend = target.blend || glass.transmission > 0.0f;
+                target.alphaCutoff = 0.0f;
+            }
             target.layerMaskImage = -1;
             if (mask) {
                 data.images.push_back(std::move(*mask));
@@ -315,8 +368,19 @@ namespace Flux {
                 Log::Warning("matériau multicouche : surface « {} » inconnue, non précisée", surface);
             }
         }
+        if (const auto glass = document.find("glass"); glass != document.end()) {
+            MaterialGlass settings;
+            if (auto read = ReadGlass(*glass, settings); !read) {
+                return std::unexpected(read.error());
+            }
+            material.glass = settings;
+        }
+        // Sans couches : un verre seul (ou un matériau qui ne change rien).
         const auto layers = document.find("layers");
-        if (layers == document.end() || !layers->is_array()) {
+        if (layers == document.end()) {
+            return material;
+        }
+        if (!layers->is_array()) {
             return std::unexpected("« layers » doit être une liste de couches [ { ... } ]");
         }
         if (layers->size() > MaxMaterialLayers) {
@@ -339,6 +403,16 @@ namespace Flux {
         }
         if (!material.maskImage.empty()) {
             document["mask"] = material.maskImage;
+        }
+        if (material.glass) {
+            const MaterialGlass& g = *material.glass;
+            Json glass{{"transmission", g.transmission}, {"color", {g.color.r, g.color.g, g.color.b}}, {"roughness", g.roughness},
+                       {"ior", g.ior}, {"thickness", g.thickness}};
+            if (g.absorptionDistance > 0.0f) {
+                glass["absorptionColor"] = {g.absorptionColor.r, g.absorptionColor.g, g.absorptionColor.b};
+                glass["absorptionDistance"] = g.absorptionDistance;
+            }
+            document["glass"] = std::move(glass);
         }
         Json layers = Json::array();
         for (const LayeredMaterialLayer& layer : material.layers) {

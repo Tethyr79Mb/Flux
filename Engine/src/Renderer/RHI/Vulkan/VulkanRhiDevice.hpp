@@ -34,6 +34,7 @@ namespace Flux::Vk {
         std::string_view GetName() const override { return m_device->GetName(); }
         std::string_view GetApiVersion() const override { return m_device->GetApiVersion(); }
         bool HasMeshShaders() const override { return m_device->HasMeshShaders(); }
+        bool HasPushDescriptors() const override { return m_device->GetPushDescriptorSet() != nullptr; }
         std::uint32_t GetMeshPreferredThreads() const override { return m_device->GetMeshPreferredThreads(); }
         bool HasTextureCompressionBC() const override { return m_device->HasTextureCompressionBC(); }
         bool HasRayTracing() const override { return m_device->HasRayTracing(); }

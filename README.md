@@ -26,5 +26,4 @@ choisir le préréglage `msvc-debug` ou `msvc-release`, puis Générer. Les dép
 
 ## Pour aller plus loin
 
-- `ARCHITECTURE.md` : vue technique d'ensemble.
 - `Engine/ROADMAP.md` et `Editor/ROADMAP.md` : ce qui est fait et ce qui vient.
