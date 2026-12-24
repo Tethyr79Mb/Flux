@@ -74,9 +74,10 @@ float Section(float2 q, float exponent)
     return pow(pow(a.x, exponent) + pow(a.y, exponent), 1.0 / exponent);
 }
 
-static const float StepsPerDiameter = 8.0;
-static const int MinSteps = 5;
-static const int MaxSteps = 14;
+// Moins de pas laissent voir le tramage de leur départ en fines hachures, de près et en FSR (essayé : 8 et 14).
+static const float StepsPerDiameter = 12.0;
+static const int MinSteps = 6;
+static const int MaxSteps = 20;
 
 // Lumière émise par diamètre traversé (avant la couleur) : x cœur blanc, y gaz coloré, z franges des langues. q : place
 // dans la section, en rayons de la tuyère ; s : distance à la sortie, en diamètres (négative dedans).
@@ -264,6 +265,9 @@ float4 fragmentMain(VertexOutput input) : SV_Target
 // Masque réactif de FSR (ThrusterRenderer::DrawReactive) : le gaz remue d'une image à l'autre sans que le mouvement de
 // la scène le dise ; là où la flamme brille, FSR suit l'image du moment au lieu d'en laisser une traînée. Une place
 // approchée suffit : le gaz n'est pas parcouru une deuxième fois (il coûtait autant que la flamme elle-même).
+// À moitié seulement : FSR garde assez d'images pour fondre le tramage des pas.
+static const float ReactiveStrength = 0.5;
+
 [shader("fragment")]
 float4 fragmentReactive(VertexOutput input) : SV_Target
 {
@@ -275,5 +279,5 @@ float4 fragmentReactive(VertexOutput input) : SV_Target
     const float3 p = ray.origin + ray.direction * nearest;
     const float tip = lerp(-0.45 * flame.options.w, ray.outside, throttle);
     const float plume = (1.0 - smoothstep(0.6, 1.2, length(p.xy))) * (1.0 - smoothstep(0.6 * tip, max(tip, 0.01), p.z));
-    return float4(0.9 * saturate(max(ray.open, plume)) * saturate(max(flame.color.r, max(flame.color.g, flame.color.b))), 0.0, 0.0, 0.0);
+    return float4(ReactiveStrength * saturate(max(ray.open, plume)) * saturate(max(flame.color.r, max(flame.color.g, flame.color.b))), 0.0, 0.0, 0.0);
 }

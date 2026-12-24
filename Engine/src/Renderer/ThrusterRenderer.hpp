@@ -28,7 +28,7 @@ namespace Flux {
 
     // Flammes des réacteurs : un volume de gaz lumineux calculé au pixel (shaders/Flame.slang), dans la tuyère et dans
     // la boîte de ce qui en dépasse, après les transparents. Un appel de dessin par flamme (36 sommets, sans buffer) ;
-    // le coût est au pixel couvert par la boîte : 5 à 14 pas de trois octaves de bruit chacun.
+    // le coût est au pixel couvert par la boîte : 6 à 20 pas de trois octaves de bruit chacun.
     class ThrusterRenderer {
         public:
         // `motionFormat` : seconde cible de la passe de la scène (PostRenderer::MotionFormat), laissée telle quelle ;
