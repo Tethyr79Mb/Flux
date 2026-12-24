@@ -511,7 +511,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   ouvrir les volets des tuyères avec la poussée et ouvrir la verrière (pivot de `Raie-verriere-mobile.glb`
   autour de sa charnière) depuis le jeu ; collision concave du cockpit pour y marcher (enveloppe convexe aujourd'hui) ; détail de près (une texture unique sur 18 m : matériaux multicouches à faire), occlusion non cuite.
 - 🔧 Frégate « Bulwark » (Placer > Frégate Bulwark) : 36 x 28 m, pilote et équipier côte à côte, atelier, cabine et sas
-  praticables, collision concave (9 000 triangles), version lointaine (11 000), 4 tourelles, 3 réacteurs ; 288 000 triangles,
+  praticables, collision concave (9 000 triangles), version lointaine (11 000), 4 tourelles, 3 réacteurs ; 290 000 triangles,
   coque et intérieur en deux modèles. À faire : ascenseur du sas (sortie provisoire par le siège de l'équipier), pattes
   rentrantes, tourelles qui tournent, vrais écrans, pièces destructibles, détail répété de la peinture vue de près.
 - ✅ Vaisseau sans pilote soumis à la gravité près d'une planète ou dans son atmosphère, pas dans l'espace (« Tombe
