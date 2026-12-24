@@ -361,8 +361,11 @@ namespace Flux {
         }
         cache->m_sampler = std::move(*sampler);
 
+        // Lues aussi en compute : le sol touché par les rayons des reflets (RayGroundSurface dans Lighting.slang) prend
+        // la couleur moyenne de ses matières. Sans le calcul dans la liaison, le pilote AMD plantait à la création du
+        // pipeline d'éclairage en rayons.
         constexpr auto binding = [](std::uint32_t slot) {
-            return RHI::Binding{slot, RHI::BindingType::Texture, RHI::ShaderStage::Fragment};
+            return RHI::Binding{slot, RHI::BindingType::Texture, RHI::ShaderStage::Fragment | RHI::ShaderStage::Compute};
         };
         // Groupe blanc, et ceux des textures du sol (GroundTextures, l'ancien vit le temps d'en faire un nouveau).
         constexpr std::array groundBindings{binding(GroundColorSlot), binding(GroundNormalSlot)};
