@@ -297,11 +297,12 @@ namespace Game {
 
             // Pièces fermées : la lumière du ciel n'y entre pas (le cockpit, sous sa verrière, la garde).
             const Entity volume = scene.CreateEntity("Volume intérieur", frigate);
-            scene.Get<TransformComponent>(volume).position = {0.0, 1.15, 12.1};
+            scene.Get<TransformComponent>(volume).position = {0.0, 1.15, 11.9};
             InteriorComponent& interior = scene.Add<InteriorComponent>(volume);
-            interior.size = {4.6f, 2.4f, 18.2f}; // commence derrière la cloison du cockpit, fondu compris
-            interior.luminance = 20.0f;
-            interior.fade = 0.3f;
+            interior.size = {4.6f, 2.4f, 18.6f}; // dès l'arrière de la cloison du cockpit, sinon elle reste éclairée par le ciel
+            // Bien plus éclairé qu'une vraie cabine : de jour, la verrière au bout de l'allée ne doit pas l'assombrir.
+            interior.luminance = 60.0f;
+            interior.fade = 0.05f; // l'épaisseur de la cloison, pas plus : le cockpit reste au ciel
             // Depuis l'atelier, on voit le cockpit en plein jour par la porte : l'œil doit pouvoir s'y habituer, sinon
             // (7 par défaut, pour une pièce fermée) il est presque blanc.
             interior.maxEv100 = 14.0f;
@@ -309,13 +310,13 @@ namespace Game {
             // car elles traversent les cloisons.
             struct Lamp { const char* name; Math::Vector3d position; Math::LinearColor color; float lumens; float range; };
             for (const Lamp& lamp : {Lamp{"Lampe du cockpit", {0.0, 2.3, 1.6}, {1.0f, 0.84f, 0.66f}, 2500.0f, 4.0f},
-                                     Lamp{"Lampe de l'atelier", {0.0, 2.05, 4.75}, {1.0f, 0.96f, 0.9f}, 9000.0f, 5.0f},
-                                     Lamp{"Lampe de l'établi", {-1.6, 1.7, 4.6}, {1.0f, 0.95f, 0.88f}, 2500.0f, 2.5f},
-                                     Lamp{"Lampe de la cuisine", {0.0, 2.0, 8.9}, {1.0f, 0.88f, 0.72f}, 5000.0f, 5.0f},
-                                     Lamp{"Lampe du repas", {-1.5, 1.75, 12.4}, {1.0f, 0.8f, 0.56f}, 4000.0f, 4.0f},
-                                     Lamp{"Lampe des couchettes", {0.0, 2.0, 15.4}, {1.0f, 0.82f, 0.62f}, 3500.0f, 4.5f},
-                                     Lamp{"Lampe du sas", {0.0, 1.9, 18.9}, {0.92f, 0.96f, 1.0f}, 7000.0f, 5.0f},
-                                     Lamp{"Lampe du vestiaire", {1.2, 1.9, 19.1}, {0.55f, 0.78f, 1.0f}, 1500.0f, 2.5f}}) {
+                                     Lamp{"Lampe de l'atelier", {0.0, 2.05, 4.75}, {1.0f, 0.96f, 0.9f}, 27000.0f, 5.0f},
+                                     Lamp{"Lampe de l'établi", {-1.6, 1.7, 4.6}, {1.0f, 0.95f, 0.88f}, 7500.0f, 2.5f},
+                                     Lamp{"Lampe de la cuisine", {0.0, 2.0, 8.9}, {1.0f, 0.88f, 0.72f}, 15000.0f, 5.0f},
+                                     Lamp{"Lampe du repas", {-1.5, 1.75, 12.4}, {1.0f, 0.8f, 0.56f}, 12000.0f, 4.0f},
+                                     Lamp{"Lampe des couchettes", {0.0, 2.0, 15.4}, {1.0f, 0.82f, 0.62f}, 10500.0f, 4.5f},
+                                     Lamp{"Lampe du sas", {0.0, 1.9, 18.9}, {0.92f, 0.96f, 1.0f}, 21000.0f, 5.0f},
+                                     Lamp{"Lampe du vestiaire", {1.2, 1.9, 19.1}, {0.55f, 0.78f, 1.0f}, 4500.0f, 2.5f}}) {
                 const Entity entity = scene.CreateEntity(lamp.name, frigate);
                 scene.Get<TransformComponent>(entity).position = lamp.position;
                 LightComponent& light = scene.Add<LightComponent>(entity);
@@ -366,23 +367,27 @@ namespace Game {
 
             // Quatre tourelles doubles, sur l'axe de leurs canons. Elles font partie de la coque et ne tournent pas encore :
             // le tir reste près de l'avant.
-            struct Turret { const char* name; Math::Vector3d pivot; std::int32_t group; };
-            for (const Turret& turret : {Turret{"Tourelle du dessus gauche", {-6.0, 2.2, 4.05}, 1},
-                                         Turret{"Tourelle du dessus droite", {6.0, 2.2, 4.05}, 1},
-                                         Turret{"Tourelle du flanc gauche", {-13.42, -0.62, 8.55}, 2},
-                                         Turret{"Tourelle du flanc droit", {13.42, -0.62, 8.55}, 2}}) {
+            struct Turret { const char* name; Math::Vector3d pivot; std::int32_t group; Math::Vector3d barrel; }; // barrel : du milieu à un canon
+            for (const Turret& turret : {Turret{"Tourelle du dessus gauche", {-6.0, 2.2, 4.05}, 1, {0.9, 0.0, 0.0}},
+                                         Turret{"Tourelle du dessus droite", {6.0, 2.2, 4.05}, 1, {0.9, 0.0, 0.0}},
+                                         Turret{"Tourelle du flanc gauche", {-13.42, -0.62, 8.55}, 2, {0.0, 0.9, 0.0}},
+                                         Turret{"Tourelle du flanc droit", {13.42, -0.62, 8.55}, 2, {0.0, 0.9, 0.0}}}) {
                 const Entity hardpoint = scene.CreateEntity(turret.name, frigate);
                 scene.Get<TransformComponent>(hardpoint).position = turret.pivot;
                 scene.Add<HardpointComponent>(hardpoint, HardpointComponent{.kind = WeaponKind::Gun, .size = 2});
-                const Entity weapon = scene.CreateEntity("Canons doubles", hardpoint);
-                WeaponComponent& arms = scene.Add<WeaponComponent>(weapon);
-                arms.kind = WeaponKind::Gun;
-                arms.size = 2;
-                arms.group = turret.group;
-                arms.cone = 8.0f;
-                arms.muzzle = 4.1f;
-                arms.fireRate = 4.0f;
-                arms.damage = 25.0f;
+                // Une arme par canon : les balles partent des deux bouches.
+                for (const double side : {-1.0, 1.0}) {
+                    const Entity weapon = scene.CreateEntity("Canon", hardpoint);
+                    scene.Get<TransformComponent>(weapon).position = turret.barrel * side;
+                    WeaponComponent& arms = scene.Add<WeaponComponent>(weapon);
+                    arms.kind = WeaponKind::Gun;
+                    arms.size = 2;
+                    arms.group = turret.group;
+                    arms.cone = 8.0f;
+                    arms.muzzle = 4.1f;
+                    arms.fireRate = 4.0f;
+                    arms.damage = 12.5f;
+                }
             }
         }
 

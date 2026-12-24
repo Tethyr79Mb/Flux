@@ -100,13 +100,13 @@ bool RunPlaceItemsTests() {
         }
     }
     {
-        // Frégate : plus lourde qu'un chasseur, deux sièges dont un seul pilote, quatre tourelles, trois réacteurs.
+        // Frégate : plus lourde qu'un chasseur, deux sièges dont un seul pilote, quatre tourelles doubles, trois réacteurs.
         Scene scene;
         Entity frigate = NullEntity;
         CHECK(Build(extensions, "Frégate Bulwark", scene, frigate));
         CHECK(scene.Get<ShipComponent>(frigate).turnRate.z < 130.0f && scene.Get<HealthComponent>(frigate).health == 2000.0f);
         CHECK(scene.TryGet<Game::WarpDriveComponent>(frigate) != nullptr);
-        CHECK(Count<HardpointComponent>(scene) == 4 && Count<WeaponComponent>(scene) == 4 && Count<ThrusterComponent>(scene) == 3);
+        CHECK(Count<HardpointComponent>(scene) == 4 && Count<WeaponComponent>(scene) == 8 && Count<ThrusterComponent>(scene) == 3);
         CHECK(Count<SeatComponent>(scene) == 2 && Count<InteriorComponent>(scene) == 1);
         int pilots = 0;
         for (const auto [entity, seat] : scene.GetRegistry().view<const SeatComponent>().each()) {
