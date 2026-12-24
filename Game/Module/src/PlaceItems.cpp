@@ -3,6 +3,7 @@
 #include "PlaceItems.hpp"
 
 #include "Docking.hpp"
+#include "LandingGear.hpp"
 #include "MissionGiver.hpp"
 #include "Warp.hpp"
 #include "Weapons.hpp"
@@ -138,8 +139,7 @@ namespace Game {
         // Chasseur « Manta » (nom de code Raie ; modèle du projet, dans Modeles/Raie ; scripts Blender dans Modeles/Chasseur2 et Modeles/Raie-tuyeres des fichiers
         // du projet) : aile volante de 14 m de long et 18,8 m d'envergure, sans dérive. Origine : le siège du pilote,
         // l'avant vers -z ; les roues touchent le sol 1,66 m plus bas. Train et verrière sont des modèles à part pour
-        // pouvoir les animer : le train (squelette, animation « Rentrer ») est affiché sorti tant que le jeu ne le
-        // rentre pas, la verrière a son origine sur sa charnière arrière (elle s'ouvrira en tournant autour de x).
+        // pouvoir les animer : le train (squelette, animation « Rentrer ») rentre et sort avec G, la verrière a son origine sur sa charnière arrière (elle s'ouvrira en tournant autour de x).
         // « version » : ce qui change d'un Manta à l'autre ; train, siège, canons et roues sont communs.
         struct MantaVersion
         {
@@ -184,22 +184,30 @@ namespace Game {
             scene.Add<ModelComponent>(nozzles).model = file("-tuyeres.glb");
             const Entity gear = scene.CreateEntity("Train d'atterrissage", ship);
             scene.Add<ModelComponent>(gear).model = "Modeles/Raie/Raie-train.glb";
-            // Une boîte par roue (roulette avant sous le nez, jambes principales sous l'aile), pour se poser dessus.
+            // Rentre et sort avec G (LandingGear), qui mène l'animation : elle n'avance pas seule.
+            AnimatorComponent& gearAnimator = scene.Add<AnimatorComponent>(gear);
+            gearAnimator.animation = "Rentrer";
+            gearAnimator.loop = false;
+            gearAnimator.speed = 0.0f;
+            scene.Add<LandingGearComponent>(gear);
+            // Une boîte par roue (roulette avant sous le nez, jambes principales sous l'aile), pour se poser dessus ;
+            // enfants du train : sans collision quand il est rentré.
             struct Wheel { const char* name; Math::Vector3f center; Math::Vector3f size; };
             for (const Wheel& wheel : {Wheel{"Roue avant", {0.0f, -1.46f, -1.0f}, {0.3f, 0.4f, 0.6f}},
                                        Wheel{"Roue gauche", {-2.4f, -1.46f, 5.9f}, {0.5f, 0.4f, 0.7f}},
                                        Wheel{"Roue droite", {2.4f, -1.46f, 5.9f}, {0.5f, 0.4f, 0.7f}}}) {
-                const Entity leg = scene.CreateEntity(wheel.name, ship);
+                const Entity leg = scene.CreateEntity(wheel.name, gear);
                 scene.Get<TransformComponent>(leg).position = {wheel.center.x, wheel.center.y, wheel.center.z};
                 scene.Add<ColliderComponent>(leg).size = wheel.size;
             }
             // Levier du train, au bout gauche du tableau de bord : pièce à part (origine sur le pivot, axe x local),
-            // posée en bas (train sorti) ; le jeu le relèvera en le tournant autour de son x quand le train rentrera.
+            // posée en bas (train sorti) ; tourné autour de son x quand le train rentre.
             const Entity lever = scene.CreateEntity("Levier du train", ship);
             TransformComponent& leverTransform = scene.Get<TransformComponent>(lever);
             leverTransform.position = version.lever;
             leverTransform.rotation = Math::Quaternionf::FromAxisAngle({0.0f, 1.0f, 0.0f}, version.leverYaw * std::numbers::pi_v<float> / 180.0f);
             scene.Add<ModelComponent>(lever).model = "Modeles/Raie/Raie-levier-train.glb";
+            scene.Add<LandingGearLeverComponent>(lever);
             const Entity seat = scene.CreateEntity("Poste de pilotage", ship);
             SeatComponent& component = scene.Add<SeatComponent>(seat);
             component.pilot = true;

@@ -507,11 +507,11 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
 - 🔧 Second chasseur « Manta » (Placer > Chasseur Manta, fichiers `Raie*.glb` : nom de code) : aile volante de 14 x 18,8 m, 53 000 triangles, 11 matériaux,
   textures 4096 calculées dans l'espace UV (scripts dans `Modeles/Chasseur2` des fichiers du projet), peinture diélectrique à rugosité variée (panneaux, traînées dans le sens du vent, saleté, suie des tuyères), éclats de métal nu aux joints, rivets ; verrière orange
   jusqu'au nez, cockpit praticable (passage de 65 cm à côté du siège), deux canons fixes, gouvernes séparées de l'aile
-  par un vrai interstice, tuyères à lèvres en dents de scie, siège éjectable, levier du train (pièce à part, `Raie-levier-train.glb`), marquages en décalque (nom MANTA, série, sauvetage, ne pas marcher). À faire : actionner le levier avec le train, braquer les gouvernes (pièces à part dans `Raie.glb`, fusionnées pour l'instant),
-  rentrer le train (animation « Rentrer » de `Raie-train.glb`, boîtes de collision des roues) et ouvrir la verrière (pivot de `Raie-verriere-mobile.glb`
+  par un vrai interstice, tuyères à lèvres en dents de scie, siège éjectable, levier du train (pièce à part, `Raie-levier-train.glb`), marquages en décalque (nom MANTA, série, sauvetage, ne pas marcher). Train rentrant (G, 2026-12-22, `LandingGear.cpp`) : levier et collision des roues suivis, bloqué au sol, sorti seul à l'amarrage ou posé sur le ventre ; un Manta posé avant est à reposer. Variante MK 7 (tuyères rectangulaires, trois écrans). À faire : braquer les gouvernes (pièces à part dans `Raie.glb`, fusionnées pour l'instant),
+  ouvrir les volets des tuyères avec la poussée et ouvrir la verrière (pivot de `Raie-verriere-mobile.glb`
   autour de sa charnière) depuis le jeu ; collision concave du cockpit pour y marcher (enveloppe convexe aujourd'hui) ; détail de près (une texture unique sur 18 m : matériaux multicouches à faire), occlusion non cuite.
 - ✅ Vaisseau sans pilote soumis à la gravité près d'une planète ou dans son atmosphère, pas dans l'espace (« Tombe
-  sans pilote », décochable pour une station).
+  sans pilote », décochable pour une station). Posé, il repose vraiment sur ses roues (2026-12-22 : il s'enfonçait de 28 cm pour le Manta).
 - ✅ Station, étape 1 : maquette en cubes (Placer > Station) : hangar de 140 x 30 x 100 m ouvert sur l'espace avec
   4 quais, couloir, deux boutiques (comptoir, place du marchand) et une salle de 4 terminaux ; gravité à bord, immobile.
 - 🔧 Station, étape 2 : amarrage par pilote automatique (action « Pilote automatique », L : le quai libre le plus proche
