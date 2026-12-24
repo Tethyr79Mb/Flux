@@ -404,6 +404,33 @@ bool RunPlanetTests() {
         planet.atmosphere = 0.0f;
         CHECK(Planetology::MakeAtmosphereParameters(planet).top == 0.0f);
     }
+    // Poussières de Mars (ocre : le bleu absorbé ; mêlées à l'air ; le bleu diffusé plus droit que le rouge) : à midi, le
+    // ciel loin du soleil est ocre ; au couchant, le halo autour du soleil est bleu.
+    {
+        PlanetComponent mars;
+        mars.radius = 200000.0f;
+        mars.atmosphereHeight = 40000.0f;
+        mars.atmosphere = 0.03f;
+        mars.dust = 100.0f;
+        mars.dustColor = {0.93f, 0.72f, 0.45f};
+        mars.dustHeight = 4.0f;
+        mars.dustHalo = 0.65f;
+        mars.dustBlueHalo = 0.12f;
+        const Planetology::AtmosphereParameters air = Planetology::MakeAtmosphereParameters(mars);
+        CHECK(air.mie.z < air.mie.x && air.mieAnisotropy.z > air.mieAnisotropy.x);
+        const Planetology::AtmosphereMultipleTable multiple = Planetology::ComputeAtmosphereMultiple(air);
+        const Math::Vector3f sun{1.0f, 1.0f, 1.0f};
+        const Math::Vector3f ground{0.0f, air.radius + 2.0f, 0.0f};
+        Math::Vector3f transmittance;
+        const Math::Vector3f noon = Math::Normalize(Math::Vector3f{0.3f, 1.0f, 0.0f});
+        const Math::Vector3f away = Scatter(air, ground, Math::Normalize(Math::Vector3f{-1.0f, 1.2f, 0.8f}), 1.0e30f, noon, sun,
+                                            Planetology::AtmosphereSkySteps, transmittance, &multiple);
+        CHECK(away.x > away.y && away.y > away.z && away.z > 0.0f);
+        const Math::Vector3f dusk = Math::Normalize(Math::Vector3f{1.0f, 0.03f, 0.0f});
+        const Math::Vector3f glow = Scatter(air, ground, Math::Normalize(Math::Vector3f{1.0f, 0.05f, 0.03f}), 1.0e30f, dusk, sun,
+                                            Planetology::AtmosphereSkySteps, transmittance, &multiple);
+        CHECK(glow.z > glow.y && glow.y > glow.x);
+    }
     // Horizon par tuile (PlanetRenderer::IsBehindHorizon) : à 2 m au-dessus d'une sphère de 60 km, le sol se cache
     // vers 490 m ; un sommet de 800 m reste visible bien plus loin.
     {

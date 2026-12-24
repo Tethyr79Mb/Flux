@@ -569,10 +569,14 @@ namespace Flux {
             // Pendant le jeu, la caméra suit le personnage du joueur s'il y en a un ; sinon, vol libre (éditeur seulement).
             if (GetFollowedPlayer() != NullEntity) {
                 m_playerCamera->HandleInput(*this, GetFollowedPlayer(), deltaSeconds);
+                m_cameraFollowedPlayer = true;
             } else {
                 m_playerCamera->StopRotating();
                 if (m_freeCamera) {
-                    m_camera.roll = 0.0f; // vol libre : l'horizon reste droit, même après la vue cockpit
+                    // Vol libre : l'horizon redevient droit en quittant la vue cockpit ; ensuite A / E le penchent.
+                    if (std::exchange(m_cameraFollowedPlayer, false)) {
+                        m_camera.roll = 0.0f;
+                    }
                     m_cameraController.Update(m_camera, *m_window, deltaSeconds,
                                               m_cameraInputEnabled && !m_ui->WantsMouse() && !m_interfaceWantsMouse,
                                               m_cameraInputEnabled && !m_ui->WantsKeyboard());

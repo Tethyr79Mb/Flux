@@ -18,10 +18,13 @@ namespace Flux {
         double maxSpeed = 1.0e15;        // de quoi traverser un système solaire en quelques secondes
         double wheelFactor = 1.5;        // vitesse multipliée ou divisée par cran de molette
         double boostFactor = 5.0;        // Maj enfoncée
+        float rollSpeed = 1.5f;          // radians par seconde (A / E)
     };
 
-    // Vol libre façon Unreal : clic droit maintenu pour piloter, souris pour regarder,
-    // ZQSD (WASD en QWERTY) pour avancer, E / A (E / Q en QWERTY) pour monter / descendre, molette pour la vitesse.
+    // Vol libre façon Unreal : clic droit maintenu pour piloter, souris pour regarder, ZQSD (WASD en QWERTY) pour
+    // avancer, Espace / Ctrl pour monter / descendre, A / E (Q / E en QWERTY) pour pencher (roulis, comme le vaisseau du
+    // jeu : redresser l'horizon d'une planète, dont le haut n'est pas celui du monde), molette pour la vitesse.
+    // Penchée, la caméra tourne autour de ses propres axes (comme un vaisseau) ; droite, autour de la verticale du monde.
     class FLUX_API FlyCameraController {
         public:
         explicit FlyCameraController(const FlyCameraSettings& settings = {});
