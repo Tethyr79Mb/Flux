@@ -1,5 +1,7 @@
 #include "Weapons.hpp"
 
+#include "Turrets.hpp"
+
 #include <Flux/Scene/ComponentRegistry.hpp>
 #include <Flux/Scene/Scene.hpp>
 #include <Flux/Scene/Ships.hpp>
@@ -69,6 +71,18 @@ namespace Game::Weapons {
             return {lockAngle, range};
         }
 
+        // Première arme de cet emport, qui l'accepte.
+        Entity FindFirstWeapon(const Scene& scene, Entity hardpointEntity, const HardpointComponent& hardpoint) {
+            Entity first = NullEntity;
+            scene.ForEachChild(hardpointEntity, [&](Entity child) {
+                const auto* weapon = first == NullEntity ? scene.TryGet<WeaponComponent>(child) : nullptr;
+                if (weapon && Fits(hardpoint, *weapon)) {
+                    first = child;
+                }
+            });
+            return first;
+        }
+
         // Le groupe de l'arme est dans ce masque de groupes (WeaponInput).
         bool InGroups(const WeaponComponent& weapon, std::uint16_t groups) {
             return weapon.group >= 1 && weapon.group <= 10 && (groups & (1u << (weapon.group - 1))) != 0;
@@ -123,26 +137,36 @@ namespace Game::Weapons {
             // vaisseau, qui les emporte) ; sinon vers le point regardé. Ramenée dans le cône de l'emport, à la vitesse
             // de pivotement.
             TransformComponent& transform = scene.Get<TransformComponent>(entity);
-            const Math::Vector3f current = Math::Normalize(transform.rotation.Rotate(Forward));
-            Math::Vector3f wanted = Forward;
-            const Math::WorldPosition weaponPosition = scene.GetWorldPosition(entity);
+            // Les armes d'une tourelle tournent ensemble : visée depuis le milieu de leur axe commun.
+            TurretComponent* turret = Turrets::Find(scene, hardpointEntity);
+            const Math::WorldPosition weaponPosition = scene.GetWorldPosition(turret ? hardpointEntity : entity);
             const double targetDistance = locked ? Math::Length(Math::Delta(weaponPosition, targetPosition)) : 0.0;
+            Math::Vector3d toTarget;
             if (locked || input.aim) {
-                Math::Vector3d toTarget = Math::Delta(weaponPosition, locked ? targetPosition : input.aimPoint);
+                toTarget = Math::Delta(weaponPosition, locked ? targetPosition : input.aimPoint);
                 if (locked && weapon.kind == WeaponKind::Gun && weapon.projectileSpeed > 0.0f) {
                     toTarget = toTarget + Math::Vector3d(targetVelocity - shipVelocity) * (targetDistance / weapon.projectileSpeed);
                 }
                 if (locked) {
                     toTarget = toTarget + Math::Vector3d(input.aimOffset);
                 }
-                if (Math::Length(toTarget) > 1.0e-3) {
+            }
+            const bool aiming = Math::Length(toTarget) > 1.0e-3;
+            if (turret) {
+                if (entity == FindFirstWeapon(scene, hardpointEntity, *hardpoint)) { // elle tourne la tourelle pour toutes
+                    Turrets::Turn(scene, hardpointEntity, *turret, aiming ? Math::Vector3f(Math::Normalize(toTarget)) : Math::Vector3f{},
+                                  input.physics, delta);
+                }
+            } else {
+                Math::Vector3f wanted = Forward;
+                if (aiming) {
                     const Math::Vector3f local =
                         scene.GetWorldRotation(hardpointEntity).Conjugate().Rotate(Math::Vector3f(Math::Normalize(toTarget)));
                     wanted = Math::TurnToward(Forward, local, std::max(weapon.cone, 0.0f) * Radians);
                 }
+                const Math::Vector3f current = Math::Normalize(transform.rotation.Rotate(Forward));
+                transform.rotation = Aim(Math::TurnToward(current, wanted, std::max(weapon.turnRate, 0.0f) * Radians * delta));
             }
-            const Math::Vector3f aimed = Math::TurnToward(current, wanted, std::max(weapon.turnRate, 0.0f) * Radians * delta);
-            transform.rotation = Aim(aimed);
 
             weapon.cooldown = std::max(weapon.cooldown - delta, 0.0f);
             const bool inRange = locked && targetDistance <= weapon.range;
@@ -154,6 +178,11 @@ namespace Game::Weapons {
                 continue;
             }
             if (!inRange || !InGroups(weapon, input.active) || weapon.kind != WeaponKind::Gun || weapon.fireRate <= 0.0f || weapon.projectileSpeed <= 0.0f) {
+                continue;
+            }
+            // Tourelle : pas de tir pendant qu'elle tourne encore, ni si une partie de son vaisseau est devant.
+            if (turret && weapon.cooldown <= 0.0f
+                && (!turret->aligned || (input.physics && !Turrets::HasClearShot(scene, entity, hardpointEntity, *input.physics)))) {
                 continue;
             }
             const Math::Quaternionf rotation = scene.GetWorldRotation(entity);
