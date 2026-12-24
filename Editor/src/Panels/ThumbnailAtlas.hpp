@@ -47,6 +47,11 @@ namespace FluxEditor {
         // Vignette d'un modèle (.glb, .gltf) : comme GetImage, mais une vignette absente du disque (ou plus ancienne
         // que le modèle) est à dessiner par ModelThumbnails, qui la prend par TakeRenderRequest et la rend par Deliver.
         const Flux::UI::TextureInfo* GetModel(const std::filesystem::path& source);
+        // Vignette d'un matériau multicouche (.fluxmat) : une sphère qui le porte, dessinée de même. Refaite quand le
+        // fichier du matériau change (pas quand seules ses images changent).
+        const Flux::UI::TextureInfo* GetMaterial(const std::filesystem::path& source);
+
+        enum class Kind : std::uint8_t { Image, Model, Material };
 
         // Une fois par image, sur le fil principal : range les vignettes finies, envoie la planche si elle a changé.
         void Update(Flux::Renderer& renderer);
@@ -58,6 +63,7 @@ namespace FluxEditor {
             std::filesystem::path source;
             std::filesystem::path cacheFile; // vide : pas de cache
             std::filesystem::file_time_type time{};
+            Kind kind = Kind::Model; // Model ou Material
         };
         std::optional<RenderRequest> TakeRenderRequest();
         // L'image dessinée (réduite ici à SlotSize, gardée sur le disque) ; nullopt : dessin impossible (modèle
@@ -87,19 +93,19 @@ namespace FluxEditor {
             std::filesystem::path source;
             std::filesystem::path cacheFile; // vide : pas de cache
             std::filesystem::file_time_type time{};
-            bool model = false; // sans cache à jour : à dessiner (RenderRequest), pas à lire
+            Kind kind = Kind::Image; // modèle ou matériau sans cache à jour : à dessiner (RenderRequest), pas à lire
         };
         struct Result
         {
             std::string key;
             std::filesystem::file_time_type time{};
             std::optional<Flux::ImageData> image{}; // vide : source illisible, ou modèle à dessiner
-            bool render = false;                    // modèle sans vignette sur le disque
+            bool render = false;                    // modèle ou matériau sans vignette sur le disque
             Job job{};                              // la demande, pour la passer à ModelThumbnails
         };
 
         static Result Compute(Job job);
-        const Flux::UI::TextureInfo* Get(const std::filesystem::path& source, bool cache, bool model);
+        const Flux::UI::TextureInfo* Get(const std::filesystem::path& source, bool cache, Kind kind);
         void Store(const std::string& key, std::filesystem::file_time_type time, std::optional<Flux::ImageData> image);
         int TakeSlot(); // case libre, ou celle de la vignette vue depuis le plus longtemps
         void Place(Slot& slot, const Flux::ImageData& image);
