@@ -17,7 +17,8 @@ namespace Flux::Planetology {
         // Presque tout l'air est sous le huitième de la hauteur donnée (e^-8 en haut) ; les poussières plus bas encore.
         constexpr float ScaleHeights = 8.0f;
         constexpr float MieHeightRatio = 0.15f;
-        // Les poussières absorbent un peu en plus de diffuser.
+        // Les poussières absorbent un peu en plus de diffuser : extinction 1,1 fois leur diffusion sur Terre
+        // (PlanetComponent::dustColor par défaut, 1 / 1,1).
         constexpr float MieExtinction = 1.1f;
         // Pi : unités du moteur (voir Atmosphere.hpp). Relevée de 2 pour garder le ciel de jour à côté d'un sol au
         // soleil tel qu'il était réglé (3 avant la diffusion multiple, qui éclaircit le ciel de 1,2 à 2,4 fois).
@@ -40,7 +41,7 @@ namespace Flux::Planetology {
         }
 
         Math::Vector3f Extinction(const AtmosphereParameters& a, float rayleighDepth, float mieDepth) {
-            const Math::Vector3f tau = a.rayleigh * rayleighDepth + Math::Vector3f{1.0f, 1.0f, 1.0f} * (a.mie * MieExtinction * mieDepth);
+            const Math::Vector3f tau = a.rayleigh * rayleighDepth + Math::Vector3f{1.0f, 1.0f, 1.0f} * (a.mieExtinction * mieDepth);
             return {std::exp(-tau.x), std::exp(-tau.y), std::exp(-tau.z)};
         }
 
@@ -180,7 +181,7 @@ namespace Flux::Planetology {
                                 viewRayleigh += 0.5f * rayleigh;
                                 viewMie += 0.5f * mie;
                                 const Math::Vector3f view = Extinction(a, viewRayleigh, viewMie);
-                                const Math::Vector3f scattered = Multiply(view, a.rayleigh * rayleigh + Math::Vector3f{1.0f, 1.0f, 1.0f} * (a.mie * mie));
+                                const Math::Vector3f scattered = Multiply(view, a.rayleigh * rayleigh + a.mie * mie);
                                 transfer += scattered;
                                 float sunRayleigh = 0.0f;
                                 float sunMie = 0.0f;
@@ -225,14 +226,21 @@ namespace Flux::Planetology {
         }
         const float height = std::max(planet.atmosphereHeight, 100.0f);
         const float rayleighHeight = height / ScaleHeights;
-        const float mieHeight = rayleighHeight * MieHeightRatio;
+        const float mieHeight = rayleighHeight * MieHeightRatio * std::clamp(planet.dustHeight, 0.05f, 1.0f / MieHeightRatio);
         a.radius = std::max(planet.radius, 1.0f);
         a.top = a.radius + height;
         const Math::Vector3f color{std::max(planet.skyColor.r, 0.0f), std::max(planet.skyColor.g, 0.0f), std::max(planet.skyColor.b, 0.0f)};
         a.rayleigh = color * (EarthRayleighDepth / rayleighHeight * density);
         a.rayleighFalloff = 1.0f / rayleighHeight;
-        a.mie = EarthMieDepth / mieHeight * density;
+        a.mieExtinction = EarthMieDepth * MieExtinction / mieHeight * density * std::max(planet.dust, 0.0f);
+        const Math::Vector3f albedo{std::clamp(planet.dustColor.r, 0.0f, 1.0f), std::clamp(planet.dustColor.g, 0.0f, 1.0f),
+                                    std::clamp(planet.dustColor.b, 0.0f, 1.0f)};
+        a.mie = albedo * a.mieExtinction;
         a.mieFalloff = 1.0f / mieHeight;
+        // Halo : g de chaque couleur, le bleu plus serré vers l'avant que le rouge quand dustBlueHalo > 0.
+        const float g = std::clamp(planet.dustHalo, 0.0f, 0.95f);
+        const float spread = std::clamp(planet.dustBlueHalo, -0.5f, 0.5f);
+        a.mieAnisotropy = {std::clamp(g - spread, 0.0f, 0.97f), g, std::clamp(g + spread, 0.0f, 0.97f)};
         a.intensity = Brightness;
         return a;
     }
@@ -284,7 +292,7 @@ namespace Flux::Planetology {
                 sumMie += light * mie;
             }
             if (multiple) {
-                const Math::Vector3f scattering = a.rayleigh * rayleigh + Math::Vector3f{1.0f, 1.0f, 1.0f} * (a.mie * mie);
+                const Math::Vector3f scattering = a.rayleigh * rayleigh + a.mie * mie;
                 const Math::Vector3f received = MultipleLight(a, *multiple, h, Math::Dot(point, toSun) / Math::Length(point));
                 sumMultiple += Multiply(Multiply(Extinction(a, viewRayleigh, viewMie), scattering), received);
             }
@@ -294,12 +302,14 @@ namespace Flux::Planetology {
         transmittance = Extinction(a, viewRayleigh, viewMie);
         const float mu = Math::Dot(direction, toSun);
         const float rayleighPhase = 3.0f / (16.0f * Pi) * (1.0f + mu * mu);
-        const float g = a.mieAnisotropy;
-        const float mieDenominator = 1.0f + g * g - 2.0f * g * mu;
-        const float miePhase = (1.0f - g * g) / (4.0f * Pi * mieDenominator * std::sqrt(mieDenominator));
+        const auto miePhase = [mu](float g) {
+            const float denominator = 1.0f + g * g - 2.0f * g * mu;
+            return (1.0f - g * g) / (4.0f * Pi * denominator * std::sqrt(denominator));
+        };
         const Math::Vector3f scattered{sumRayleigh.x * a.rayleigh.x * rayleighPhase, sumRayleigh.y * a.rayleigh.y * rayleighPhase,
                                        sumRayleigh.z * a.rayleigh.z * rayleighPhase};
-        const Math::Vector3f light = scattered + sumMie * (a.mie * miePhase) + sumMultiple;
+        const Math::Vector3f phase{miePhase(a.mieAnisotropy.x), miePhase(a.mieAnisotropy.y), miePhase(a.mieAnisotropy.z)};
+        const Math::Vector3f light = scattered + Multiply(sumMie, Multiply(a.mie, phase)) + sumMultiple;
         return Math::Vector3f{light.x * sunColor.x, light.y * sunColor.y, light.z * sunColor.z} * a.intensity;
     }
 

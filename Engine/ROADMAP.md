@@ -405,7 +405,8 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   relief, matières du sol, climat et biomes, atmosphère et surface liquide (eau, glace, lave émissive) ; chaque
   réglage reste modifiable ensuite. Fait pour Mars (2026-12-20) : réglage « Climat
   sec » (ni ceintures de pluie, ni herbe, ni arbres ; sable même dans le froid) et « Neige sous (°C) » (calottes
-  seulement aux pôles). À faire : air poussiéreux coloré (coucher bleu), matières rouges, préréglage.
+  seulement aux pôles). Poussières de l'air réglables (quantité, couleur, hauteur, halo, halo bleu) : ciel ocre et
+  coucher bleu de Mars. À faire : matières rouges, préréglage.
 - ⬜ Canyons (demande de Bruno du 2026-10-21) : gorges creusées dans le relief, parois raides en strates, fond plat ou
   sinueux, sur les planètes sèches comme le long des rivières. À faire dans `Terrain::GetHeight` et `Height`
   (`PlanetRelief.slang`) ensemble ; les parois presque verticales demanderont plus de sommets ou une matière de falaise.
