@@ -351,16 +351,16 @@ namespace Game {
             sound.followShipSpeed = true;
             sound.minDistance = 10.0f;
             sound.maxDistance = 250.0f;
-            struct Engine { const char* name; Math::Vector3d nozzle; float diameter; };
-            for (const Engine& engine : {Engine{"Réacteur central", {0.0, -0.27, 26.2}, 2.4f},
-                                         Engine{"Réacteur gauche", {-6.4, 1.98, 25.0}, 1.9f},
-                                         Engine{"Réacteur droit", {6.4, 1.98, 25.0}, 1.9f}}) {
+            struct Engine { const char* name; Math::Vector3d nozzle; float diameter; }; // diamètre intérieur de la sortie
+            for (const Engine& engine : {Engine{"Réacteur central", {0.0, -0.27, 26.2}, 2.9f},
+                                         Engine{"Réacteur gauche", {-6.4, 1.98, 25.0}, 2.25f},
+                                         Engine{"Réacteur droit", {6.4, 1.98, 25.0}, 2.25f}}) {
                 const Entity thruster = scene.CreateEntity(engine.name, frigate);
                 scene.Get<TransformComponent>(thruster).position = engine.nozzle;
                 ThrusterComponent& flame = scene.Add<ThrusterComponent>(thruster);
                 flame.width = engine.diameter;
                 flame.height = engine.diameter;
-                flame.length = 9.0f;
+                flame.length = 6.0f * engine.diameter; // les proportions de la flamme du Manta
                 // Sans lumière jetée autour : elle n'a pas d'ombre et traverserait la coque jusqu'à la cabine.
                 flame.lightLumens = 0.0f;
             }
