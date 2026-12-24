@@ -177,6 +177,8 @@ namespace Flux::SceneSerializer {
                     }
                     return number; // valeur hors de la liste déclarée : gardée en nombre, refusée au chargement
                 }
+                case FieldType::EntityRef:
+                case FieldType::Byte: break; // état du jeu (ComponentBuilder::Live), jamais dans un fichier
             }
             return nullptr;
         }
@@ -245,6 +247,8 @@ namespace Flux::SceneSerializer {
                     }
                     throw std::runtime_error(std::format("« {} » vaut {}, valeurs possibles : {}", field.key, json.dump(), allowed));
                 }
+                case FieldType::EntityRef:
+                case FieldType::Byte: break; // état du jeu (ComponentBuilder::Live), jamais dans un fichier
             }
         }
 
