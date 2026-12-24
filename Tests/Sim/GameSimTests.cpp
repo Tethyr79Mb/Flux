@@ -555,6 +555,18 @@ namespace {
         step(1.0, true);
         CHECK(std::abs(speed(plain) - 5.0f) < 0.1f); // souffle repris
 
+        // Expérience : les mètres courus, un point de plus au bout de la courbe, plus rien à la note maximale.
+        auto& attributes = scene.Get<Game::AttributesComponent>(plain);
+        CHECK(attributes.endurance == 5.0f && attributes.enduranceExperience > 140.0f && attributes.enduranceExperience < 170.0f);
+        attributes.enduranceExperience = 9'999.0f;
+        step(1.0, true);
+        CHECK(attributes.endurance == 6.0f && attributes.enduranceExperience < 10.0f);
+        CHECK(Game::GetPlayerState(scene, plain).notices.back() == "Endurance : 6");
+        CHECK(attributes.strength == 5.0f && attributes.agility == 5.0f);
+        const auto& best = scene.Get<Game::AttributesComponent>(athlete);
+        CHECK(best.endurance == 10.0f && best.enduranceExperience == 0.0f);
+        CHECK(std::abs(Game::Experience::GetCost(Game::Attributes::EnduranceCurve, 6.0f) - 15'000.0f) < 1.0f);
+
         simulation.Stop();
         CHECK(scene.Get<CharacterComponent>(athlete).runFactor == 1.0f && scene.Get<CharacterComponent>(plain).canRun);
         Game::UnregisterSimulation(simulation);

@@ -1,26 +1,33 @@
 #include "Attributes.hpp"
 
+#include "GameSim.hpp"
+
 #include <Flux/Core/Simulation.hpp>
 #include <Flux/Scene/ComponentRegistry.hpp>
 #include <Flux/Scene/Scene.hpp>
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 
 namespace Game::Attributes {
     namespace {
         using namespace Flux;
 
-        void UpdateBreath(AttributesComponent& attributes, CharacterComponent& character, float deltaSeconds) {
+        // Vrai si le personnage court au sol pendant ce pas.
+        bool UpdateBreath(AttributesComponent& attributes, CharacterComponent& character, float deltaSeconds) {
             // D'après la vitesse et non la touche : courir contre un mur ne fatigue pas. En l'air, rien ne change :
             // sauter en courant ne repose pas.
-            if (character.seat != NullEntity || (character.airTime <= 0.0f && character.groundSpeed <= character.walkSpeed * 1.1f)) {
+            const bool onGround = character.seat == NullEntity && character.airTime <= 0.0f;
+            const bool running = onGround && character.groundSpeed > character.walkSpeed * 1.1f;
+            if (character.seat != NullEntity || (onGround && !running)) {
                 attributes.breath += deltaSeconds / RecoverySeconds;
-            } else if (character.airTime <= 0.0f) {
+            } else if (running) {
                 attributes.breath -= deltaSeconds / (RunSeconds * GetFactor(attributes.endurance));
             }
             attributes.breath = std::clamp(attributes.breath, 0.0f, 1.0f);
             character.canRun = attributes.breath > (character.canRun ? 0.0f : RecoveredBreath);
+            return running;
         }
     }
 
@@ -38,7 +45,9 @@ namespace Game::Attributes {
             .Field("endurance", "Endurance", &AttributesComponent::endurance, Rating)
             .Replicated()
             .Field("breath", "Souffle", &AttributesComponent::breath, {.min = 0.0, .max = 1.0, .hidden = true})
-            .Replicated();
+            .Replicated() // la jauge du client
+            .Field("enduranceExperience", "Expérience d'endurance", &AttributesComponent::enduranceExperience,
+                   {.min = 0.0, .decimals = 0, .hidden = true});
     }
 
     void Update(Simulation& simulation, double deltaSeconds) {
@@ -49,7 +58,12 @@ namespace Game::Attributes {
                 continue; // détruit pendant le pas
             }
             AttributesComponent& attributes = registry.get_or_emplace<AttributesComponent>(player);
-            UpdateBreath(attributes, *character, static_cast<float>(deltaSeconds));
+            const float seconds = static_cast<float>(deltaSeconds);
+            if (UpdateBreath(attributes, *character, seconds)
+                && Experience::Gain(EnduranceCurve, attributes.endurance, attributes.enduranceExperience,
+                                    character->groundSpeed * seconds)) {
+                AddNotice(GetPlayerState(simulation.GetScene(), player), std::format("Endurance : {:.0f}", attributes.endurance));
+            }
             const float agility = GetFactor(attributes.agility);
             character->runFactor = agility;
             character->accelerationFactor = agility;
