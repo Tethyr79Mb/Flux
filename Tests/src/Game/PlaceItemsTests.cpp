@@ -41,7 +41,7 @@ namespace {
 bool RunPlaceItemsTests() {
     EditorExtensions extensions;
     Game::RegisterPlaceItems(extensions);
-    CHECK(extensions.GetPlaceItems().size() == 6);
+    CHECK(extensions.GetPlaceItems().size() == 7);
     CHECK(extensions.FindPlaceItem("Rien de tel") == nullptr);
 
     {
@@ -98,6 +98,23 @@ bool RunPlaceItemsTests() {
             const Math::Vector3f toEye = Math::Normalize(eye - Math::Vector3f(screen.position));
             CHECK(Math::Dot(toEye, screen.rotation.Rotate(Math::Vector3f{0.0f, 0.0f, 1.0f})) > 0.85f); // à moins de 32°
         }
+    }
+    {
+        // Frégate : plus lourde qu'un chasseur, deux sièges dont un seul pilote, quatre tourelles doubles, trois réacteurs.
+        Scene scene;
+        Entity frigate = NullEntity;
+        CHECK(Build(extensions, "Frégate Bulwark", scene, frigate));
+        CHECK(scene.Get<ShipComponent>(frigate).turnRate.z < 130.0f && scene.Get<HealthComponent>(frigate).health == 2000.0f);
+        CHECK(scene.TryGet<Game::WarpDriveComponent>(frigate) != nullptr);
+        CHECK(Count<HardpointComponent>(scene) == 4 && Count<WeaponComponent>(scene) == 8 && Count<ThrusterComponent>(scene) == 3);
+        CHECK(Count<SeatComponent>(scene) == 2 && Count<InteriorComponent>(scene) == 1);
+        int pilots = 0;
+        for (const auto [entity, seat] : scene.GetRegistry().view<const SeatComponent>().each()) {
+            pilots += seat.pilot ? 1 : 0;
+        }
+        CHECK(pilots == 1);
+        // Posée sur ses patins dès la première fois, avant l'arrivée de ses modèles.
+        CHECK(extensions.FindPlaceItem("Frégate Bulwark")->foot > 5.0);
     }
     {
         Scene scene;
