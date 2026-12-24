@@ -13,6 +13,9 @@ namespace Game {
     // Aussi la mission en cours dans la sauvegarde rapide.
     void RegisterMissionsHud(Flux::Engine& engine);
     void UnregisterMissionsHud(Flux::Engine& engine);
+    // Souffle du personnage à pied.
+    void RegisterAttributesHud(Flux::Engine& engine);
+    void UnregisterAttributesHud(Flux::Engine& engine);
     // Le verrou est sur le personnage du joueur (PilotWeaponsComponent).
     void RegisterPlayerWeaponsHud(Flux::Engine& engine);
     void UnregisterPlayerWeaponsHud(Flux::Engine& engine);

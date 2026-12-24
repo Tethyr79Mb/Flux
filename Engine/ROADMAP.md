@@ -489,6 +489,10 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   (mêmes noms). Limites : formes ignorées sur un modèle sans squelette, pas d'animation des poids (expressions), boîte
   et collision gardent la forme de repos, poids pas encore envoyés par le serveur. À faire : (2) échelle des os
   (taille, carrure), (3) formes du visage faites dans Blender, (4) menu de création et apparence au serveur.
+- 🔨 Attributs du personnage (Bruno, 2026-12-24) : force, agilité, endurance, de 1 à 10 (5 : comme réglé, 4 % par point).
+  Fait (1) : composant « Attributs » (sauvegardé, répliqué) ; hauteur du saut, course et accélération, durée de course
+  avec une jauge de souffle. À faire : (2) points répartis à la création, puis progression à l'usage ; ensuite poids
+  porté et corps à corps, maniement des armes, points de vie à pied. Limite : notes réglables dans l'inspecteur seulement.
 - ✅ Armes des vaisseaux, étape 1 : composants « Emport » (genre, taille) et « Arme » (son enfant), tourelles qui
   pivotent vers le point regardé dans leur cône, tir par groupes d'armes sur les touches 1 à 0 (1 le nez, 2 les autocanons, 3 les missiles sur le Chasseur), projectiles en liste (pas
   des entités), traçantes dessinées par le GPU en un seul appel. Le Chasseur a 5 emports, avec leurs armes en

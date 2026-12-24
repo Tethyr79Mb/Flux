@@ -1,5 +1,6 @@
 #include "GameSim.hpp"
 
+#include "Attributes.hpp"
 #include "Combat.hpp"
 #include "CombatAI.hpp"
 #include "Docking.hpp"
@@ -58,6 +59,7 @@ namespace Game {
         // Dans l'ordre d'appel à chaque étape, le même qu'au temps du moteur.
         constexpr std::string_view PilotSystem = "Pilotage : commandes";
         constexpr std::string_view MissionSystem = "Missions : parler";
+        constexpr std::string_view AttributesSystem = "Personnage : attributs";
         constexpr std::string_view TravelSystem = "Navigation : amarrage et warp";
         constexpr std::string_view GearSystem = "Train d'atterrissage : mouvement";
         constexpr std::string_view RemoteGearSystem = "Train d'atterrissage : monde répliqué";
@@ -70,7 +72,7 @@ namespace Game {
         constexpr std::string_view ResetSystem = "Jeu : oubli";
         constexpr std::array Systems{PilotSystem, MissionSystem, TravelSystem,    SteerSystem, DamageSystem,
                                      FireSystem,  HandWeaponSystem, EnemyFireSystem, SpinSystem, ResetSystem,
-                                     GearSystem,  RemoteGearSystem};
+                                     GearSystem,  RemoteGearSystem, AttributesSystem};
     }
 
     PlayerStateComponent& GetPlayerState(Scene& scene, Entity player) {
@@ -100,6 +102,7 @@ namespace Game {
         RegisterCombatAI(components);
         RegisterMissionGiver(components);
         RegisterWallet(components);
+        Attributes::Register(components);
         RegisterSpawnPoint(components);
         HandWeapons::Register(components);
 
@@ -116,6 +119,7 @@ namespace Game {
                              [state](Simulation& s, double) { Piloting::Pilot(s, state->pilot); });
         simulation.AddSystem(Stage::Interaction, std::string(MissionSystem),
                              [](Simulation& s, double) { Missions::Interact(s); });
+        simulation.AddSystem(Stage::BeforePhysics, std::string(AttributesSystem), Attributes::Update);
         simulation.AddSystem(Stage::BeforePhysics, std::string(TravelSystem),
                              [state](Simulation& s, double dt) { Navigation::Travel(s, *state, dt); });
         // Après l'amarrage, qui fait sortir le train ; avant la physique, qui suit les collisions des roues.
@@ -138,6 +142,7 @@ namespace Game {
         simulation.AddSystem(Stage::Reset, std::string(ResetSystem), [state](Simulation& s, double) {
             s.GetScene().GetRegistry().clear<PlayerStateComponent>(); // missions, navigation et messages des joueurs
             PlayerWeapons::Reset(s.GetScene(), state->weapons);
+            Attributes::Reset(s.GetScene());
             HandWeapons::Reset(s.GetScene());
             LandingGear::Reset(s.GetScene());
         });

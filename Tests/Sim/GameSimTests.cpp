@@ -2,6 +2,7 @@
 // qui tournent sans joueur, état propre à chaque simulation et rendu au retrait.
 #include "Check.hpp"
 
+#include "Attributes.hpp"
 #include "GameSim.hpp"
 #include "HandWeapons.hpp"
 #include "LandingGear.hpp"
@@ -22,6 +23,7 @@
 #include "Flux/Scene/Seats.hpp"
 #include "Flux/Scene/Ships.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
@@ -287,6 +289,78 @@ namespace {
         return true;
     }
 
+    // Attributs : la moyenne ne change rien, l'agilité accélère la course, la force élève le saut, l'endurance l'allonge ;
+    // à bout de souffle, le personnage marche puis recourt.
+    bool CharacterAttributes() {
+        CHECK(Game::Attributes::GetFactor(5.0f) == 1.0f);
+        CHECK(std::abs(Game::Attributes::GetFactor(10.0f) - 1.2f) < 1.0e-5f && Game::Attributes::GetFactor(50.0f) == Game::Attributes::GetFactor(10.0f));
+
+        Simulation simulation;
+        const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
+        Scene& scene = simulation.GetScene();
+        const Entity ground = scene.CreateEntity("Sol");
+        scene.Get<TransformComponent>(ground).position = {0.0, -0.5, 0.0};
+        scene.Add<ColliderComponent>(ground, ColliderComponent{.size = {1000.0f, 1.0f, 1000.0f}});
+        const auto add = [&](const char* name, double z) {
+            const Entity entity = scene.CreateEntity(name);
+            scene.Get<TransformComponent>(entity).position = {0.0, 0.0, z};
+            scene.Add<CharacterComponent>(entity);
+            return entity;
+        };
+        const Entity plain = add("Moyen", 0.0); // sans composant : reçoit les notes moyennes
+        const Entity athlete = add("Athlète", 10.0);
+        scene.Add<Game::AttributesComponent>(athlete, Game::AttributesComponent{.strength = 10.0f, .agility = 10.0f, .endurance = 10.0f});
+        simulation.Start();
+
+        const std::array<Entity, 2> players{plain, athlete};
+        const InputActionId run = simulation.GetActions().GetId(CharacterActions::Run);
+        const InputActionId jump = simulation.GetActions().GetId(CharacterActions::Jump);
+        const auto step = [&](double seconds, bool running, bool jumping = false) {
+            for (int i = 0; i < static_cast<int>(std::lround(seconds / SimulationClock::StepSeconds)); ++i) {
+                PlayerCommand command;
+                command.move = running ? Math::Vector3f{1.0f, 0.0f, 0.0f} : Math::Vector3f{};
+                command.held[run] = running;
+                command.pressed[jump] = jumping && i == 0;
+                simulation.SetLocalCommand(command);
+                for (const Entity player : players) {
+                    simulation.SetPlayerCommand(player, command);
+                }
+                simulation.Step(SimulationClock::StepSeconds);
+            }
+        };
+        const auto speed = [&](Entity entity) { return scene.Get<CharacterComponent>(entity).groundSpeed; };
+        const auto breath = [&](Entity entity) { return scene.Get<Game::AttributesComponent>(entity).breath; };
+
+        step(1.0, false);
+        CHECK(breath(plain) == 1.0f);
+        // Haut du saut : mesuré à chaque pas.
+        std::array<double, 2> top{};
+        step(SimulationClock::StepSeconds, false, true);
+        for (int i = 0; i < 60; ++i) {
+            step(SimulationClock::StepSeconds, false);
+            for (std::size_t p = 0; p < players.size(); ++p) {
+                top[p] = std::max(top[p], scene.Get<TransformComponent>(players[p]).position.y);
+            }
+        }
+        CHECK(top[0] > 0.8 && std::abs(top[1] / top[0] - 1.2) < 0.06);
+
+        step(1.0, false);
+        step(10.0, true);
+        CHECK(std::abs(speed(plain) - 5.0f) < 0.1f && std::abs(speed(athlete) - 6.0f) < 0.1f);
+        CHECK(breath(plain) < 0.75f && breath(athlete) > breath(plain));
+        step(23.0, true);
+        CHECK(std::abs(speed(plain) - 2.0f) < 0.1f && std::abs(speed(athlete) - 6.0f) < 0.1f); // à bout, pas l'athlète
+        CHECK(!scene.Get<CharacterComponent>(plain).canRun);
+        step(4.0, false);
+        step(1.0, true);
+        CHECK(std::abs(speed(plain) - 5.0f) < 0.1f); // souffle repris
+
+        simulation.Stop();
+        CHECK(scene.Get<CharacterComponent>(athlete).runFactor == 1.0f && scene.Get<CharacterComponent>(plain).canRun);
+        Game::UnregisterSimulation(simulation);
+        return true;
+    }
+
     // Vaisseau d'un joueur à 0 : pas détruit, remorqué sur le quai libre de la station, réparé ; le joueur à bord paie
     // le remorquage et perd sa mission.
     bool TowWreck() {
@@ -385,5 +459,5 @@ bool RunGameSimTests() {
     // Retirés : les systèmes ne gardent plus l'état.
     Game::UnregisterSimulation(first);
     CHECK(state.use_count() == 1);
-    return SpawnPoints() && HandWeapon() && StartupScene() && MissionReward() && TowWreck() && RetractableGear();
+    return SpawnPoints() && HandWeapon() && StartupScene() && MissionReward() && TowWreck() && RetractableGear() && CharacterAttributes();
 }
