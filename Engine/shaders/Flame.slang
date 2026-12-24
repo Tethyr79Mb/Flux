@@ -74,6 +74,10 @@ float Section(float2 q, float exponent)
     return pow(pow(a.x, exponent) + pow(a.y, exponent), 1.0 / exponent);
 }
 
+static const float StepsPerDiameter = 8.0;
+static const int MinSteps = 5;
+static const int MaxSteps = 14;
+
 // Lumière émise par diamètre traversé (avant la couleur) : x cœur blanc, y gaz coloré, z franges des langues. q : place
 // dans la section, en rayons de la tuyère ; s : distance à la sortie, en diamètres (négative dedans).
 float3 Emission(float2 q, float s, float outside, float depth, float throttle, float time, uint seed, float flat)
@@ -88,6 +92,15 @@ float3 Emission(float2 q, float s, float outside, float depth, float throttle, f
     // Une tuyère rectangulaire fait une flamme plate, qui s'arrondit à la sortie.
     const float radius = Section(q, lerp(2.0, 6.0, flat * (1.0 - smoothstep(0.0, 0.3, s))));
 
+    // Trop loin de l'axe pour qu'aucun bruit y mette du gaz (turbulence nulle : le plus favorable) : rien à calculer.
+    const float edge = lerp(0.62, 0.95, smoothstep(0.0, 0.5, t)) * lerp(1.0, 0.8, tip);
+    const float r = radius / edge;
+    const float erosion = lerp(1.6, 3.6, t);
+    const float solid = 1.0 - r * r - 0.45 * tip * tip;
+    if (solid + 0.33 * erosion <= 0.0) {
+        return float3(0.0);
+    }
+
     // Trois octaves qui filent vers l'arrière, chacune tordue par la précédente : des langues, pas un nuage.
     const float speed = lerp(2.0, 7.0, throttle) * time;
     const float n0 = ValueNoise(float3(q * 1.7, s * 1.2 - speed * 0.8), seed);
@@ -96,22 +109,30 @@ float3 Emission(float2 q, float s, float outside, float depth, float throttle, f
     const float turbulence = n0 * 0.3 + n1 * 0.42 + n2 * 0.28;
 
     // Corps de la flamme, rongé par le bruit de plus en plus vers le bout.
-    const float edge = lerp(0.62, 0.95, smoothstep(0.0, 0.5, t)) * lerp(1.0, 0.8, tip);
-    const float r = radius / edge;
-    const float body = 1.0 - r * r - (turbulence - 0.33) * lerp(1.6, 3.6, t) - 0.45 * tip * tip;
+    const float body = solid - (turbulence - 0.33) * erosion;
     const float gas = smoothstep(0.0, 0.45, body);
     const float core = smoothstep(0.45, 1.05, body) * lerp(1.0, 0.35, t);
     const float fringe = gas * (1.0 - smoothstep(0.10, 0.6, body));
-    const float fade = 1.0 - smoothstep(0.75, 1.0, t);
+    // Plus dense dehors, où le trajet est court : sinon ce qui dépasse disparaît devant un ciel de jour.
+    const float fade = (1.0 - smoothstep(0.75, 1.0, t)) * lerp(1.0, 1.8, smoothstep(0.0, 0.25, s));
     return float3(core * 4.0, gas * (0.10 + 1.3 * n1 * n1) * 1.7, fringe * (0.25 + 0.75 * t) * 1.2) * fade;
 }
 
-// La flamme est réglée pour l'image finale (1 - exp(-x) : de 0 au blanc) ; l'image de la scène est en lumière
-// linéaire, avant la courbe de tons (ToneCurve.slang). On écrit la lumière qui, après cette courbe et à l'exposition 1,
-// redonne la même couleur sur un fond noir ; sur un fond clair, elle s'y ajoute en lumière, comme le reste. Avec
-// l'exposition automatique, elle s'éclaircit dans le noir et pâlit en plein jour, comme une vraie lumière.
-// rgb : la lumière ; a : part cachée de ce qui est derrière (dans l'ouverture de la tuyère).
-float4 FlameLight(VertexOutput input)
+// Le trajet d'un pixel dans la flamme, dans le repère de la tuyère : x et y en rayons, z en diamètres.
+struct FlameRay
+{
+    float3 origin;
+    float3 direction;
+    float start;
+    float end;
+    float outside;   // longueur de ce qui dépasse
+    float flat;      // 0 : tuyère ronde ; 1 : rectangulaire (au moins deux fois plus large que haute, ou l'inverse)
+    float open;      // le rayon passe par l'ouverture : 1, estompé à son bord
+    float wallDepth; // où il touche la paroi, de 0 (la sortie) à 1 (le fond)
+    float2 wall;
+};
+
+FlameRay TraceFlame(VertexOutput input)
 {
     // Le pixel est sur la face où le rayon entre dans la boîte (1 : ce point) ; caméra dans la boîte : sur la face de
     // sortie. Les autres faces ne comptent pas, sinon la flamme serait ajoutée deux fois.
@@ -127,14 +148,13 @@ float4 FlameLight(VertexOutput input)
         discard;
     }
 
-    // Repère de la tuyère : x et y en rayons, z en diamètres (moyens : une tuyère plate en a deux).
+    // Diamètre moyen : une tuyère plate en a deux.
     const float diameter = 2.0 * sqrt(flame.size.x * flame.size.y) * flame.size.w;
     const float outside = flame.size.z / diameter;
     const float depth = flame.options.w;
     const float3 scale = float3(float2(1.0 / flame.size.w), outside);
     const float3 origin = flame.camera.xyz * scale;
     const float3 direction = ray * scale;
-    // 0 : tuyère ronde ; 1 : rectangulaire (au moins deux fois plus large que haute, ou l'inverse).
     const float flat = saturate(max(flame.size.x, flame.size.y) / min(flame.size.x, flame.size.y) - 1.0);
 
     // Dehors : le cylindre autour de la flamme, sans les coins vides de la boîte (gardés pour une tuyère plate).
@@ -159,7 +179,8 @@ float4 FlameLight(VertexOutput input)
     float wallDepth = 0.0;
     float2 wall = float2(0.0);
     if (direction.z < 0.0 && mouth >= start && mouth <= end * 1.0001) {
-        open = 1.0 - smoothstep(0.98, 1.05, Section(origin.xy + direction.xy * mouth, lerp(2.0, 8.0, flat)));
+        // Bord estompé pour une tuyère plate : son carénage n'épouse jamais tout à fait le rectangle.
+        open = 1.0 - smoothstep(lerp(0.98, 0.72, flat), 1.05, Section(origin.xy + direction.xy * mouth, lerp(2.0, 8.0, flat)));
         if (open > 0.0) {
             const float bottom = (-depth - origin.z) / direction.z;
             float side = (-b + sqrt(max(b * b - a * (distance2 - 1.0), 0.0))) / a;
@@ -174,19 +195,43 @@ float4 FlameLight(VertexOutput input)
         }
     }
 
+    FlameRay result;
+    result.origin = origin;
+    result.direction = direction;
+    result.start = start;
+    result.end = end;
+    result.outside = outside;
+    result.flat = flat;
+    result.open = open;
+    result.wallDepth = wallDepth;
+    result.wall = wall;
+    return result;
+}
+
+// La flamme est réglée pour l'image finale (1 - exp(-x) : de 0 au blanc) ; l'image de la scène est en lumière
+// linéaire, avant la courbe de tons (ToneCurve.slang). On écrit la lumière qui, après cette courbe et à l'exposition 1,
+// redonne la même couleur sur un fond noir ; sur un fond clair, elle s'y ajoute en lumière, comme le reste. Avec
+// l'exposition automatique, elle s'éclaircit dans le noir et pâlit en plein jour, comme une vraie lumière.
+// rgb : la lumière ; a : part cachée de ce qui est derrière (dans l'ouverture de la tuyère).
+float4 FlameLight(VertexOutput input)
+{
+    const FlameRay ray = TraceFlame(input);
+    const float depth = flame.options.w;
     const uint seed = asuint(flame.options.x);
     const float throttle = flame.color.w;
-    constexpr int Steps = 24;
-    const float stepLength = (end - start) / Steps;
+    // Pas selon la longueur traversée : une flamme vue de côté en demande moins que vue dans l'axe.
+    const float path = length(ray.direction * float3(0.5, 0.5, 1.0)) * (ray.end - ray.start);
+    const int steps = clamp(int(ceil(path * StepsPerDiameter)), MinSteps, MaxSteps);
+    const float stepLength = (ray.end - ray.start) / steps;
     // Départ décalé d'un pixel à l'autre et d'une image à l'autre : l'anticrénelage temporel fond les pas.
     const float2 pixel = floor(input.position.xy) + 5.588238 * flame.options.y;
     const float jitter = frac(52.9829189 * frac(dot(pixel, float2(0.06711056, 0.00583715))));
     float3 sum = float3(0.0);
-    for (int i = 0; i < Steps; ++i) {
-        const float3 p = origin + direction * (start + (i + jitter) * stepLength);
-        sum += Emission(p.xy, p.z, outside, depth, throttle, flame.camera.w, seed, flat);
+    for (int i = 0; i < steps; ++i) {
+        const float3 p = ray.origin + ray.direction * (ray.start + (i + jitter) * stepLength);
+        sum += Emission(p.xy, p.z, ray.outside, depth, throttle, flame.camera.w, seed, ray.flat);
     }
-    sum *= length(direction * float3(0.5, 0.5, 1.0)) * stepLength * lerp(0.75, 1.0, throttle);
+    sum *= path / steps * lerp(0.75, 1.0, throttle);
 
     // Gaz d'une teinte plus franche que la couleur choisie, que la courbe de tons délaverait ; cœur presque blanc ;
     // franges tirant vers le rose (flamme froide) ou l'orange (flamme chaude).
@@ -196,13 +241,17 @@ float4 FlameLight(VertexOutput input)
     const float3 warm = lerp(float3(1.0, 0.22, 0.35), float3(1.0, 0.36, 0.05), smoothstep(-0.2, 0.2, chosen.r - chosen.b));
     float3 light = tint * (1.5 * sum.y + 2.0 * sum.x) + lerp(tint, warm, 0.6) * 0.9 * sum.z
                  + lerp(float3(1.0), chosen, 0.3) * 1.8 * sum.x * sum.x;
-    // Tuyère chauffée : sombre à la sortie, rougeoyante vers le fond, qui est incandescent en son centre.
-    const float glow = smoothstep(0.93, 1.0, wallDepth);
-    light += open * lerp(0.35, 1.0, throttle)
-           * (float3(1.0, 0.42, 0.18) * 0.10 * wallDepth * wallDepth + tint * (0.035 + 0.26 * wallDepth * wallDepth)
-              + glow * (tint * 0.35 + lerp(float3(1.0), chosen, 0.25) * 2.2 * exp(-dot(wall, wall) * 7.0)));
+    // Tuyère chauffée : sombre à la sortie, rougeoyante vers le fond, qui est incandescent en son centre. La lueur
+    // s'éteint avant la jonction du fond et de la paroi, sinon le fond se découperait en disque.
+    const float heat = ray.wallDepth * ray.wallDepth;
+    const float glow = 1.0 - smoothstep(0.0, 1.0, Section(ray.wall, lerp(2.0, 3.0, ray.flat)));
+    light += ray.open * lerp(0.35, 1.0, throttle)
+           * (float3(1.0, 0.42, 0.18) * 0.10 * heat + tint * (0.035 + 0.26 * heat)
+              + smoothstep(0.93, 1.0, ray.wallDepth) * glow * (tint * 0.6 + lerp(float3(1.0), chosen, 0.25) * 2.2 * glow * glow));
     light *= peak;
-    return float4(InverseToneMap(min(1.0 - exp(-light * 1.15), 0.999)), open * lerp(0.96, 0.985, throttle));
+    // Ce qui dépasse voile aussi le fond, pour garder sa couleur devant un ciel de jour.
+    const float veil = 0.75 * (1.0 - exp(-2.0 * (sum.x + sum.y + sum.z)));
+    return float4(InverseToneMap(min(1.0 - exp(-light * 1.15), 0.999)), max(veil, ray.open * lerp(0.96, 0.985, throttle)));
 }
 
 [shader("fragment")]
@@ -213,10 +262,18 @@ float4 fragmentMain(VertexOutput input) : SV_Target
 }
 
 // Masque réactif de FSR (ThrusterRenderer::DrawReactive) : le gaz remue d'une image à l'autre sans que le mouvement de
-// la scène le dise ; là où la flamme brille, FSR suit l'image du moment au lieu d'en laisser une traînée.
+// la scène le dise ; là où la flamme brille, FSR suit l'image du moment au lieu d'en laisser une traînée. Une place
+// approchée suffit : le gaz n'est pas parcouru une deuxième fois (il coûtait autant que la flamme elle-même).
 [shader("fragment")]
 float4 fragmentReactive(VertexOutput input) : SV_Target
 {
-    const float3 light = FlameLight(input).rgb;
-    return float4(saturate(max(light.r, max(light.g, light.b))) * 0.9, 0.0, 0.0, 0.0);
+    const FlameRay ray = TraceFlame(input);
+    const float throttle = flame.color.w;
+    // Dehors : le point du trajet le plus proche de l'axe, dans une flamme sans bruit.
+    const float a = max(dot(ray.direction.xy, ray.direction.xy), 1.0e-12);
+    const float nearest = clamp(-dot(ray.origin.xy, ray.direction.xy) / a, ray.start, ray.end);
+    const float3 p = ray.origin + ray.direction * nearest;
+    const float tip = lerp(-0.45 * flame.options.w, ray.outside, throttle);
+    const float plume = (1.0 - smoothstep(0.6, 1.2, length(p.xy))) * (1.0 - smoothstep(0.6 * tip, max(tip, 0.01), p.z));
+    return float4(0.9 * saturate(max(ray.open, plume)) * saturate(max(flame.color.r, max(flame.color.g, flame.color.b))), 0.0, 0.0, 0.0);
 }
