@@ -2,6 +2,6 @@
   "format": "flux.materials",
   "version": 1,
   "materials": {
-    "Verre": "Materiaux/Verres/Verre-ambre.fluxmat"
+    "Verre": "Materiaux/Verres/Verre-fume.fluxmat"
   }
 }

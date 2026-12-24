@@ -301,7 +301,7 @@ namespace Game {
             InteriorComponent& interior = scene.Add<InteriorComponent>(volume);
             interior.size = {4.6f, 2.4f, 18.6f}; // dès l'arrière de la cloison du cockpit, sinon elle reste éclairée par le ciel
             // Bien plus éclairé qu'une vraie cabine : de jour, la verrière au bout de l'allée ne doit pas l'assombrir.
-            interior.luminance = 60.0f;
+            interior.luminance = 150.0f;
             interior.fade = 0.05f; // l'épaisseur de la cloison, pas plus : le cockpit reste au ciel
             // Depuis l'atelier, on voit le cockpit en plein jour par la porte : l'œil doit pouvoir s'y habituer, sinon
             // (7 par défaut, pour une pièce fermée) il est presque blanc.
@@ -310,13 +310,13 @@ namespace Game {
             // car elles traversent les cloisons.
             struct Lamp { const char* name; Math::Vector3d position; Math::LinearColor color; float lumens; float range; };
             for (const Lamp& lamp : {Lamp{"Lampe du cockpit", {0.0, 2.3, 1.6}, {1.0f, 0.84f, 0.66f}, 2500.0f, 4.0f},
-                                     Lamp{"Lampe de l'atelier", {0.0, 2.05, 4.75}, {1.0f, 0.96f, 0.9f}, 27000.0f, 5.0f},
-                                     Lamp{"Lampe de l'établi", {-1.6, 1.7, 4.6}, {1.0f, 0.95f, 0.88f}, 7500.0f, 2.5f},
-                                     Lamp{"Lampe de la cuisine", {0.0, 2.0, 8.9}, {1.0f, 0.88f, 0.72f}, 15000.0f, 5.0f},
-                                     Lamp{"Lampe du repas", {-1.5, 1.75, 12.4}, {1.0f, 0.8f, 0.56f}, 12000.0f, 4.0f},
-                                     Lamp{"Lampe des couchettes", {0.0, 2.0, 15.4}, {1.0f, 0.82f, 0.62f}, 10500.0f, 4.5f},
-                                     Lamp{"Lampe du sas", {0.0, 1.9, 18.9}, {0.92f, 0.96f, 1.0f}, 21000.0f, 5.0f},
-                                     Lamp{"Lampe du vestiaire", {1.2, 1.9, 19.1}, {0.55f, 0.78f, 1.0f}, 4500.0f, 2.5f}}) {
+                                     Lamp{"Lampe de l'atelier", {0.0, 2.05, 4.75}, {1.0f, 0.96f, 0.9f}, 67500.0f, 5.0f},
+                                     Lamp{"Lampe de l'établi", {-1.6, 1.7, 4.6}, {1.0f, 0.95f, 0.88f}, 18750.0f, 2.5f},
+                                     Lamp{"Lampe de la cuisine", {0.0, 2.0, 8.9}, {1.0f, 0.88f, 0.72f}, 37500.0f, 5.0f},
+                                     Lamp{"Lampe du repas", {-1.5, 1.75, 12.4}, {1.0f, 0.8f, 0.56f}, 30000.0f, 4.0f},
+                                     Lamp{"Lampe des couchettes", {0.0, 2.0, 15.4}, {1.0f, 0.82f, 0.62f}, 26250.0f, 4.5f},
+                                     Lamp{"Lampe du sas", {0.0, 1.9, 18.9}, {0.92f, 0.96f, 1.0f}, 52500.0f, 5.0f},
+                                     Lamp{"Lampe du vestiaire", {1.2, 1.9, 19.1}, {0.55f, 0.78f, 1.0f}, 11250.0f, 2.5f}}) {
                 const Entity entity = scene.CreateEntity(lamp.name, frigate);
                 scene.Get<TransformComponent>(entity).position = lamp.position;
                 LightComponent& light = scene.Add<LightComponent>(entity);
