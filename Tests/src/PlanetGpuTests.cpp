@@ -346,8 +346,12 @@ bool RunPlanetGpuTests() {
         return terrain;
     }();
     CHECK(eroded.GetErosion() && eroded.GetErosionDepth() > 0.0 && eroded.GetRiverSettings().width > 0.0);
+    // Paysages par région (TileInputs::shape[6] et [7]), réglages loin des défauts : plateaux à falaises et vallons.
+    const Planetology::Terrain regions(200000.0, 2500.0, 11,
+                                       Planetology::ReliefShape{.landscapes = 0.9, .landscapeWidth = 90000.0, .mesaHeight = 260.0,
+                                                                .mesaWidth = 12000.0, .valeHeight = 130.0, .valeWidth = 6000.0});
     std::vector<Case> cases;
-    for (const Planetology::Terrain* terrain : {&small, &large, &earth, &moon, &eroded}) {
+    for (const Planetology::Terrain* terrain : {&small, &large, &earth, &moon, &eroded, &regions}) {
         const std::uint32_t max = terrain->GetMaxLevel();
         const std::uint32_t middle = max / 2;
         cases.push_back({terrain, {0, 0, 0, 0}});
@@ -484,10 +488,11 @@ bool RunPlanetGpuTests() {
                 return false;
             }
             lakeVertices += v < Planetology::TileSide * Planetology::TileSide && mesh.morph[v].lake > 0.0f ? 1u : 0u;
-            // Zones du relief (biomes) dans uv.x : demi-floats, puis 10 bits chacune sur le GPU (PackZones).
-            const float hills = std::floor(vertices[v].uv.x / 1024.0f);
+            // Zones du relief (biomes) dans uv.x : demi-floats, puis 10 bits chacune sur le GPU (PackZones), sous les
+            // 4 bits des plateaux.
+            const float hills = std::fmod(std::floor(vertices[v].uv.x / 1024.0f), 1024.0f);
             CHECK(std::abs(hills / 1023.0f - mesh.vertices[v].uv.x) < 3.0e-3f);
-            CHECK(std::abs((vertices[v].uv.x - hills * 1024.0f) / 1023.0f - mesh.vertices[v].uv.y) < 3.0e-3f);
+            CHECK(std::abs(std::fmod(vertices[v].uv.x, 1024.0f) / 1023.0f - mesh.vertices[v].uv.y) < 3.0e-3f);
             // Sol dans uv.y (PackGround : humidité du relief, lit et berges, 8 bits chacun) : la grille d'humidité du
             // CPU, en double, et ses rivières (les jupes prennent celles de leur bord).
             if (v < Planetology::TileSide * Planetology::TileSide) {

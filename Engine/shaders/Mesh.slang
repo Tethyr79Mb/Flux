@@ -790,6 +790,7 @@ struct Strata
 
 // Un rang de bancs de la coordonnée c (en bancs de ce rang ; footprint : ce qu'un pixel en couvre) : clarté au hasard
 // de chaque banc, joint sombre à sa base, dureté. Effacé avant d'être plus fin que deux pixels (il scintillerait).
+// D'un banc au suivant, le passage est fondu sur un pixel de part et d'autre : net, il faisait des marches d'escalier.
 // Renvoie la clarté (autour de 0) ; hue : 0 à 1 par banc, pour la couleur.
 float StrataBeds(float c, float footprint, uint seed, float joint, inout float bump, inout float hue, inout float soft)
 {
@@ -797,14 +798,16 @@ float StrataBeds(float c, float footprint, uint seed, float joint, inout float b
     if (visible <= 0.0) {
         return 0.0;
     }
-    const float i = floor(c);
-    const float f = c - i;
-    const int cell = int(i);
-    const float h = ClimateHash(int3(cell, int(seed), 17));
-    const float hard = ClimateHash(int3(cell, int(seed), 29)) - 0.5;
+    // Limite la plus proche : le banc du dessous (upper - 1) et celui du dessus se partagent le pixel qui la coupe.
+    const int upper = int(round(c));
+    const float d = c - float(upper);
+    const float width = max(footprint, 1.0e-4);
+    const float above = smoothstep(-width, width, d);
+    const float h = lerp(ClimateHash(int3(upper - 1, int(seed), 17)), ClimateHash(int3(upper, int(seed), 17)), above);
+    const float hard = lerp(ClimateHash(int3(upper - 1, int(seed), 29)), ClimateHash(int3(upper, int(seed), 29)), above) - 0.5;
     // Joint : un trait sombre au bas de chaque banc, plus large de loin pour rester visible jusqu'à son effacement.
-    const float seam = (1.0 - smoothstep(0.0, joint + footprint, f)) * joint * 4.0;
-    bump += hard * smoothstep(0.0, 0.2, f) * smoothstep(1.0, 0.8, f) * visible;
+    const float seam = smoothstep(-width, 0.0, d) * (1.0 - smoothstep(0.0, joint + width, d)) * joint * 4.0;
+    bump += hard * smoothstep(0.0, 0.2, abs(d)) * visible; // nulle à la limite : la saillie n'y saute pas
     hue = lerp(hue, h, visible * 0.5);
     soft = max(soft, -hard * visible);
     return ((h - 0.5) - seam) * visible;
@@ -1020,11 +1023,11 @@ PlanetVertexOutput PlanetVertex(uint draw, TileVertexData input)
     const float wet = ground.x;
     output.riverBed = ground.y;
     output.climate = PlanetClimate(planet, output.planetPosition) + float2(0.0, ReliefHumidity * wet);
-    const float2 zones = UnpackZones(input.uv.x);
-    const float3 lithology = Lithology(normalize(output.planetPosition) * planet.shape.x, zones.y);
+    const float3 zones = UnpackZones(input.uv.x);
+    const float3 lithology = Lithology(normalize(output.planetPosition) * planet.shape.x, zones.y, zones.z);
     output.geology = float4(lithology, SoilDepth(wet, lithology));
     output.strata = StrataCoordinate(planet, draws[draw], position);
-    output.forest = PlanetForest(planetIndex, output.planetPosition, zones, ground, output.climate, output.geology,
+    output.forest = PlanetForest(planetIndex, output.planetPosition, zones.xy, ground, output.climate, output.geology,
                                  length(output.base.worldPosition), output.forestColor);
     return output;
 }

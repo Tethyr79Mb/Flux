@@ -51,6 +51,24 @@ static const uint ScaleMountain = 2;
 static const uint ScaleCrater = 3;
 static const uint ScaleUndulation = 4;
 static const float UndulationLand = 0.5;
+static const uint ScaleLandscape = 5;
+static const uint ScaleMesa = 6;
+static const uint ScaleVale = 7;
+// Paysages par région : voir Planet.cpp.
+static const float MesaRegionStart = 0.03;
+static const float MesaRegionEnd = 0.16;
+static const float ValeRegionStart = 0.02;
+static const float ValeRegionEnd = 0.16;
+static const float MesaRare = 0.3;
+static const float MesaCommon = 0.02;
+static const float MesaTalus = 0.3;
+static const float MesaTalusWidth = 0.07;
+static const float MesaCliff = 0.035;
+static const float MesaStep = 0.16;
+static const float MesaUpper = 0.35;
+static const float ValeSoftness = 0.06;
+static const float ValeMiddle = 0.35;
+static const float SmoothPlains = 0.35;
 
 // Couches du relief, comme Layers dans Planet.cpp : premières et dernières octaves, gain, échelle, érosion et octaves
 // dont la pente compte.
@@ -63,7 +81,7 @@ struct Layer
     float erosion;
     uint erodedOctaves;
 };
-static const Layer Layers[11] = {
+static const Layer Layers[14] = {
     { 0, 5, 0.5, ScaleContinent, 0.0, 0 },   // continents
     { 1, 3, 0.5, ScaleZone, 0.0, 0 },     // zones des chaînes de montagnes
     { 2, 5, 0.5, ScaleZone, 0.0, 0 },     // zones de collines
@@ -75,6 +93,9 @@ static const Layer Layers[11] = {
     { 3, 7, 0.5, ScaleMountain, 0.0, 0 }, // ravines
     { 0, 10, 0.5, ScaleCrater, 0.0, 0 },  // cratères
     { 0, 3, 0.5, ScaleUndulation, 0.0, 0 }, // ondulations des plaines
+    { 0, 3, 0.5, ScaleLandscape, 0.0, 0 }, // paysages : régions
+    { 0, 5, 0.5, ScaleMesa, 0.0, 0 },      // plateaux
+    { 0, 4, 0.45, ScaleVale, 0.0, 0 },     // vallons
 };
 
 // Octaves qu'une couche perd plus tôt (Terrain::GetScaleShift, GetZoneShift, GetContinentShift et GetCraterShift, 8 bits
@@ -82,6 +103,7 @@ static const Layer Layers[11] = {
 uint OctaveShift(uint scale)
 {
     if (scale == ScaleUndulation) { return uint(tile.shape[5].z); } // Terrain::GetUndulationShift
+    if (scale >= ScaleLandscape) { return uint(tile.shape[7][scale - ScaleLandscape]); } // GetLandscapeShift, GetMesaShift, GetValeShift
     const uint at = scale == ScaleMountain ? 0u : scale == ScaleZone ? 8u : scale == ScaleContinent ? 16u : 24u;
     return (tile.options.w >> at) & 0xFFu;
 }
@@ -532,10 +554,10 @@ float Craters(float3 delta, float3 direction, uint octaves)
     return sum;
 }
 
-// Terrain::GetHeight ; zones : Terrain::Zones (collines, montagnes et piémonts).
-float Height(float3 delta, uint octaves, out float2 zones)
+// Terrain::GetHeight ; zones : Terrain::Zones (collines, montagnes et piémonts, plateaux).
+float Height(float3 delta, uint octaves, out float3 zones)
 {
-    zones = float2(0.0);
+    zones = float3(0.0);
     const float relief = tile.axisS.w;
     const float craters = tile.shape[3].w > 0.0 ? Craters(delta, tile.center.xyz + delta, octaves) : 0.0;
     if (relief <= 0.0) { return craters; }
@@ -550,7 +572,7 @@ float Height(float3 delta, uint octaves, out float2 zones)
     const float hillZone = smoothstep(zone.z, zone.w, Fbm(large, direction, 2, octaves, 0.0));
     const float chains = 1.0 - abs(Fbm(large, direction, 1, octaves, 0.0));
     const float mountainZone = smoothstep(zone.x, zone.y, chains) * smoothstep(0.0, 0.2, continents);
-    zones = float2(hillZone, smoothstep(zone.x - Foothills, zone.y, chains) * smoothstep(0.0, 0.2, continents));
+    zones = float3(hillZone, smoothstep(zone.x - Foothills, zone.y, chains) * smoothstep(0.0, 0.2, continents), 0.0);
     float peaks = 0.0;
     float3 slope = float3(0.0);
     if (mountainZone > 0.0) {
@@ -563,16 +585,40 @@ float Height(float3 delta, uint octaves, out float2 zones)
     const float gullies = mountainZone > 0.0 ? Gullies(large, direction, octaves, slope, mountainZone) : 0.0;
     const float roughness = detailShape.x + detailShape.y * hillZone + detailShape.z * mountainZone;
     const float detail = Fbm(delta, direction, 5, octaves, toSlope * roughness);
-    const float undulation = tile.shape[5].y * (UndulationLand + (1.0 - UndulationLand) * land) * (1.0 - mountainZone);
+    // Paysages par région : plateaux et buttes, vallons, plaines lisses.
+    const float landscape = tile.shape[6].x * land * (1.0 - mountainZone);
+    float mesas = 0.0;
+    float vales = 0.0;
+    float calm = 1.0;
+    if (landscape > 0.0) {
+        const float region = Fbm(delta, direction, 11, octaves, 0.0);
+        const float mesaRegion = smoothstep(MesaRegionStart, MesaRegionEnd, region) * land * (1.0 - mountainZone);
+        const float valeRegion = smoothstep(ValeRegionStart, ValeRegionEnd, -region) * land * (1.0 - mountainZone);
+        calm = 1.0 - (1.0 - SmoothPlains) * landscape * (1.0 - valeRegion);
+        zones.z = mesaRegion * tile.shape[6].x;
+        if (mesaRegion > 0.0) {
+            const float threshold = MesaRare + (MesaCommon - MesaRare) * mesaRegion;
+            const float above = Fbm(delta, direction, 12, octaves, 0.0) - threshold;
+            const float lower = MesaTalus * smoothstep(-MesaTalusWidth, 0.0, above) + (1.0 - MesaTalus) * smoothstep(0.0, MesaCliff, above);
+            const float upper = smoothstep(MesaStep, MesaStep + MesaCliff, above);
+            mesas = smoothstep(0.0, 0.3, mesaRegion) * ((1.0 - MesaUpper) * lower + MesaUpper * upper);
+        }
+        if (valeRegion > 0.0) {
+            const float n = Fbm(delta, direction, 13, octaves, 0.0);
+            vales = valeRegion * (2.0 * (sqrt(n * n + ValeSoftness * ValeSoftness) - ValeSoftness) - ValeMiddle);
+        }
+    }
+    const float undulation = tile.shape[5].y * (UndulationLand + (1.0 - UndulationLand) * land) * (1.0 - mountainZone) * calm;
     const float undulations = undulation > 0.0 ? Fbm(delta, direction, 10, octaves, 0.0) : 0.0;
     const float height = -0.4 + 0.45 * land + 0.15 * continents + MountainWeight * mountainZone * (ChainBase + PeakHeight * peaks)
-                       + gullies + detailShape.w * hillZone * hills + roughness * detail + undulation * undulations;
+                       + gullies + detailShape.w * hillZone * hills + roughness * detail + undulation * undulations
+                       + tile.shape[6].y * mesas + tile.shape[6].z * vales;
     return relief * clamp(height, -1.0, 1.0) + craters;
 }
 
 float Height(float3 delta, uint octaves)
 {
-    float2 zones;
+    float3 zones;
     return Height(delta, octaves, zones);
 }
 
@@ -678,7 +724,7 @@ float DepositAt(float u, float v)
 
 // Le même entre les points (u, v comme CarveAt), la plaine en bilinéaire (son niveau pondéré par elle) : le sol des
 // arbres.
-float TreeGround(float3 delta, uint octaves, float u, float v, out float2 zones)
+float TreeGround(float3 delta, uint octaves, float u, float v, out float3 zones)
 {
     const float fine = Height(delta, octaves, zones);
     // Dépôts en bilinéaire : le détail fin s'y efface vers le relief aux octaves de la carte (lu une fois au plus).
@@ -730,7 +776,7 @@ float TreeGround(float3 delta, uint octaves, float u, float v, out float2 zones)
 
 float TreeGround(float3 delta, uint octaves, float u, float v)
 {
-    float2 zones;
+    float3 zones;
     return TreeGround(delta, octaves, u, v, zones);
 }
 

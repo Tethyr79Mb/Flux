@@ -190,7 +190,9 @@ namespace Flux::Planetology {
         for (const double v : {shape.chainStart, shape.chainEnd, shape.hillStart, shape.hillEnd, shape.detailPlains,
                                shape.detailHills, shape.detailMountains, shape.hillWeight, shape.gullyAmplitude, shape.gullyDetail,
                                shape.erosion, shape.warpLarge, shape.warpSmall, shape.craterChance, shape.craterGain,
-                               shape.craterDepth, shape.craterRim, shape.craterWear, shape.craterComplex}) {
+                               shape.craterDepth, shape.craterRim, shape.craterWear, shape.craterComplex, shape.undulation,
+                               shape.landscapes, shape.mesa, shape.vale, terrain.GetUndulationScale(), terrain.GetLandscapeScale(),
+                               terrain.GetMesaScale(), terrain.GetValeScale()}) {
             hash.Add(v);
         }
         hash.Add(shape.peakChance);
