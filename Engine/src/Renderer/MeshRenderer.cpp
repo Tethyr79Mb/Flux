@@ -49,6 +49,21 @@ namespace Flux {
     };
 
     namespace {
+        // 1 si la caméra (origine du repère relatif) est dans la boîte du modèle, 0 à InsideFade mètres au-dehors ; fondu
+        // entre les deux : la teinte d'une verrière ne saute pas quand la tête passe le bord (Mesh.slang, fragmentGlass).
+        constexpr float InsideFade = 0.5f;
+
+        float InsideAmount(const RelativeTransform& transform, const Math::Box3f& box) {
+            const Math::Vector3f eye = transform.rotation.Conjugate().Rotate(Math::Vector3f(transform.position) * -1.0f);
+            const auto outside = [](float position, float a, float b) {
+                return std::max({std::min(a, b) - position, position - std::max(a, b), 0.0f});
+            };
+            const Math::Vector3f gap{outside(eye.x, box.min.x * transform.scale.x, box.max.x * transform.scale.x),
+                                     outside(eye.y, box.min.y * transform.scale.y, box.max.y * transform.scale.y),
+                                     outside(eye.z, box.min.z * transform.scale.z, box.max.z * transform.scale.z)};
+            return std::clamp(1.0f - Math::Length(gap) / InsideFade, 0.0f, 1.0f);
+        }
+
         static_assert(sizeof(ModelVertex) == 32, "ModelVertex doit correspondre à VertexInput dans shaders/Mesh.slang");
         static_assert(sizeof(ModelSkinVertex) == 24, "ModelSkinVertex doit correspondre à SkinnedVertexInput dans shaders/Mesh.slang");
         static_assert(sizeof(Planetology::PackedTileVertex) == 32, "PackedTileVertex doit correspondre à PlanetVertexInput dans shaders/Mesh.slang");
@@ -1609,7 +1624,7 @@ namespace Flux {
                      rim, {}, previous,
                      {draw.tint.r, draw.tint.g, draw.tint.b, draw.tint.a},
                      {draw.emissive.r, draw.emissive.g, draw.emissive.b, draw.materialOverride ? 1.0f : 0.0f},
-                     {draw.metallic, draw.roughness, 0.0f, 0.0f}};
+                     {draw.metallic, draw.roughness, 0.0f, InsideAmount(transform, draw.model->bounds)}};
         const float smallest = std::min({transform.scale.x, transform.scale.y, transform.scale.z});
         const float largest = std::max({transform.scale.x, transform.scale.y, transform.scale.z});
         draw.uniformScale = smallest > 0.0f && largest <= smallest * 1.001f;

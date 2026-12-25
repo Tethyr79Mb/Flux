@@ -33,6 +33,8 @@ namespace Flux::Replication {
                 case FieldType::Vector3d: return sizeof(Math::Vector3d);
                 case FieldType::Quaternion: return sizeof(Math::Quaternionf);
                 case FieldType::Color: return sizeof(Math::LinearColor);
+                case FieldType::EntityRef: return sizeof(Uuid); // le numéro d'une entité ne vaut que dans sa scène
+                case FieldType::Byte: return 1;
                 case FieldType::String:
                 case FieldType::Enum: break;
             }
@@ -97,10 +99,33 @@ namespace Flux::Replication {
                 }
                 case FieldType::Bool:
                 case FieldType::Int:
+                case FieldType::EntityRef:
+                case FieldType::Byte:
                 case FieldType::String:
                 case FieldType::Enum: break;
             }
             std::memcpy(destination, to, SizeOf(type));
+        }
+
+        // Valeur d'un champ, de la scène vers un instantané.
+        void CaptureField(const Scene& scene, const Schema::Field& field, void* instance, std::byte* values) {
+            const void* source = field.info->access(instance);
+            if (field.info->type != FieldType::EntityRef) {
+                std::memcpy(values + field.offset, source, field.size);
+                return;
+            }
+            const Entity target = *static_cast<const Entity*>(source);
+            WriteValue(values + field.offset, target != NullEntity && scene.IsValid(target) ? scene.GetId(target) : Uuid{});
+        }
+
+        // Et d'un instantané vers la scène. Une entité que le client n'a pas encore : aucune, jusqu'au prochain état.
+        void ApplyField(const Scene& scene, const Schema::Field& field, const std::byte* values, void* destination) {
+            if (field.info->type != FieldType::EntityRef) {
+                std::memcpy(destination, values + field.offset, field.size);
+                return;
+            }
+            const auto id = ReadValue<Uuid>(values + field.offset);
+            WriteValue(destination, id ? scene.FindById(id) : NullEntity);
         }
 
         void SetSector(Scene& scene, Entity entity, const Math::Vector3i64& sector) {
@@ -122,9 +147,9 @@ namespace Flux::Replication {
         for (std::size_t c = 0; c < components.GetCount(); ++c) {
             const ComponentInfo& info = components.Get(c);
             Component component{.info = &info, .firstField = static_cast<std::uint32_t>(m_fields.size())};
-            for (const FieldInfo& field : info.fields) {
+            const auto add = [&](const FieldInfo& field) {
                 if (!field.replicated) {
-                    continue;
+                    return;
                 }
                 const std::uint32_t size = SizeOf(field.type);
                 assert(size > 0 && "champ répliqué de taille fixe (ComponentBuilder::Replicated)");
@@ -137,7 +162,9 @@ namespace Flux::Replication {
                 HashText(m_hash, field.key);
                 HashBytes(m_hash, &field.type, sizeof(field.type));
                 HashBytes(m_hash, &size, sizeof(size));
-            }
+            };
+            std::ranges::for_each(info.fields, add);
+            std::ranges::for_each(info.liveFields, add);
             if (component.fieldCount > 0) {
                 assert(m_components.size() < MaxComponents);
                 m_components.push_back(component);
@@ -188,7 +215,7 @@ namespace Flux::Replication {
                 }
                 state.components |= 1ull << c;
                 for (const Schema::Field& field : schema.GetFields(components[c])) {
-                    std::memcpy(values + field.offset, field.info->access(instance), field.size);
+                    CaptureField(scene, field, instance, values);
                 }
             }
         }
@@ -460,10 +487,10 @@ namespace Flux::Replication {
                 const bool mix = interpolate && (from.entities[f].components & bit) != 0;
                 for (const Schema::Field& field : schema.GetFields(components[c])) {
                     void* destination = field.info->access(instance);
-                    if (mix) {
+                    if (mix && field.info->type != FieldType::EntityRef) {
                         Interpolate(field.info->type, before.data() + field.offset, values.data() + field.offset, t, destination);
                     } else {
-                        std::memcpy(destination, values.data() + field.offset, field.size);
+                        ApplyField(scene, field, values.data(), destination);
                     }
                 }
             }

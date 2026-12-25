@@ -48,7 +48,8 @@ namespace Flux::Planetology {
             double speed = 0.0; // m/s
         };
 
-        explicit PlanetGround(JPH::ObjectLayer layer);
+        // maxThreads : fils qui font ses tuiles, au plus (un seul pour les régions de plus d'un serveur).
+        explicit PlanetGround(JPH::ObjectLayer layer, unsigned maxThreads = 4);
         ~PlanetGround();
         PlanetGround(const PlanetGround&) = delete;
         PlanetGround& operator=(const PlanetGround&) = delete;
