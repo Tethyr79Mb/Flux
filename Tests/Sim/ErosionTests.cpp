@@ -319,7 +319,7 @@ bool RunErosionTests() {
                 const Math::Vector3d d = Planetology::DirectionFromFace(key.face, at(key.x, i), at(key.y, j));
                 // Le creusement, puis la forme du sol autour des lacs (ApplyLake), comme le GPU les reçoit.
                 const std::uint32_t p = j * Planetology::TileGpuInputs::Columns + i;
-                const double relief = carved->GetReliefHeight(d, octaves);
+                const double detailed = carved->GetReliefHeight(d, octaves);
                 const double sent = (inputs->wetness[3] & 1u) != 0 ? inputs->carve[p] : 0.0;
                 CHECK(std::abs(map.GetCarve(d) - sent) < 1e-3);
                 const Planetology::LakePoint lake = carved->GetLakePoint(d);
@@ -329,7 +329,7 @@ bool RunErosionTests() {
                 const auto shaped = [&](double carve, const Planetology::LakePoint& lakePoint, double deposit) {
                     Planetology::RiverPoint riverPoint = carved->GetRiver(d, octaves);
                     riverPoint.ceiling = Planetology::KeepLakeShore(riverPoint.ceiling, lakePoint);
-                    const double settled = deposit > 0.0 ? relief + (coarse - relief) * deposit : relief;
+                    const double settled = deposit > 0.0 ? detailed + (coarse - detailed) * deposit : detailed;
                     const double base = Planetology::ApplyLake(settled + carve, lakePoint);
                     if (riverPoint.smooth <= 0.0 && riverPoint.flat <= 0.0 && riverPoint.ceiling >= 1.0e7
                         && riverPoint.bound <= Planetology::NoRiverBound) {
@@ -337,7 +337,7 @@ bool RunErosionTests() {
                     }
                     double h = settled + carve;
                     if (riverPoint.smooth > 0.0) {
-                        h += (coarse - relief) * std::max(riverPoint.smooth - deposit, 0.0);
+                        h += (coarse - detailed) * std::max(riverPoint.smooth - deposit, 0.0);
                         h = Planetology::LiftPlain(h, riverPoint);
                     }
                     // Plancher des berges, sauf dans l'eau d'un lac.
@@ -546,25 +546,25 @@ bool RunErosionTests() {
     for (std::uint32_t node = 0; node < map.GetNodeCount(); node += 31) {
         const Math::Vector3d d = map.GetNodeDirection(node);
         const std::uint32_t fine = carved->GetOctaves(carved->GetMaxLevel());
-        Planetology::RiverPoint river = carved->GetRiver(d);
-        river.ceiling = Planetology::KeepLakeShore(river.ceiling, carved->GetLakePoint(d));
+        Planetology::RiverPoint stream = carved->GetRiver(d);
+        stream.ceiling = Planetology::KeepLakeShore(stream.ceiling, carved->GetLakePoint(d));
         // Dépôts et plaine de la rivière : le détail fin s'efface vers le relief aux octaves de la carte.
-        const double relief = carved->GetReliefHeight(d, fine);
+        const double detailed = carved->GetReliefHeight(d, fine);
         const double coarse = carved->GetReliefHeight(d, std::min(fine, carved->GetMapOctaves()));
         const double deposit = map.GetDeposit(d);
-        const double settled = deposit > 0.0 ? relief + (coarse - relief) * deposit : relief;
-        double plain = settled + map.GetCarve(d);
-        if (river.smooth > 0.0) {
-            plain += (coarse - relief) * std::max(river.smooth - deposit, 0.0);
-            plain = Planetology::LiftPlain(plain, river);
+        const double settled = deposit > 0.0 ? detailed + (coarse - detailed) * deposit : detailed;
+        double filled = settled + map.GetCarve(d);
+        if (stream.smooth > 0.0) {
+            filled += (coarse - detailed) * std::max(stream.smooth - deposit, 0.0);
+            filled = Planetology::LiftPlain(filled, stream);
         }
-        const double ground = std::max(Planetology::ApplyLake(plain, carved->GetLakePoint(d)), Planetology::RiverBound(river, carved->GetLakePoint(d)));
+        const double ground = std::max(Planetology::ApplyLake(filled, carved->GetLakePoint(d)), Planetology::RiverBound(stream, carved->GetLakePoint(d)));
         const double base = Planetology::ApplyLake(settled + map.GetCarve(d), carved->GetLakePoint(d));
         const double height = carved->GetHeight(d, fine);
         // Ce que la rivière change est borné : les tuiles grossières, sans rivière, restent à portée des jupes.
-        CHECK(height == Planetology::BoundRiver(Planetology::ApplyRiver(ground, river), base));
+        CHECK(height == Planetology::BoundRiver(Planetology::ApplyRiver(ground, stream), base));
         CHECK(height >= base - Planetology::RiverMaxCut && height <= base + Planetology::RiverMaxLift);
-        CHECK(river.flat == 0.0 || height >= std::min(ground, river.floor) - 1e-9);
+        CHECK(stream.flat == 0.0 || height >= std::min(ground, stream.floor) - 1e-9);
     }
     {
         const std::filesystem::path riverDirectory = std::filesystem::temp_directory_path() / "flux-erosion-river-tests";
