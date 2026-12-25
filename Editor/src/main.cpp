@@ -1,6 +1,8 @@
+#include <Flux/Core/Diagnostics.hpp>
 #include <Flux/Core/Engine.hpp>
 #include <Flux/Core/Log.hpp>
 #include <Flux/Core/Project.hpp>
+#include <Flux/Core/Version.hpp>
 #include <Flux/Platform/Console.hpp>
 #include <Flux/Platform/Dialogs.hpp>
 #include <Flux/Platform/Environment.hpp>
@@ -182,6 +184,7 @@ namespace {
 
 int main(int argc, char** argv) {
     Flux::Platform::UseUtf8Console();
+    Flux::StartDiagnostics({.program = "FluxEditor", .version = std::string(Flux::GetFullVersion()), .showMessage = true, .directory = {}});
     // Logo pendant le démarrage (Vulkan, module du jeu, première scène), fermé avant la première image.
     FluxEditor::SplashScreen splash;
     splash.Show(Flux::Platform::GetExecutableDirectory() / "assets" / "logo" / "FluxEngine.png");

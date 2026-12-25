@@ -212,39 +212,39 @@ bool RunRenderGraphTests() {
         using TextureSize = RenderGraph::TextureSize;
         RenderGraph work;
         const auto color = work.CreateTexture("couleur", Lifetime::Frame, {RHI::Format::RGBA16Float});
-        const auto history = work.CreateTexture("historique", Lifetime::Previous, {RHI::Format::RGBA16Float});
+        const auto previous = work.CreateTexture("historique", Lifetime::Previous, {RHI::Format::RGBA16Float});
         const auto windowDepth = work.CreateTexture("profondeur", Lifetime::Frame, {RHI::Format::D32Float, TextureSize::Window, false});
         work.AddPass("scène").Writes(color).Step("scène", [](RHI::CommandList&) {});
-        work.AddPass("anticrénelage").Reads(color).Reads(history).Writes(history).Step("anticrénelage", [](RHI::CommandList&) {});
-        work.AddPass("fin").Reads(history).Writes(windowDepth).Step("fin", [](RHI::CommandList&) {});
+        work.AddPass("anticrénelage").Reads(color).Reads(previous).Writes(previous).Step("anticrénelage", [](RHI::CommandList&) {});
+        work.AddPass("fin").Reads(previous).Writes(windowDepth).Step("fin", [](RHI::CommandList&) {});
         CHECK(work.Compile().has_value());
         CHECK(work.GetTexture(color) == nullptr);
         const auto resized = work.ResizeTextures(**device, TextureSize::View, {64, 32});
         CHECK(resized.has_value() && *resized);
         CHECK(work.GetTexture(windowDepth) == nullptr); // taille de la fenêtre : pas encore demandée
         CHECK(work.GetTexture(color) && work.GetTexture(color)->GetExtent() == (RHI::Extent{64, 32}));
-        const RHI::Texture* first = work.GetCopy(history, 0);
-        const RHI::Texture* second = work.GetCopy(history, 1);
+        const RHI::Texture* first = work.GetCopy(previous, 0);
+        const RHI::Texture* second = work.GetCopy(previous, 1);
         CHECK(first && second && first != second);
         const auto same = work.ResizeTextures(**device, TextureSize::View, {64, 32});
-        CHECK(same.has_value() && !*same && work.GetCopy(history, 0) == first);
+        CHECK(same.has_value() && !*same && work.GetCopy(previous, 0) == first);
 
         RecordingCommands recorded;
-        CHECK(work.GetWriteCopy(history) == 1);
+        CHECK(work.GetWriteCopy(previous) == 1);
         work.Execute(recorded, false);
         // scène : couleur ; anticrénelage : couleur lue, exemplaire 0 lu, exemplaire 1 écrit (jeté) ; fin : 1 lu.
         CHECK(recorded.uses.size() == 5);
         CHECK(recorded.uses[2].texture == first && recorded.uses[2].access == RHI::TextureAccess::Sampled);
         CHECK(recorded.uses[3].texture == second && recorded.uses[3].access == RHI::TextureAccess::ColorTarget && recorded.uses[3].discard);
         CHECK(recorded.uses[4].texture == second && recorded.uses[4].access == RHI::TextureAccess::Sampled);
-        CHECK(work.GetTexture(history) == second && work.GetWriteCopy(history) == 0);
+        CHECK(work.GetTexture(previous) == second && work.GetWriteCopy(previous) == 0);
         recorded.uses.clear();
         work.Execute(recorded, false);
         CHECK(recorded.uses.size() == 5 && recorded.uses[2].texture == second && recorded.uses[3].texture == first);
 
         const auto bigger = work.ResizeTextures(**device, TextureSize::View, {128, 64});
         CHECK(bigger.has_value() && *bigger && work.GetTexture(color)->GetExtent() == (RHI::Extent{128, 64}));
-        CHECK(work.GetWriteCopy(history) == 1); // recommence au premier exemplaire
+        CHECK(work.GetWriteCopy(previous) == 1); // recommence au premier exemplaire
     } else {
         GpuMissing("graphe de rendu (textures)", device.error().c_str());
     }

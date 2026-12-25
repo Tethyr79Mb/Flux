@@ -297,6 +297,15 @@ namespace Flux {
         // longueur d'onde de la plus grande (les deux suivantes font sa moitié et son quart). Effacées dans les montagnes.
         float undulationHeight = 120.0f;
         float undulationWidth = 6000.0f;
+        // Paysages par région (hors montagnes) : plaines lisses, vallons, plateaux et buttes à falaises se succèdent.
+        // landscapes : leur force (0 : aucun, les plaines sont toutes pareilles) ; landscapeWidth : écart entre deux
+        // régions semblables ; hauteur et largeur des plateaux, puis des vallons (m).
+        float landscapes = 1.0f;
+        float landscapeWidth = 150000.0f;
+        float mesaHeight = 220.0f;
+        float mesaWidth = 18000.0f;
+        float valeHeight = 140.0f;
+        float valeWidth = 4500.0f;
         std::int32_t seed = 1;
         // Sol, choisi au pixel (shaders/Mesh.slang, fragmentPlanet) : roche dans les pentes (color, roughness), plage
         // de sable jusqu'à beachHeight mètres au-dessus du niveau de la mer (elle suit la mer), neige au-dessus de

@@ -106,16 +106,18 @@ static const float RiverForest = 0.3;
 
 // Les sommets des tuiles portent dans uv.x les zones du relief (Terrain::Zones : collines, montagnes, 0 à 1) sur
 // 10 bits chacune, en un entier exact dans un float, et dans uv.y le sol (PackGround).
-float PackZones(float2 zones)
+// z : la zone des plateaux, sur 4 bits au-dessus (moins de 2^24 : toujours exact).
+float PackZones(float3 zones)
 {
-    const float2 q = round(saturate(zones) * 1023.0);
-    return q.x * 1024.0 + q.y;
+    const float3 q = round(saturate(zones) * float3(1023.0, 1023.0, 15.0));
+    return (q.z * 1024.0 + q.x) * 1024.0 + q.y;
 }
 
-float2 UnpackZones(float packed)
+float3 UnpackZones(float packed)
 {
-    const float hills = floor(packed * (1.0 / 1024.0));
-    return float2(hills, packed - hills * 1024.0) * (1.0 / 1023.0);
+    const float high = floor(packed * (1.0 / 1024.0));
+    const float mesas = floor(high * (1.0 / 1024.0));
+    return float3(float2(high - mesas * 1024.0, packed - high * 1024.0) * (1.0 / 1023.0), mesas * (1.0 / 15.0));
 }
 
 // uv.y : humidité du relief (-1 à 1), part du lit et des berges des rivières (0 à 1), sur 8 bits chacune, en un entier
@@ -139,10 +141,10 @@ float3 UnpackGround(float packed)
 // --- Roche-mère (géologie, étape 2) ---
 
 // Roche sous le sol, par régions de 20 à 80 km aux bords fondus sur quelques km (flatPoint : point sur la sphère du
-// rayon de la planète, m ; mountains : zone des montagnes, Terrain::Zones). x : granit, surtout dans les chaînes ;
-// y : calcaire et z : grès, dans les plaines et les bassins ; basalte (1 - x - y - z) par taches. Une formule, rien de
+// rayon de la planète, m ; mountains, mesas : zones des montagnes et des plateaux, Terrain::Zones). x : granit, surtout
+// dans les chaînes ; y : calcaire et z : grès, dans les plaines et les bassins ; basalte (1 - x - y - z) par taches. Une formule, rien de
 // stocké, sans effet sur la collision : seulement la couleur du sol et la profondeur de sa terre.
-float3 Lithology(float3 flatPoint, float mountains)
+float3 Lithology(float3 flatPoint, float mountains, float mesas)
 {
     const float3 p = flatPoint * (1.0 / 45000.0);
     // Bords ondulés : le point lu est déplacé par un bruit plus fin (les régions ne sont pas des taches rondes).
@@ -150,9 +152,10 @@ float3 Lithology(float3 flatPoint, float mountains)
     const float a = ClimateNoise(p + warp * 0.6 + 101.0);
     const float b = ClimateNoise(p * 1.7 + warp * 0.8 + 211.0);
     const float basalt = smoothstep(0.66, 0.72, b);
-    const float granite = smoothstep(0.55, 0.62, a + 0.3 * mountains) * (1.0 - basalt);
+    const float granite = smoothstep(0.55, 0.62, a + 0.3 * mountains) * (1.0 - basalt) * (1.0 - mesas);
     const float sediment = 1.0 - basalt - granite;
-    const float sandstone = smoothstep(0.42, 0.5, b + (a - 0.5) * 0.3);
+    // Les plateaux à falaises sont de grès, comme leurs modèles sur Terre (ou de basalte, là où il y en a).
+    const float sandstone = smoothstep(0.42, 0.5, b + (a - 0.5) * 0.3 + 0.5 * mesas);
     return float3(granite, sediment * (1.0 - sandstone), sediment * sandstone);
 }
 
