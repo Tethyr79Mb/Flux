@@ -1019,11 +1019,11 @@ PlanetVertexOutput PlanetVertex(uint draw, TileVertexData input)
     const float wet = ground.x;
     output.riverBed = ground.y;
     output.climate = PlanetClimate(planet, output.planetPosition) + float2(0.0, ReliefHumidity * wet);
-    const float2 zones = UnpackZones(input.uv.x);
-    const float3 lithology = Lithology(normalize(output.planetPosition) * planet.shape.x, zones.y);
+    const float3 zones = UnpackZones(input.uv.x);
+    const float3 lithology = Lithology(normalize(output.planetPosition) * planet.shape.x, zones.y, zones.z);
     output.geology = float4(lithology, SoilDepth(wet, lithology));
     output.strata = StrataCoordinate(planet, draws[draw], position);
-    output.forest = PlanetForest(planetIndex, output.planetPosition, zones, ground, output.climate, output.geology,
+    output.forest = PlanetForest(planetIndex, output.planetPosition, zones.xy, ground, output.climate, output.geology,
                                  length(output.base.worldPosition), output.forestColor);
     return output;
 }

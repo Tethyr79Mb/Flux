@@ -95,12 +95,19 @@ bool RunPlanetTests() {
         PlanetComponent planet;
         planet.radius = 200000.0f;
         planet.relief = 2500.0f;
-        // Les ondulations des plaines (actives par défaut) sont la seule couche que le relief d'origine n'a pas.
+        // Les paysages par région et les ondulations des plaines (actifs par défaut) sont les seules couches que le
+        // relief d'origine n'a pas.
+        const Planetology::Terrain regional(planet);
+        planet.landscapes = 0.0f;
         const Planetology::Terrain undulated(planet);
         planet.undulationHeight = 0.0f;
         const Planetology::Terrain byDefault(planet);
         const Planetology::Terrain original(200000.0, 2500.0, planet.seed, planet.mountainWidth, planet.zoneWidth);
         double undulationGap = 0.0;
+        double lowestGap = 0.0;
+        double highestGap = 0.0;
+        int mesas = 0;
+        int vales = 0;
         planet.mountainShare = 2.0f;
         const Planetology::Terrain moreMountains(planet);
         planet.mountainShare = 1.0f;
@@ -118,7 +125,16 @@ bool RunPlanetTests() {
             Planetology::Terrain::Zones zones;
             const double height = byDefault.GetHeight(direction, 12, &zones);
             CHECK(height == original.GetHeight(direction, 12));
-            undulationGap = std::max(undulationGap, std::abs(undulated.GetHeight(direction, 12) - height));
+            const double plain = undulated.GetHeight(direction, 12);
+            undulationGap = std::max(undulationGap, std::abs(plain - height));
+            Planetology::Terrain::Zones landscape;
+            const double gap = regional.GetHeight(direction, 12, &landscape) - plain;
+            lowestGap = std::min(lowestGap, gap);
+            highestGap = std::max(highestGap, gap);
+            CHECK(landscape.mesas >= 0.0 && landscape.mesas <= 1.0 && landscape.vales >= 0.0 && landscape.vales <= 1.0);
+            CHECK(landscape.mesas == 0.0 || landscape.vales == 0.0); // jamais les deux au même endroit
+            mesas += landscape.mesas > 0.5 ? 1 : 0;
+            vales += landscape.vales > 0.5 ? 1 : 0;
             mountains += zones.mountains > 0.5 ? 1 : 0;
             moreMountains.GetHeight(direction, 12, &zones);
             moreMountainsCount += zones.mountains > 0.5 ? 1 : 0;
@@ -132,6 +148,9 @@ bool RunPlanetTests() {
         CHECK(moreMountainsCount > mountains + mountains / 4);
         CHECK(smallCoastChanges > coastChanges);
         CHECK(undulationGap > 1.0 && undulationGap < 120.0); // 120 m entre creux et bosses : moins de 120 m d'écart
+        // Plateaux et vallons présents, jamais plus hauts que leurs réglages (avec la marge des plaines adoucies).
+        CHECK(mesas > 200 && vales > 200);
+        CHECK(highestGap > 100.0 && highestGap < 1.5 * planet.mesaHeight && lowestGap > -planet.valeHeight);
     }
 
     // Deux tuiles voisines d'une même face : bords confondus, normales égales (calculées avec une rangée de plus).

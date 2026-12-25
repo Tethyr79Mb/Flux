@@ -231,7 +231,7 @@ uint SiteBiome(TreeJob job, inout SowSite site)
     const float radius = job.shape.x;
     const float relief = max(job.shape.y, 1.0);
     const uint biomeCount = min(sowVegetation[0].counts.x, MaxBiomes);
-    float2 zones;
+    float3 zones;
     const float height = TreeGround(site.delta, tile.options.x, site.u, site.v, zones);
     // Ni plage (ni fond de la mer), ni au-dessus de la limite des arbres (neige, étage rocheux), ni sous l'eau d'un lac.
     if (height < job.shape.w + 2.0 || height > job.shape.z || height < WaterAtSite(site.u, site.v)) {
@@ -241,8 +241,8 @@ uint SiteBiome(TreeJob job, inout SowSite site)
     site.local = tile.center.xyz * tile.axisN.w + site.position;
     const float altitude = height / relief;
     const float2 climate = ClimateAt(radius, relief, job.climate.xyz, job.climate.w, site.local) + float2(0.0, ReliefHumidity * site.wet);
-    const float3 zoneShares = ZoneShares(zones);
-    const float3 lithology = Lithology(site.flat, zones.y);
+    const float3 zoneShares = ZoneShares(zones.xy);
+    const float3 lithology = Lithology(site.flat, zones.y, zones.z);
     const float4 geology = float4(lithology, SoilDepth(site.wet, lithology));
     // Pas d'arbre là où la roche des pentes prend plus de la moitié du sol (GetGroundCover, sans ses taches).
     site.rockLimit = RockStart(geology.w, asfloat(job.options.z)) - 0.5 * RockWidth;

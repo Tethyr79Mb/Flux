@@ -125,6 +125,18 @@ namespace Flux {
                    {.speed = 1.0, .min = 0.0, .max = 1000.0, .decimals = 0})
             .Field("undulationWidth", "Ondulations : largeur (m)", &PlanetComponent::undulationWidth,
                    {.speed = 100.0, .min = 500.0, .max = 100000.0, .decimals = 0})
+            .Field("landscapes", "Paysages par région", &PlanetComponent::landscapes,
+                   {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})
+            .Field("landscapeWidth", "Paysages : largeur (m)", &PlanetComponent::landscapeWidth,
+                   {.speed = 500.0, .min = 5000.0, .max = 1.0e6, .decimals = 0})
+            .Field("mesaHeight", "Plateaux : hauteur (m)", &PlanetComponent::mesaHeight,
+                   {.speed = 1.0, .min = 0.0, .max = 1000.0, .decimals = 0})
+            .Field("mesaWidth", "Plateaux : largeur (m)", &PlanetComponent::mesaWidth,
+                   {.speed = 50.0, .min = 1000.0, .max = 200000.0, .decimals = 0})
+            .Field("valeHeight", "Vallons : hauteur (m)", &PlanetComponent::valeHeight,
+                   {.speed = 1.0, .min = 0.0, .max = 500.0, .decimals = 0})
+            .Field("valeWidth", "Vallons : largeur (m)", &PlanetComponent::valeWidth,
+                   {.speed = 50.0, .min = 500.0, .max = 50000.0, .decimals = 0})
             .Field("seed", "Graine", &PlanetComponent::seed, {.speed = 0.1, .min = 0.0, .max = 1.0e6, .decimals = 0})
             .Group("ground", "Sol")
             .Field("color", "Couleur de la roche", &PlanetComponent::color, {.alpha = false})
