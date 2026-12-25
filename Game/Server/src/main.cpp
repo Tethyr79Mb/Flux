@@ -1,6 +1,7 @@
 #include "GameProtocol.hpp"
 #include "GameServer.hpp"
 
+#include <Flux/Core/Diagnostics.hpp>
 #include <Flux/Core/Log.hpp>
 #include <Flux/Core/Project.hpp>
 #include <Flux/Platform/Console.hpp>
@@ -9,6 +10,7 @@
 #include <charconv>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <optional>
 #include <string_view>
 
@@ -75,6 +77,10 @@ int main(int argc, char** argv) {
     using namespace Flux;
     Platform::UseUtf8Console();
     Platform::CatchConsoleClose();
+    StartDiagnostics({.program = "ArsSolarisServer",
+                      .version = std::format("(protocole {})", Game::GameProtocolVersion),
+                      .showMessage = false,
+                      .directory = {}});
 #ifdef _WIN32
     // Sans ça, Windows ne réveille un fil qu'au tic de 15,6 ms : les pas de 16,7 ms arriveraient deux par deux.
     timeBeginPeriod(1);

@@ -69,7 +69,9 @@ namespace Flux::Interface {
         CallFunction, // target : nom d'une fonction C++ enregistrée par le jeu (Engine::RegisterInterfaceFunction)
         ShowTab,      // target : nom d'une page d'onglets, affichée à la place des autres pages (« Suivant »)
         RebindKey,    // target : nom d'une action d'entrée ; la prochaine touche enfoncée devient la sienne
-        ResetKeys,    // remet toutes les touches par défaut
+        ResetKeys,    // remet les touches du clavier et de la souris par défaut
+        RebindGamepad, // target : nom d'une action d'entrée ; le prochain bouton de la manette devient le sien
+        ResetGamepad,  // remet les boutons et les réglages de la manette par défaut
         Count,
     };
 
@@ -133,7 +135,8 @@ namespace Flux::Interface {
         std::string target;                       // fenêtre, scène ou fonction visée par l'action
 
         // Liaison : nom d'une valeur du moteur ou du jeu (Engine::BindInterfaceValue). En jeu, la case, le curseur,
-        // la barre ou le texte l'affichent ; la case et le curseur la changent quand le joueur les touche.
+        // la barre ou le texte l'affichent ; la case et le curseur la changent quand le joueur les touche. Un cadre lié
+        // est peint par le code du jeu (Engine::BindInterfaceDrawing), sous ses enfants.
         std::string binding;
         // En jeu seulement (pas enregistré) : la valeur liée d'un texte, mise à la place de « {} » dans son texte
         // (ou à la place du texte entier s'il n'en a pas).
@@ -340,6 +343,8 @@ namespace Flux::Interface {
                          const Pointer& pointer);
 
     using TextureResolver = std::function<std::optional<UI::TextureInfo>(std::string_view imagePath)>;
+    // Peint le dessin lié à un cadre (nom : Element::binding) dans son rectangle ; scale : pixels par pixel de référence.
+    using DrawingPainter = std::function<void(std::string_view name, UI::DrawList& list, const Rect& rect, float scale)>;
 
     struct DrawOptions
     {
@@ -348,6 +353,7 @@ namespace Flux::Interface {
         bool placeholders = false;                // éditeur : un cadre gris pour une image sans fichier
         std::optional<Rect> clip{};               // voir Arrange
         std::uint32_t reveal = 0;                 // voir Arrange
+        DrawingPainter drawings{};                // cadres liés à un dessin du jeu ; sans : le cadre seul
     };
 
     // Dessine le document dans la vue min-max (découpé à elle).

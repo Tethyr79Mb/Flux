@@ -8,6 +8,8 @@
 #include <string_view>
 
 namespace Flux {
+    struct GamepadSettings;
+
     // Aucun header système ici : le HWND vit dans Impl (Win32Window.cpp).
     class FLUX_API Window {
         public:
@@ -34,6 +36,9 @@ namespace Flux {
         bool ConsumeCloseRequest();
 
         void SetTitle(std::string_view title);
+        // Barre de titre et cadre de Windows en sombre (Windows 10 20H1 et plus ; sans effet ailleurs) : une barre
+        // blanche au-dessus d'une interface sombre attire l'œil.
+        void SetDarkTitleBar(bool dark);
         void SetSize(Math::Vector2i size);
         Math::Vector2i GetSize() const;
         // Taille de la zone de dessin quand la fenêtre n'est pas agrandie (la dernière connue si elle l'est), et
@@ -48,6 +53,8 @@ namespace Flux {
         bool IsFullscreen() const;
 
         const Input& GetInput() const;
+        // Réglages de la manette lue avec le clavier (zones mortes, courbe, sensibilité).
+        void SetGamepadSettings(const GamepadSettings& settings);
         bool HasFocus() const;
 
         // Curseur caché et immobilisé (vol libre de la caméra) ; libéré automatiquement si la fenêtre perd le focus.

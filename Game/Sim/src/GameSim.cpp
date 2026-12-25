@@ -5,7 +5,9 @@
 #include "Docking.hpp"
 #include "HandWeapons.hpp"
 #include "MissionGiver.hpp"
+#include "Rescue.hpp"
 #include "SpawnPoint.hpp"
+#include "Turrets.hpp"
 #include "Wallet.hpp"
 #include "Warp.hpp"
 #include "Weapons.hpp"
@@ -45,7 +47,10 @@ namespace Game {
 
         void Damage(Simulation& simulation, SimState& state) {
             state.destroyed.clear();
-            Weapons::ApplyHits(simulation.GetScene(), simulation.GetProjectileHits(), simulation.GetPlayers(), &state.destroyed);
+            state.wrecked.clear();
+            Weapons::ApplyHits(simulation.GetScene(), simulation.GetProjectileHits(), simulation.GetPlayers(), &state.destroyed,
+                               &state.wrecked);
+            Rescue::Tow(simulation, state.wrecked);
             for (const std::string& name : state.destroyed) {
                 Log::Info("« {} » détruit", name);
             }
@@ -55,6 +60,9 @@ namespace Game {
         constexpr std::string_view PilotSystem = "Pilotage : commandes";
         constexpr std::string_view MissionSystem = "Missions : parler";
         constexpr std::string_view TravelSystem = "Navigation : amarrage et warp";
+        constexpr std::string_view GearSystem = "Train d'atterrissage : mouvement";
+        constexpr std::string_view RemoteTurretSystem = "Tourelles : monde répliqué";
+        constexpr std::string_view RemoteGearSystem = "Train d'atterrissage : monde répliqué";
         constexpr std::string_view SteerSystem = "Combat : pilotage des ennemis";
         constexpr std::string_view DamageSystem = "Armes : dégâts";
         constexpr std::string_view FireSystem = "Armes du joueur : tir";
@@ -63,7 +71,9 @@ namespace Game {
         constexpr std::string_view SpinSystem = "Démo : rotations";
         constexpr std::string_view ResetSystem = "Jeu : oubli";
         constexpr std::array Systems{PilotSystem, MissionSystem, TravelSystem,    SteerSystem, DamageSystem,
-                                     FireSystem,  HandWeaponSystem, EnemyFireSystem, SpinSystem, ResetSystem};
+                                     FireSystem,  HandWeaponSystem, EnemyFireSystem, SpinSystem, ResetSystem,
+                                     GearSystem,  RemoteGearSystem,
+                                     RemoteTurretSystem};
     }
 
     PlayerStateComponent& GetPlayerState(Scene& scene, Entity player) {
@@ -87,8 +97,10 @@ namespace Game {
             .Field("axis", "Axe", &SpinComponent::axis, {.speed = 0.01})
             .Field("speed", "Vitesse (rad/s)", &SpinComponent::speed, {.speed = 0.01, .min = -100.0, .max = 100.0, .decimals = 2});
         RegisterWeaponComponents(components);
+        RegisterTurret(components);
         RegisterDock(components);
         RegisterWarpDrive(components);
+        RegisterLandingGear(components);
         RegisterCombatAI(components);
         RegisterMissionGiver(components);
         RegisterWallet(components);
@@ -101,6 +113,7 @@ namespace Game {
         Navigation::DeclareActions(state->navigation, actions);
         PlayerWeapons::DeclareActions(state->weapons, actions);
         state->handWeapons = HandWeapons::DeclareActions(actions);
+        state->landingGear = actions.Declare(LandingGear::Action);
 
         using Stage = Simulation::Stage;
         simulation.AddSystem(Stage::Interaction, std::string(PilotSystem),
@@ -109,6 +122,13 @@ namespace Game {
                              [](Simulation& s, double) { Missions::Interact(s); });
         simulation.AddSystem(Stage::BeforePhysics, std::string(TravelSystem),
                              [state](Simulation& s, double dt) { Navigation::Travel(s, *state, dt); });
+        // Après l'amarrage, qui fait sortir le train ; avant la physique, qui suit les collisions des roues.
+        simulation.AddSystem(Stage::BeforePhysics, std::string(GearSystem),
+                             [state](Simulation& s, double dt) { LandingGear::Update(s, state->landingGear, dt); });
+        simulation.AddSystem(Stage::Replication, std::string(RemoteGearSystem),
+                             [](Simulation& s, double dt) { LandingGear::Animate(s.GetScene(), dt); });
+        simulation.AddSystem(Stage::Replication, std::string(RemoteTurretSystem),
+                             [](Simulation& s, double dt) { Turrets::Animate(s.GetScene(), dt); });
         simulation.AddSystem(Stage::BeforePhysics, std::string(SteerSystem),
                              [state](Simulation& s, double dt) { Combat::Steer(s, state->combatTargets, dt); });
         // Les dégâts du pas avant les nouveaux tirs ; le joueur tire avant les ennemis.
@@ -125,6 +145,8 @@ namespace Game {
             s.GetScene().GetRegistry().clear<PlayerStateComponent>(); // missions, navigation et messages des joueurs
             PlayerWeapons::Reset(s.GetScene(), state->weapons);
             HandWeapons::Reset(s.GetScene());
+            LandingGear::Reset(s.GetScene());
+            Turrets::Reset(s.GetScene());
         });
         return state;
     }

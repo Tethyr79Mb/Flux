@@ -34,7 +34,7 @@ namespace Flux {
             RHI::Binding{SourceSlot, RHI::BindingType::Texture, RHI::ShaderStage::Fragment},
             RHI::Binding{OtherSlot, RHI::BindingType::Texture, RHI::ShaderStage::Fragment},
         };
-        auto layout = device.CreateBindGroupLayout({.bindings = bindings, .maxGroups = 2 * MaxLevels + 2 * OutputCount});
+        auto layout = device.CreateBindGroupLayout({.bindings = bindings, .pushed = true});
         if (!layout) {
             return std::unexpected(layout.error());
         }
@@ -69,7 +69,7 @@ namespace Flux {
             RHI::Binding{DepthSlot, RHI::BindingType::Texture, RHI::ShaderStage::Fragment},
             RHI::Binding{MotionSlot, RHI::BindingType::Texture, RHI::ShaderStage::Fragment},
         };
-        auto temporalLayout = device.CreateBindGroupLayout({.bindings = temporalBindings, .maxGroups = 2});
+        auto temporalLayout = device.CreateBindGroupLayout({.bindings = temporalBindings, .pushed = true});
         if (!temporalLayout) {
             return std::unexpected(temporalLayout.error());
         }
@@ -95,7 +95,7 @@ namespace Flux {
         post->m_motion = std::move(*motion);
 
         constexpr RHI::Binding gridBinding{0, RHI::BindingType::Texture, RHI::ShaderStage::Fragment};
-        auto gridLayout = device.CreateBindGroupLayout({.bindings = {&gridBinding, 1}, .maxGroups = 1});
+        auto gridLayout = device.CreateBindGroupLayout({.bindings = {&gridBinding, 1}, .pushed = true});
         if (!gridLayout) {
             return std::unexpected(gridLayout.error());
         }
@@ -127,21 +127,11 @@ namespace Flux {
 
     std::expected<void, std::string> PostRenderer::Bind(const Targets& targets) {
         const RHI::Extent extent = targets.history[0]->GetExtent();
-        // Groupes libérés avant les textures qu'ils désignent, et tout libéré avant d'allouer à la nouvelle taille.
-        for (std::uint32_t o = 0; o < OutputCount; ++o) {
-            m_compositeGroups[o].reset();
-            m_firstDownGroups[o].reset();
-        }
-        for (auto& group : m_temporalGroups) {
-            group.reset();
-        }
-        m_gridGroup.reset();
         m_historyValid = false;
         m_historyCleared = false;
         m_output = 0;
+        // Tout libéré avant d'allouer à la nouvelle taille.
         for (std::uint32_t i = 0; i < MaxLevels; ++i) {
-            m_downGroups[i].reset();
-            m_upGroups[i].reset();
             m_down[i].reset();
             m_up[i].reset();
         }
@@ -172,58 +162,11 @@ namespace Flux {
             // Le dernier niveau n'a pas de remontée : c'est sa réduction.
             m_up[m_levels - 1].reset();
         }
-
-        const auto group = [&](const RHI::Texture& source, const RHI::Texture& other) {
-            std::unique_ptr<RHI::BindGroup> created = m_device.CreateBindGroup(*m_layout);
-            if (created) {
-                created->SetTexture(SourceSlot, source, *m_sampler);
-                created->SetTexture(OtherSlot, other, *m_sampler);
-            }
-            return created;
-        };
-        for (std::uint32_t i = 1; i < m_levels; ++i) {
-            m_downGroups[i] = group(*m_down[i - 1], *m_down[i - 1]);
-            if (!m_downGroups[i]) {
-                return std::unexpected("création des groupes du bloom");
-            }
-        }
-        for (std::uint32_t i = 0; i + 1 < m_levels; ++i) {
-            const RHI::Texture& smaller = i + 2 < m_levels ? *m_up[i + 1] : *m_down[i + 1];
-            m_upGroups[i] = group(smaller, *m_down[i]);
-            if (!m_upGroups[i]) {
-                return std::unexpected("création des groupes du bloom");
-            }
-        }
-        for (std::uint32_t o = 0; o < OutputCount; ++o) {
-            const RHI::Texture& output = GetOutput(o);
-            // Sans niveau de bloom, l'image finale lit deux fois la sortie (force du bloom à 0).
-            const RHI::Texture* bloom = m_levels >= 2 ? m_up[0].get() : m_levels == 1 ? m_down[0].get() : &output;
-            m_firstDownGroups[o] = group(output, output);
-            m_compositeGroups[o] = group(output, *bloom);
-            if (!m_firstDownGroups[o] || !m_compositeGroups[o]) {
-                return std::unexpected("création des groupes de l'image finale");
-            }
-        }
-        for (std::uint32_t i = 0; i < 2; ++i) {
-            m_temporalGroups[i] = m_device.CreateBindGroup(*m_temporalLayout);
-            if (!m_temporalGroups[i]) {
-                return std::unexpected("création des groupes de l'anticrénelage");
-            }
-            m_temporalGroups[i]->SetTexture(SourceSlot, *targets.scene, *m_sampler);
-            m_temporalGroups[i]->SetTexture(OtherSlot, *targets.history[1 - i], *m_sampler);
-            m_temporalGroups[i]->SetTexture(DepthSlot, *targets.depth, *m_pointSampler);
-            m_temporalGroups[i]->SetTexture(MotionSlot, *targets.motion, *m_pointSampler);
-        }
-        m_gridGroup = m_device.CreateBindGroup(*m_gridLayout);
-        if (!m_gridGroup) {
-            return std::unexpected("création du groupe de la grille");
-        }
-        m_gridGroup->SetTexture(0, *targets.depth, *m_pointSampler);
         return {};
     }
 
     void PostRenderer::DrawPass(RHI::CommandList& commands, const RHI::Pipeline& pipeline, const RHI::Texture& target,
-                                const RHI::BindGroup& group, const RHI::Texture& source, float radius) const {
+                                const RHI::Texture& source, const RHI::Texture& other, float radius) const {
         const RHI::Extent size = target.GetExtent();
         const RHI::Extent from = source.GetExtent();
         const std::array<RHI::TextureUse, 2> uses{{{&source, RHI::TextureAccess::Sampled},
@@ -233,7 +176,7 @@ namespace Flux {
         commands.SetViewport({0.0f, 0.0f, static_cast<float>(size.width), static_cast<float>(size.height)});
         commands.SetScissor({0, 0, size.width, size.height});
         commands.BindPipeline(pipeline);
-        commands.SetBindGroup(0, group);
+        commands.PushResources({{SourceSlot, source, *m_sampler}, {OtherSlot, other, *m_sampler}});
         const PostParams params{{1.0f / static_cast<float>(from.width), 1.0f / static_cast<float>(from.height), radius, 0.0f},
                                 {}};
         commands.PushConstants(&params, sizeof(params));
@@ -243,6 +186,10 @@ namespace Flux {
 
     const RHI::Texture& PostRenderer::GetOutput(std::uint32_t output) const {
         return output == 0 ? *m_targets.scene : *m_targets.history[output - 1];
+    }
+
+    const RHI::Texture* PostRenderer::GetBloom() const {
+        return m_levels >= 2 ? m_up[0].get() : m_levels == 1 ? m_down[0].get() : nullptr;
     }
 
     void PostRenderer::SkipTemporal() {
@@ -262,6 +209,13 @@ namespace Flux {
         m_output = 1 + target;
     }
 
+    void PostRenderer::PushTemporal(RHI::CommandList& commands, const RHI::Texture& history) const {
+        commands.PushResources({{SourceSlot, *m_targets.scene, *m_sampler},
+                                {OtherSlot, history, *m_sampler},
+                                {DepthSlot, *m_targets.depth, *m_pointSampler},
+                                {MotionSlot, *m_targets.motion, *m_pointSampler}});
+    }
+
     void PostRenderer::ResolveTemporal(RHI::CommandList& commands) const {
         // L'historique lu n'a jamais été écrit à la première image : une passe vide l'efface (un contenu indéfini peut
         // tenir des NaN, que le poids nul ne suffit pas à effacer). Le graphe de rendu l'a déjà rendu lisible : il
@@ -277,7 +231,7 @@ namespace Flux {
         commands.SetViewport({0.0f, 0.0f, static_cast<float>(m_extent.width), static_cast<float>(m_extent.height)});
         commands.SetScissor({0, 0, m_extent.width, m_extent.height});
         commands.BindPipeline(*m_temporal);
-        commands.SetBindGroup(0, *m_temporalGroups[m_temporalTarget]);
+        PushTemporal(commands, *m_targets.history[1 - m_temporalTarget]);
         commands.PushConstants(&m_temporalParams, sizeof(m_temporalParams));
         commands.Draw(3, 0);
         commands.EndRenderPass();
@@ -289,7 +243,7 @@ namespace Flux {
         commands.SetViewport({0.0f, 0.0f, static_cast<float>(m_sceneExtent.width), static_cast<float>(m_sceneExtent.height)});
         commands.SetScissor({0, 0, m_sceneExtent.width, m_sceneExtent.height});
         commands.BindPipeline(*m_motion);
-        commands.SetBindGroup(0, *m_temporalGroups[0]);
+        PushTemporal(commands, *m_targets.history[1]); // historique non lu par ce shader
         commands.PushConstants(&params, sizeof(params));
         commands.Draw(3, 0);
         commands.EndRenderPass();
@@ -305,8 +259,7 @@ namespace Flux {
     }
 
     void PostRenderer::DrawBloom(RHI::CommandList& commands) const {
-        // Ce que Composite lit comme bloom (m_compositeGroups) ; sans niveau, la sortie, déjà lisible.
-        const RHI::Texture* result = m_levels >= 2 ? m_up[0].get() : m_levels == 1 ? m_down[0].get() : nullptr;
+        const RHI::Texture* result = GetBloom();
         if (!m_bloomDrawn) {
             if (result) {
                 commands.Use(*result, RHI::TextureAccess::Sampled); // lié même avec une force nulle
@@ -315,19 +268,21 @@ namespace Flux {
         }
         for (std::uint32_t i = 0; i < m_levels; ++i) {
             const RHI::Texture& source = i == 0 ? GetOutput(m_output) : *m_down[i - 1];
-            DrawPass(commands, i == 0 ? *m_downsampleFirst : *m_downsample, *m_down[i],
-                     i == 0 ? *m_firstDownGroups[m_output] : *m_downGroups[i], source, 0.0f);
+            DrawPass(commands, i == 0 ? *m_downsampleFirst : *m_downsample, *m_down[i], source, source, 0.0f);
         }
         for (std::uint32_t i = m_levels - 1; i-- > 0;) {
             const RHI::Texture& smaller = i + 2 < m_levels ? *m_up[i + 1] : *m_down[i + 1];
-            DrawPass(commands, *m_upsample, *m_up[i], *m_upGroups[i], smaller, 1.0f);
+            DrawPass(commands, *m_upsample, *m_up[i], smaller, *m_down[i], 1.0f);
         }
         commands.Use(*result, RHI::TextureAccess::Sampled);
     }
 
     void PostRenderer::Composite(RHI::CommandList& commands, float strength, float exposure, std::uint32_t frameSerial) const {
         commands.BindPipeline(*m_composite);
-        commands.SetBindGroup(0, *m_compositeGroups[m_output]);
+        const RHI::Texture& output = GetOutput(m_output);
+        const RHI::Texture* bloom = GetBloom();
+        // Sans niveau de bloom, l'image finale lit deux fois la sortie (force du bloom à 0).
+        commands.PushResources({{SourceSlot, output, *m_sampler}, {OtherSlot, bloom ? *bloom : output, *m_sampler}});
         const float levels = static_cast<float>(std::max(m_levels, 1u));
         const PostParams params{{}, {m_bloomDrawn ? strength : 0.0f, exposure, 1.0f / levels,
                                                  std::bit_cast<float>(frameSerial)}};
@@ -339,7 +294,7 @@ namespace Flux {
 
     void PostRenderer::DrawGrid(RHI::CommandList& commands, const GridParams& params) const {
         commands.BindPipeline(*m_grid);
-        commands.SetBindGroup(0, *m_gridGroup);
+        commands.PushResources({{0, *m_targets.depth, *m_pointSampler}});
         commands.PushConstants(&params, sizeof(params));
         commands.Draw(3, 0);
     }

@@ -20,7 +20,7 @@ static const uint TileSide = TileQuads + 1;
 static const uint Wide = TileSide + 2;          // grille avec une rangée de plus autour (normales du bord)
 static const uint Coarse = TileQuads / 2 + 3;   // sommets de la parente, de -2 à TileQuads + 2, de deux en deux
 static const uint Columns = TileSide + 4;
-static const uint OctaveCount = 53;
+static const uint OctaveCount = 68;
 static const uint GroupSize = 256;
 static const uint VertexCount = TileSide * TileSide + 4 * TileSide; // TileVertexCount
 static const uint TilesPerPage = 256;                               // PlanetTileCompute::TilesPerPage
@@ -42,8 +42,9 @@ struct TileInputs
                    // lake porte des lacs, bit 3 si lakeLevel… la forme de leur rive, bit 4 si deposit porte des dépôts
     // Réglages de la forme (Terrain::ShapeConstants) : (chainStart, chainEnd, hillStart, hillEnd), (detailPlains,
     // detailHills, detailMountains, hillWeight), (gullyAmplitude, erosion, warpLarge, warpSmall), (peakChance,
-    // craterChance, craterGain, tailles de cratères), (craterDepth, craterRim, craterWear, craterComplex).
-    float4 shape[6];
+    // craterChance, craterGain, tailles de cratères), (craterDepth, craterRim, craterWear, craterComplex), la suite dans
+    // TileGpuInputs::shape.
+    float4 shape[8];
     float4 columns[Columns];
     int4 cells[OctaveCount];
     float4 fractions[OctaveCount]; // couches déformées : au point déformé du centre
@@ -97,8 +98,7 @@ uint FirstVertex() { return (constants.tileCase % TilesPerPage) * VertexCount; }
 
 groupshared uint permutation[512];
 groupshared float wideHeights[Wide * Wide];
-groupshared uint wideZones[Wide * Wide]; // Terrain::Zones, deux demi-floats (packHalf2x16 : sans les types 16 bits
-                                         // de f32tof16, qui demandent shaderInt16)
+groupshared uint wideZones[Wide * Wide]; // Terrain::Zones, rangées par PackZones
 groupshared float coarseHeights[Coarse * Coarse];
 // Humidité du relief : hauteurs du point et de ses quatre voisins pour chaque point de la grille, puis la grille.
 static const uint MaxWetnessSide = 8; // Planetology::MaxWetnessSide
@@ -157,10 +157,9 @@ struct TileVertex
 };
 
 // Sommet (i, j) de la tuile (0 à TileQuads) et son glissement, comme BuildTile.
-float2 WideZones(uint i, uint j)
+float WideZones(uint i, uint j)
 {
-    const uint packed = wideZones[(j + 1) * Wide + (i + 1)];
-    return unpackHalf2x16ToFloat(packed);
+    return float(wideZones[(j + 1) * Wide + (i + 1)]);
 }
 
 // Où le sommet (i, j) arrive à la forme de la parente : le milieu des deux sommets de la parente dont il est le milieu
@@ -219,15 +218,15 @@ TileVertex BuildVertex(uint i, uint j)
     return vertex;
 }
 
-// zones : Terrain::Zones ; wet : l'humidité du relief ; river : la rivière (RiverAt : lit, berges). Rangés dans les
+// zones : Terrain::Zones (PackZones) ; wet : l'humidité du relief ; river : la rivière (RiverAt : lit, berges). Rangés dans les
 // coordonnées de texture (PackZones, PackGround), lues par vertexPlanet pour les biomes, le climat et le sol.
 // lake : MorphVertex::lake (LakeAt), lu par vertexOcean. Rend le sommet tel que les shaders le liront (quantifié).
-TileVertexData Write(uint index, TileBox box, TileVertex vertex, float2 zones, float wet, float3 river, float lake)
+TileVertexData Write(uint index, TileBox box, TileVertex vertex, float zones, float wet, float3 river, float lake)
 {
     TileVertexData data;
     data.position = vertex.position;
     data.normal = vertex.normal;
-    data.uv = float2(PackZones(zones), PackGround(wet, river.x, river.y));
+    data.uv = float2(zones, PackGround(wet, river.x, river.y));
     data.morphOffset = vertex.morphOffset;
     data.morphNormal = vertex.morphNormal;
     data.lake = lake;
@@ -337,11 +336,11 @@ void computeMain(uint thread : SV_GroupIndex)
         if (p < Wide * Wide) {
             const uint i = p % Wide;
             const uint j = p / Wide;
-            float2 zones;
+            float3 zones;
             const float3 delta = Delta(i + 1, j + 1);
             const float fine = Height(delta, tile.options.x, zones);
             wideHeights[p] = ShapedAt(fine, Carve(i + 1, j + 1), delta, tile.options.x, i + 1, j + 1);
-            wideZones[p] = packHalf2x16(zones);
+            wideZones[p] = uint(PackZones(zones));
         } else {
             const uint c = p - Wide * Wide;
             const uint ci = c % Coarse;

@@ -70,6 +70,9 @@ namespace Flux::RHI {
         virtual std::uint32_t GetMeshPreferredThreads() const = 0;
         // Formats compressés BC (textureCompressionBC) : tous les GPU de bureau, facultatif quand même.
         virtual bool HasTextureCompressionBC() const = 0;
+        // CommandList::PushResources écrit directement dans la liste de commandes (push descriptors) ; sinon, par un
+        // groupe pris dans une réserve vidée à chaque image. Même résultat : pour les tests et le diagnostic.
+        virtual bool HasPushDescriptors() const = 0;
         // Ray tracing par ray queries (structures d'accélération, rayons lancés depuis n'importe quel shader) :
         // RTX 20, RX 6000, Arc et plus récentes ; facultatif, les cartes d'ombre restent le repli.
         virtual bool HasRayTracing() const = 0;
@@ -151,11 +154,13 @@ namespace Flux::RHI {
         // ensuite par les shaders (carte d'ombres, image de la scène avant le bloom) ; storage : aussi écrite par les
         // compute shaders (TextureAccess::Storage), couleur seulement. mipLevels (couleur seulement) : niveaux de mip,
         // chacun moitié du précédent, dessinés un à un (RenderPassDesc::colorMip) ou réduits par
-        // CommandList::GenerateMipmaps.
+        // CommandList::GenerateMipmaps. copyable : relue par CommandList::CopyTextureToBuffer (couleur seulement ; à
+        // demander seulement quand il le faut, certains GPU compressent moins une telle cible).
         virtual std::expected<std::unique_ptr<Texture>, std::string> CreateRenderTarget(Format format, Extent extent,
                                                                                         bool sampled = false,
                                                                                         bool storage = false,
-                                                                                        std::uint32_t mipLevels = 1) = 0;
+                                                                                        std::uint32_t mipLevels = 1,
+                                                                                        bool copyable = false) = 0;
         // Texture cube vierge dont chaque face de chaque niveau de mip est une cible de rendu (RenderPassDesc::colorTarget,
         // colorLayer, colorMip), lue ensuite par direction comme CreateCubeTexture. Plusieurs niveaux : chacun moitié du
         // précédent, dessinés un à un ou réduits par CommandList::GenerateMipmaps.

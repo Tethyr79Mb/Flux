@@ -25,7 +25,8 @@ namespace Flux::Interface {
         constexpr std::array<std::string_view, static_cast<std::size_t>(ButtonAction::Count)> ActionNames{
             "Aucune",           "Ouvrir une fenêtre", "Fermer une fenêtre", "Ouvrir ou fermer une fenêtre",
             "Fermer sa fenêtre", "Changer de scène",  "Quitter le jeu",     "Fonction C++",
-            "Afficher un onglet", "Changer une touche", "Touches par défaut"};
+            "Afficher un onglet", "Changer une touche", "Touches par défaut",
+            "Changer un bouton de manette", "Manette par défaut"};
 
         constexpr std::uint32_t Bit(ElementType type) { return 1u << static_cast<unsigned>(type); }
         constexpr std::uint32_t W = Bit(ElementType::Window);
@@ -89,7 +90,7 @@ namespace Flux::Interface {
             Field{"action", "Action", &Element::action, B},
             Field{"target", "Cible", &Element::target, B, Field::Text::ActionTarget},
             Field{"checked", "Cochée", &Element::checked, C},
-            Field{"binding", "Liaison", &Element::binding, C | S | T | B | P | L | E, Field::Text::Binding},
+            Field{"binding", "Liaison", &Element::binding, C | S | T | B | P | L | E | F, Field::Text::Binding},
             Field{"value", "Valeur", &Element::value, S | P, Field::Text::Plain, 0.01f, -1.0e6f, 1.0e6f, 2},
             Field{"minimum", "Minimum", &Element::minimum, S | P, Field::Text::Plain, 0.01f, -1.0e6f, 1.0e6f, 2},
             Field{"maximum", "Maximum", &Element::maximum, S | P, Field::Text::Plain, 0.01f, -1.0e6f, 1.0e6f, 2},
@@ -439,6 +440,8 @@ namespace Flux::Interface {
                 case ButtonAction::CallFunction:
                 case ButtonAction::RebindKey:
                 case ButtonAction::ResetKeys:
+                case ButtonAction::RebindGamepad:
+                case ButtonAction::ResetGamepad:
                     interaction.action = button.action;
                     interaction.target = button.target;
                     break;
@@ -804,6 +807,11 @@ namespace Flux::Interface {
                     break;
                 case ElementType::Frame:
                     DrawBox(context, rect, element.background, element);
+                    if (context.options.drawings && !element.binding.empty()) {
+                        const Rect visible = Intersect(placed.clip, rect);
+                        context.list.SetClipRect(visible.min, visible.max); // le dessin ne sort pas de son cadre
+                        context.options.drawings(element.binding, context.list, rect, context.scale);
+                    }
                     break;
                 case ElementType::Text:
                     DrawBox(context, rect, element.background, element);

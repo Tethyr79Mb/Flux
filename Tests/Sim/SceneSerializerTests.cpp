@@ -121,6 +121,44 @@ bool RunSceneSerializerTests() {
         CHECK(std::ranges::none_of(components.Find("planet")->fields, [](const FieldInfo& field) { return field.group < 0; }));
     }
 
+    // Unité tirée du libellé quand elle est connue (« Taille (m) ») ; le reste ne bouge pas.
+    {
+        std::string label = "Vitesse max (m/s)";
+        std::string unit;
+        SplitUnit(label, unit);
+        CHECK(label == "Vitesse max" && unit == "m/s");
+        label = "Seuil (0 à 1)";
+        unit.clear();
+        SplitUnit(label, unit);
+        CHECK(label == "Seuil (0 à 1)" && unit.empty());
+        const FieldInfo* gravity = components.Find("ship")->FindField("gravity");
+        CHECK(gravity && gravity->label == "Gravité à bord" && gravity->options.unit == "m/s²");
+    }
+
+    // Copier / coller les valeurs d'un composant (menu de l'inspecteur) : tout ou un onglet, refus d'un autre type.
+    {
+        const ComponentInfo& info = *components.Find("test");
+        TestComponent source;
+        source.count = 4;
+        source.label = "copié";
+        source.tint = Math::LinearColor{0.5f, 0.25f, 1.0f, 1.0f};
+        TestComponent target;
+        target.ratio = 2.0f;
+        CHECK(SceneSerializer::LoadComponent(info, &target, SceneSerializer::SaveComponent(info, &source)));
+        CHECK(SameTest(&source, &target));
+        // Onglet « Autres » seulement : le nombre ne bouge pas.
+        TestComponent partial;
+        partial.count = 9;
+        const std::string other = SceneSerializer::SaveComponent(info, &source, [](const FieldInfo& field) { return field.group == 1; });
+        CHECK(SceneSerializer::LoadComponent(info, &partial, other));
+        CHECK(partial.count == 9 && partial.label == "copié" && partial.tint == source.tint);
+        // Autre composant, texte abîmé, champ illisible : refusés, rien de changé.
+        CHECK(!SceneSerializer::LoadComponent(*components.Find("transform"), &partial, other));
+        CHECK(!SceneSerializer::LoadComponent(info, &partial, "{"));
+        CHECK(!SceneSerializer::LoadComponent(info, &partial, R"({"test":{"count":3,"label":5}})"));
+        CHECK(partial.count == 9 && partial.label == "copié");
+    }
+
     Scene scene;
     const Entity root = scene.CreateEntity("Système « accentué »");
     scene.Add<SectorComponent>(root, Math::Vector3i64{-9'460'730, 42, 1LL << 40});

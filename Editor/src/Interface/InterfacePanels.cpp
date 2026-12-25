@@ -300,7 +300,8 @@ namespace FluxEditor {
                 }
                 return changed;
             }
-            case Interface::ButtonAction::RebindKey: {
+            case Interface::ButtonAction::RebindKey:
+            case Interface::ButtonAction::RebindGamepad: {
                 // Les actions d'entrée du moteur et du jeu chargé.
                 std::vector<std::string_view> names;
                 for (const InputAction& action : engine.GetInputActions().GetActions()) {
@@ -319,7 +320,9 @@ namespace FluxEditor {
                     target = std::string(names[static_cast<std::size_t>(index - (missing ? 1 : 0))]);
                     return true;
                 }
-                ui.TextDisabled("Pour afficher sa touche : Liaison « Touche : ... ».");
+                ui.TextDisabled(button.action == Interface::ButtonAction::RebindKey
+                                    ? "Pour afficher sa touche : Liaison « Touche : ... »."
+                                    : "Pour afficher son bouton : Liaison « Manette : ... ».");
                 return false;
             }
             case Interface::ButtonAction::CallFunction: {
@@ -414,6 +417,9 @@ namespace FluxEditor {
                 bind(*inCategory[static_cast<std::size_t>(index)]);
             }
             ui.SetItemTooltip("Valeur affichée par l'élément en jeu, et changée quand le joueur le touche.");
+        }
+        if (element.type == ElementType::Frame) {
+            ui.TextDisabled("Cadre : lié à un des « Dessins du jeu », peint sous ses enfants en jeu.");
         }
         if (!element.binding.empty() && element.type == ElementType::Text) {
             ui.TextDisabled("« {} » dans le texte : remplacé par la valeur.");

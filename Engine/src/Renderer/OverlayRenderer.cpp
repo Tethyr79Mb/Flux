@@ -31,10 +31,23 @@ namespace Flux {
     }
 
     std::expected<std::unique_ptr<OverlayRenderer>, std::string> OverlayRenderer::Create(RHI::Device& device, RHI::Format colorFormat,
-                                                                                         RHI::Format depthFormat) {
+                                                                                         RHI::Format depthFormat,
+                                                                                         const std::filesystem::path& fontPath) {
         std::unique_ptr<OverlayRenderer> overlay(new OverlayRenderer(device));
-        const std::filesystem::path fontPath = Platform::GetExecutableDirectory() / "assets" / "fonts" / "Arimo.ttf";
-        auto font = UI::Font::Load(fontPath);
+        // Police choisie par le programme, sinon (absente ou abîmée) Arimo : une police manquante ne bloque jamais.
+        // Pictogrammes de l'éditeur dans le même atlas : rien de plus à envoyer ni à dessiner.
+        const std::filesystem::path fonts = Platform::GetExecutableDirectory() / "assets" / "fonts";
+        const UI::FontAtlasSettings settings{.icons = fonts / "Icons.ttf"};
+        std::expected<std::unique_ptr<UI::Font>, std::string> font = std::unexpected(std::string());
+        if (!fontPath.empty()) {
+            font = UI::Font::Load(fontPath, settings);
+            if (!font) {
+                Log::Warning("police de l'interface illisible ({}) : Arimo à la place", font.error());
+            }
+        }
+        if (!font) {
+            font = UI::Font::Load(fonts / "Arimo.ttf", settings);
+        }
         if (!font) {
             return std::unexpected(font.error());
         }
@@ -234,6 +247,19 @@ namespace Flux {
             return std::nullopt;
         }
         return UI::TextureInfo{texture.id, texture.size};
+    }
+
+    bool OverlayRenderer::UpdateTexture(UI::TextureId id, const ImageData& image) {
+        if (id == UI::FontTexture || image.size.x <= 0 || image.size.y <= 0
+            || image.rgba.size() != static_cast<std::size_t>(image.size.x) * static_cast<std::size_t>(image.size.y) * 4) {
+            return false;
+        }
+        const auto found = std::ranges::find_if(m_created, [&](const std::unique_ptr<Texture>& texture) { return texture->id == id; });
+        if (found == m_created.end()) {
+            return false;
+        }
+        Store(image, **found, "en mémoire"); // id déjà pris : attend le GPU, puis remplace l'image du groupe
+        return true;
     }
 
     std::optional<UI::TextureInfo> OverlayRenderer::LoadTexture(const std::filesystem::path& path) {

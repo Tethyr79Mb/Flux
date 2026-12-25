@@ -14,6 +14,8 @@
 
 namespace Flux {
     class ComponentRegistry;
+    struct ComponentInfo;
+    struct FieldInfo;
     class Scene;
 
     // Scènes au format JSON (.scene.json), lisibles et modifiables à la main.
@@ -57,6 +59,15 @@ namespace Flux {
         // En cas d'erreur (parent disparu...), scene n'est pas modifiée.
         FLUX_SIM_API std::expected<void, std::string> RestoreEntity(Scene& scene, const ComponentRegistry& components,
                                                                 std::string_view snapshot);
+
+        // Champs d'un composant au format du fichier (copier / coller, valeurs par défaut dans l'inspecteur) ; keep :
+        // seulement les champs choisis (un onglet de l'inspecteur), tous si vide.
+        FLUX_SIM_API std::string SaveComponent(const ComponentInfo& info, const void* component,
+                                               const std::function<bool(const FieldInfo&)>& keep = {});
+        // Relit des champs écrits par SaveComponent pour ce type de composant ; un champ absent garde sa valeur. Tout
+        // ou rien : en cas d'erreur (autre type de composant, texte abîmé), component n'est pas modifié.
+        FLUX_SIM_API std::expected<void, std::string> LoadComponent(const ComponentInfo& info, void* component,
+                                                                    std::string_view text);
 
         // Identifiants des entités d'un prefab écrit par SavePrefab.
         enum class PrefabIds : std::uint8_t {

@@ -154,5 +154,28 @@ namespace Flux::Planetology {
             commands.GenerateMipmaps(*m_slopes[cascade]);
         }
         m_hasFoam = true;
+        m_ready = true;
+    }
+
+    void OceanWavesGpu::Prepare(RHI::CommandList& commands) {
+        if (m_ready) {
+            return;
+        }
+        // Mer plate et sans écume (tout à 0), plutôt qu'un contenu indéfini.
+        std::array<RHI::TextureUse, OceanCascadeCount * 2> uses{};
+        for (std::uint32_t cascade = 0; cascade < m_cascades; ++cascade) {
+            uses[cascade * 2] = {m_displacement[cascade].get(), RHI::TextureAccess::ColorTarget, true};
+            uses[cascade * 2 + 1] = {m_slopes[cascade].get(), RHI::TextureAccess::ColorTarget, true};
+        }
+        commands.UseTextures({uses.data(), m_cascades * 2});
+        for (std::uint32_t i = 0; i < m_cascades * 2; ++i) {
+            RHI::RenderPassDesc pass;
+            pass.clearColor = {0.0f, 0.0f, 0.0f, 0.0f};
+            pass.colorTarget = uses[i].texture;
+            commands.BeginRenderPass(pass);
+            commands.EndRenderPass();
+            commands.GenerateMipmaps(*uses[i].texture); // finit lisible par les shaders
+        }
+        m_ready = true;
     }
 }

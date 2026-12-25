@@ -12,7 +12,7 @@ struct CopyVertexOutput
 
 // Un triangle qui couvre l'écran (3 sommets, sans buffer).
 [shader("vertex")]
-CopyVertexOutput vertexDecalCopy(uint vertex : SV_VertexID)
+CopyVertexOutput vertexDecalCopy(uint vertex : SV_VulkanVertexID)
 {
     const float2 uv = float2(float((vertex << 1) & 2u), float(vertex & 2u));
     CopyVertexOutput output;

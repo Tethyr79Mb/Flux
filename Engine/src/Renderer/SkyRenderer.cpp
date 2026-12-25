@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <numbers>
 #include <optional>
 #include <span>
@@ -32,8 +33,9 @@ namespace Flux {
             std::array<float, 4> noiseOffset;  // w : luminosité
             std::array<std::uint32_t, 4> options; // x : graine ; y : panorama ; z : rayons du soleil (SunRays)
             Planetology::AtmosphereGpu atmosphere;
+            std::array<std::array<float, 4>, 3> underwater; // waterUp, waterOptics, waterColor (SkyRenderer::SetUnderwater)
         };
-        static_assert(sizeof(SkyData) == 192 + sizeof(Planetology::AtmosphereGpu));
+        static_assert(sizeof(SkyData) == 192 + sizeof(Planetology::AtmosphereGpu) + 3 * 16);
 
         constexpr std::uint32_t DataSlot = 0;
         constexpr std::uint32_t PanoramaSlot = 1;
@@ -515,7 +517,9 @@ namespace Flux {
         }
         gpu.center = {static_cast<float>(chosenCenter.x), static_cast<float>(chosenCenter.y), static_cast<float>(chosenCenter.z), a.radius};
         gpu.rayleigh = ToArray(a.rayleigh, a.rayleighFalloff);
-        gpu.mie = {a.mie, a.mieFalloff, a.mieAnisotropy, a.top};
+        gpu.mie = {a.mieExtinction, a.mieFalloff, 0.0f, a.top};
+        gpu.mieScattering = ToArray(a.mie, 0.0f);
+        gpu.mieAnisotropy = ToArray(a.mieAnisotropy, 0.0f);
         // Tables de l'air seulement dans l'air : vu de l'espace, il ne couvre qu'un anneau trop fin pour elles.
         const double top = static_cast<double>(a.top);
         const double ground = static_cast<double>(a.radius);
@@ -526,6 +530,13 @@ namespace Flux {
             gpu.ambient[i] = ToArray(m_ambientTable[i]);
         }
         return gpu;
+    }
+
+    // Après Prepare (l'état de la caméra sous la mer vient de MeshRenderer::Prepare, qui suit) : seulement cette partie.
+    void SkyRenderer::SetUnderwater(std::uint32_t frameIndex, const std::array<std::array<float, 4>, 3>& underwater) {
+        if (m_visible) {
+            m_buffers[frameIndex]->Write(&underwater, sizeof(underwater), offsetof(SkyData, underwater));
+        }
     }
 
     void SkyRenderer::BakeTables(RHI::CommandList& commands, std::uint32_t frameIndex) {

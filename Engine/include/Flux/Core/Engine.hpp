@@ -44,6 +44,7 @@ namespace Flux {
     class DebugDraw;
     class Notice;
     class InputActions;
+    struct GamepadSettings;
     class InterfaceBindings;
     class InterfaceLibrary;
     class JobSystem;
@@ -82,6 +83,8 @@ namespace Flux {
         // Caméra vol libre (ZQSD + clic droit) quand aucun personnage n'est dirigé par le joueur : l'éditeur seulement.
         // Le jeu arrive directement sur le personnage ; sans personnage (écran titre), la caméra ne bouge pas.
         bool freeCamera = true;
+        // Police de l'interface, dans assets/fonts : FluxUI et textes à l'écran sans police choisie (Arimo si absente).
+        std::string uiFont = "Arimo.ttf";
         bool vsync = true;
         std::uint32_t swapchainImages = 3; // Renderer::SetSwapchainImages
         bool temporalAA = true; // anticrénelage temporel (TAA), en Natif
@@ -217,6 +220,12 @@ namespace Flux {
         //                                [](double v) { g_niveau = static_cast<int>(v); });
         void BindInterfaceChoice(std::string name, std::vector<std::string> options, std::function<double()> get,
                                  std::function<void(double)> set);
+        // Dessin du jeu dans un cadre d'une interface (champ « Liaison » du cadre) : ce que les éléments ne savent pas
+        // faire (horizon artificiel, carte, cadran). Appelé à chaque image où le cadre est visible, sous ses enfants ;
+        // min et max : le cadre, en pixels ; scale : pixels par pixel de référence. Retiré comme une valeur.
+        //     engine.BindInterfaceDrawing("Radar", [](UI::DrawList& list, Math::Vector2f min, Math::Vector2f max, float scale) { ... });
+        using InterfaceDrawing = std::function<void(UI::DrawList& list, Math::Vector2f min, Math::Vector2f max, float scale)>;
+        void BindInterfaceDrawing(std::string name, InterfaceDrawing draw);
         void UnbindInterfaceValue(std::string_view name);
         // Valeur liable, pour l'éditeur : son nom, sa catégorie (« Graphismes », « Son », « Informations », « Jeu »
         // pour celles du jeu, « Touches » pour les touches des actions) et ses choix (valeur à choix seulement).
@@ -244,6 +253,9 @@ namespace Flux {
         // Noms des matériaux du modèle 3D de l'entité (ModelComponent), dans l'ordre du fichier ; vide sans modèle ou
         // tant qu'il n'est pas chargé.
         std::vector<std::string> GetMaterialNames(Entity entity);
+        // Noms des formes (morph targets) du modèle 3D de l'entité, dans l'ordre du fichier ; vide sans forme ou tant
+        // que le modèle n'est pas chargé.
+        std::vector<std::string> GetMorphNames(Entity entity);
         // Aperçu d'un matériau multicouche (.fluxmat) ou de la liste des matériaux d'un modèle, réglés dans l'éditeur
         // sans être enregistrés : `text` remplace le fichier pour le rendu ; vide : le fichier de nouveau.
         void PreviewMaterial(const std::filesystem::path& file, std::string text);
@@ -294,10 +306,15 @@ namespace Flux {
         bool IsActionDown(std::string_view name) const;
         bool WasActionPressed(std::string_view name) const;
         // Réassignation de la touche principale d'une action (bouton d'interface « Changer une touche ») : la
-        // prochaine touche enfoncée la remplace, Échap annule.
-        void StartKeyRebinding(std::string action);
+        // prochaine touche enfoncée la remplace, Échap annule. gamepad : son bouton de manette (« Changer un bouton de
+        // manette »), seuls les boutons de la manette comptent, Échap ou Menu annulent.
+        void StartKeyRebinding(std::string action, bool gamepad = false);
         const std::string& GetKeyRebinding() const { return m_rebindingAction; }
+        bool IsGamepadRebinding() const { return m_rebindingGamepad; }
+        // Clavier et souris par défaut ; la manette garde les siens.
         void ResetInputActions();
+        // Boutons et réglages de la manette par défaut.
+        void ResetGamepad();
 
         // Mise à jour du jeu, à chaque pas de simulation (deltaSeconds = SimulationClock::StepSeconds, jamais en
         // pause) ; un module de jeu doit la retirer (nullptr) avant d'être déchargé.
@@ -313,6 +330,10 @@ namespace Flux {
             Hud,         // indications à l'écran, après la scène et les infos de vol (jeu en cours, joueur présent)
             Reset,       // scène chargée ou jeu arrêté : oublier ce qui tenait à l'ancienne scène (deltaSeconds = 0)
             Replication, // monde répliqué (Simulation::SetReplicated) : seule étape d'un pas, l'état du serveur arrive
+            // À chaque image pendant le jeu (deltaSeconds = durée de l'image, 0 en pause), après les pas et la caméra du
+            // joueur, avant le son et le rendu : ce qui suit l'affichage et non la simulation (caméra réglée par le jeu,
+            // effets, traits de débogage). Avec ou sans personnage du joueur, pas pendant l'écran de chargement.
+            Frame,
         };
         // Remplace le système du même nom.
         void AddGameSystem(GameStage stage, std::string name, UpdateFunction function);
@@ -384,7 +405,7 @@ namespace Flux {
             std::string name;
             UpdateFunction function;
         };
-        std::vector<GameSystem> m_hudSystems; // étape Hud ; les autres tournent dans la simulation
+        std::vector<GameSystem> m_frameSystems; // étapes Hud et Frame ; les autres tournent dans la simulation
         GameState m_gameState = GameState::Running;
         UpdateFunction m_editorUpdate;
         CloseFunction m_closeRequestHandler;
@@ -399,6 +420,7 @@ namespace Flux {
         bool m_drawScreenUi = true;
         std::optional<HudView> m_hudView; // donnée par l'éditeur pour cette image
         bool m_freeCamera = true;
+        bool m_cameraFollowedPlayer = false; // la caméra suivait le joueur à l'image d'avant (roulis remis à 0 en vol libre)
         std::optional<std::string> m_requestedScene;
         std::filesystem::path m_scenePath;
         std::unique_ptr<AudioSystem> m_audio;
@@ -435,9 +457,13 @@ namespace Flux {
         bool m_escapeUsed = false;         // Échap a déjà servi à une interface dans cette image
         double m_fps = 0.0; // moyenne de la dernière seconde (« Images par seconde »)
         std::string m_rebindingAction; // action dont on attend la nouvelle touche
+        bool m_rebindingGamepad = false; // ... ou le nouveau bouton de manette
+        bool m_inputActionsDirty = false; // réglage de la manette changé : Touches.json à écrire, curseur lâché
         bool m_keyCaptured = false;    // une touche a servi à la réassignation à cette image : le jeu ne la voit pas
         void CaptureKeyRebinding();
         void SaveInputActions() const;
+        // Réglages de la manette (onglet Manette des options) : enregistrés avec les touches, donnés à la fenêtre.
+        void SetGamepadSettings(const GamepadSettings& settings);
         InterfaceFunction m_gameQuitHandler;
         std::vector<Impact> m_impacts; // éclats des projectiles arrivés (GetProjectileHits), à dessiner
 
@@ -460,7 +486,7 @@ namespace Flux {
         void SceneLoaded();
         // Personnage suivi par la caméra (celui du joueur), NullEntity sans jeu en cours ou sans personnage.
         Entity GetFollowedPlayer() const;
-        void RunHudSystems(double deltaSeconds);
+        void RunFrameSystems(GameStage stage, double deltaSeconds);
         std::optional<std::pair<Math::Vector2f, Math::Vector2f>> DrawInterface(const ScreenUi::InterfaceRequest& request);
         // owner : l'entité dont c'est l'interface, ou NullEntity pour le menu du projet (sa copie en jeu). inScene :
         // sur un écran de la scène (WorldScreenComponent), ni souris ni clavier, et sans effet sur la vue (pause, menu
