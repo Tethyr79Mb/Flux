@@ -220,6 +220,12 @@ namespace Flux {
         //                                [](double v) { g_niveau = static_cast<int>(v); });
         void BindInterfaceChoice(std::string name, std::vector<std::string> options, std::function<double()> get,
                                  std::function<void(double)> set);
+        // Dessin du jeu dans un cadre d'une interface (champ « Liaison » du cadre) : ce que les éléments ne savent pas
+        // faire (horizon artificiel, carte, cadran). Appelé à chaque image où le cadre est visible, sous ses enfants ;
+        // min et max : le cadre, en pixels ; scale : pixels par pixel de référence. Retiré comme une valeur.
+        //     engine.BindInterfaceDrawing("Radar", [](UI::DrawList& list, Math::Vector2f min, Math::Vector2f max, float scale) { ... });
+        using InterfaceDrawing = std::function<void(UI::DrawList& list, Math::Vector2f min, Math::Vector2f max, float scale)>;
+        void BindInterfaceDrawing(std::string name, InterfaceDrawing draw);
         void UnbindInterfaceValue(std::string_view name);
         // Valeur liable, pour l'éditeur : son nom, sa catégorie (« Graphismes », « Son », « Informations », « Jeu »
         // pour celles du jeu, « Touches » pour les touches des actions) et ses choix (valeur à choix seulement).
@@ -414,6 +420,7 @@ namespace Flux {
         bool m_drawScreenUi = true;
         std::optional<HudView> m_hudView; // donnée par l'éditeur pour cette image
         bool m_freeCamera = true;
+        bool m_cameraFollowedPlayer = false; // la caméra suivait le joueur à l'image d'avant (roulis remis à 0 en vol libre)
         std::optional<std::string> m_requestedScene;
         std::filesystem::path m_scenePath;
         std::unique_ptr<AudioSystem> m_audio;

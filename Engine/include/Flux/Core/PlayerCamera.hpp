@@ -53,7 +53,7 @@ namespace Flux {
         void TurnWithShip(Engine& engine, Entity player);
         void WidenWithThrust(Engine& engine, Entity player, double deltaSeconds);
         // Lacet et tangage de la caméra suiveuse d'après où regarde la caméra (début du suivi, retour du cockpit).
-        void Aim(const Camera& camera);
+        void Aim(const Math::Vector3f& direction);
         // Vue extérieure d'un vaisseau piloté depuis seat ; calcule sa boîte (m_chaseCenter, m_chaseRadius).
         void PlaceChase(Engine& engine, Entity seat, double deltaSeconds);
         void MeasureShip(Engine& engine, Entity ship);

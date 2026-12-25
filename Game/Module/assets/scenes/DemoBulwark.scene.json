@@ -1,0 +1,2548 @@
+{
+  "format": "flux.scene",
+  "version": 2,
+  "engine": 136,
+  "entities": [
+    {
+      "id": "84cf33416a14e256",
+      "name": "Ciel",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "sky": {
+        "image": "",
+        "luminance": 40.0,
+        "ambient": 3.0,
+        "seed": 1,
+        "nebulaColor": [1.0, 1.0, 1.0, 1.0],
+        "nebulaColor2": [0.9822506, 0.9559735, 0.23074007, 1.0],
+        "nebula": 0.2,
+        "galaxy": 0.3,
+        "stars": 0.2,
+        "starBrightness": 2.0,
+        "sunElevation": 63.0,
+        "sunAzimuth": 53.0,
+        "sunColor": [1.0, 0.5271152, 0.14412849, 1.0],
+        "sunIlluminance": 116000.0,
+        "sunSize": 3.0,
+        "autoExposure": true,
+        "exposure": 0.0,
+        "minEv100": 3.0,
+        "maxEv100": 17.0,
+        "adaptationSpeed": 3.0,
+        "spaceAdaptation": 3.0,
+        "occlusionRadius": 2.0,
+        "occlusionIntensity": 1.0,
+        "occlusionFalloff": 0.6,
+        "contactShadowLength": 0.3,
+        "contactShadowThickness": 0.05
+      }
+    },
+    {
+      "id": "54abc4776140f39d",
+      "name": "Soleil",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "sun": {
+        "color": [1.0, 0.8549927, 0.67954254, 1.0],
+        "lightColor": [1.0, 1.0, 1.0, 1.0],
+        "illuminance": 116000.0,
+        "size": 0.53,
+        "rays": "star"
+      }
+    },
+    {
+      "id": "8af53c9b2c82b3bf",
+      "name": "Monde",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "world": {
+        "gravity": 9.81,
+        "air": 0.0,
+        "terminalSpeed": 55.0
+      }
+    },
+    {
+      "id": "7b5e2d8d5e8e96ff",
+      "name": "Sol",
+      "sector": [150, 0, 0],
+      "transform": {
+        "position": [-400000000.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "orbit": {
+        "distance": 149.6,
+        "angle": 0.0,
+        "inclination": 0.0
+      },
+      "planet": {
+        "radius": 600000.0,
+        "relief": 3500.0,
+        "mountainWidth": 60000.0,
+        "zoneWidth": 420000.0,
+        "continentWidth": 840000.0,
+        "mountainShare": 1.0,
+        "hillShare": 1.0,
+        "hillHeight": 1.0,
+        "peakDensity": 0.85,
+        "plainRoughness": 1.0,
+        "reliefRoughness": 1.0,
+        "gullyDepth": 1.0,
+        "gullyDetail": 1.5,
+        "erosion": 1.0,
+        "warp": 1.0,
+        "undulationHeight": 120.0,
+        "undulationWidth": 6000.0,
+        "seed": 1,
+        "color": [0.42, 0.38, 0.33, 1.0],
+        "roughness": 0.9,
+        "zones": true,
+        "grassColor": [0.07, 0.11, 0.035, 1.0],
+        "sandColor": [0.5, 0.42, 0.3, 1.0],
+        "snowColor": [0.85, 0.88, 0.92, 1.0],
+        "soilColor": [0.14, 0.09, 0.055, 1.0],
+        "rockTint": [1.0, 1.0, 1.0, 1.0],
+        "grassTint": [0.5271152, 0.9822506, 0.49693304, 1.0],
+        "soilTint": [1.0, 1.0, 1.0, 1.0],
+        "sandTint": [1.0, 1.0, 1.0, 1.0],
+        "snowTint": [1.0, 1.0, 1.0, 1.0],
+        "lithologyTint": 1.0,
+        "strata": 1.0,
+        "strataThickness": 2.5,
+        "strataFolds": 60.0,
+        "rockSlope": 28.0,
+        "rockLine": 45.0,
+        "groundScale": 4.0,
+        "groundScaleDistance": 40.0,
+        "groundAverageDistance": 8000.0,
+        "groundMacroTint": 1.0,
+        "litter": 1.0,
+        "dryGround": 1.0,
+        "temperature": 20.0,
+        "poleTemperature": -30.0,
+        "humidity": 0.5,
+        "dryClimate": false,
+        "frostTemperature": -2.0,
+        "beachHeight": 10.0,
+        "snowLevel": 60.0,
+        "ocean": true,
+        "seaLevel": -35.0,
+        "waterColor": [0.01, 0.045, 0.07, 1.0],
+        "shallowWaterColor": [0.03, 0.16, 0.16, 1.0],
+        "shallowWaterDepth": 12.0,
+        "waterClarity": 30.0,
+        "waterTint": [0.25, 0.8, 1.0, 1.0],
+        "waveWind": 8.0,
+        "waveDirection": 0.0,
+        "waveFetch": 100.0,
+        "waveChoppiness": 0.9,
+        "waveSpread": 1.0,
+        "gravity": 9.81,
+        "atmosphere": 0.6,
+        "atmosphereHeight": 30000.0,
+        "skyColor": [0.1499598, 0.38642952, 1.0, 1.0],
+        "dust": 1.0,
+        "dustColor": [0.909091, 0.909091, 0.909091, 1.0],
+        "dustHeight": 1.0,
+        "dustHalo": 0.76,
+        "dustBlueHalo": 0.0,
+        "autoSpaceAlbedo": true,
+        "spaceAlbedo": [0.3, 0.3, 0.32, 1.0]
+      },
+      "clouds": {
+        "altitude": 6000.0,
+        "thickness": 1500.0,
+        "coverage": 0.4,
+        "opacity": 0.6,
+        "size": 20000.0,
+        "speed": 100.0,
+        "color": [0.7681513, 0.7681513, 0.79129803, 1.0]
+      },
+      "vegetation": {
+        "biome1": "Vegetation/Biomes/Marais.biome.json",
+        "biome2": "Vegetation/Biomes/Desert.biome.json",
+        "biome3": "Vegetation/Biomes/Montagne.biome.json",
+        "biome4": "Vegetation/Biomes/Taiga.biome.json",
+        "biome5": "Vegetation/Biomes/Pinede.biome.json",
+        "biome6": "Vegetation/Biomes/Plaine.biome.json",
+        "biome7": "",
+        "biome8": "",
+        "lodDistance": 200.0,
+        "farDistance": 200.0,
+        "range": 3000.0,
+        "understoryRange": 1500.0,
+        "leafWrap": 0.3,
+        "leafTransmission": 0.4,
+        "grassDensity": 200.0,
+        "grassHeight": 0.5,
+        "grassWidth": 0.03,
+        "grassRange": 150.0,
+        "grassWind": 0.35,
+        "grassFlowers": 0.04
+      }
+    },
+    {
+      "id": "b4204b8683ec0cb8",
+      "name": "MenuOptions",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "interface": {
+        "file": "Interfaces/MenuOptions.fluxui"
+      }
+    },
+    {
+      "id": "c1241dca7a5f217d",
+      "name": "ConnexionPerdue",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "interface": {
+        "file": "Interfaces/ConnexionPerdue.fluxui"
+      }
+    },
+    {
+      "id": "68c00deedda47850",
+      "name": "Bulwark",
+      "sector": [150, 0, 0],
+      "transform": {
+        "position": [-400363276.4696594, -94120.95364435078, -468459.1912944243],
+        "rotation": [-0.7455781, 0.28883725, 0.15005565, 0.5815236],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "ship": {
+        "gravity": 9.81,
+        "velocity": [0.0, 0.0, 0.0],
+        "angularVelocity": [0.0, 0.0, 0.0],
+        "maxSpeed": 80.0,
+        "acceleration": 7.0,
+        "turnRates": [25.0, 20.0, 35.0],
+        "turnAccelerations": [25.0, 20.0, 35.0],
+        "strafeSpeed": 10.0,
+        "levelAssist": false,
+        "levelRate": 1.5,
+        "airGrip": 2.0,
+        "boost": 2.0,
+        "travelFactor": 10.0,
+        "travelSpoolTime": 3.0,
+        "fallsWithoutPilot": true
+      },
+      "health": {
+        "health": 2000.0,
+        "maxHealth": 0.0
+      },
+      "warpDrive": {
+        "speed": 10000000.0
+      }
+    },
+    {
+      "id": "5bded10f70b56247",
+      "name": "Coque",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Bulwark/Bulwark.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "Modeles/Bulwark/Bulwark-loin.glb",
+        "farDistance": 1500.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      },
+      "rimLight": {
+        "color": [0.45, 0.7, 1.0, 1.0],
+        "intensity": 0.6,
+        "sharpness": 4.0
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [1.0, 1.0, 1.0],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [0.0, 0.0, 0.0],
+        "mesh": "Modeles/Bulwark/Bulwark-collision.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "3c716d29c1b8b91b",
+      "name": "Intérieur",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Bulwark/Bulwark-interieur.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      }
+    },
+    {
+      "id": "edd4b4e4e5a6060a",
+      "name": "Volume intérieur",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [0.0, 1.15, 11.9],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "interior": {
+        "size": [4.6, 2.4, 18.6],
+        "ambient": [1.0, 1.0, 1.05, 1.0],
+        "luminance": 150.0,
+        "fade": 0.05,
+        "exposure": -1.0,
+        "minEv100": 3.0,
+        "maxEv100": 14.0
+      }
+    },
+    {
+      "id": "60c93655cd2edd28",
+      "name": "Lampe du cockpit",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [0.0, 2.3, 1.6],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "light": {
+        "type": "point",
+        "color": [1.0, 0.84, 0.66, 1.0],
+        "lumens": 2500.0,
+        "range": 4.0,
+        "angle": 60.0,
+        "softness": 0.25
+      }
+    },
+    {
+      "id": "1466183f61c75e48",
+      "name": "Lampe de l'atelier",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [0.0, 2.05, 4.75],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "light": {
+        "type": "point",
+        "color": [1.0, 0.96, 0.9, 1.0],
+        "lumens": 67500.0,
+        "range": 5.0,
+        "angle": 60.0,
+        "softness": 0.25
+      }
+    },
+    {
+      "id": "6cfa07fcf9f769d4",
+      "name": "Lampe de l'établi",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [-1.6, 1.7, 4.6],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "light": {
+        "type": "point",
+        "color": [1.0, 0.95, 0.88, 1.0],
+        "lumens": 18750.0,
+        "range": 2.5,
+        "angle": 60.0,
+        "softness": 0.25
+      }
+    },
+    {
+      "id": "8332b913d85d0150",
+      "name": "Lampe de la cuisine",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [0.0, 2.0, 8.9],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "light": {
+        "type": "point",
+        "color": [1.0, 0.88, 0.72, 1.0],
+        "lumens": 37500.0,
+        "range": 5.0,
+        "angle": 60.0,
+        "softness": 0.25
+      }
+    },
+    {
+      "id": "b1ad54fbd644ad47",
+      "name": "Lampe du repas",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [-1.5, 1.75, 12.4],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "light": {
+        "type": "point",
+        "color": [1.0, 0.8, 0.56, 1.0],
+        "lumens": 30000.0,
+        "range": 4.0,
+        "angle": 60.0,
+        "softness": 0.25
+      }
+    },
+    {
+      "id": "91452ceab6df5032",
+      "name": "Lampe des couchettes",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [0.0, 2.0, 15.4],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "light": {
+        "type": "point",
+        "color": [1.0, 0.82, 0.62, 1.0],
+        "lumens": 26250.0,
+        "range": 4.5,
+        "angle": 60.0,
+        "softness": 0.25
+      }
+    },
+    {
+      "id": "c86f903810b7277a",
+      "name": "Lampe du sas",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [0.0, 1.9, 18.9],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "light": {
+        "type": "point",
+        "color": [0.92, 0.96, 1.0, 1.0],
+        "lumens": 52500.0,
+        "range": 5.0,
+        "angle": 60.0,
+        "softness": 0.25
+      }
+    },
+    {
+      "id": "9927ed79b06bb508",
+      "name": "Lampe du vestiaire",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [1.2, 1.9, 19.1],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "light": {
+        "type": "point",
+        "color": [0.55, 0.78, 1.0, 1.0],
+        "lumens": 11250.0,
+        "range": 2.5,
+        "angle": 60.0,
+        "softness": 0.25
+      }
+    },
+    {
+      "id": "ad7ff15291fe7b70",
+      "name": "Poste de pilotage",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [-0.95, 0.62, 0.05],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "seat": {
+        "pilot": true,
+        "eye": [0.0, 1.21, -0.15],
+        "exit": [0.95, -0.6, 1.85],
+        "reach": 12.0
+      }
+    },
+    {
+      "id": "d082c6e99c876102",
+      "name": "Siège de l'équipier",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [0.95, 0.62, 0.05],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "seat": {
+        "pilot": false,
+        "eye": [0.0, 1.21, -0.15],
+        "exit": [-7.95, -5.7200003, -7.0],
+        "reach": 2.2
+      }
+    },
+    {
+      "id": "17faa0cfb6cca833",
+      "name": "Moteurs",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [0.0, 0.5, 23.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "sound": {
+        "file": "Sons/Reacteur.wav",
+        "volume": 1.0,
+        "pitch": 0.75,
+        "loop": true,
+        "playOnStart": true,
+        "spatial": true,
+        "minDistance": 10.0,
+        "maxDistance": 250.0,
+        "followShipSpeed": true
+      }
+    },
+    {
+      "id": "1c3e2f84db72f328",
+      "name": "Réacteur central",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [0.0, -0.27, 26.2],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "thruster": {
+        "color": [0.25, 0.5, 1.0, 1.0],
+        "width": 2.9,
+        "height": 2.9,
+        "length": 17.400002,
+        "intensity": 1.0,
+        "idle": 0.15,
+        "lightLumens": 0.0
+      }
+    },
+    {
+      "id": "3006ea9abb095e39",
+      "name": "Réacteur gauche",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [-6.4, 1.98, 25.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "thruster": {
+        "color": [0.25, 0.5, 1.0, 1.0],
+        "width": 2.25,
+        "height": 2.25,
+        "length": 13.5,
+        "intensity": 1.0,
+        "idle": 0.15,
+        "lightLumens": 0.0
+      }
+    },
+    {
+      "id": "0cb939e3b73d9bea",
+      "name": "Réacteur droit",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [6.4, 1.98, 25.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "thruster": {
+        "color": [0.25, 0.5, 1.0, 1.0],
+        "width": 2.25,
+        "height": 2.25,
+        "length": 13.5,
+        "intensity": 1.0,
+        "idle": 0.15,
+        "lightLumens": 0.0
+      }
+    },
+    {
+      "id": "1be04f38a67b94ea",
+      "name": "Tourelle du dessus gauche",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [-6.0, 1.283, 4.1],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "collider": {
+        "shape": "sphere",
+        "size": [1.0, 1.0, 1.0],
+        "radius": 1.2,
+        "height": 2.0,
+        "center": [0.0, 0.4, 0.0],
+        "mesh": "",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      },
+      "turret": {
+        "turnRate": 40.0,
+        "minPitch": -10.0,
+        "maxPitch": 85.0,
+        "yaw": 0.0,
+        "pitch": 0.0
+      }
+    },
+    {
+      "id": "d992df39cfbf63c2",
+      "name": "Socle",
+      "parent": "1be04f38a67b94ea",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Tourelles/Tourelle-double-socle.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      }
+    },
+    {
+      "id": "356c302b7e46adcb",
+      "name": "Canons",
+      "parent": "d992df39cfbf63c2",
+      "transform": {
+        "position": [0.0, 0.92, -0.05],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Tourelles/Tourelle-double-canons.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      },
+      "hardpoint": {
+        "kind": "gun",
+        "size": 2
+      }
+    },
+    {
+      "id": "a0f46cce00e099f1",
+      "name": "Canon",
+      "parent": "356c302b7e46adcb",
+      "transform": {
+        "position": [-0.92, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "weapon": {
+        "kind": "gun",
+        "size": 2,
+        "group": 1,
+        "fireRate": 4.0,
+        "projectileSpeed": 1500.0,
+        "range": 2500.0,
+        "damage": 12.5,
+        "cone": 20.0,
+        "turnRate": 120.0,
+        "muzzle": 4.1,
+        "color": [1.0, 0.55, 0.2, 1.0],
+        "ammo": 0,
+        "guidance": 90.0,
+        "lockAngle": 20.0
+      }
+    },
+    {
+      "id": "5dcd3311259ae23b",
+      "name": "Canon",
+      "parent": "356c302b7e46adcb",
+      "transform": {
+        "position": [0.92, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "weapon": {
+        "kind": "gun",
+        "size": 2,
+        "group": 1,
+        "fireRate": 4.0,
+        "projectileSpeed": 1500.0,
+        "range": 2500.0,
+        "damage": 12.5,
+        "cone": 20.0,
+        "turnRate": 120.0,
+        "muzzle": 4.1,
+        "color": [1.0, 0.55, 0.2, 1.0],
+        "ammo": 0,
+        "guidance": 90.0,
+        "lockAngle": 20.0
+      }
+    },
+    {
+      "id": "55174b107e1d88ff",
+      "name": "Tourelle du dessus droite",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [6.0, 1.283, 4.1],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "collider": {
+        "shape": "sphere",
+        "size": [1.0, 1.0, 1.0],
+        "radius": 1.2,
+        "height": 2.0,
+        "center": [0.0, 0.4, 0.0],
+        "mesh": "",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      },
+      "turret": {
+        "turnRate": 40.0,
+        "minPitch": -10.0,
+        "maxPitch": 85.0,
+        "yaw": 0.0,
+        "pitch": 0.0
+      }
+    },
+    {
+      "id": "4aed1f91a7027a6c",
+      "name": "Socle",
+      "parent": "55174b107e1d88ff",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Tourelles/Tourelle-double-socle.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      }
+    },
+    {
+      "id": "3be3f0c75280922e",
+      "name": "Canons",
+      "parent": "4aed1f91a7027a6c",
+      "transform": {
+        "position": [0.0, 0.92, -0.05],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Tourelles/Tourelle-double-canons.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      },
+      "hardpoint": {
+        "kind": "gun",
+        "size": 2
+      }
+    },
+    {
+      "id": "27babb137a028269",
+      "name": "Canon",
+      "parent": "3be3f0c75280922e",
+      "transform": {
+        "position": [-0.92, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "weapon": {
+        "kind": "gun",
+        "size": 2,
+        "group": 1,
+        "fireRate": 4.0,
+        "projectileSpeed": 1500.0,
+        "range": 2500.0,
+        "damage": 12.5,
+        "cone": 20.0,
+        "turnRate": 120.0,
+        "muzzle": 4.1,
+        "color": [1.0, 0.55, 0.2, 1.0],
+        "ammo": 0,
+        "guidance": 90.0,
+        "lockAngle": 20.0
+      }
+    },
+    {
+      "id": "0cefa65b2bdc5bb5",
+      "name": "Canon",
+      "parent": "3be3f0c75280922e",
+      "transform": {
+        "position": [0.92, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "weapon": {
+        "kind": "gun",
+        "size": 2,
+        "group": 1,
+        "fireRate": 4.0,
+        "projectileSpeed": 1500.0,
+        "range": 2500.0,
+        "damage": 12.5,
+        "cone": 20.0,
+        "turnRate": 120.0,
+        "muzzle": 4.1,
+        "color": [1.0, 0.55, 0.2, 1.0],
+        "ammo": 0,
+        "guidance": 90.0,
+        "lockAngle": 20.0
+      }
+    },
+    {
+      "id": "7540c2eeeb2afed6",
+      "name": "Tourelle du flanc gauche",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [-12.55, -0.62, 8.6],
+        "rotation": [0.0, 0.0, 0.70710677, 0.70710677],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "collider": {
+        "shape": "sphere",
+        "size": [1.0, 1.0, 1.0],
+        "radius": 1.2,
+        "height": 2.0,
+        "center": [0.0, 0.4, 0.0],
+        "mesh": "",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      },
+      "turret": {
+        "turnRate": 40.0,
+        "minPitch": -10.0,
+        "maxPitch": 85.0,
+        "yaw": 0.0,
+        "pitch": 0.0
+      }
+    },
+    {
+      "id": "b2d079fd1b403da1",
+      "name": "Socle",
+      "parent": "7540c2eeeb2afed6",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Tourelles/Tourelle-double-socle.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      }
+    },
+    {
+      "id": "69172ba09ba2f446",
+      "name": "Canons",
+      "parent": "b2d079fd1b403da1",
+      "transform": {
+        "position": [0.0, 0.92, -0.05],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Tourelles/Tourelle-double-canons.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      },
+      "hardpoint": {
+        "kind": "gun",
+        "size": 2
+      }
+    },
+    {
+      "id": "9edba53ae43eff70",
+      "name": "Canon",
+      "parent": "69172ba09ba2f446",
+      "transform": {
+        "position": [-0.92, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "weapon": {
+        "kind": "gun",
+        "size": 2,
+        "group": 2,
+        "fireRate": 4.0,
+        "projectileSpeed": 1500.0,
+        "range": 2500.0,
+        "damage": 12.5,
+        "cone": 20.0,
+        "turnRate": 120.0,
+        "muzzle": 4.1,
+        "color": [1.0, 0.55, 0.2, 1.0],
+        "ammo": 0,
+        "guidance": 90.0,
+        "lockAngle": 20.0
+      }
+    },
+    {
+      "id": "2e4c9bd74f1c9d96",
+      "name": "Canon",
+      "parent": "69172ba09ba2f446",
+      "transform": {
+        "position": [0.92, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "weapon": {
+        "kind": "gun",
+        "size": 2,
+        "group": 2,
+        "fireRate": 4.0,
+        "projectileSpeed": 1500.0,
+        "range": 2500.0,
+        "damage": 12.5,
+        "cone": 20.0,
+        "turnRate": 120.0,
+        "muzzle": 4.1,
+        "color": [1.0, 0.55, 0.2, 1.0],
+        "ammo": 0,
+        "guidance": 90.0,
+        "lockAngle": 20.0
+      }
+    },
+    {
+      "id": "0e032c1780666ef6",
+      "name": "Tourelle du flanc droit",
+      "parent": "68c00deedda47850",
+      "transform": {
+        "position": [12.55, -0.62, 8.6],
+        "rotation": [-0.0, -0.0, -0.70710677, 0.70710677],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "collider": {
+        "shape": "sphere",
+        "size": [1.0, 1.0, 1.0],
+        "radius": 1.2,
+        "height": 2.0,
+        "center": [0.0, 0.4, 0.0],
+        "mesh": "",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      },
+      "turret": {
+        "turnRate": 40.0,
+        "minPitch": -10.0,
+        "maxPitch": 85.0,
+        "yaw": 0.0,
+        "pitch": 0.0
+      }
+    },
+    {
+      "id": "0da18054ad88387b",
+      "name": "Socle",
+      "parent": "0e032c1780666ef6",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Tourelles/Tourelle-double-socle.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      }
+    },
+    {
+      "id": "72cf574e182bef4b",
+      "name": "Canons",
+      "parent": "0da18054ad88387b",
+      "transform": {
+        "position": [0.0, 0.92, -0.05],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Tourelles/Tourelle-double-canons.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      },
+      "hardpoint": {
+        "kind": "gun",
+        "size": 2
+      }
+    },
+    {
+      "id": "03fa021bc4f0220f",
+      "name": "Canon",
+      "parent": "72cf574e182bef4b",
+      "transform": {
+        "position": [-0.92, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "weapon": {
+        "kind": "gun",
+        "size": 2,
+        "group": 2,
+        "fireRate": 4.0,
+        "projectileSpeed": 1500.0,
+        "range": 2500.0,
+        "damage": 12.5,
+        "cone": 20.0,
+        "turnRate": 120.0,
+        "muzzle": 4.1,
+        "color": [1.0, 0.55, 0.2, 1.0],
+        "ammo": 0,
+        "guidance": 90.0,
+        "lockAngle": 20.0
+      }
+    },
+    {
+      "id": "6e0ae95cb83884d1",
+      "name": "Canon",
+      "parent": "72cf574e182bef4b",
+      "transform": {
+        "position": [0.92, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "weapon": {
+        "kind": "gun",
+        "size": 2,
+        "group": 2,
+        "fireRate": 4.0,
+        "projectileSpeed": 1500.0,
+        "range": 2500.0,
+        "damage": 12.5,
+        "cone": 20.0,
+        "turnRate": 120.0,
+        "muzzle": 4.1,
+        "color": [1.0, 0.55, 0.2, 1.0],
+        "ammo": 0,
+        "guidance": 90.0,
+        "lockAngle": 20.0
+      }
+    },
+    {
+      "id": "a58f3574fe8a0924",
+      "name": "Joueur",
+      "sector": [150, 0, 0],
+      "transform": {
+        "position": [-400363289.25486594, -94144.65090501311, -468437.7494997491],
+        "rotation": [-0.007976424, -0.5088738, 0.76049995, 0.4032662],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "models/Personnage-Anime (2).glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      },
+      "character": {
+        "radius": 0.3,
+        "height": 1.8,
+        "walkSpeed": 2.0,
+        "runSpeed": 5.0,
+        "jumpSpeed": 4.5,
+        "acceleration": 10.0,
+        "player": true
+      },
+      "animator": {
+        "graph": "Animations/Personnage.fluxanim",
+        "animation": "Marche",
+        "speed": 1.0,
+        "loop": true
+      }
+    },
+    {
+      "id": "990c5d1109b525ab",
+      "name": "Point d'apparition",
+      "sector": [150, 0, 0],
+      "transform": {
+        "position": [-400363289.25486594, -94144.65090501311, -468437.7494997491],
+        "rotation": [-0.007976424, -0.5088738, 0.76049995, 0.4032662],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "spawnPoint": {
+        "prefab": "Prefabs/Joueur.prefab.json"
+      }
+    },
+    {
+      "id": "85736dbca260d9db",
+      "name": "Pirate 1",
+      "sector": [150, 0, 0],
+      "transform": {
+        "position": [-400364585.69766593, -98190.24299504072, -467813.6028285308],
+        "rotation": [-0.4216409, -0.2053, 0.63551867, 0.61334074],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "ship": {
+        "gravity": 9.81,
+        "velocity": [0.0, 0.0, 0.0],
+        "angularVelocity": [0.0, 0.0, 0.0],
+        "maxSpeed": 100.0,
+        "acceleration": 10.0,
+        "turnRates": [70.0, 55.0, 130.0],
+        "turnAccelerations": [87.5, 68.75, 162.5],
+        "strafeSpeed": 10.0,
+        "levelAssist": false,
+        "levelRate": 1.5,
+        "airGrip": 2.0,
+        "boost": 2.0,
+        "travelFactor": 10.0,
+        "travelSpoolTime": 3.0,
+        "fallsWithoutPilot": false
+      },
+      "health": {
+        "health": 400.0,
+        "maxHealth": 0.0
+      },
+      "warpDrive": {
+        "speed": 10000000.0
+      },
+      "combatAI": {
+        "detectionRange": 3600.0,
+        "preferredRange": 800.0,
+        "aggression": 0.35,
+        "inaccuracy": 1.5,
+        "fleeHealth": 0.0,
+        "patrolRadius": 250.0
+      }
+    },
+    {
+      "id": "d0b209cac7fe1729",
+      "name": "Coque",
+      "parent": "85736dbca260d9db",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Raie/Raie.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "Modeles/Raie/Raie-loin.glb",
+        "farDistance": 1500.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      },
+      "rimLight": {
+        "color": [0.45, 0.7, 1.0, 1.0],
+        "intensity": 0.8,
+        "sharpness": 4.0
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [1.0, 1.0, 1.0],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [0.0, 0.0, 0.0],
+        "mesh": "Modeles/Raie/Raie-collision.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "0cb484c550709d61",
+      "name": "Verrière",
+      "parent": "85736dbca260d9db",
+      "transform": {
+        "position": [0.0, 1.5605, 2.48],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Raie/Raie-verriere-mobile.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      }
+    },
+    {
+      "id": "48dcc0fa60a19b16",
+      "name": "Verrière (collision)",
+      "parent": "85736dbca260d9db",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [1.0, 1.0, 1.0],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [0.0, 0.0, 0.0],
+        "mesh": "Modeles/Raie/Raie-verriere.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "4317fe8a5ddb3397",
+      "name": "Volets des tuyères",
+      "parent": "85736dbca260d9db",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Raie/Raie-tuyeres.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      }
+    },
+    {
+      "id": "740f18f1872fae75",
+      "name": "Train d'atterrissage",
+      "parent": "85736dbca260d9db",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Raie/Raie-train.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      },
+      "animator": {
+        "graph": "",
+        "animation": "Rentrer",
+        "speed": 0.0,
+        "loop": false
+      },
+      "landingGear": {
+        "raised": false,
+        "duration": 2.0
+      }
+    },
+    {
+      "id": "3c733cd1a4b63a10",
+      "name": "Roue avant",
+      "parent": "740f18f1872fae75",
+      "transform": {
+        "position": [0.0, -1.4600000381469727, -1.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "collider": {
+        "shape": "box",
+        "size": [0.3, 0.4, 0.6],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [0.0, 0.0, 0.0],
+        "mesh": "",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "5a09d444d48a1a6c",
+      "name": "Roue gauche",
+      "parent": "740f18f1872fae75",
+      "transform": {
+        "position": [-2.4000000953674316, -1.4600000381469727, 5.900000095367432],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "collider": {
+        "shape": "box",
+        "size": [0.5, 0.4, 0.7],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [0.0, 0.0, 0.0],
+        "mesh": "",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "575bc453f0616891",
+      "name": "Roue droite",
+      "parent": "740f18f1872fae75",
+      "transform": {
+        "position": [2.4000000953674316, -1.4600000381469727, 5.900000095367432],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "collider": {
+        "shape": "box",
+        "size": [0.5, 0.4, 0.7],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [0.0, 0.0, 0.0],
+        "mesh": "",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "ef53303dcc6574ab",
+      "name": "Levier du train",
+      "parent": "85736dbca260d9db",
+      "transform": {
+        "position": [-0.8786, 0.5627, -0.305],
+        "rotation": [0.0, 0.55919296, 0.0, 0.82903755],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Raie/Raie-levier-train.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      },
+      "landingGearLever": {
+        "angle": -40.0,
+        "turned": 0.0
+      }
+    },
+    {
+      "id": "98efa0bd2ce8388a",
+      "name": "Poste de pilotage",
+      "parent": "85736dbca260d9db",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "seat": {
+        "pilot": true,
+        "eye": [0.0, 1.21, -0.15],
+        "exit": [-1.0, -1.66, -4.5],
+        "reach": 10.0
+      }
+    },
+    {
+      "id": "bac8b95ecf45696b",
+      "name": "Moteurs",
+      "parent": "85736dbca260d9db",
+      "transform": {
+        "position": [0.0, 0.1, 9.5],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "sound": {
+        "file": "Sons/Reacteur.wav",
+        "volume": 1.0,
+        "pitch": 1.0,
+        "loop": true,
+        "playOnStart": true,
+        "spatial": true,
+        "minDistance": 6.0,
+        "maxDistance": 150.0,
+        "followShipSpeed": true
+      }
+    },
+    {
+      "id": "553de3ddff2c5297",
+      "name": "Réacteur gauche",
+      "parent": "85736dbca260d9db",
+      "transform": {
+        "position": [-0.92, 0.04, 11.21],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "thruster": {
+        "color": [0.25, 0.5, 1.0, 1.0],
+        "width": 0.8,
+        "height": 0.8,
+        "length": 5.0,
+        "intensity": 1.0,
+        "idle": 0.15,
+        "lightLumens": 8000000.0
+      }
+    },
+    {
+      "id": "5140b0cbf9e8496b",
+      "name": "Réacteur droit",
+      "parent": "85736dbca260d9db",
+      "transform": {
+        "position": [0.92, 0.04, 11.21],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "thruster": {
+        "color": [0.25, 0.5, 1.0, 1.0],
+        "width": 0.8,
+        "height": 0.8,
+        "length": 5.0,
+        "intensity": 1.0,
+        "idle": 0.15,
+        "lightLumens": 8000000.0
+      }
+    },
+    {
+      "id": "c70306a21aebce14",
+      "name": "Canon gauche",
+      "parent": "85736dbca260d9db",
+      "transform": {
+        "position": [-1.9, 0.021, -1.81],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "hardpoint": {
+        "kind": "gun",
+        "size": 1
+      }
+    },
+    {
+      "id": "17bd3cc946c4b42b",
+      "name": "Canon de 20 mm",
+      "parent": "c70306a21aebce14",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "weapon": {
+        "kind": "gun",
+        "size": 1,
+        "group": 1,
+        "fireRate": 8.0,
+        "projectileSpeed": 1500.0,
+        "range": 2500.0,
+        "damage": 3.0,
+        "cone": 0.0,
+        "turnRate": 120.0,
+        "muzzle": 0.0,
+        "color": [1.0, 0.55, 0.2, 1.0],
+        "ammo": 0,
+        "guidance": 90.0,
+        "lockAngle": 10.0
+      }
+    },
+    {
+      "id": "680b60bd06eaf0cf",
+      "name": "Canon droit",
+      "parent": "85736dbca260d9db",
+      "transform": {
+        "position": [1.9, 0.021, -1.81],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "hardpoint": {
+        "kind": "gun",
+        "size": 1
+      }
+    },
+    {
+      "id": "1c27238606a877c0",
+      "name": "Canon de 20 mm",
+      "parent": "680b60bd06eaf0cf",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "weapon": {
+        "kind": "gun",
+        "size": 1,
+        "group": 1,
+        "fireRate": 8.0,
+        "projectileSpeed": 1500.0,
+        "range": 2500.0,
+        "damage": 3.0,
+        "cone": 0.0,
+        "turnRate": 120.0,
+        "muzzle": 0.0,
+        "color": [1.0, 0.55, 0.2, 1.0],
+        "ammo": 0,
+        "guidance": 90.0,
+        "lockAngle": 10.0
+      }
+    },
+    {
+      "id": "02e3b1327e7cfeef",
+      "name": "Pirate 2",
+      "sector": [150, 0, 0],
+      "transform": {
+        "position": [-400364470.23133445, -98601.19044680822, -468089.47267200425],
+        "rotation": [-0.4218711, -0.20537989, 0.6356121, 0.6130589],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "ship": {
+        "gravity": 9.81,
+        "velocity": [0.0, 0.0, 0.0],
+        "angularVelocity": [0.0, 0.0, 0.0],
+        "maxSpeed": 100.0,
+        "acceleration": 10.0,
+        "turnRates": [70.0, 55.0, 130.0],
+        "turnAccelerations": [87.5, 68.75, 162.5],
+        "strafeSpeed": 10.0,
+        "levelAssist": false,
+        "levelRate": 1.5,
+        "airGrip": 2.0,
+        "boost": 2.0,
+        "travelFactor": 10.0,
+        "travelSpoolTime": 3.0,
+        "fallsWithoutPilot": false
+      },
+      "health": {
+        "health": 400.0,
+        "maxHealth": 0.0
+      },
+      "warpDrive": {
+        "speed": 10000000.0
+      },
+      "combatAI": {
+        "detectionRange": 3600.0,
+        "preferredRange": 800.0,
+        "aggression": 0.35,
+        "inaccuracy": 1.5,
+        "fleeHealth": 0.0,
+        "patrolRadius": 250.0
+      }
+    },
+    {
+      "id": "409d130471d44760",
+      "name": "Coque",
+      "parent": "02e3b1327e7cfeef",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Raie/Raie.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "Modeles/Raie/Raie-loin.glb",
+        "farDistance": 1500.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      },
+      "rimLight": {
+        "color": [0.45, 0.7, 1.0, 1.0],
+        "intensity": 0.8,
+        "sharpness": 4.0
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [1.0, 1.0, 1.0],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [0.0, 0.0, 0.0],
+        "mesh": "Modeles/Raie/Raie-collision.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "a9862614ddb7b144",
+      "name": "Verrière",
+      "parent": "02e3b1327e7cfeef",
+      "transform": {
+        "position": [0.0, 1.5605, 2.48],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Raie/Raie-verriere-mobile.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      }
+    },
+    {
+      "id": "157e7e6370db5768",
+      "name": "Verrière (collision)",
+      "parent": "02e3b1327e7cfeef",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [1.0, 1.0, 1.0],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [0.0, 0.0, 0.0],
+        "mesh": "Modeles/Raie/Raie-verriere.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "a6ddbe20b9c294de",
+      "name": "Volets des tuyères",
+      "parent": "02e3b1327e7cfeef",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Raie/Raie-tuyeres.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      }
+    },
+    {
+      "id": "e8524bdbf11598a5",
+      "name": "Train d'atterrissage",
+      "parent": "02e3b1327e7cfeef",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Raie/Raie-train.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      },
+      "animator": {
+        "graph": "",
+        "animation": "Rentrer",
+        "speed": 0.0,
+        "loop": false
+      },
+      "landingGear": {
+        "raised": false,
+        "duration": 2.0
+      }
+    },
+    {
+      "id": "986e5de401daea6a",
+      "name": "Roue avant",
+      "parent": "e8524bdbf11598a5",
+      "transform": {
+        "position": [0.0, -1.4600000381469727, -1.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "collider": {
+        "shape": "box",
+        "size": [0.3, 0.4, 0.6],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [0.0, 0.0, 0.0],
+        "mesh": "",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "bba238f23d2ffd03",
+      "name": "Roue gauche",
+      "parent": "e8524bdbf11598a5",
+      "transform": {
+        "position": [-2.4000000953674316, -1.4600000381469727, 5.900000095367432],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "collider": {
+        "shape": "box",
+        "size": [0.5, 0.4, 0.7],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [0.0, 0.0, 0.0],
+        "mesh": "",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "fc015ae1e0780fea",
+      "name": "Roue droite",
+      "parent": "e8524bdbf11598a5",
+      "transform": {
+        "position": [2.4000000953674316, -1.4600000381469727, 5.900000095367432],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "collider": {
+        "shape": "box",
+        "size": [0.5, 0.4, 0.7],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [0.0, 0.0, 0.0],
+        "mesh": "",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "c2b505532685fe2d",
+      "name": "Levier du train",
+      "parent": "02e3b1327e7cfeef",
+      "transform": {
+        "position": [-0.8786, 0.5627, -0.305],
+        "rotation": [0.0, 0.55919296, 0.0, 0.82903755],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Raie/Raie-levier-train.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      },
+      "landingGearLever": {
+        "angle": -40.0,
+        "turned": 0.0
+      }
+    },
+    {
+      "id": "409263600ecefdb0",
+      "name": "Poste de pilotage",
+      "parent": "02e3b1327e7cfeef",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "seat": {
+        "pilot": true,
+        "eye": [0.0, 1.21, -0.15],
+        "exit": [-1.0, -1.66, -4.5],
+        "reach": 10.0
+      }
+    },
+    {
+      "id": "c7bc5361c90387ef",
+      "name": "Moteurs",
+      "parent": "02e3b1327e7cfeef",
+      "transform": {
+        "position": [0.0, 0.1, 9.5],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "sound": {
+        "file": "Sons/Reacteur.wav",
+        "volume": 1.0,
+        "pitch": 1.0,
+        "loop": true,
+        "playOnStart": true,
+        "spatial": true,
+        "minDistance": 6.0,
+        "maxDistance": 150.0,
+        "followShipSpeed": true
+      }
+    },
+    {
+      "id": "5be5858020291abf",
+      "name": "Réacteur gauche",
+      "parent": "02e3b1327e7cfeef",
+      "transform": {
+        "position": [-0.92, 0.04, 11.21],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "thruster": {
+        "color": [0.25, 0.5, 1.0, 1.0],
+        "width": 0.8,
+        "height": 0.8,
+        "length": 5.0,
+        "intensity": 1.0,
+        "idle": 0.15,
+        "lightLumens": 8000000.0
+      }
+    },
+    {
+      "id": "07b14dc8ae24efd9",
+      "name": "Réacteur droit",
+      "parent": "02e3b1327e7cfeef",
+      "transform": {
+        "position": [0.92, 0.04, 11.21],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "thruster": {
+        "color": [0.25, 0.5, 1.0, 1.0],
+        "width": 0.8,
+        "height": 0.8,
+        "length": 5.0,
+        "intensity": 1.0,
+        "idle": 0.15,
+        "lightLumens": 8000000.0
+      }
+    },
+    {
+      "id": "73ac22fd1cfe1c34",
+      "name": "Canon gauche",
+      "parent": "02e3b1327e7cfeef",
+      "transform": {
+        "position": [-1.9, 0.021, -1.81],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "hardpoint": {
+        "kind": "gun",
+        "size": 1
+      }
+    },
+    {
+      "id": "dcfbc689b67d82cd",
+      "name": "Canon de 20 mm",
+      "parent": "73ac22fd1cfe1c34",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "weapon": {
+        "kind": "gun",
+        "size": 1,
+        "group": 1,
+        "fireRate": 8.0,
+        "projectileSpeed": 1500.0,
+        "range": 2500.0,
+        "damage": 3.0,
+        "cone": 0.0,
+        "turnRate": 120.0,
+        "muzzle": 0.0,
+        "color": [1.0, 0.55, 0.2, 1.0],
+        "ammo": 0,
+        "guidance": 90.0,
+        "lockAngle": 10.0
+      }
+    },
+    {
+      "id": "30d467cbb8dcb0a1",
+      "name": "Canon droit",
+      "parent": "02e3b1327e7cfeef",
+      "transform": {
+        "position": [1.9, 0.021, -1.81],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "hardpoint": {
+        "kind": "gun",
+        "size": 1
+      }
+    },
+    {
+      "id": "10092cc908e0716b",
+      "name": "Canon de 20 mm",
+      "parent": "30d467cbb8dcb0a1",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "weapon": {
+        "kind": "gun",
+        "size": 1,
+        "group": 1,
+        "fireRate": 8.0,
+        "projectileSpeed": 1500.0,
+        "range": 2500.0,
+        "damage": 3.0,
+        "cone": 0.0,
+        "turnRate": 120.0,
+        "muzzle": 0.0,
+        "color": [1.0, 0.55, 0.2, 1.0],
+        "ammo": 0,
+        "guidance": 90.0,
+        "lockAngle": 10.0
+      }
+    },
+    {
+      "id": "b15df98b63eed8b4",
+      "name": "Pirate 3",
+      "sector": [150, 0, 0],
+      "transform": {
+        "position": [-400364125.93264586, -98487.59298169379, -468283.35184808297],
+        "rotation": [-0.4220157, -0.20563558, 0.63544995, 0.6130417],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "ship": {
+        "gravity": 9.81,
+        "velocity": [0.0, 0.0, 0.0],
+        "angularVelocity": [0.0, 0.0, 0.0],
+        "maxSpeed": 100.0,
+        "acceleration": 10.0,
+        "turnRates": [70.0, 55.0, 130.0],
+        "turnAccelerations": [87.5, 68.75, 162.5],
+        "strafeSpeed": 10.0,
+        "levelAssist": false,
+        "levelRate": 1.5,
+        "airGrip": 2.0,
+        "boost": 2.0,
+        "travelFactor": 10.0,
+        "travelSpoolTime": 3.0,
+        "fallsWithoutPilot": false
+      },
+      "health": {
+        "health": 400.0,
+        "maxHealth": 0.0
+      },
+      "warpDrive": {
+        "speed": 10000000.0
+      },
+      "combatAI": {
+        "detectionRange": 3600.0,
+        "preferredRange": 800.0,
+        "aggression": 0.35,
+        "inaccuracy": 1.5,
+        "fleeHealth": 0.0,
+        "patrolRadius": 250.0
+      }
+    },
+    {
+      "id": "7295b180e6ec6990",
+      "name": "Coque",
+      "parent": "b15df98b63eed8b4",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Raie/Raie.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "Modeles/Raie/Raie-loin.glb",
+        "farDistance": 1500.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      },
+      "rimLight": {
+        "color": [0.45, 0.7, 1.0, 1.0],
+        "intensity": 0.8,
+        "sharpness": 4.0
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [1.0, 1.0, 1.0],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [0.0, 0.0, 0.0],
+        "mesh": "Modeles/Raie/Raie-collision.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "795c63d25dcc68e2",
+      "name": "Verrière",
+      "parent": "b15df98b63eed8b4",
+      "transform": {
+        "position": [0.0, 1.5605, 2.48],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Raie/Raie-verriere-mobile.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      }
+    },
+    {
+      "id": "1bbd1e38f5d1ce2f",
+      "name": "Verrière (collision)",
+      "parent": "b15df98b63eed8b4",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "collider": {
+        "shape": "mesh",
+        "size": [1.0, 1.0, 1.0],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [0.0, 0.0, 0.0],
+        "mesh": "Modeles/Raie/Raie-verriere.glb",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "8518a415497b8a33",
+      "name": "Volets des tuyères",
+      "parent": "b15df98b63eed8b4",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Raie/Raie-tuyeres.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      }
+    },
+    {
+      "id": "cbcf82cd51be4d24",
+      "name": "Train d'atterrissage",
+      "parent": "b15df98b63eed8b4",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Raie/Raie-train.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      },
+      "animator": {
+        "graph": "",
+        "animation": "Rentrer",
+        "speed": 0.0,
+        "loop": false
+      },
+      "landingGear": {
+        "raised": false,
+        "duration": 2.0
+      }
+    },
+    {
+      "id": "37cada99f4f729a3",
+      "name": "Roue avant",
+      "parent": "cbcf82cd51be4d24",
+      "transform": {
+        "position": [0.0, -1.4600000381469727, -1.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "collider": {
+        "shape": "box",
+        "size": [0.3, 0.4, 0.6],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [0.0, 0.0, 0.0],
+        "mesh": "",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "5d1ec2146e818132",
+      "name": "Roue gauche",
+      "parent": "cbcf82cd51be4d24",
+      "transform": {
+        "position": [-2.4000000953674316, -1.4600000381469727, 5.900000095367432],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "collider": {
+        "shape": "box",
+        "size": [0.5, 0.4, 0.7],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [0.0, 0.0, 0.0],
+        "mesh": "",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "ff0c3dc9038bf4ea",
+      "name": "Roue droite",
+      "parent": "cbcf82cd51be4d24",
+      "transform": {
+        "position": [2.4000000953674316, -1.4600000381469727, 5.900000095367432],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "collider": {
+        "shape": "box",
+        "size": [0.5, 0.4, 0.7],
+        "radius": 0.5,
+        "height": 2.0,
+        "center": [0.0, 0.0, 0.0],
+        "mesh": "",
+        "simulatePhysics": false,
+        "cameraOnly": false,
+        "mass": 0.0,
+        "friction": 0.5,
+        "restitution": 0.0,
+        "gravityFactor": 1.0
+      }
+    },
+    {
+      "id": "59078a271e40b918",
+      "name": "Levier du train",
+      "parent": "b15df98b63eed8b4",
+      "transform": {
+        "position": [-0.8786, 0.5627, -0.305],
+        "rotation": [0.0, 0.55919296, 0.0, 0.82903755],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Raie/Raie-levier-train.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "materials": "",
+        "morphs": "",
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0,
+        "automaticLod": true,
+        "lodBias": 1.0,
+        "visible": true,
+        "followParent": false
+      },
+      "landingGearLever": {
+        "angle": -40.0,
+        "turned": 0.0
+      }
+    },
+    {
+      "id": "483ef3020a2a6469",
+      "name": "Poste de pilotage",
+      "parent": "b15df98b63eed8b4",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "seat": {
+        "pilot": true,
+        "eye": [0.0, 1.21, -0.15],
+        "exit": [-1.0, -1.66, -4.5],
+        "reach": 10.0
+      }
+    },
+    {
+      "id": "22bab93671747ca8",
+      "name": "Moteurs",
+      "parent": "b15df98b63eed8b4",
+      "transform": {
+        "position": [0.0, 0.1, 9.5],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "sound": {
+        "file": "Sons/Reacteur.wav",
+        "volume": 1.0,
+        "pitch": 1.0,
+        "loop": true,
+        "playOnStart": true,
+        "spatial": true,
+        "minDistance": 6.0,
+        "maxDistance": 150.0,
+        "followShipSpeed": true
+      }
+    },
+    {
+      "id": "1fe34a1f3632cbb2",
+      "name": "Réacteur gauche",
+      "parent": "b15df98b63eed8b4",
+      "transform": {
+        "position": [-0.92, 0.04, 11.21],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "thruster": {
+        "color": [0.25, 0.5, 1.0, 1.0],
+        "width": 0.8,
+        "height": 0.8,
+        "length": 5.0,
+        "intensity": 1.0,
+        "idle": 0.15,
+        "lightLumens": 8000000.0
+      }
+    },
+    {
+      "id": "29aabeea7e650bc4",
+      "name": "Réacteur droit",
+      "parent": "b15df98b63eed8b4",
+      "transform": {
+        "position": [0.92, 0.04, 11.21],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "thruster": {
+        "color": [0.25, 0.5, 1.0, 1.0],
+        "width": 0.8,
+        "height": 0.8,
+        "length": 5.0,
+        "intensity": 1.0,
+        "idle": 0.15,
+        "lightLumens": 8000000.0
+      }
+    },
+    {
+      "id": "9ae05ddee21467c4",
+      "name": "Canon gauche",
+      "parent": "b15df98b63eed8b4",
+      "transform": {
+        "position": [-1.9, 0.021, -1.81],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "hardpoint": {
+        "kind": "gun",
+        "size": 1
+      }
+    },
+    {
+      "id": "5a00401baeee9093",
+      "name": "Canon de 20 mm",
+      "parent": "9ae05ddee21467c4",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "weapon": {
+        "kind": "gun",
+        "size": 1,
+        "group": 1,
+        "fireRate": 8.0,
+        "projectileSpeed": 1500.0,
+        "range": 2500.0,
+        "damage": 3.0,
+        "cone": 0.0,
+        "turnRate": 120.0,
+        "muzzle": 0.0,
+        "color": [1.0, 0.55, 0.2, 1.0],
+        "ammo": 0,
+        "guidance": 90.0,
+        "lockAngle": 10.0
+      }
+    },
+    {
+      "id": "35583035dc542e88",
+      "name": "Canon droit",
+      "parent": "b15df98b63eed8b4",
+      "transform": {
+        "position": [1.9, 0.021, -1.81],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "hardpoint": {
+        "kind": "gun",
+        "size": 1
+      }
+    },
+    {
+      "id": "d245d3c6ee646a12",
+      "name": "Canon de 20 mm",
+      "parent": "35583035dc542e88",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "weapon": {
+        "kind": "gun",
+        "size": 1,
+        "group": 1,
+        "fireRate": 8.0,
+        "projectileSpeed": 1500.0,
+        "range": 2500.0,
+        "damage": 3.0,
+        "cone": 0.0,
+        "turnRate": 120.0,
+        "muzzle": 0.0,
+        "color": [1.0, 0.55, 0.2, 1.0],
+        "ammo": 0,
+        "guidance": 90.0,
+        "lockAngle": 10.0
+      }
+    }
+  ]
+}

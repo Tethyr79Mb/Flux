@@ -144,7 +144,8 @@ namespace Flux {
             std::uint32_t dataImage;
             std::uint32_t maskChannel; // 0 à 3 ; 4 : partout
             float rotation;            // radians, 0 : image répétée telle quelle
-            std::array<std::uint32_t, 2> padding;
+            std::uint32_t detail; // 1 : nuance ce qui est dessous ; 0 : le remplace
+            std::uint32_t padding;
         };
         static_assert(sizeof(MaterialLayerData) == 64);
 
@@ -361,8 +362,11 @@ namespace Flux {
         }
         cache->m_sampler = std::move(*sampler);
 
+        // Lues aussi en compute : le sol touché par les rayons des reflets (RayGroundSurface dans Lighting.slang) prend
+        // la couleur moyenne de ses matières. Sans le calcul dans la liaison, le pilote AMD plantait à la création du
+        // pipeline d'éclairage en rayons.
         constexpr auto binding = [](std::uint32_t slot) {
-            return RHI::Binding{slot, RHI::BindingType::Texture, RHI::ShaderStage::Fragment};
+            return RHI::Binding{slot, RHI::BindingType::Texture, RHI::ShaderStage::Fragment | RHI::ShaderStage::Compute};
         };
         // Groupe blanc, et ceux des textures du sol (GroundTextures, l'ancien vit le temps d'en faire un nouveau).
         constexpr std::array groundBindings{binding(GroundColorSlot), binding(GroundNormalSlot)};
@@ -812,7 +816,8 @@ namespace Flux {
                                       dataImage,
                                       layer.maskChannel >= 0 && layer.maskChannel < 4 ? static_cast<std::uint32_t>(layer.maskChannel) : 4u,
                                       layer.rotation * 0.0174532925f,
-                                      {}});
+                                      layer.detail ? 1u : 0u,
+                                      0u});
                 }
             }
             const auto layerCount = static_cast<std::uint32_t>(layers.size()) - layerStart;

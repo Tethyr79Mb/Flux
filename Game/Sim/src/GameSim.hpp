@@ -1,6 +1,7 @@
 #pragma once
 
 #include "HandWeapons.hpp"
+#include "LandingGear.hpp"
 #include "Missions.hpp"
 #include "Navigation.hpp"
 #include "Piloting.hpp"
@@ -41,6 +42,7 @@ namespace Game {
     {
         PilotActions pilot;
         NavigationActions navigation;
+        Flux::InputActionId landingGear = Flux::NoInputAction;
         PlayerWeaponsState weapons;
         HandWeapons::Actions handWeapons;
         std::vector<std::string> destroyed; // noms des cibles détruites au pas, gardés d'un pas à l'autre

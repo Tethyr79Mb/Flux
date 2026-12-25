@@ -63,8 +63,8 @@ namespace Flux::Vk {
 
     bool RhiDevice::Submit(const std::function<void(RHI::CommandList&)>& record) {
         // Le lot de Submit est libre : la soumission précédente a été attendue.
-        const VkCommandBuffer first = m_submitBatch->Begin();
-        if (first == VK_NULL_HANDLE) {
+        const CommandTarget first = m_submitBatch->Begin();
+        if (first.buffer == VK_NULL_HANDLE) {
             return false;
         }
         m_submitList.Begin(first, VK_NULL_HANDLE, VK_NULL_HANDLE, {}, VK_NULL_HANDLE, *m_submitBatch);
@@ -145,8 +145,8 @@ namespace Flux::Vk {
         }
 
         CommandBatch& batch = *m_batches[m_frameIndex];
-        const VkCommandBuffer first = batch.Begin();
-        if (first == VK_NULL_HANDLE) {
+        const CommandTarget first = batch.Begin();
+        if (first.buffer == VK_NULL_HANDLE) {
             return RHI::FrameStatus::Error;
         }
         m_commandList.Begin(first, m_swapchain->GetImage(m_imageIndex), m_swapchain->GetImageView(m_imageIndex),

@@ -35,6 +35,6 @@ namespace Game::Combat {
     }
 
     void Fire(Simulation& simulation, double deltaSeconds) {
-        CombatAI::Fire(simulation.GetScene(), deltaSeconds, simulation.GetProjectiles());
+        CombatAI::Fire(simulation.GetScene(), deltaSeconds, simulation.GetProjectiles(), simulation.GetPhysics());
     }
 }

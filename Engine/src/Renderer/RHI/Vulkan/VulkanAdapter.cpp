@@ -217,6 +217,19 @@ namespace Flux::Vk {
                                           && adapter.m_physicalDevice.enable_extension_if_present(VK_KHR_MAINTENANCE_5_EXTENSION_NAME);
             }
         }
+        // Push descriptors : ressources écrites dans la liste de commandes, sans descriptor set. Cœur de Vulkan 1.4 ; en
+        // 1.3, l'extension VK_KHR_push_descriptor ; sans elle, des sets pris dans une réserve (TransientSets).
+        // FLUX_PUSH_DESCRIPTORS=0 les ignore : diagnostic d'un pilote fautif, et vérification du repli.
+        if (Platform::ReadEnvironment("FLUX_PUSH_DESCRIPTORS") != "0") {
+            if (vulkan14) {
+                VkPhysicalDeviceVulkan14Features features14{};
+                features14.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES;
+                features14.pushDescriptor = VK_TRUE;
+                adapter.m_pushDescriptors = adapter.m_physicalDevice.enable_extension_features_if_present(features14);
+            } else {
+                adapter.m_pushDescriptors = adapter.m_physicalDevice.enable_extension_if_present(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
+            }
+        }
         // Diagnostic d'un GPU bloqué, facultatif : repères écrits par le GPU (AMD) et description de la panne.
         adapter.m_bufferMarkers = adapter.m_physicalDevice.enable_extension_if_present(VK_AMD_BUFFER_MARKER_EXTENSION_NAME);
         if (adapter.m_physicalDevice.is_extension_present(VK_EXT_DEVICE_FAULT_EXTENSION_NAME)) {
