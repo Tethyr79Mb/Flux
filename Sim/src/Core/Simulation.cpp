@@ -259,7 +259,7 @@ namespace Flux {
     }
 
     void Simulation::AnimateReplicated(double deltaSeconds) {
-        // Le serveur n'envoie que la place : vitesse au sol et temps en l'air des personnages mesurés ici, d'un pas à
+        // Le serveur envoie la place et le siège, pas les pas : vitesse au sol et temps en l'air des personnages mesurés ici, d'un pas à
         // l'autre, pour que l'animateur choisisse repos, marche, course ou chute comme sur le serveur.
         std::swap(m_characterMotions, m_previousCharacterMotions);
         m_characterMotions.clear();
@@ -271,8 +271,8 @@ namespace Flux {
             const bool known = previous != m_previousCharacterMotions.end() && previous->entity == entity
                 && previous->parent == motion.parent && deltaSeconds > 0.0;
             const Math::Vector3d velocity = known ? (motion.position - previous->position) * (1.0 / deltaSeconds) : Math::Vector3d{};
-            if (!known || Math::Length(velocity) > ReplicatedTeleportSpeed) {
-                character.groundSpeed = 0.0f; // arrivé, monté à bord ou déplacé d'un coup
+            if (!known || character.seat != NullEntity || Math::Length(velocity) > ReplicatedTeleportSpeed) {
+                character.groundSpeed = 0.0f; // arrivé, assis, monté à bord ou déplacé d'un coup
                 character.airTime = 0.0f;
                 continue;
             }
