@@ -179,7 +179,8 @@ struct DrawData
     float4 tint;              // multiplie la couleur du matériau ; tuiles de planète : x, profondeur de leurs jupes (m)
     float4 emissive;          // ajouté à celui du matériau ; w : 1 si surface remplace métal et rugosité
     // x : métal, y : rugosité (multiplient ceux du matériau, ou les remplacent) ; z : fondu entre deux niveaux de
-    // détail (LodFadeHidden ; 0 : aucun) ; arbres : zw, ShadeFoliage
+    // détail (LodFadeHidden ; 0 : aucun) ; w : 1 si la caméra est dans la boîte du modèle (fragmentGlass) ;
+    // arbres : zw, ShadeFoliage
     float4 surface;
 };
 
@@ -3424,6 +3425,13 @@ GlassOutput fragmentGlass(VertexOutput input, bool frontFacing : SV_IsFrontFace)
     if (thickness > 0.0 && any(material.absorption.rgb > 0.0)) {
         const float cosRefracted = sqrt(max(1.0 - (1.0 - nv * nv) / (ior * ior), 1.0e-4));
         transmittance *= exp(-material.absorption.rgb * (thickness / cosRefracted));
+    }
+    // De l'intérieur (face arrière, caméra dans la boîte du modèle), la verrière ne colore plus la vue : l'œil du pilote
+    // s'habitue à la teinte, l'écran non. Gris du canal le plus clair : un verre fumé reste sombre. D'ailleurs, la paroi
+    // du fond d'une bulle garde sa couleur.
+    if (!frontFacing) {
+        const float neutral = max(transmittance.r, max(transmittance.g, transmittance.b));
+        transmittance = lerp(transmittance, float3(neutral), draws[input.draw].surface.w);
     }
     // Entité en fondu : le verre ne couvre qu'une part du pixel.
     transmittance = lerp(float3(1.0), transmittance, coverage);
