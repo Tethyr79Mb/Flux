@@ -57,6 +57,8 @@ namespace Flux {
         // Vue extérieure d'un vaisseau piloté depuis seat ; calcule sa boîte (m_chaseCenter, m_chaseRadius).
         void PlaceChase(Engine& engine, Entity seat, double deltaSeconds);
         void MeasureShip(Engine& engine, Entity ship);
+        // Vitesse (m/s, vers le haut) à laquelle ce qui porte le personnage le monte ; 0 en l'air.
+        float MeasureLift(const Scene& scene, Entity player, const Math::Vector3f& up, double deltaSeconds);
         // Fait suivre à m_chaseFrame le cap du vaisseau sans son roulis, redressé sur la verticale d'une planète.
         void FollowHeading(Engine& engine, Entity ship, const Math::Quaternionf& shipRotation, double deltaSeconds);
 
@@ -80,6 +82,12 @@ namespace Flux {
         bool m_fovWidened = false;
         Entity m_fovShip = NullEntity;
         Math::Vector3f m_fovVelocity;
+        // Hauteur du personnage à l'image d'avant, et sa vitesse verticale lissée tant qu'il est posé (ascenseur).
+        double m_liftHeight = 0.0;
+        Math::WorldPosition m_liftPlace;
+        float m_liftSpeed = 0.0f;
+        Entity m_liftShip = NullEntity;
+        bool m_liftKnown = false;
         // Vaisseau où se trouve le joueur, et sa rotation à la dernière image : la caméra tourne avec lui.
         Entity m_followShip = NullEntity;
         Math::Quaternionf m_followShipRotation;

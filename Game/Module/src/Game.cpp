@@ -111,6 +111,7 @@ namespace Game {
         RegisterCockpitScreens(engine);
         RegisterMissionsHud(engine);
         RegisterPlayerWeaponsHud(engine);
+        RegisterLiftHud(engine);
         RegisterServerConnection(engine);
         RegisterPlaceItems(engine.GetEditorExtensions()); // retirés par le moteur au déchargement
         RegisterWeaponMount(engine.GetEditorExtensions());
@@ -130,6 +131,7 @@ namespace Game {
         UnregisterCockpitScreens(engine);
         UnregisterMissionsHud(engine);
         UnregisterPlayerWeaponsHud(engine);
+        UnregisterLiftHud(engine);
         UnregisterServerConnection(engine);
         UnregisterFlightInfo(engine);
         engine.UnregisterInterfaceFunction("Exemple");

@@ -150,7 +150,8 @@ namespace Flux {
             m_followFrame = Math::Quaternionf::FromTo(y, up);
             m_followFrameSet = true;
             constexpr float StartPitch = 0.12f; // tangente de l'angle vers le bas
-            Aim(Math::Normalize(scene.GetWorldRotation(player).Rotate(Math::Vector3f{0.0f, 0.0f, -1.0f}) - up * StartPitch));
+            // Un personnage regarde vers son +z (un vaisseau, vers son -z).
+            Aim(Math::Normalize(scene.GetWorldRotation(player).Rotate(Math::Vector3f{0.0f, 0.0f, 1.0f}) - up * StartPitch));
         }
         // Le vaisseau a tourné depuis la dernière image : la caméra aussi, comme la tête de quelqu'un à bord.
         const Entity ship = scene.GetShip(player);
@@ -404,7 +405,21 @@ namespace Flux {
         // le plan proche découpe (0,1 m devant l'œil, écran 16/9 : 0,12 m au coin), pour ne jamais voir à travers.
         constexpr float CameraRadius = 0.2f;
         const Math::Vector3f back = camera.GetForward() * -1.0f;
-        const float free = engine.GetPhysics()->CastCamera(scene, player, target, back, m_followDistance, CameraRadius);
+        float free = engine.GetPhysics()->CastCamera(scene, player, target, back, m_followDistance, CameraRadius);
+        // Porté par un ascenseur, il va entrer dans le puits : la caméra se rapproche avant, au lieu de sauter.
+        constexpr float LiftAnticipation = 0.7f; // s
+        const Math::Vector3f up = m_followFrame.Rotate(Math::Vector3f{0.0f, 1.0f, 0.0f});
+        const float ahead = MeasureLift(scene, player, up, deltaSeconds) * LiftAnticipation;
+        if (std::abs(ahead) > 0.1f && m_followShown > 0.0f) {
+            Math::WorldPosition next = target;
+            next += Math::Vector3d(up * ahead);
+            const float soon = engine.GetPhysics()->CastCamera(scene, player, next, back, m_followDistance, CameraRadius);
+            if (soon < m_followShown) {
+                constexpr double EnterRate = 7.0; // par seconde
+                m_followShown += (soon - m_followShown) * static_cast<float>(1.0 - std::exp(-EnterRate * deltaSeconds));
+                free = std::min(free, m_followShown); // et elle ne ressort pas en même temps
+            }
+        }
         // Elle rentre d'un coup (sinon on verrait le mur de l'intérieur) et ressort en douceur (pas de bond quand
         // le mur ne cache plus rien, par exemple en passant une porte).
         if (m_followShown < 0.0f || free < m_followShown) {
@@ -424,7 +439,30 @@ namespace Flux {
         }
     }
 
+    float PlayerCamera::MeasureLift(const Scene& scene, Entity player, const Math::Vector3f& up, double deltaSeconds) {
+        // À bord, dans le repère du vaisseau : son vol ne compte pas. Dehors, depuis l'image d'avant.
+        const Entity ship = scene.GetShip(player);
+        const Math::WorldPosition place = scene.GetWorldPosition(player);
+        const double height = ship != NullEntity ? scene.Get<TransformComponent>(player).position.y
+                                                 : Math::Dot(Math::Delta(m_liftPlace, place), Math::Vector3d(up));
+        const double moved = ship != NullEntity ? height - m_liftHeight : height;
+        const auto* character = scene.TryGet<CharacterComponent>(player);
+        // Un saut ou une chute n'est pas un ascenseur ; un changement de repère ou une téléportation non plus.
+        const bool carried = character && character->airTime <= 0.0f;
+        const bool known = m_liftKnown && ship == m_liftShip && std::abs(moved) < 1.0;
+        const float speed = known && carried && deltaSeconds > 0.0 ? static_cast<float>(moved / deltaSeconds) : 0.0f;
+        constexpr double Settle = 0.08; // s : les pas de la physique ne tombent pas juste sur les images
+        m_liftSpeed += (speed - m_liftSpeed) * static_cast<float>(1.0 - std::exp(-deltaSeconds / Settle));
+        m_liftHeight = height;
+        m_liftPlace = place;
+        m_liftShip = ship;
+        m_liftKnown = true;
+        return m_liftSpeed;
+    }
+
     void PlayerCamera::Reset() {
+        m_liftKnown = false;
+        m_liftSpeed = 0.0f;
         m_followShown = -1.0f;
         m_followShip = NullEntity;
         m_followFrameSet = false;
