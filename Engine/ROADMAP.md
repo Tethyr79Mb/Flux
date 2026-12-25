@@ -383,7 +383,9 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   rocheux ; pas encore de relief (cônes à 33° avec la carte à 250 m), ni de vrais couloirs. Litière et terre sèche
   (2026-12-19) : matières à part, litière (Ground023, ambientCG) partout où poussent les arbres (même part de forêt que
   le semis, l'herbe en brins s'y raréfie), terre sèche craquelée (Mud Cracked Dry 03, Poly Haven) par plaques de ~100 m
-  sur le plat des régions sèches ; réglages « Litière sous les forêts » et « Terre sèche craquelée » (0 à 2). À venir :
+  sur le plat des régions sèches ; réglages « Litière sous les forêts » et « Terre sèche craquelée » (0 à 2). Falaises
+  de grès (2026-12-25) : matière à part (« Cliff Side », Poly Haven, CC0, désaturée) sur les parois de plus de 45° environ,
+  plaquée debout, ses bancs horizontaux et plissés comme les strates ; se répète tous les 4 m en hauteur. À venir :
   berges boueuses et galets des rivières, relief creusé (parallaxe) de la roche de près, hauteur des autres matières.
   À améliorer : pas de sécheresse au cœur des continents ni d'ombre de
   pluie derrière les montagnes ; espacement arrondi à la case du semis (environ 6 m), et quelques arbres d'espèces
