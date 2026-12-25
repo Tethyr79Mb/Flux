@@ -349,8 +349,11 @@ Surface RayGroundSurface(PlanetVertexOutput input, float3 toEye)
                 if (layer == GroundRock) {
                     layerColor *= strata.tint;
                 }
+                if (layer == GroundLitter) {
+                    layerColor *= LitterTint;
+                }
                 if (layer == GroundGrass) {
-                    layerColor *= GrassDryTint(cover.temperature, cover.macro, 0.0);
+                    layerColor *= GrassDryTint(cover, 0.0);
                 }
                 color += layerColor * weights[layer];
                 roughness += average.occlusionRoughness.y * weights[layer];
@@ -368,7 +371,7 @@ Surface RayGroundSurface(PlanetVertexOutput input, float3 toEye)
     surface.normal = normal;
     // Pré sous les brins, bord de l'eau mouillé, forêts au loin : comme PlanetGBuffer.
     if (planet.forest.y > 0.0) {
-        const float3 meadow = GrassBaseColor(planet) * GrassDryTint(cover.temperature, cover.macro, 0.0) * (0.9 + cover.macro * 0.4)
+        const float3 meadow = GrassBaseColor(planet) * GrassDryTint(cover, 0.0) * (0.9 + cover.macro * 0.4)
                             * GrassMeadowShade;
         const float meadowShare = saturate(GrassShare(cover) * 1.5);
         surface.diffuse = lerp(surface.diffuse, meadow, meadowShare);
