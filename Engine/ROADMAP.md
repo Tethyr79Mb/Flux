@@ -454,7 +454,8 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   du personnage, répliqué, gardé par la sauvegarde avec la scène), récompense du donneur versée à la mission accomplie,
   solde en haut à droite. Fait (3) : vaisseau du joueur à 0 point de vie remorqué sur un quai de la station (celui
   qu'il avait réservé, sinon le libre le plus proche) et réparé, 2 000 cr de remorquage, mission perdue ; points de vie
-  max (« 0 : ceux du début ») et répliqués ; barre de coque du vaisseau piloté, barre de vie de la cible verrouillée.
+  max (« 0 : ceux du début ») et répliqués ; barre de coque du vaisseau piloté, barre de vie de la cible verrouillée. Aux commandes, repères des
+  ennemis à moins de 6 km (triangle et distance, flèche hors de la vue).
   À faire : (4) ennemis en
   vrais vaisseaux, missions de patrouille et de livraison sur Sol ; (5) terminal de la station (réparer, réarmer,
   améliorer) ; (6) menu principal et sauvegarde complète ; (7) objectifs guidés de la première mission. Ensuite :
@@ -519,6 +520,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   praticables, collision concave (9 000 triangles), version lointaine (11 000), 4 tourelles, 3 réacteurs ; 290 000 triangles,
   coque et intérieur en deux modèles. À faire : ascenseur du sas (sortie provisoire par le siège de l'équipier), pattes
   rentrantes, vrais écrans, pièces destructibles, marquages et bords de panneaux nets de près (décalcomanies).
+  Scène à essayer : `scenes/DemoBulwark.scene.json` (monter à bord, décoller, combattre trois Mantas).
 - ✅ Vaisseau sans pilote soumis à la gravité près d'une planète ou dans son atmosphère, pas dans l'espace (« Tombe
   sans pilote », décochable pour une station). Posé, il repose vraiment sur ses roues (2026-12-22 : il s'enfonçait de 28 cm pour le Manta).
 - ✅ Station, étape 1 : maquette en cubes (Placer > Station) : hangar de 140 x 30 x 100 m ouvert sur l'espace avec
