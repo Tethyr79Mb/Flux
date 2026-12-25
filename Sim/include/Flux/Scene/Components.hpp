@@ -297,6 +297,15 @@ namespace Flux {
         // longueur d'onde de la plus grande (les deux suivantes font sa moitié et son quart). Effacées dans les montagnes.
         float undulationHeight = 120.0f;
         float undulationWidth = 6000.0f;
+        // Paysages par région (hors montagnes) : plaines lisses, vallons, plateaux et buttes à falaises se succèdent.
+        // landscapes : leur force (0 : aucun, les plaines sont toutes pareilles) ; landscapeWidth : écart entre deux
+        // régions semblables ; hauteur et largeur des plateaux, puis des vallons (m).
+        float landscapes = 1.0f;
+        float landscapeWidth = 150000.0f;
+        float mesaHeight = 220.0f;
+        float mesaWidth = 18000.0f;
+        float valeHeight = 140.0f;
+        float valeWidth = 4500.0f;
         std::int32_t seed = 1;
         // Sol, choisi au pixel (shaders/Mesh.slang, fragmentPlanet) : roche dans les pentes (color, roughness), plage
         // de sable jusqu'à beachHeight mètres au-dessus du niveau de la mer (elle suit la mer), neige au-dessus de
@@ -391,6 +400,18 @@ namespace Flux {
         float atmosphere = 1.0f;          // densité : 0 aucune, 1 comme sur Terre
         float atmosphereHeight = 30000.0f; // m au-dessus du sol, là où elle s'arrête (presque tout est dans le bas)
         Math::LinearColor skyColor{0.175f, 0.41f, 1.0f}; // ce que l'air diffuse le plus : bleu sur Terre, orangé sur Mars
+        // Poussières de l'air (diffusion de Mie : la brume blanchâtre, le halo autour du soleil). dust : quantité (1 comme
+        // sur Terre ; Mars, à l'air mince mais chargé, des dizaines de fois plus). dustColor : ce qu'elles renvoient de
+        // chaque couleur plutôt que de l'absorber (gris clair sur Terre ; ocre sur Mars : le bleu absorbé teinte le ciel
+        // de jour en caramel). dustHeight : leur hauteur (1 : le bas de l'air comme sur Terre, jusqu'à ~6,7 : mêlées à
+        // tout l'air, comme sur Mars). dustHalo : la lumière qu'elles diffusent continue droit (0 : dans tous les sens,
+        // 0,95 : un halo serré autour du soleil) ; dustBlueHalo : le bleu plus droit que le rouge (sur Mars, ~0,15 :
+        // le coucher bleu, le reste du ciel ocre).
+        float dust = 1.0f;
+        Math::LinearColor dustColor{0.909091f, 0.909091f, 0.909091f};
+        float dustHeight = 1.0f;
+        float dustHalo = 0.76f;
+        float dustBlueHalo = 0.0f;
         // Couleur moyenne de la planète vue de l'espace (albédo), pour la lumière qu'elle renvoie sur les vaisseaux et
         // les lunes proches (Flux/Planetology/PlanetLight.hpp) : estimée depuis le sol, la mer, les nuages et l'air, ou
         // spaceAlbedo quand autoSpaceAlbedo est décoché (la Terre : 0,3 environ).
@@ -644,6 +665,8 @@ namespace Flux {
         float friction = 0.5f;
         float restitution = 0.0f;   // rebond : 0 aucun, 1 parfait
         float gravityFactor = 1.0f; // 0 : flotte (dans l'espace)
+        // Pendant le jeu (non enregistré) : false, comme sans collision (roue d'un train rentré) ; réglages gardés.
+        bool enabled = true;
     };
 
     // Étape d'un personnage qui s'assoit (SeatComponent) : les animations « s'asseoir » et « se lever » se jouent
@@ -801,6 +824,10 @@ namespace Flux {
         std::string animation{}; // sans graphe : nom dans le fichier du modèle (vide : la première)
         float speed = 1.0f;      // vitesse de lecture (2 : deux fois plus vite)
         bool loop = true;        // sans graphe : sinon, s'arrête sur sa dernière image
+
+        // Pendant le jeu (non enregistré), sans graphe : de 0 (début) à 1 (fin), l'animation montre ce moment au lieu
+        // d'avancer seule (pièce menée par le jeu : train, volets). Négatif : elle avance.
+        float position = -1.0f;
 
         // Lecture en cours (non enregistrée), couche par couche.
         std::array<AnimatorLayer, MaxLayers> layers{};

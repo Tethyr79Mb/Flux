@@ -365,6 +365,9 @@ namespace Flux::Animator {
                     layer.weight = layer.weight < target ? std::min(target, layer.weight + step) : std::max(target, layer.weight - step);
                 }
                 AdvanceLayer(animator, layer, machine, set, fresh, deltaSeconds);
+                if (!graph && animator.position >= 0.0f) {
+                    layer.fades[layer.fadeCount - 1].phase = std::min(animator.position, 1.0f);
+                }
                 if (l == 0 || (layer.weight > 0.0f && layer.maskNode != NoMask)) {
                     WriteClips(animator, l, machine, set);
                 }

@@ -95,7 +95,7 @@ namespace Flux::Planetology {
             double granite, limestone, sandstone, soil;
         };
 
-        Math::Vector3d Lithology(const Math::Vector3d& flatPoint, double mountains) {
+        Math::Vector3d Lithology(const Math::Vector3d& flatPoint, double mountains, double mesas) {
             const Math::Vector3d p = flatPoint * (1.0 / 45000.0);
             const auto offset = [](double v) { return Math::Vector3d{v, v, v}; };
             const Math::Vector3d warp = Math::Vector3d{ClimateNoise(p * 3.0 + offset(13.0)), ClimateNoise(p * 3.0 + offset(57.0)),
@@ -103,9 +103,9 @@ namespace Flux::Planetology {
             const double a = ClimateNoise(p + warp * 0.6 + offset(101.0));
             const double b = ClimateNoise(p * 1.7 + warp * 0.8 + offset(211.0));
             const double basalt = SmoothStep(0.66, 0.72, b);
-            const double granite = SmoothStep(0.55, 0.62, a + 0.3 * mountains) * (1.0 - basalt);
+            const double granite = SmoothStep(0.55, 0.62, a + 0.3 * mountains) * (1.0 - basalt) * (1.0 - mesas);
             const double sediment = 1.0 - basalt - granite;
-            const double sandstone = SmoothStep(0.42, 0.5, b + (a - 0.5) * 0.3);
+            const double sandstone = SmoothStep(0.42, 0.5, b + (a - 0.5) * 0.3 + 0.5 * mesas);
             return {granite, sediment * (1.0 - sandstone), sediment * sandstone};
         }
 
@@ -375,7 +375,7 @@ namespace Flux::Planetology {
             climate.humidity += ReliefHumidity * wet;
             const Math::Vector3d zoneShares{(1.0 - zones.hills) * (1.0 - zones.mountains), zones.hills * (1.0 - zones.mountains),
                                             zones.mountains};
-            const Math::Vector3d lithology = Lithology(site.flat, zones.mountains);
+            const Math::Vector3d lithology = Lithology(site.flat, zones.mountains, zones.mesas);
             const Geology geology{lithology.x, lithology.y, lithology.z, SoilDepth(wet, lithology)};
             site.rockLimit = RockStart(geology.soil, settings.rockCosine) - 0.5 * RockWidth;
             double remaining = 1.0;

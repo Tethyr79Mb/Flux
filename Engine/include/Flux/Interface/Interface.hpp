@@ -135,7 +135,8 @@ namespace Flux::Interface {
         std::string target;                       // fenêtre, scène ou fonction visée par l'action
 
         // Liaison : nom d'une valeur du moteur ou du jeu (Engine::BindInterfaceValue). En jeu, la case, le curseur,
-        // la barre ou le texte l'affichent ; la case et le curseur la changent quand le joueur les touche.
+        // la barre ou le texte l'affichent ; la case et le curseur la changent quand le joueur les touche. Un cadre lié
+        // est peint par le code du jeu (Engine::BindInterfaceDrawing), sous ses enfants.
         std::string binding;
         // En jeu seulement (pas enregistré) : la valeur liée d'un texte, mise à la place de « {} » dans son texte
         // (ou à la place du texte entier s'il n'en a pas).
@@ -342,6 +343,8 @@ namespace Flux::Interface {
                          const Pointer& pointer);
 
     using TextureResolver = std::function<std::optional<UI::TextureInfo>(std::string_view imagePath)>;
+    // Peint le dessin lié à un cadre (nom : Element::binding) dans son rectangle ; scale : pixels par pixel de référence.
+    using DrawingPainter = std::function<void(std::string_view name, UI::DrawList& list, const Rect& rect, float scale)>;
 
     struct DrawOptions
     {
@@ -350,6 +353,7 @@ namespace Flux::Interface {
         bool placeholders = false;                // éditeur : un cadre gris pour une image sans fichier
         std::optional<Rect> clip{};               // voir Arrange
         std::uint32_t reveal = 0;                 // voir Arrange
+        DrawingPainter drawings{};                // cadres liés à un dessin du jeu ; sans : le cadre seul
     };
 
     // Dessine le document dans la vue min-max (découpé à elle).

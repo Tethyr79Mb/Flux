@@ -24,9 +24,14 @@ namespace Flux::Planetology {
         float top = 0.0f;           // m, rayon du haut de l'atmosphère (au-delà, plus rien)
         Math::Vector3f rayleigh;    // diffusion de Rayleigh au sol (1/m), par couleur
         float rayleighFalloff = 0.0f; // 1 / hauteur d'échelle (1/m) : la densité divisée par e tous les 1/falloff mètres
-        float mie = 0.0f;           // diffusion de Mie au sol (1/m)
+        // Poussières (Mie) au sol (1/m) : extinction (diffusion + absorption), la même pour toutes les couleurs, et
+        // diffusion par couleur (l'extinction x la couleur des poussières : ce qu'elles n'absorbent pas).
+        float mieExtinction = 0.0f;
+        Math::Vector3f mie;
         float mieFalloff = 0.0f;
-        float mieAnisotropy = 0.76f; // g de Henyey-Greenstein : la lumière continue surtout dans sa direction
+        // g de Henyey-Greenstein par couleur : la lumière continue surtout dans sa direction (sur Mars, le bleu plus que
+        // le rouge : le halo bleu du couchant).
+        Math::Vector3f mieAnisotropy{0.76f, 0.76f, 0.76f};
         float intensity = 1.0f;     // multiplie la lumière diffusée
 
         bool operator==(const AtmosphereParameters&) const = default;

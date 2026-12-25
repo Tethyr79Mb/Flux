@@ -1,5 +1,6 @@
 #include "Hud.hpp"
 
+#include "CombatAI.hpp"
 #include "GameSim.hpp"
 #include "Weapons.hpp"
 
@@ -13,6 +14,7 @@
 #include <Flux/UI/HudText.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <string>
 
@@ -52,12 +54,54 @@ namespace Game {
             list.AddText({view.GetCenter().x - extent.x * 0.5f, topLeft.y - extent.y - 4.0f}, label, LabelSize, color);
         }
 
+        // Vaisseaux ennemis proches, aux commandes : à 1 km, un chasseur ne fait qu'une trentaine de pixels. Un triangle et
+        // sa distance au-dessus de chacun ; hors de la vue, une flèche autour du centre, du côté où tourner.
+        void DrawEnemies(Engine& engine, const HudView& view, Entity lockTarget) {
+            constexpr double Range = 6000.0; // m, la portée de vue des ennemis par défaut (CombatAIComponent)
+            constexpr Math::LinearColor EnemyColor{1.0f, 0.45f, 0.3f, 0.85f};
+            constexpr float LabelSize = 13.0f;
+            const Scene& scene = engine.GetScene();
+            if (Ships::GetPilotedShip(scene, engine.GetPlayer()) == NullEntity) {
+                return;
+            }
+            const Camera& camera = engine.GetCamera();
+            const ScreenProjection projection(camera, view.min, view.max);
+            UI::DrawList& list = engine.GetRenderer().GetOverlay();
+            for (const auto [entity, ai, ship] : scene.GetRegistry().view<const CombatAIComponent, const ShipComponent>().each()) {
+                const Math::Vector3d offset = Math::Delta(camera.position, scene.GetWorldPosition(entity));
+                const double distance = Math::Length(offset);
+                if (entity == lockTarget || distance > Range || distance < 1.0) {
+                    continue; // la cible verrouillée a déjà ses coins et sa distance
+                }
+                const auto point = projection.ToScreen(offset);
+                if (point && point->x > view.min.x && point->x < view.max.x && point->y > view.min.y && point->y < view.max.y) {
+                    const Math::Vector2f tip{point->x, point->y - 12.0f};
+                    list.AddLine(tip, {tip.x - 6.0f, tip.y - 9.0f}, EnemyColor, 2.0f);
+                    list.AddLine({tip.x - 6.0f, tip.y - 9.0f}, {tip.x + 6.0f, tip.y - 9.0f}, EnemyColor, 2.0f);
+                    list.AddLine({tip.x + 6.0f, tip.y - 9.0f}, tip, EnemyColor, 2.0f);
+                    const std::string label = FormatDistance(distance);
+                    const Math::Vector2f extent = list.MeasureText(label, LabelSize);
+                    list.AddText({tip.x - extent.x * 0.5f, tip.y - 12.0f - extent.y}, label, LabelSize, EnemyColor);
+                    continue;
+                }
+                const Math::Vector3f direction(offset / distance);
+                Math::Vector2f side{Math::Dot(direction, camera.GetRight()), -Math::Dot(direction, camera.GetUp())};
+                const float length = std::hypot(side.x, side.y);
+                side = length > 1.0e-3f ? side * (1.0f / length) : Math::Vector2f{0.0f, 1.0f}; // droit derrière
+                const Math::Vector2f across{-side.y, side.x};
+                const Math::Vector2f tip = view.GetCenter() + side * (0.36f * std::min(view.GetSize().x, view.GetSize().y));
+                list.AddLine(tip, tip - side * 14.0f + across * 9.0f, EnemyColor, 2.5f);
+                list.AddLine(tip, tip - side * 14.0f - across * 9.0f, EnemyColor, 2.5f);
+            }
+        }
+
         // Cible verrouillée : quatre coins autour d'elle, sa distance et sa barre de vie.
         void DrawLock(Engine& engine, double) {
             DrawHull(engine, engine.GetHudView());
             const Scene& scene = engine.GetScene();
             const PilotWeaponsComponent* state = PlayerWeapons::FindState(scene, engine.GetPlayer());
             const Entity lockTarget = state ? state->lockTarget : NullEntity;
+            DrawEnemies(engine, engine.GetHudView(), lockTarget);
             if (lockTarget == NullEntity || !scene.IsValid(lockTarget)) {
                 return;
             }

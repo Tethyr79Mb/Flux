@@ -394,7 +394,7 @@ namespace Flux::UI {
             const float scale = std::min(side / static_cast<float>(std::max(image->size.x, image->size.y)), 1.0f);
             const Vector2f size{std::floor(static_cast<float>(image->size.x) * scale), std::floor(static_cast<float>(image->size.y) * scale)};
             const Vector2f at{std::floor(centerX - size.x * 0.5f), std::floor(y0 + (side - size.y) * 0.5f)};
-            list.AddImage(at, at + size, image->id);
+            list.AddImage(at, at + size, image->id, {1.0f, 1.0f, 1.0f}, image->uvMin, image->uvMax);
         } else {
             DrawIcon(list, icon, {x0, y0}, side, style.text);
         }
@@ -501,7 +501,7 @@ namespace Flux::UI {
             const float scale = iconSize / static_cast<float>(std::max(image->size.x, image->size.y));
             const Vector2f imageSize{std::round(static_cast<float>(image->size.x) * scale), std::round(static_cast<float>(image->size.y) * scale)};
             const Vector2f at{std::floor(x + (iconSize - imageSize.x) * 0.5f), std::floor(iconTop + (iconSize - imageSize.y) * 0.5f)};
-            ui.panel->content.AddImage(at, at + imageSize, image->id);
+            ui.panel->content.AddImage(at, at + imageSize, image->id, {1.0f, 1.0f, 1.0f}, image->uvMin, image->uvMax);
         } else {
             DrawIcon(ui.panel->content, icon, {x, iconTop}, iconSize, style.text);
         }

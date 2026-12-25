@@ -4,6 +4,7 @@
 #include "Interface/InterfaceEditor.hpp"
 #include "Panels/MaterialPanel.hpp"
 #include "Panels/ModelViewer.hpp"
+#include "Panels/ThumbnailAtlas.hpp"
 #include "Panels/VegetationPanel.hpp"
 #include "Search.hpp"
 
@@ -224,6 +225,16 @@ namespace FluxEditor {
         }
     }
 
+    ContentBrowser::ViewState ContentBrowser::GetViewState() const {
+        return {.folder = m_folder == m_root ? std::filesystem::path{} : m_folder, .list = m_list, .tileWidth = m_tileWidth};
+    }
+
+    void ContentBrowser::SetViewState(const ViewState& state) {
+        m_restoreFolder = state.folder;
+        m_list = state.list;
+        m_tileWidth = std::clamp(state.tileWidth, MinTileWidth, MaxTileWidth);
+    }
+
     void ContentBrowser::Update(Engine& engine, SceneDocument& document, double deltaSeconds) {
         const Project* project = engine.GetProject();
         const std::filesystem::path root = project ? project->assetsDirectory : std::filesystem::path{};
@@ -231,7 +242,17 @@ namespace FluxEditor {
         if (root != m_root || m_sinceScan >= ScanInterval) {
             if (root != m_root) {
                 m_folder = root;
+                // Dossier de la session précédente, s'il est dans ces assets (sinon : un autre projet).
+                const std::filesystem::path restore = std::exchange(m_restoreFolder, {}).lexically_normal();
+                const std::filesystem::path relative = restore.lexically_relative(root.lexically_normal());
+                if (!restore.empty() && !relative.empty() && *relative.begin() != "..") {
+                    m_folder = restore;
+                }
                 m_selected.clear();
+                if (m_thumbnails && project) {
+                    // Aperçus des images et des modèles gardés à côté du projet, hors des assets (dossier ignoré par Git).
+                    m_thumbnails->SetCacheDirectory(project->file.parent_path() / "Cache" / "Vignettes" / "Contenu", root);
+                }
             }
             m_root = root;
             m_sinceScan = 0.0;
@@ -546,9 +567,24 @@ namespace FluxEditor {
             ui.PushId(entry.name);
             const UI::Context::ListColumn cells[] = {{entry.type, 7.0f * em}, {entry.size, 5.5f * em}, {entry.date, 9.0f * em}};
             const std::string label = scene ? SceneName(entry.path) : entry.name;
-            const UI::TextureInfo* image = ownIcon ? nullptr : GetIcon(engine, entry);
+            // Une image, un modèle ou un matériau se montre lui-même dès que sa vignette est prête ; avant, et pour
+            // le reste, l'icône du système.
+            const UI::TextureInfo* thumbnail = nullptr;
+            if (m_thumbnails && !entry.directory) {
+                if (ThumbnailAtlas::IsImage(entry.path)) {
+                    thumbnail = m_thumbnails->GetImage(entry.path);
+                } else if (ModelViewer::IsModel(entry.path)) {
+                    thumbnail = m_thumbnails->GetModel(entry.path);
+                } else if (material) {
+                    thumbnail = m_thumbnails->GetMaterial(entry.path); // une sphère qui le porte
+                }
+            }
+            const UI::TextureInfo* image = thumbnail ? thumbnail : ownIcon ? nullptr : GetIcon(engine, entry);
             const UI::Context::TileResult tile = m_list ? ui.ListRow(label, icon, cells, selected, image)
                                                         : ui.Tile(label, icon, badge, color, selected, tileWidth, image);
+            // Nom complet du fichier, extension comprise : le nom d'une vignette est coupé, et plusieurs fichiers
+            // commençant de même s'y confondent.
+            ui.SetItemTooltip(entry.name);
             if (tile.clicked && !scene) {
                 m_selected = entry.path;
             }

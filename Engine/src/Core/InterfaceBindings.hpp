@@ -28,11 +28,12 @@ namespace Flux {
             std::function<void(std::string)> setText{}; // champ de texte : le texte que le joueur a écrit
             std::vector<std::string> options{};     // valeur à choix : ceux des listes déroulantes liées
             std::string_view category{};            // pour l'éditeur (texte constant)
+            Engine::InterfaceDrawing draw{};        // dessin du jeu dans un cadre
         };
         // Valeur fournie par le moteur (« V-Sync », « Images par seconde »), rangée dans une catégorie de l'éditeur
         // (« Graphismes »...) ; celles du jeu la remplacent.
         void SetEngineValue(std::string name, std::string_view category, Value value);
-        // Valeur du jeu, dans la catégorie « Jeu ».
+        // Valeur du jeu, dans la catégorie « Jeu » (« Dessins du jeu » pour un dessin).
         void BindValue(std::string name, Value value);
         void UnbindValue(std::string_view name);
         // Valeurs liables (moteur puis jeu, puis les touches des actions), pour l'éditeur.
@@ -47,6 +48,9 @@ namespace Flux {
         // joueur). rebinding : action dont on attend la nouvelle touche (rebindingGamepad : son bouton de manette).
         void Sync(std::vector<Interface::Element>& elements, std::uint32_t changed, const InputActions& actions,
                   std::string_view rebinding, bool rebindingGamepad) const;
+
+        // Peint le dessin de ce nom dans le cadre qui y est lié ; rien si le jeu ne l'a pas.
+        void Paint(std::string_view name, UI::DrawList& list, const Interface::Rect& rect, float scale) const;
 
         // Bouton cliqué pendant le dessin : pas tout de suite, la scène est en cours de parcours.
         void QueueAction(Interface::ButtonAction action, std::string target) { m_actions.emplace_back(action, std::move(target)); }
