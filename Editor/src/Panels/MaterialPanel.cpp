@@ -302,7 +302,7 @@ namespace FluxEditor {
     bool MaterialPanel::DrawMaterial(Engine& engine, UI::Context& ui) {
         bool changed = false;
         LayeredMaterial& material = m_material;
-        ui.TextDisabled("Couches posées dans l'ordre sur le matériau du modèle, chacune par-dessus les précédentes. "
+        ui.TextDisabled("Couches posées dans l'ordre sur le matériau du modèle, chacune par-dessus les précédentes, et verre. "
                         "Le matériau se branche sur un modèle dans l'inspecteur de son objet (« Matériaux du modèle »).");
         int surface = static_cast<int>(material.surface);
         if (ui.Choice("Surface", surface, MaterialLibrary::GetSurfaceLabels())) {
@@ -311,6 +311,7 @@ namespace FluxEditor {
         }
         ui.SetItemTooltip("Sorte de matière au toucher : choisira les sons de pas, les impacts et le frottement "
                           "(pas encore utilisée par le jeu). Filtre de la bibliothèque.");
+        changed |= DrawGlass(ui, material);
         changed |= DrawImage(engine, ui, "Masque", material.maskImage);
         ui.SetItemTooltip("Image dans les UV du modèle, cuite dans Blender : un canal par couche (rouge, vert, bleu, "
                           "alpha). Blanc : couche posée, noir : absente.");
@@ -357,6 +358,35 @@ namespace FluxEditor {
         return changed;
     }
 
+    bool MaterialPanel::DrawGlass(UI::Context& ui, LayeredMaterial& material) {
+        bool changed = false;
+        bool glass = material.glass.has_value();
+        if (ui.Checkbox("Verre", glass)) {
+            material.glass = glass ? std::optional<MaterialGlass>(MaterialGlass{}) : std::nullopt;
+            changed = true;
+        }
+        ui.SetItemTooltip("Remplace couleur, métal et rugosité du matériau du modèle par un verre (verrière, hublot, "
+                          "vitre). Décoché : ceux du glTF (Transmission du Principled BSDF de Blender)");
+        if (!material.glass || !ui.CollapsingHeader("Réglages du verre")) {
+            return changed;
+        }
+        MaterialGlass& g = *material.glass;
+        changed |= ui.DragFloat("Transmission", g.transmission, 0.01f, 0.0, 1.0, 2);
+        ui.SetItemTooltip("Part de la lumière qui traverse ; le reste est diffusé comme une matière ordinaire");
+        changed |= ui.ColorEdit3("Teinte", g.color);
+        ui.SetItemTooltip("Couleur de la lumière qui traverse (blanc : verre clair)");
+        changed |= ui.DragFloat("Rugosité", g.roughness, 0.01f, 0.0, 1.0, 2);
+        changed |= ui.DragFloat("Indice de réfraction", g.ior, 0.01f, 1.0, 3.0, 2);
+        ui.SetItemTooltip("1,5 : verre (4 % de reflet de face) ; 1,33 : eau ; 2,4 : diamant");
+        changed |= ui.DragFloat("Épaisseur (m)", g.thickness, 0.001f, 0.0, 1.0, 3);
+        ui.SetItemTooltip("Épaisseur traversée de face ; plus longue en biais, elle absorbe plus");
+        changed |= ui.ColorEdit3("Couleur d'absorption", g.absorptionColor);
+        ui.SetItemTooltip("Couleur prise par la lumière après la distance d'absorption dans le verre");
+        changed |= ui.DragFloat("Distance d'absorption (m)", g.absorptionDistance, 0.001f, 0.0, 10.0, 3);
+        ui.SetItemTooltip("0 : pas d'absorption ; plus courte : verre plus foncé, surtout vu en biais");
+        return changed;
+    }
+
     bool MaterialPanel::DrawLayer(Engine& engine, UI::Context& ui, LayeredMaterialLayer& layer) {
         bool changed = false;
         ModelMaterialLayer& s = layer.settings;
@@ -381,6 +411,9 @@ namespace FluxEditor {
             changed |= DrawImage(engine, ui, "Hauteur", layer.heightImage);
             ui.SetItemTooltip("Relief de la matière (« Displacement ») : le bord de la couche le suit");
         }
+        changed |= ui.Checkbox("Détail", s.detail);
+        ui.SetItemTooltip("Nuance ce qui est dessous au lieu de le remplacer (grain fin vu de près). Images centrées sur "
+                          "un gris moyen ; Rugosité règle la force de la variation");
         Math::Vector3f tint{s.tint.r, s.tint.g, s.tint.b};
         if (ui.DragFloat3("Teinte", tint, 0.01f, 0.0, 8.0, 2)) {
             s.tint = {tint.x, tint.y, tint.z, 1.0f};

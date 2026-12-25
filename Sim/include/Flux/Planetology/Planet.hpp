@@ -55,6 +55,16 @@ namespace Flux::Planetology {
         double gullyDetail = 1.5;     // place des ravines fines sur les flancs des grandes
         double erosion = 1.0;         // force de l'érosion (versants lisses, détail sur les crêtes)
         double warp = 1.0;            // déformation (côtes découpées, chaînes tordues)
+        // Ondulations des plaines : hauteur (m, 0 : aucune) et longueur d'onde de la plus grande (m, 0 : à l'échelle du rayon).
+        double undulationHeight = 0.0;
+        double undulationWidth = 0.0;
+        // Paysages par région (PlanetComponent::landscapes et suivants) : force (0 à 1), largeurs et hauteurs en mètres.
+        double landscapes = 0.0;
+        double landscapeWidth = 0.0;
+        double mesaHeight = 0.0;
+        double mesaWidth = 0.0;
+        double valeHeight = 0.0;
+        double valeWidth = 0.0;
         CraterShape craters;
         // Carte d'érosion (ErosionComponent) : vallées creusées par l'eau, ajoutées par MakeTerrain.
         bool eroded = false;
@@ -155,6 +165,9 @@ namespace Flux::Planetology {
         {
             double hills = 0.0;
             double mountains = 0.0;
+            // Paysages par région (PlanetComponent::landscapes) : plateaux et buttes, vallons ; ni l'un ni l'autre : plaine lisse.
+            double mesas = 0.0;
+            double vales = 0.0;
         };
         // Hauteur au-dessus du rayon (m, de -relief à +relief environ) dans cette direction (unitaire) ; zones : celles
         // du point, si demandées. Avec la carte d'érosion s'il y en a une.
@@ -190,6 +203,16 @@ namespace Flux::Planetology {
         double GetCraterScale() const { return m_craterScale; }
         std::uint32_t GetCraterShift() const { return m_craterShift; }
         std::uint32_t GetCraterOctaves() const { return m_craterOctaves; }
+        // De même pour les ondulations des plaines (largeur des ondulations).
+        double GetUndulationScale() const { return m_undulationScale; }
+        std::uint32_t GetUndulationShift() const { return m_undulationShift; }
+        // De même pour les paysages : largeur des régions, des plateaux et des vallons.
+        double GetLandscapeScale() const { return m_landscapeScale; }
+        std::uint32_t GetLandscapeShift() const { return m_landscapeShift; }
+        double GetMesaScale() const { return m_mesaScale; }
+        std::uint32_t GetMesaShift() const { return m_mesaShift; }
+        double GetValeScale() const { return m_valeScale; }
+        std::uint32_t GetValeShift() const { return m_valeShift; }
         // Réglages de la forme, rangés pour le GPU (TileGpuInputs::shape).
         struct ShapeConstants
         {
@@ -205,6 +228,9 @@ namespace Flux::Planetology {
             // Cratères : chance de la plus grande taille (0 à 1), multipliée par craterGain d'une taille à la suivante
             // (au plus 1) ; profondeur et rebord / diamètre ; usure (0 à 1) ; rayon (m) des cratères complexes.
             double craterChance, craterGain, craterDepth, craterRim, craterWear, craterComplex;
+            double undulation;            // hauteur des ondulations (fraction du relief)
+            double landscapes;            // force des paysages par région (0 à 1)
+            double mesa, vale;            // hauteur des plateaux et des vallons (fraction du relief), force comprise
         };
         const ShapeConstants& GetShapeConstants() const { return m_shape; }
 
@@ -238,6 +264,14 @@ namespace Flux::Planetology {
         std::uint32_t m_shift = 0;
         double m_zoneScale = 1.0;
         std::uint32_t m_zoneShift = 0;
+        double m_undulationScale = 1.0;
+        std::uint32_t m_undulationShift = 0;
+        double m_landscapeScale = 1.0;
+        std::uint32_t m_landscapeShift = 0;
+        double m_mesaScale = 1.0;
+        std::uint32_t m_mesaShift = 0;
+        double m_valeScale = 1.0;
+        std::uint32_t m_valeShift = 0;
         double m_continentScale = 1.0;
         std::uint32_t m_continentShift = 0;
         double m_craterScale = 1.0;
@@ -279,6 +313,7 @@ namespace Flux::Planetology {
         Math::Vector3d center;
         double radius = 0.0;
         double edge = 0.0;
+        double skirt = 0.0; // profondeur des jupes (m), comme les sommets de la tuile
     };
     // Sans hauteurs connues : du plus bas au plus haut de tout le relief de la planète (très prudent pour une petite
     // tuile). lowest, highest : distances au centre de la planète entre lesquelles est sa surface (les jupes, plus
@@ -324,7 +359,7 @@ namespace Flux::Planetology {
     struct TileGpuInputs
     {
         static constexpr std::uint32_t Columns = TileSide + 4; // décalages -2 à TileQuads + 2 de la grille de la face
-        static constexpr std::uint32_t Octaves = 53;            // somme des octaves de chaque couche du relief
+        static constexpr std::uint32_t Octaves = 68;            // somme des octaves de chaque couche du relief
 
         std::array<float, 4> center{}; // xyz : d_c ; w : |v_c| (v_c = normale + a_c.s + b_c.t, avant normalisation)
         std::array<float, 4> axisN{};  // xyz : normale de la face ; w : rayon
@@ -336,8 +371,9 @@ namespace Flux::Planetology {
         std::array<std::uint32_t, 4> wetness{};
         // Terrain::ShapeConstants : (chainStart, chainEnd, hillStart, hillEnd), (detailPlains, detailHills,
         // detailMountains, hillWeight), (gullyAmplitude, erosion, warpLarge, warpSmall), (peakChance, craterChance,
-        // craterGain, tailles de cratères), (craterDepth, craterRim, craterWear, craterComplex), (gullyDetail, -, -, -).
-        std::array<std::array<float, 4>, 6> shape{};
+        // craterGain, tailles de cratères), (craterDepth, craterRim, craterWear, craterComplex), (gullyDetail, undulation, GetUndulationShift, -),
+        // (landscapes, mesa, vale, -), (GetLandscapeShift, GetMesaShift, GetValeShift, -).
+        std::array<std::array<float, 4>, 8> shape{};
         // Colonne i (x : a - a_c, y : a + a_c, a = tan(s.π/4)) et ligne i (z : b - b_c, w : b + b_c), décalage i - 2.
         std::array<std::array<float, 4>, Columns> columns{};
         std::array<std::array<std::int32_t, 4>, Octaves> cells{}; // xyz : point du réseau (0 à 255)
@@ -372,7 +408,7 @@ namespace Flux::Planetology {
         // GPU y efface le détail fin du relief comme Terrain::GetShapedHeight.
         std::array<float, Columns * Columns + 3> deposit{};
     };
-    static_assert(sizeof(TileGpuInputs) == 96 + 96 + 16 * (TileGpuInputs::Columns + 2 * TileGpuInputs::Octaves) + 512
+    static_assert(sizeof(TileGpuInputs) == 96 + 128 + 16 * (TileGpuInputs::Columns + 2 * TileGpuInputs::Octaves) + 512
                                                + 4 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3) + 20 * TileGpuInputs::RiverWords
                                                + 4 * (TileSide * TileSide + 3)
                                                + 16 * (TileGpuInputs::Columns * TileGpuInputs::Columns + 3));

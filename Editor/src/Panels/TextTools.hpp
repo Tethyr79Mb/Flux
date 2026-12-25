@@ -1,7 +1,5 @@
 #pragma once
 
-#include <Flux/Scene/Components.hpp>
-
 namespace Flux {
     class Engine;
 }
@@ -11,8 +9,8 @@ namespace FluxEditor {
     class UndoHistory;
 
     // Groupe « Texte » de la barre d'outils : poser un texte à l'écran, puis sa police (celles du dossier Polices/
-    // du projet), sa taille et sa couleur. Avec un texte sélectionné, les choix s'appliquent à lui, un pas
-    // d'annulation chacun ; sinon, ils servent au prochain texte posé. Les mêmes réglages restent dans l'inspecteur.
+    // du projet), sa taille et sa couleur, montrées seulement quand un texte est sélectionné (un pas d'annulation
+    // chacun ; un texte posé est sélectionné). Les mêmes réglages restent dans l'inspecteur.
     class TextTools {
         public:
         // readOnly : mode Jouer, rien à poser ni à modifier.
@@ -20,7 +18,5 @@ namespace FluxEditor {
 
         private:
         void Place(Flux::Engine& engine, SceneEditor& sceneEditor, UndoHistory& history);
-
-        Flux::ScreenTextComponent m_next; // réglages du prochain texte posé
     };
 }

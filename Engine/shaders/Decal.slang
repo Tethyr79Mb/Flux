@@ -43,7 +43,7 @@ struct DecalVertexOutput
 
 // Toutes les décalcomanies en un appel : 36 sommets chacune.
 [shader("vertex")]
-DecalVertexOutput vertexDecal(uint vertex : SV_VertexID)
+DecalVertexOutput vertexDecal(uint vertex : SV_VulkanVertexID)
 {
     const uint index = vertex / 36u;
     const uint corner = DecalCorners[vertex % 36u];

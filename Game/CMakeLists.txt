@@ -55,6 +55,7 @@ if(NOT FLUX_MONOLITHIC)
     set_target_properties(GameModule PROPERTIES PREFIX "")
     target_link_libraries(GameModule PRIVATE GameClient)
     flux_set_warnings(GameModule)
+    flux_use_interface_id(GameModule) # FluxGameEngineInterface : en-têtes du moteur vus à la compilation
 
     add_dependencies(GameModule GameAssets GameProject)
 endif()

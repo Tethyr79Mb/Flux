@@ -29,6 +29,7 @@ namespace Flux {
         m_mousePosition = frame.m_mousePosition;
         m_mouseDelta += frame.m_mouseDelta;
         m_wheelDelta += frame.m_wheelDelta;
+        m_gamepad = frame.m_gamepad; // comme les touches : l'état de la dernière image
     }
 
     void Input::ClearEdges() {
@@ -47,8 +48,10 @@ namespace Flux {
         }
     }
 
-    Key Input::GetFirstPressedKey() const {
-        for (std::size_t scancode = 1; scancode < KeyCount; ++scancode) {
+    Key Input::GetFirstPressedKey(bool gamepad) const {
+        const std::size_t first = gamepad ? static_cast<std::size_t>(Key::GamepadA) : 1;
+        const std::size_t end = gamepad ? KeyCount : static_cast<std::size_t>(Key::GamepadA);
+        for (std::size_t scancode = first; scancode < end; ++scancode) {
             if (m_pressed[scancode]) {
                 return static_cast<Key>(scancode);
             }
@@ -113,5 +116,6 @@ namespace Flux {
         m_buttons.fill(false);
         m_buttonPressed.fill(false);
         m_buttonReleased.fill(false);
+        m_gamepad = {};
     }
 }

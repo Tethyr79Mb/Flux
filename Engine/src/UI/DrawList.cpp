@@ -309,6 +309,10 @@ namespace Flux::UI {
         });
     }
 
+    void DrawList::AddGlyph(const Glyph& glyph, Math::Vector2f origin, float pixelSize, Math::LinearColor color) {
+        AddQuad(origin + glyph.planeMin * pixelSize, origin + glyph.planeMax * pixelSize, glyph.uvMin, glyph.uvMax, color);
+    }
+
     Math::Vector2f DrawList::MeasureText(std::string_view utf8, float pixelSize) const {
         return MeasureText(*m_font, utf8, pixelSize);
     }

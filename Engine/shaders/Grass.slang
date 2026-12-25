@@ -86,15 +86,24 @@ float3 ReadGrassPosition(uint draw, uint firstVertex, uint index)
 }
 
 // Climat des grandes échelles au sommet `index` (PlanetClimate), avec l'humidité du sol de ce sommet (uv.y, UnpackGround),
-// et en z la profondeur de la terre (SoilDepth), comme le sol (PlanetVertex) : l'herbe pousse là où il la montre.
-float3 GrassClimate(uint draw, uint firstVertex, uint index, float3 local)
+// en z la profondeur de la terre (SoilDepth) et en w la part de la forêt (PlanetForest, pour la litière), comme le sol
+// (PlanetVertex) : l'herbe pousse là où il la montre.
+float4 GrassClimate(uint draw, uint firstVertex, uint index, float3 local)
 {
     const DrawData d = draws[draw];
-    const PlanetData planet = frame[0].planets[asuint(d.rim.w)];
+    const uint planetIndex = asuint(d.rim.w);
+    const PlanetData planet = frame[0].planets[planetIndex];
     const uint4 b = pageVertices[(firstVertex + index) * 2 + 1];
-    const float wet = UnpackGround(asfloat(b.z)).x;
-    const float3 lithology = Lithology(normalize(d.rim.xyz + local) * planet.shape.x, UnpackZones(asfloat(b.y)).y);
-    return float3(PlanetClimate(planet, d.rim.xyz + local) + float2(0.0, ReliefHumidity * wet), SoilDepth(wet, lithology));
+    const float3 ground = UnpackGround(asfloat(b.z));
+    const float3 zones = UnpackZones(asfloat(b.y));
+    const float3 planetPosition = d.rim.xyz + local;
+    const float3 lithology = Lithology(normalize(planetPosition) * planet.shape.x, zones.y, zones.z);
+    const float2 climate = PlanetClimate(planet, planetPosition) + float2(0.0, ReliefHumidity * ground.x);
+    const float4 geology = float4(lithology, SoilDepth(ground.x, lithology));
+    // L'herbe est toute à moins de 300 m : distance 0 (les taches de la forêt ne s'effacent qu'au-delà de 3 km).
+    float3 forestColor;
+    const float forest = PlanetForest(planetIndex, planetPosition, zones.xy, ground, climate, geology, 0.0, forestColor);
+    return float4(climate, geology.w, forest);
 }
 
 float3 ReadGrassNormal(uint draw, uint firstVertex, uint index)
@@ -197,14 +206,15 @@ float GrassRiverBedAt(uint firstVertex, float2 st)
 }
 
 // Le sol montre de l'herbe en ce point de la tuile (part de 0 à 1, comme fragmentPlanet).
-float GrassShareAt(uint draw, float3 position, float3 normal, float3 climate, float riverBed)
+float GrassShareAt(uint draw, float3 position, float3 normal, float4 climate, float riverBed)
 {
     const DrawData d = draws[draw];
     const PlanetData planet = frame[0].planets[asuint(d.rim.w)];
     const float3 local = d.rim.xyz + position;
     const float3 up = normalize(local);
     const float distance = length(Transform(d.world, position).xyz);
-    const GroundCover cover = GetGroundCover(planet, local, dot(normal, up), length(local) - planet.shape.x, climate, riverBed, distance);
+    const GroundCover cover = GetGroundCover(planet, local, dot(normal, up), length(local) - planet.shape.x, climate.xyz, riverBed,
+                                             climate.w, distance);
     return GrassShare(cover);
 }
 
@@ -251,7 +261,7 @@ static const float GrassScattered = 0.25;
 // Brin de rang `index` (sur `total` à pleine densité) d'un carré de la tuile : de `origin` à `origin` + size mailles.
 // climate : celui des grandes échelles au centre du carré (GrassClimate : avec la profondeur de la terre), le même pour
 // tous ses brins. L'air et l'ombre des nuages viennent de la passe d'éclairage (Lighting.slang), une fois par pixel.
-GrassBlade MakeGrassBlade(uint draw, uint firstVertex, uint seed, uint index, float2 origin, float size, float total, float3 climate)
+GrassBlade MakeGrassBlade(uint draw, uint firstVertex, uint seed, uint index, float2 origin, float size, float total, float4 climate)
 {
     GrassBlade blade = NoGrassBlade();
     const uint h0 = GroundHash(seed ^ GroundHash(index * 0x9E3779B9u + 0x6A09E667u));
@@ -304,8 +314,8 @@ GrassBlade MakeGrassBlade(uint draw, uint firstVertex, uint seed, uint index, fl
         return blade; // sous l'eau
     }
     const float3 up = normalize(local);
-    const GroundCover cover = GetGroundCover(planet, local, dot(normal, up), length(local) - planet.shape.x, climate,
-                                             GrassRiverBedAt(firstVertex, st), distance);
+    const GroundCover cover = GetGroundCover(planet, local, dot(normal, up), length(local) - planet.shape.x, climate.xyz,
+                                             GrassRiverBedAt(firstVertex, st), climate.w, distance);
     // Autant de brins que d'herbe sur le sol ; plus courts au bord d'une zone d'herbe.
     grow *= saturate((GrassShare(cover) - r1.x * 0.9) * 4.0);
     if (grow < 0.05) {
@@ -385,7 +395,7 @@ GrassBlade MakeGrassBlade(uint draw, uint firstVertex, uint seed, uint index, fl
     // Par brin : quelques-uns secs (r3.x), une teinte qui hésite entre vert bleuté et vert jaune (r3.y), et les
     // plages rases un peu plus sèches.
     const float dry = max(pow(r3.x, 6.0) * 0.8, (1.0 - patch) * 0.5);
-    blade.tint = GrassDryTint(cover.temperature, cover.macro, dry) * (0.9 + cover.macro * 0.4) * lerp(0.75, 1.15, patch)
+    blade.tint = GrassDryTint(cover, dry) * (0.9 + cover.macro * 0.4) * lerp(0.75, 1.15, patch)
                * lerp(float3(0.85, 1.0, 0.95), float3(1.15, 1.05, 0.8), r3.y) * lerp(0.75, 1.2, r1.y)
                * GroundMacroTint(planet, local, cover.macro, distance); // comme le sol sous eux
     // Lumière de contour comme le sol (PlanetGBuffer) : sinon le pré s'arrête sur une bande plus claire à sa portée.
@@ -525,7 +535,7 @@ GrassVertexOutput vertexGrass(uint vertex : SV_VulkanVertexID, uint instance : S
     const uint draw = instance >> GrassInstanceShift;
     const uint cluster = instance & ((1u << GrassInstanceShift) - 1u);
     const uint firstVertex = tileInPage * GrassTileVertices;
-    const float3 climate = GrassClimate(draw, firstVertex, (GrassTileSide * GrassTileSide) / 2, float3(0.0));
+    const float4 climate = GrassClimate(draw, firstVertex, (GrassTileSide * GrassTileSide) / 2, float3(0.0));
     const float total = ceil(GrassArea(draw, firstVertex, uint2(0, 0), GrassTileQuads) * GrassDensity());
     const uint index = cluster * GrassClusterBlades + inCluster / verticesPerBlade;
     const GrassBlade blade = MakeGrassBlade(draw, firstVertex, GrassSeed(draw), index, float2(0.0), float(GrassTileQuads), total, climate);

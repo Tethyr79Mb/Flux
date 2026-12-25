@@ -1,6 +1,8 @@
 // Interfaces .fluxui : placement par les ancres, retour d'un rectangle à ses réglages (éditeur), fichier, souris en jeu.
 #include "Check.hpp"
 
+#include "CockpitScreens.hpp"
+
 #include "Flux/Graphics/Font.hpp"
 #include "Flux/Interface/Interface.hpp"
 #include "Flux/Platform/Filesystem.hpp"
@@ -493,6 +495,65 @@ namespace {
         return true;
     }
 
+    // Cadre lié : le dessin du jeu y est peint, dans son rectangle, sans en sortir ; un autre élément n'appelle rien.
+    bool RunDrawingTests(const UI::Font& font) {
+        Interface::Document document;
+        Interface::Element frame = Interface::MakeElement(document, Interface::ElementType::Frame);
+        frame.anchor = Interface::Anchor::TopLeft;
+        frame.position = {100.0f, 50.0f};
+        frame.size = {400.0f, 200.0f};
+        frame.background = {};
+        frame.binding = "Horizon";
+        Interface::Element bar = Interface::MakeElement(document, Interface::ElementType::ProgressBar);
+        bar.binding = "Vie";
+        document.roots = {frame, bar};
+        document = *Interface::LoadFromString(Interface::SaveToString(document)); // la liaison du cadre est gardée
+
+        int calls = 0;
+        bool placed = false;
+        UI::DrawList list(font);
+        const auto paint = [&](std::string_view name, UI::DrawList& target, const Interface::Rect& rect, float scale) {
+            ++calls;
+            placed = name == "Horizon" && scale == 1.0f && rect.min.x == 100.0f && rect.min.y == 50.0f && rect.max.x == 500.0f && rect.max.y == 250.0f;
+            target.AddTriangle({0.0f, 0.0f}, {50.0f, 0.0f}, {0.0f, 40.0f}, {1.0f, 0.0f, 0.0f, 1.0f}); // hors du cadre : écarté
+        };
+        Interface::Draw(document, list, {0.0f, 0.0f}, {1920.0f, 1080.0f}, {.drawings = paint});
+        CHECK(calls == 1 && placed);
+        for (const UI::Vertex& vertex : list.GetVertices()) {
+            CHECK(vertex.position.x > 50.0f);
+        }
+        return true;
+    }
+
+    // Horizon artificiel des écrans du cockpit : ciel et sol remplissent le cadre à toute assiette, sans en sortir.
+    bool RunHorizonTests(const UI::Font& font) {
+        const Vector2f min{100.0f, 50.0f};
+        const Vector2f max{500.0f, 350.0f};
+        for (int pitch = -90; pitch <= 90; pitch += 15) {
+            for (int roll = -180; roll <= 180; roll += 20) {
+                constexpr float Radians = 3.14159265f / 180.0f;
+                UI::DrawList list(font);
+                list.SetClipRect(min, max);
+                Game::DrawHorizon(list, min, max, 0.4f, static_cast<float>(pitch) * Radians, static_cast<float>(roll) * Radians);
+                float filled = 0.0f; // aire du ciel et du sol, peints en premier
+                const auto vertices = list.GetVertices();
+                for (std::size_t i = 0; i + 2 < vertices.size(); i += 3) {
+                    for (std::size_t k = 0; k < 3; ++k) {
+                        const Vector2f p = vertices[i + k].position;
+                        CHECK(p.x >= min.x - 0.01f && p.x <= max.x + 0.01f && p.y >= min.y - 0.01f && p.y <= max.y + 0.01f);
+                    }
+                    const Vector2f a = vertices[i + 1].position - vertices[i].position;
+                    const Vector2f b = vertices[i + 2].position - vertices[i].position;
+                    if (vertices[i].color.r < 0.2f) {
+                        filled += std::abs(a.x * b.y - a.y * b.x) * 0.5f;
+                    }
+                }
+                CHECK(std::abs(filled - 400.0f * 300.0f) < 50.0f);
+            }
+        }
+        return true;
+    }
+
     // Zone de défilement : contenu remonté et découpé, ascenseur seulement s'il faut, molette, piste et poignée.
     bool RunScrollTests() {
         Interface::Document document;
@@ -754,5 +815,5 @@ bool RunInterfaceTests() {
         return false;
     }
     return RunLayoutTests() && RunDocumentTests() && RunInteractionTests(**font) && RunWindowTests() && RunTabsTests() && RunBindingTests()
-        && RunScrollTests() && RunDropdownTests(**font) && RunTextFieldTests(**font);
+        && RunScrollTests() && RunDropdownTests(**font) && RunTextFieldTests(**font) && RunDrawingTests(**font) && RunHorizonTests(**font);
 }

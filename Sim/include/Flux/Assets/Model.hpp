@@ -14,6 +14,8 @@
 #include <expected>
 #include <filesystem>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 namespace Flux {
@@ -47,6 +49,9 @@ namespace Flux {
         // répétition d'une matière posée sur une grande surface (roche, herbe). 0 : image répétée telle quelle.
         float rotation = 0.0f;
         int maskChannel = -1; // canal du masque (0 rouge à 3 alpha) ; -1 : partout
+        // Détail vu de près (grain de peinture, micro-rayures) : nuance ce qui est dessous au lieu de le remplacer. Ses
+        // images sont centrées sur un gris moyen (0,5 linéaire : aucun effet), si bien qu'il s'efface seul au loin.
+        bool detail = false;
 
         bool operator==(const ModelMaterialLayer&) const = default;
     };
@@ -78,8 +83,18 @@ namespace Flux {
         // Seuil d'alpha sous lequel le pixel est jeté (feuillages, cheveux) ; 0 : opaque.
         float alphaCutoff = 0.0f;
         bool doubleSided = false; // faces arrière dessinées aussi
-        // Transparent (alphaMode BLEND) : mélangé à ce qui est derrière selon l'alpha, dessiné après les opaques.
+        // Transparent (alphaMode BLEND, ou verre) : mélangé à ce qui est derrière, dessiné après les opaques, sans ombre.
         bool blend = false;
+        // Verre (KHR_materials_transmission, _ior, _volume, ou la partie « glass » d'un .fluxmat) : part de la lumière
+        // qui traverse au lieu d'être diffusée (0 : matériau ordinaire), teintée par la couleur de base. Un matériau qui
+        // transmet est aussi `blend`.
+        float transmission = 0.0f;
+        float ior = 1.5f; // indice de réfraction : 1,5 pour le verre (4 % de reflet de face)
+        // Absorption dans l'épaisseur (loi de Beer) : la lumière a la couleur attenuationColor après attenuationDistance
+        // mètres de verre ; 0 : pas d'absorption. thickness : épaisseur traversée de face (m), plus longue en biais.
+        Math::LinearColor attenuationColor{1.0f, 1.0f, 1.0f, 1.0f};
+        float attenuationDistance = 0.0f;
+        float thickness = 0.0f;
         // Couches posées dans l'ordre par un fichier de matériau (.fluxmat), au plus MaxMaterialLayers ; leur masque
         // (une couche par canal) suit les UV du modèle.
         std::vector<ModelMaterialLayer> layers;
@@ -138,6 +153,30 @@ namespace Flux {
     {
         std::array<std::uint16_t, 4> joints{}; // indices dans ModelSkeleton::joints
         std::array<float, 4> weights{};        // somme 1
+    };
+
+    // Écart d'un sommet pour une forme (morph target glTF, shape key de Blender), dans le repère de son maillage :
+    // ajouté, multiplié par le poids de la forme, avant les os. Envoyé tel quel au GPU (shaders/Morph.slang).
+    struct ModelMorphDelta
+    {
+        Math::Vector3f position;
+        std::uint32_t target = 0; // dans ModelMorphs::names
+        Math::Vector3f normal;
+        float padding = 0.0f;
+    };
+
+    // Formes d'un modèle animé, rangées par sommet : celles du sommet v sont deltas[offsets[v], offsets[v + 1]). Ainsi
+    // le GPU calcule chaque sommet d'un seul fil, sans addition concurrente, en ne lisant que les écarts non nuls (un
+    // nez qui s'allonge ne touche que quelques centaines de sommets du corps).
+    struct ModelMorphs
+    {
+        // Une par nom : les formes de même nom de plusieurs maillages (visage, sourcils, cils) n'en font qu'une.
+        std::vector<std::string> names;
+        std::vector<float> defaults; // poids par défaut du fichier (glTF : weights du maillage)
+        std::vector<std::uint32_t> offsets; // vertices.size() + 1 entrées ; vide sans forme
+        std::vector<ModelMorphDelta> deltas;
+
+        bool IsEmpty() const { return names.empty(); }
     };
 
     // Nœud de la hiérarchie du fichier, dans sa pose de repos : transformation locale, relative à son parent.
@@ -215,6 +254,7 @@ namespace Flux {
         std::vector<SharedImage> sharedImages;
         Math::Box3f bounds; // boîte englobante des sommets (pose de repos pour un modèle animé)
         std::vector<ModelSkinVertex> skinVertices; // un par sommet si le modèle est animé, sinon vide
+        ModelMorphs morphs; // modèle animé seulement (vide pour un modèle statique : ses formes sont ignorées)
         ModelSkeleton skeleton;
         // Préparés pour le rendu (PrepareModel). Ombres : les primitives opaques qui se suivent et n'ont pas besoin de
         // leur matériau (sans seuil d'alpha, même sorte de faces, même bloc) réunies en une ; material : la première.
@@ -239,14 +279,20 @@ namespace Flux {
 
     // glTF 2.0, texte (.gltf avec ses .bin et images à côté) ou binaire (.glb). Lit les maillages en triangles,
     // la couleur de base (facteur et image), métal et rugosité, les cartes de normales et d'occlusion, l'émissif
-    // (facteur, image, intensité), l'alpha masqué et les faces doubles, les squelettes et les animations (pas les
-    // morph targets). Les extensions de compression (Draco,
+    // (facteur, image, intensité), l'alpha masqué et les faces doubles, les squelettes, les animations et les formes
+    // (morph targets) des modèles animés (pas leurs animations). Les extensions de compression (Draco,
     // meshopt, KTX2) ne sont pas gérées : le fichier est refusé. images = false : les images ne sont pas décodées
     // (ModelData::images vide, indices d'image à -1) ni les paquets construits, pour qui n'a besoin que des triangles
     // (collisions). prepare = false : PrepareModel laissé à l'appelant, qui change d'abord les matériaux (matériaux
     // multicouches, ApplyLayeredMaterials : leurs noms servent avant que les matériaux identiques soient réunis).
     FLUX_SIM_API std::expected<ModelData, std::string> LoadModelFile(const std::filesystem::path& path, bool images = true,
                                                                      bool prepare = true);
+
+    // Poids des formes d'un objet (ModelComponent::morphs) : « nom de la forme=poids » par ligne, 0 à 1 en général
+    // (au-delà, la forme est exagérée). Une forme absente garde le poids par défaut du fichier.
+    using MorphWeights = std::vector<std::pair<std::string, float>>;
+    FLUX_SIM_API MorphWeights ParseMorphWeights(std::string_view text);
+    FLUX_SIM_API std::string SerializeMorphWeights(const MorphWeights& weights);
 
     // Rangement pour le rendu, appelé par LoadModelFile : le modèle se dessine en peu d'appels quelle que soit la façon
     // dont il a été modélisé. Les matériaux identiques (tout sauf le nom) n'en font plus qu'un, les triangles d'un même

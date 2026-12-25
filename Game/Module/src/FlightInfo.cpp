@@ -1,5 +1,8 @@
 #include "FlightInfo.hpp"
 
+#include "LandingGear.hpp"
+#include "Weapons.hpp"
+
 #include <Flux/Core/Engine.hpp>
 #include <Flux/Graphics/Camera.hpp>
 #include <Flux/Input/InputActions.hpp>
@@ -44,24 +47,21 @@ namespace Game {
         std::vector<Extra> g_extras;
         std::string g_text; // texte affiché, gardé d'une image à l'autre
 
-        // Dernières mesures du vaisseau piloté, lues par les interfaces (écrans du cockpit) : valeurs liées « Vol : … ».
-        struct Readout
-        {
-            bool piloting = false;
-            bool nearPlanet = false;
-            double speed = 0.0;
-            double altitude = 0.0;
-            double vertical = 0.0;
-            float air = 0.0f;
-            float travel = 0.0f; // mode voyage, de 0 à 1
-        };
-        Readout g_readout;
+        // Lues par les interfaces (écrans du cockpit) : valeurs liées « Vol : … ».
+        FlightInfo::Readout g_readout;
         constexpr const char* SpeedValue = "Vol : vitesse";
         constexpr const char* AltitudeValue = "Vol : altitude";
         constexpr const char* VerticalValue = "Vol : vitesse verticale";
         constexpr const char* AirValue = "Vol : air";
         constexpr const char* ModeValue = "Vol : mode";
         constexpr const char* TravelValue = "Vol : voyage (0 à 1)";
+        constexpr const char* HeadingValue = "Vol : cap";
+        constexpr const char* ThrottleText = "Vol : poussée";
+        constexpr const char* ThrottleValue = "Vol : poussée (0 à 1)";
+        constexpr const char* AirLevelValue = "Vol : air (0 à 1)";
+        constexpr const char* HullText = "Vol : coque";
+        constexpr const char* GearText = "Vol : train";
+        constexpr const char* HullValue = "Vol : coque (0 à 1)";
 
         // Nombre à la française, en m ou km selon sa taille.
         void AppendDistance(std::string& text, double meters, std::string_view unit) {
@@ -249,13 +249,9 @@ namespace Game {
             // Cap au-dessus de l'anneau : direction du nez du vaisseau, comptée depuis le nord vers l'est.
             const Math::Quaternionf rotation = scene.GetWorldRotation(ship);
             const Math::Vector3d nose(rotation.Rotate(Math::Vector3f{0.0f, 0.0f, -1.0f}));
-            const Math::Vector3d east = Math::Cross(flight.north, flight.up);
-            const double northward = Math::Dot(nose, flight.north);
-            const double eastward = Math::Dot(nose, east);
-            if (Math::Length(flight.north) > 0.0 && northward * northward + eastward * eastward > 1.0e-4) {
-                const int heading = (static_cast<int>(std::lround(std::atan2(eastward, northward) * Degrees)) + 360) % 360;
+            if (g_readout.heading >= 0) {
                 g_label.clear();
-                std::format_to(std::back_inserter(g_label), "{:03d}°", heading);
+                std::format_to(std::back_inserter(g_label), "{:03d}°", g_readout.heading);
                 const float top = center.y - radius - width;
                 const float mark = labelSize * 0.45f;
                 list.AddTriangle({center.x - mark * 0.55f, top - mark}, {center.x + mark * 0.55f, top - mark}, {center.x, top - 1.0f}, HudColor);
@@ -293,6 +289,21 @@ namespace Game {
             }
         }
 
+        // Assiette, roulis et cap du vaisseau par rapport au lieu, près d'une planète.
+        void MeasureAttitude(FlightInfo::Readout& readout, const Math::Quaternionf& rotation, const FlightState& flight) {
+            const Math::Vector3d nose(rotation.Rotate(Math::Vector3f{0.0f, 0.0f, -1.0f}));
+            const Math::Vector3d right(rotation.Rotate(Math::Vector3f{1.0f, 0.0f, 0.0f}));
+            const Math::Vector3d top(rotation.Rotate(Math::Vector3f{0.0f, 1.0f, 0.0f}));
+            readout.pitch = static_cast<float>(std::asin(std::clamp(Math::Dot(nose, flight.up), -1.0, 1.0)));
+            readout.roll = static_cast<float>(std::atan2(-Math::Dot(right, flight.up), Math::Dot(top, flight.up)));
+            const Math::Vector3d east = Math::Cross(flight.north, flight.up);
+            const double northward = Math::Dot(nose, flight.north);
+            const double eastward = Math::Dot(nose, east);
+            if (Math::Length(flight.north) > 0.0 && northward * northward + eastward * eastward > 1.0e-4) {
+                readout.heading = (static_cast<int>(std::lround(std::atan2(eastward, northward) * Degrees)) + 360) % 360;
+            }
+        }
+
         void Draw(Engine& engine, double deltaSeconds) {
             if (engine.WasActionPressed(HideHudAction)) {
                 g_hidden = !g_hidden;
@@ -320,7 +331,16 @@ namespace Game {
             const FlightState flight = engine.GetFlightState(ship);
             g_readout = {.piloting = true, .nearPlanet = flight.nearPlanet, .speed = Math::Length(g_velocity),
                          .altitude = flight.altitude, .vertical = flight.nearPlanet ? Math::Dot(g_velocity, flight.up) : 0.0,
-                         .air = flight.air, .travel = component.travelLevel};
+                         .air = flight.air, .travel = component.travelLevel, .throttle = component.throttle, .ship = ship};
+            if (const auto* health = scene.TryGet<HealthComponent>(ship); health && GetMaxHealth(*health) > 0.0f) {
+                g_readout.hull = std::clamp(health->health / GetMaxHealth(*health), 0.0f, 1.0f);
+            }
+            if (const LandingGearComponent* gear = LandingGear::Find(scene, ship)) {
+                g_readout.gear = std::max(gear->progress, 0.0f);
+            }
+            if (flight.nearPlanet) {
+                MeasureAttitude(g_readout, scene.GetWorldRotation(ship), flight);
+            }
             if (!g_hidden) {
                 DrawRing(engine, scene, ship, component, flight);
             }
@@ -405,6 +425,24 @@ namespace Game {
                 return std::string(g_readout.nearPlanet ? "Orbite basse" : "Espace");
             });
             engine.BindInterfaceValue(TravelValue, [] { return static_cast<double>(g_readout.travel); });
+            engine.BindInterfaceText(HeadingValue, [] {
+                return g_readout.heading >= 0 ? std::format("{:03d}°", g_readout.heading) : std::string("-");
+            });
+            engine.BindInterfaceText(ThrottleText, [] {
+                return g_readout.piloting ? std::format("{:.0f} %", g_readout.throttle * 100.0f) : std::string("-");
+            });
+            engine.BindInterfaceValue(ThrottleValue, [] { return static_cast<double>(g_readout.throttle); });
+            engine.BindInterfaceValue(AirLevelValue, [] { return static_cast<double>(g_readout.air); });
+            engine.BindInterfaceText(HullText, [] {
+                return g_readout.piloting ? std::format("{:.0f} %", g_readout.hull * 100.0f) : std::string("-");
+            });
+            engine.BindInterfaceText(GearText, [] {
+                return std::string(!g_readout.piloting || g_readout.gear < 0.0f ? "-"
+                                   : g_readout.gear == 0.0f                     ? "Sorti"
+                                   : g_readout.gear == 1.0f                     ? "Rentré"
+                                                                                : "En mouvement");
+            });
+            engine.BindInterfaceValue(HullValue, [] { return static_cast<double>(g_readout.hull); });
         }
 
         void Reset(Engine&, double) {
@@ -413,6 +451,10 @@ namespace Game {
             g_messageSeconds = 0.0;
             g_extras.clear();
         }
+    }
+
+    const FlightInfo::Readout& FlightInfo::GetReadout() {
+        return g_readout;
     }
 
     void FlightInfo::SetExtra(std::string_view source, std::string_view text) {
@@ -440,7 +482,8 @@ namespace Game {
         engine.RemoveGameSystem(HudSystem);
         engine.RemoveGameSystem(ResetSystem);
         engine.GetInputActions().Remove(HideHudAction);
-        for (const char* name : {SpeedValue, AltitudeValue, VerticalValue, AirValue, ModeValue, TravelValue}) {
+        for (const char* name : {SpeedValue, AltitudeValue, VerticalValue, AirValue, ModeValue, TravelValue, HeadingValue, ThrottleText,
+                                 ThrottleValue, AirLevelValue, HullText, HullValue, GearText}) {
             engine.UnbindInterfaceValue(name);
         }
         Reset(engine, 0.0);

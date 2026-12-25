@@ -196,6 +196,59 @@ namespace {
         return true;
     }
 
+    // Cases toutes prises (la caméra a parcouru la planète), puis la forme change (réglage de l'inspecteur, carte
+    // d'érosion arrivée) : toutes les tuiles sont rendues d'un coup, mais le GPU les lit encore quelques images. Les
+    // racines de la nouvelle forme attendaient ces cases, et l'éditeur affichait « trop de tuiles de planète ».
+    bool CheckFullPoolReshaped(RHI::Device& device) {
+        PlanetComponent planet{.radius = 60000.0f, .relief = 800.0f, .seed = 7};
+        const Planetology::Terrain terrain(planet);
+        auto created = Planetology::PlanetRenderer::Create(device);
+        CHECK(created.has_value());
+        Planetology::PlanetRenderer& renderer = **created;
+        renderer.SetGroundDetail(GroundDetail::Ultra);
+        const auto everywhere = [](const Math::Vector3f&, float) { return true; };
+        std::vector<Planetology::PlanetRenderer::Tile> tiles;
+        auto time = std::chrono::steady_clock::time_point{} + std::chrono::hours(1);
+        Math::Vector3d camera{};
+        const auto frame = [&]() {
+            tiles.clear();
+            time += std::chrono::seconds(1); // sans vitesse : pas de sol demandé en avance
+            renderer.BeginFrame(0, time);
+            renderer.Collect(static_cast<Entity>(1), planet, nullptr, nullptr, -camera, Math::Quaternionf{}, everywhere, tiles);
+            renderer.EndFrame(0);
+            return device.Submit([&](RHI::CommandList& commands) { renderer.Compute(commands, 0); });
+        };
+        constexpr std::uint32_t Capacity = Planetology::PlanetTileCompute::MaxPages * Planetology::PlanetTileCompute::TilesPerPage;
+        // Sauts de la caméra à 30 m du sol, d'un point à l'autre, jusqu'à ce que toutes les cases soient prises.
+        int n = 0;
+        for (; n < 4000 && renderer.GetTiles().GetTileCount() < Capacity; ++n) {
+            if (n % 40 == 0) {
+                const double a = 0.7 * n / 40.0;
+                const Math::Vector3d direction = Math::Normalize(Math::Vector3d{std::cos(a), std::sin(1.3 * a), std::sin(a)});
+                camera = direction * (planet.radius + terrain.GetHeight(direction, terrain.GetOctaves(terrain.GetMaxLevel())) + 30.0);
+            }
+            CHECK(frame());
+        }
+        if (renderer.GetTiles().GetTileCount() < Capacity) {
+            std::printf("ÉCHEC %u cases prises sur %u après %d images : le cas des cases pleines n'est pas vérifié\n",
+                        renderer.GetTiles().GetTileCount(), Capacity, n);
+            return false;
+        }
+        CHECK(!renderer.HasRunOutOfTiles());
+        planet.relief += 50.0f;
+        for (int k = 0; k < 10; ++k) {
+            CHECK(frame());
+        }
+        if (renderer.HasRunOutOfTiles()) {
+            std::printf("ÉCHEC « trop de tuiles de planète » quand la forme change, cases toutes prises\n");
+            return false;
+        }
+        for (std::uint8_t face = 0; face < 6; ++face) {
+            CHECK(renderer.IsTileReady(static_cast<Entity>(1), {face, 0, 0, 0}));
+        }
+        return true;
+    }
+
     struct Case
     {
         const Planetology::Terrain* terrain;
@@ -293,8 +346,12 @@ bool RunPlanetGpuTests() {
         return terrain;
     }();
     CHECK(eroded.GetErosion() && eroded.GetErosionDepth() > 0.0 && eroded.GetRiverSettings().width > 0.0);
+    // Paysages par région (TileInputs::shape[6] et [7]), réglages loin des défauts : plateaux à falaises et vallons.
+    const Planetology::Terrain regions(200000.0, 2500.0, 11,
+                                       Planetology::ReliefShape{.landscapes = 0.9, .landscapeWidth = 90000.0, .mesaHeight = 260.0,
+                                                                .mesaWidth = 12000.0, .valeHeight = 130.0, .valeWidth = 6000.0});
     std::vector<Case> cases;
-    for (const Planetology::Terrain* terrain : {&small, &large, &earth, &moon, &eroded}) {
+    for (const Planetology::Terrain* terrain : {&small, &large, &earth, &moon, &eroded, &regions}) {
         const std::uint32_t max = terrain->GetMaxLevel();
         const std::uint32_t middle = max / 2;
         cases.push_back({terrain, {0, 0, 0, 0}});
@@ -431,10 +488,11 @@ bool RunPlanetGpuTests() {
                 return false;
             }
             lakeVertices += v < Planetology::TileSide * Planetology::TileSide && mesh.morph[v].lake > 0.0f ? 1u : 0u;
-            // Zones du relief (biomes) dans uv.x : demi-floats, puis 10 bits chacune sur le GPU (PackZones).
-            const float hills = std::floor(vertices[v].uv.x / 1024.0f);
+            // Zones du relief (biomes) dans uv.x : demi-floats, puis 10 bits chacune sur le GPU (PackZones), sous les
+            // 4 bits des plateaux.
+            const float hills = std::fmod(std::floor(vertices[v].uv.x / 1024.0f), 1024.0f);
             CHECK(std::abs(hills / 1023.0f - mesh.vertices[v].uv.x) < 3.0e-3f);
-            CHECK(std::abs((vertices[v].uv.x - hills * 1024.0f) / 1023.0f - mesh.vertices[v].uv.y) < 3.0e-3f);
+            CHECK(std::abs(std::fmod(vertices[v].uv.x, 1024.0f) / 1023.0f - mesh.vertices[v].uv.y) < 3.0e-3f);
             // Sol dans uv.y (PackGround : humidité du relief, lit et berges, 8 bits chacun) : la grille d'humidité du
             // CPU, en double, et ses rivières (les jupes prennent celles de leur bord).
             if (v < Planetology::TileSide * Planetology::TileSide) {
@@ -468,5 +526,5 @@ bool RunPlanetGpuTests() {
         CHECK(CheckMeshlets(**compute, tiles[n], vertices, morph));
     }
     CHECK(riverVertices > 0 && lakeVertices > 0 && riverBeds > 0);
-    return CheckTurningCamera(**device) && CheckMovingCamera(**device);
+    return CheckTurningCamera(**device) && CheckMovingCamera(**device) && CheckFullPoolReshaped(**device);
 }

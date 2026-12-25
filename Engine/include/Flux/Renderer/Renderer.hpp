@@ -33,6 +33,7 @@ namespace Flux {
     class Window;
     struct Camera;
     class Scene;
+    struct DebugLine;
     struct Projectile;
     struct Impact;
     class AnimationLibrary;
@@ -130,7 +131,9 @@ namespace Flux {
     // Aucun type d'API graphique ici : le rendu passe par le RHI (src/Renderer/RHI), implémenté avec Vulkan.
     class FLUX_API Renderer {
         public:
-        static std::expected<std::unique_ptr<Renderer>, std::string> Create(Window& window);
+        // uiFont : police de l'interface (FluxUI, textes à l'écran sans police choisie) ; vide : Arimo.
+        static std::expected<std::unique_ptr<Renderer>, std::string> Create(Window& window,
+                                                                            const std::filesystem::path& uiFont = {});
 
         ~Renderer();
 
@@ -171,6 +174,11 @@ namespace Flux {
         std::optional<UI::TextureInfo> DrawView(ViewId view, const Scene& scene, const Camera& camera, Math::Vector2i size);
         // L'image de la vue telle que dessinée la dernière fois ; nullopt avant le premier dessin.
         std::optional<UI::TextureInfo> GetViewImage(ViewId view) const;
+        // Pixels de l'image de la vue (vignette d'un modèle), copiés à la prochaine image où elle est dessinée
+        // (DrawView), puis lus par le CPU quand le GPU a fini cette image : prêts deux ou trois images plus tard dans
+        // TakeViewImage (une seule fois). false : vue inconnue.
+        bool ReadViewImage(ViewId view);
+        std::optional<ImageData> TakeViewImage(ViewId view);
         void SetViewGrid(ViewId view, bool visible);
         void SetViewGBufferView(ViewId view, GBufferView mode);
         // Flammes des réacteurs montrées à pleine poussée, quels que soient les moteurs : dans l'éditeur, jeu arrêté,
@@ -179,6 +187,9 @@ namespace Flux {
         // Projectiles à dessiner en traçantes, et éclats d'impact, aux prochains Render (Projectiles). Les tableaux
         // ne sont pas copiés : ils doivent rester valides jusqu'au prochain appel (vides : rien).
         void SetProjectiles(std::span<const Projectile> projectiles, std::span<const Impact> impacts = {});
+        // Traits de débogage (DebugDraw), dessinés avec les traçantes dans la vue principale ; non copiés, comme
+        // SetProjectiles.
+        void SetDebugLines(std::span<const DebugLine> lines);
         // Animations lues par la simulation (celles venues des fichiers des graphes), pour poser les personnages ;
         // doit vivre plus longtemps que le rendu, ou être remise à nullptr.
         void SetAnimations(const AnimationLibrary* animations);
@@ -305,6 +316,10 @@ namespace Flux {
         // Image déjà en mémoire (icône du système...) : une nouvelle texture à chaque appel, gardée jusqu'à la
         // fermeture ; l'appelant garde le résultat. Compte dans les 256 images. nullopt si l'image est invalide.
         std::optional<UI::TextureInfo> CreateTexture(const ImageData& image);
+        // Nouveaux pixels pour une image de CreateTexture (planche de vignettes de l'éditeur), à toute taille. Coût :
+        // attend que le GPU ait fini les images en vol (une image en cours lit peut-être l'ancienne) : pour des mises à
+        // jour espacées, pas à chaque image. false : id inconnu (pas de CreateTexture) ou image invalide.
+        bool UpdateTexture(UI::TextureId id, const ImageData& image);
         // Police (.ttf, .otf) pour DrawList::AddText, gardée jusqu'à la fermeture ; appeler à chaque frame est prévu.
         // Le premier appel lance la construction de son atlas MSDF sur un autre fil (0,3 à 0,5 s par police) et
         // retourne nullopt jusqu'à ce qu'il soit prêt : le texte s'affiche dans la police de l'interface en attendant
@@ -326,6 +341,8 @@ namespace Flux {
         std::vector<std::string> GetAnimationNames(const std::filesystem::path& path);
         // Noms des matériaux du modèle, dans l'ordre du fichier (chargé au besoin) ; vide tant qu'il n'est pas arrivé.
         std::vector<std::string> GetMaterialNames(const std::filesystem::path& path);
+        // Noms des formes (morph targets) du modèle, dans l'ordre du fichier ; vide sans forme ou avant son arrivée.
+        std::vector<std::string> GetMorphNames(const std::filesystem::path& path);
         // Aperçu d'un matériau multicouche ou de la liste d'un modèle : `text` lu à la place du fichier par les modèles
         // qui le lisent (relus) ; vide : le fichier de nouveau.
         void PreviewMaterial(const std::filesystem::path& file, std::string text);

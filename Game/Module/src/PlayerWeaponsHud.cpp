@@ -1,26 +1,107 @@
 #include "Hud.hpp"
 
+#include "CombatAI.hpp"
 #include "GameSim.hpp"
+#include "Weapons.hpp"
 
 #include <Flux/Core/Engine.hpp>
 #include <Flux/Platform/Window.hpp>
 #include <Flux/Renderer/Renderer.hpp>
 #include <Flux/Scene/Picking.hpp>
 #include <Flux/Scene/Scene.hpp>
+#include <Flux/Scene/Ships.hpp>
 #include <Flux/UI/DrawList.hpp>
 #include <Flux/UI/HudText.hpp>
 
+#include <algorithm>
+#include <cmath>
+#include <format>
 #include <string>
 
 namespace Game {
     namespace {
         using namespace Flux;
 
-        // Cible verrouillée : quatre coins autour d'elle et sa distance.
+        // Barre de vie : fond sombre, part restante de la couleur donnée.
+        void DrawBar(UI::DrawList& list, Math::Vector2f topLeft, Math::Vector2f size, float fraction, Math::LinearColor color) {
+            list.AddRect(topLeft, topLeft + size, {0.0f, 0.0f, 0.0f, 0.55f});
+            list.AddRect(topLeft, topLeft + Math::Vector2f{size.x * std::clamp(fraction, 0.0f, 1.0f), size.y}, color);
+        }
+
+        float GetFraction(const HealthComponent& health) {
+            const float max = GetMaxHealth(health);
+            return max > 0.0f ? health.health / max : 0.0f;
+        }
+
+        // Coque du vaisseau piloté, en bas au centre : rouge sous un quart.
+        void DrawHull(Engine& engine, const HudView& view) {
+            const Scene& scene = engine.GetScene();
+            const Entity ship = Ships::GetPilotedShip(scene, engine.GetPlayer());
+            const auto* health = ship != NullEntity ? scene.TryGet<HealthComponent>(ship) : nullptr;
+            if (!health) {
+                return;
+            }
+            UI::DrawList& list = engine.GetRenderer().GetOverlay();
+            const float fraction = GetFraction(*health);
+            constexpr Math::Vector2f Size{220.0f, 8.0f};
+            const Math::Vector2f topLeft{view.GetCenter().x - Size.x * 0.5f, view.max.y - 60.0f};
+            const Math::LinearColor color = fraction < 0.25f ? Math::LinearColor{1.0f, 0.25f, 0.2f, 0.95f}
+                                                             : Math::LinearColor{0.45f, 0.85f, 1.0f, 0.95f};
+            DrawBar(list, topLeft, Size, fraction, color);
+            const std::string label = std::format("Coque {:.0f} %", 100.0f * std::clamp(fraction, 0.0f, 1.0f));
+            constexpr float LabelSize = 14.0f;
+            const Math::Vector2f extent = list.MeasureText(label, LabelSize);
+            list.AddText({view.GetCenter().x - extent.x * 0.5f, topLeft.y - extent.y - 4.0f}, label, LabelSize, color);
+        }
+
+        // Vaisseaux ennemis proches, aux commandes : à 1 km, un chasseur ne fait qu'une trentaine de pixels. Un triangle et
+        // sa distance au-dessus de chacun ; hors de la vue, une flèche autour du centre, du côté où tourner.
+        void DrawEnemies(Engine& engine, const HudView& view, Entity lockTarget) {
+            constexpr double Range = 6000.0; // m, la portée de vue des ennemis par défaut (CombatAIComponent)
+            constexpr Math::LinearColor EnemyColor{1.0f, 0.45f, 0.3f, 0.85f};
+            constexpr float LabelSize = 13.0f;
+            const Scene& scene = engine.GetScene();
+            if (Ships::GetPilotedShip(scene, engine.GetPlayer()) == NullEntity) {
+                return;
+            }
+            const Camera& camera = engine.GetCamera();
+            const ScreenProjection projection(camera, view.min, view.max);
+            UI::DrawList& list = engine.GetRenderer().GetOverlay();
+            for (const auto [entity, ai, ship] : scene.GetRegistry().view<const CombatAIComponent, const ShipComponent>().each()) {
+                const Math::Vector3d offset = Math::Delta(camera.position, scene.GetWorldPosition(entity));
+                const double distance = Math::Length(offset);
+                if (entity == lockTarget || distance > Range || distance < 1.0) {
+                    continue; // la cible verrouillée a déjà ses coins et sa distance
+                }
+                const auto point = projection.ToScreen(offset);
+                if (point && point->x > view.min.x && point->x < view.max.x && point->y > view.min.y && point->y < view.max.y) {
+                    const Math::Vector2f tip{point->x, point->y - 12.0f};
+                    list.AddLine(tip, {tip.x - 6.0f, tip.y - 9.0f}, EnemyColor, 2.0f);
+                    list.AddLine({tip.x - 6.0f, tip.y - 9.0f}, {tip.x + 6.0f, tip.y - 9.0f}, EnemyColor, 2.0f);
+                    list.AddLine({tip.x + 6.0f, tip.y - 9.0f}, tip, EnemyColor, 2.0f);
+                    const std::string label = FormatDistance(distance);
+                    const Math::Vector2f extent = list.MeasureText(label, LabelSize);
+                    list.AddText({tip.x - extent.x * 0.5f, tip.y - 12.0f - extent.y}, label, LabelSize, EnemyColor);
+                    continue;
+                }
+                const Math::Vector3f direction(offset / distance);
+                Math::Vector2f side{Math::Dot(direction, camera.GetRight()), -Math::Dot(direction, camera.GetUp())};
+                const float length = std::hypot(side.x, side.y);
+                side = length > 1.0e-3f ? side * (1.0f / length) : Math::Vector2f{0.0f, 1.0f}; // droit derrière
+                const Math::Vector2f across{-side.y, side.x};
+                const Math::Vector2f tip = view.GetCenter() + side * (0.36f * std::min(view.GetSize().x, view.GetSize().y));
+                list.AddLine(tip, tip - side * 14.0f + across * 9.0f, EnemyColor, 2.5f);
+                list.AddLine(tip, tip - side * 14.0f - across * 9.0f, EnemyColor, 2.5f);
+            }
+        }
+
+        // Cible verrouillée : quatre coins autour d'elle, sa distance et sa barre de vie.
         void DrawLock(Engine& engine, double) {
+            DrawHull(engine, engine.GetHudView());
             const Scene& scene = engine.GetScene();
             const PilotWeaponsComponent* state = PlayerWeapons::FindState(scene, engine.GetPlayer());
             const Entity lockTarget = state ? state->lockTarget : NullEntity;
+            DrawEnemies(engine, engine.GetHudView(), lockTarget);
             if (lockTarget == NullEntity || !scene.IsValid(lockTarget)) {
                 return;
             }
@@ -46,6 +127,9 @@ namespace Game {
             constexpr float LabelSize = 15.0f;
             const Math::Vector2f labelExtent = list.MeasureText(label, LabelSize);
             list.AddText({point->x - labelExtent.x * 0.5f, point->y + Half + 4.0f}, label, LabelSize, LockColor);
+            if (const auto* health = scene.TryGet<HealthComponent>(lockTarget)) {
+                DrawBar(list, {point->x - Half, point->y - Half - 10.0f}, {2.0f * Half, 4.0f}, GetFraction(*health), LockColor);
+            }
         }
 
         constexpr const char* HudSystem = "Armes du joueur : affichage";

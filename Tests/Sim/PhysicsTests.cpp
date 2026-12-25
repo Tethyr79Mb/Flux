@@ -1179,7 +1179,9 @@ namespace {
         const Math::Vector3d center{3.2e8, 1.0e7, 1.1e8};
         const Entity planet = scene.CreateEntity("Planète");
         scene.Get<TransformComponent>(planet).position = center;
-        const PlanetComponent& planetComponent = scene.Add<PlanetComponent>(planet);
+        PlanetComponent& planetComponent = scene.Add<PlanetComponent>(planet);
+        // Sinon le personnage naît sur une falaise de plateau (40°), où sa capsule repose 20 cm au-dessus du point visé.
+        planetComponent.landscapes = 0.0f;
         const Planetology::Terrain terrain(planetComponent);
         const std::uint32_t octaves = terrain.GetOctaves(terrain.GetMaxLevel());
         const auto ground = [&](const Math::Vector3d& direction) {
@@ -1210,7 +1212,8 @@ namespace {
     bool RunPlanetRampTests() {
         Scene scene;
         const Entity planet = scene.CreateEntity("Planète");
-        const PlanetComponent& planetComponent = scene.Add<PlanetComponent>(planet);
+        PlanetComponent& planetComponent = scene.Add<PlanetComponent>(planet);
+        planetComponent.landscapes = 0.0f; // de même : le vaisseau serait posé sur la falaise
         const Planetology::Terrain terrain(planetComponent);
         const std::uint32_t octaves = terrain.GetOctaves(terrain.GetMaxLevel());
         const auto ground = [&](const Math::Vector3d& direction) {
@@ -1221,7 +1224,8 @@ namespace {
         const Entity ship = scene.CreateEntity("Vaisseau");
         scene.Get<TransformComponent>(ship).position = up * ground(up);
         scene.Get<TransformComponent>(ship).rotation = rotation;
-        scene.Add<ShipComponent>(ship);
+        // Tenu en place : posé par la physique, il reposerait sur le bout de sa rampe, qui n'entrerait plus dans le sol.
+        scene.Add<ShipComponent>(ship).fallsWithoutPilot = false;
         const Entity deck = scene.CreateEntity("Pont", ship);
         scene.Get<TransformComponent>(deck).position = {0.0, 2.2, 0.0};
         scene.Get<TransformComponent>(deck).scale = {4.0f, 0.2f, 4.0f}; // dessus à 2,3 m
@@ -1250,9 +1254,11 @@ namespace {
         Run(world, scene, 8.0, CharacterInput{outward, false, false});
         CHECK(scene.GetParent(hero) == NullEntity);
         CHECK(std::abs(altitude()) < 0.2);
-        Run(world, scene, 7.5, CharacterInput{outward * -1.0f, false, false});
+        Run(world, scene, 8.5, CharacterInput{outward * -1.0f, false, false});
         CHECK(scene.GetParent(hero) == ship);
-        CHECK(std::abs(altitude() - 2.3) < 0.2);
+        // De retour sur le pont : mesuré dans le vaisseau (le sol bosselé sous lui ne compte pas).
+        const Math::Vector3d aboard = scene.Get<TransformComponent>(hero).position;
+        CHECK(std::abs(aboard.x) < 2.0 && std::abs(aboard.y - 2.3) < 0.05);
         return true;
     }
 }

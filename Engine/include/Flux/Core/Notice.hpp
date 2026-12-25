@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Flux/Export.hpp"
 #include "Flux/Math/Vector2.hpp"
 
 #include <string>
@@ -9,8 +10,9 @@ namespace Flux {
         class DrawList;
     }
 
-    // Message court du moteur en haut de l'écran (« Partie sauvegardée »), quelques secondes.
-    class Notice {
+    // Message court en haut de l'écran (« Partie sauvegardée »), quelques secondes : du moteur ou du jeu
+    // (Engine::GetNotice). Un nouveau message remplace le précédent. Draw : appelé par le moteur.
+    class FLUX_API Notice {
         public:
         void Show(std::string text);
         bool IsShown() const { return m_seconds > 0.0; }

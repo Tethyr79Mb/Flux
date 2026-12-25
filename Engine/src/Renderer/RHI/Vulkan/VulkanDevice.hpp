@@ -57,6 +57,8 @@ namespace Flux::Vk {
         bool HasRayTracing() const { return m_adapter.HasRayTracing(); }
         bool HasBufferMarkers() const { return m_adapter.HasBufferMarkers(); }
         bool HasInlineShaders() const { return m_adapter.HasInlineShaders(); }
+        // Commande des push descriptors (cœur de 1.4 ou extension, même signature) ; nulle sans eux.
+        PFN_vkCmdPushDescriptorSet GetPushDescriptorSet() const;
         bool HasDebugLabels() const { return m_instance->HasDebugLabels(); }
         // Après la perte du device : la description de la panne par le pilote (VK_EXT_device_fault), vide sans elle.
         std::string DescribeFault() const;

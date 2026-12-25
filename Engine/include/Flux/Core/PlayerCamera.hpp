@@ -5,6 +5,7 @@
 // molette). Aux commandes, la souris déplace un pointeur virtuel, un manche : son écart au centre de l'écran est la
 // vitesse de rotation demandée au vaisseau (curseur caché ; Alt maintenu ou un menu de pause le libère).
 
+#include "Flux/Export.hpp"
 #include "Flux/Math/Quaternion.hpp"
 #include "Flux/Math/Vector2.hpp"
 #include "Flux/Math/Vector3.hpp"
@@ -15,10 +16,13 @@ namespace Flux {
     class Engine;
     class Scene;
 
-    class PlayerCamera {
+    // Le moteur en possède une (Engine::GetPlayerCamera) et l'appelle à chaque image pendant le jeu (HandleInput,
+    // Place) ; le jeu la lit (manche, vue) et la règle (vue cockpit, replacement).
+    class FLUX_API PlayerCamera {
         public:
-        // Souris et molette, avant la mise à jour du jeu (rotation demandée au vaisseau piloté : GetSteerYaw...).
-        void HandleInput(Engine& engine, Entity player);
+        // Souris, molette et stick droit de la manette, avant la mise à jour du jeu (rotation demandée au vaisseau
+        // piloté : GetSteerYaw...).
+        void HandleInput(Engine& engine, Entity player, double deltaSeconds);
         // Pas de personnage à suivre : le clic droit ne tourne plus autour de lui.
         void StopRotating() { m_followRotating = false; }
         // Après la physique et le jeu : la caméra voit le personnage là où il est dessiné.
@@ -34,6 +38,9 @@ namespace Flux {
         // Pointeur virtuel, pour l'afficher : -1 à 1 (bord du cercle), x vers la droite, y vers le bas ; nul sans pilote.
         Math::Vector2f GetSteerPointer() const { return m_pointer; }
         void ToggleCockpitView() { m_cockpitView = !m_cockpitView; }
+        void SetCockpitView(bool cockpit) { m_cockpitView = cockpit; }
+        bool IsCockpitView() const { return m_cockpitView; }
+        bool IsFirstPerson() const { return m_firstPerson; }
         // Avant et droite de la caméra, ramenés à l'horizontale de l'endroit (sur une planète : tangente au sol).
         Math::Vector3f GetWalkForward() const;
         Math::Vector3f GetWalkRight() const;
@@ -46,7 +53,7 @@ namespace Flux {
         void TurnWithShip(Engine& engine, Entity player);
         void WidenWithThrust(Engine& engine, Entity player, double deltaSeconds);
         // Lacet et tangage de la caméra suiveuse d'après où regarde la caméra (début du suivi, retour du cockpit).
-        void Aim(const Camera& camera);
+        void Aim(const Math::Vector3f& direction);
         // Vue extérieure d'un vaisseau piloté depuis seat ; calcule sa boîte (m_chaseCenter, m_chaseRadius).
         void PlaceChase(Engine& engine, Entity seat, double deltaSeconds);
         void MeasureShip(Engine& engine, Entity ship);
@@ -63,6 +70,7 @@ namespace Flux {
         // Pointeur virtuel, dans le disque unité : il reste où la souris l'a laissé, le vaisseau continue donc à
         // tourner tant qu'il n'est pas ramené au centre.
         Math::Vector2f m_pointer;
+        bool m_padSteering = false; // le stick droit de la manette tient le pointeur
         // Tête du pilote en vue cockpit : vitesse de rotation du vaisseau lissée (°/s, ses axes) ; la tête est en
         // retard sur les changements de rotation, puis se recale.
         Math::Vector3f m_headTurn;

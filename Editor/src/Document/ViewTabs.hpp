@@ -15,15 +15,21 @@ namespace Flux {
 namespace FluxEditor {
     class InterfaceEditor;
     class ModelViewer;
+    class SceneDocument;
 
-    // Onglets au-dessus de la vue, comme les onglets d'éditeurs d'Unreal : la scène, puis les interfaces et les modèles
-    // ouverts. Un seul est affiché dans la vue : l'éditeur d'interface ou le visualiseur de modèles la remplace alors.
+    // Onglets au-dessus de la vue, comme les onglets de documents de Godot ou d'Unreal : les scènes ouvertes, puis les
+    // interfaces et les modèles. Un seul est affiché dans la vue : l'éditeur d'interface ou le visualiseur de modèles la
+    // remplace alors ; un onglet de scène y remet la scène, et charge la sienne si c'en est une autre.
     class ViewTabs {
         public:
-        // Rien sans interface ni modèle ouverts ; retourne la place qui reste pour la vue. Après la disposition
-        // (EditorLayout::Update), avant les panneaux. Le dernier ouvert (Contenu, outils de Claude) passe devant.
-        Flux::UI::Rect Draw(Flux::Engine& engine, const Flux::UI::Rect& view, InterfaceEditor& interfaces,
-                                   ModelViewer& models);
+        // Retourne la place qui reste pour la vue. Après la disposition (EditorLayout::Update), avant les panneaux. Le
+        // dernier ouvert (Contenu, outils de Claude) passe devant.
+        Flux::UI::Rect Draw(Flux::Engine& engine, const Flux::UI::Rect& view, SceneDocument& document,
+                            InterfaceEditor& interfaces, ModelViewer& models);
+
+        // Sélecteur d'espace de travail dans la barre d'outils, comme 2D / 3D / Script chez Godot : Scène, Interface,
+        // Modèle. Interface et Modèle rouvrent le dernier onglet affiché de leur sorte (grisés s'il n'y en a aucun).
+        void DrawWorkspaces(Flux::UI::Context& ui, InterfaceEditor& interfaces, ModelViewer& models, bool playing);
 
         private:
         struct Tab
@@ -42,5 +48,7 @@ namespace FluxEditor {
                               Flux::UI::Rect& rest);
 
         std::vector<Tab> m_tabs; // gardée d'une image à l'autre : pas d'allocation par image
+        int m_lastInterface = 0; // dernier onglet affiché de chaque sorte (DrawWorkspaces)
+        int m_lastModel = 0;
     };
 }
