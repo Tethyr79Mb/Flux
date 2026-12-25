@@ -519,6 +519,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   praticables, collision concave (9 000 triangles), version lointaine (11 000), 4 tourelles, 3 réacteurs ; 290 000 triangles,
   coque et intérieur en deux modèles. À faire : ascenseur du sas (sortie provisoire par le siège de l'équipier), pattes
   rentrantes, vrais écrans, pièces destructibles, marquages et bords de panneaux nets de près (décalcomanies).
+  Scène à essayer : `scenes/DemoBulwark.scene.json` (monter à bord, décoller, combattre trois Mantas).
 - ✅ Vaisseau sans pilote soumis à la gravité près d'une planète ou dans son atmosphère, pas dans l'espace (« Tombe
   sans pilote », décochable pour une station). Posé, il repose vraiment sur ses roues (2026-12-22 : il s'enfonçait de 28 cm pour le Manta).
 - ✅ Station, étape 1 : maquette en cubes (Placer > Station) : hangar de 140 x 30 x 100 m ouvert sur l'espace avec
