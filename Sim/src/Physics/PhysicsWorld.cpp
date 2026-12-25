@@ -1243,9 +1243,9 @@ namespace Flux {
             return to.InFrame({NullEntity, position, {}, {1.0f, 1.0f, 1.0f}}).position;
         }
 
-        // Un sol sous ces pieds (point du monde `to`, dans son repère), à moins de `below` mètres, qui n'est pas le
-        // vaisseau `ignored`.
-        bool HasGroundBelow(const Grid& to, const Math::Vector3d& feet, Entity ignored, float below) const {
+        // Premier obstacle du monde `to` sur ce segment (dans son repère), hors personnages et vaisseau `ignored` :
+        // fraction du segment, ou rien.
+        std::optional<float> CastOutside(const Grid& to, const Math::Vector3d& from, JPH::Vec3Arg segment, Entity ignored) const {
             class Filter final : public JPH::BodyFilter {
                 public:
                 Filter(const Grid& grid, Entity ignored) : m_grid(grid), m_ignored(ignored) {}
@@ -1259,13 +1259,57 @@ namespace Flux {
                 Entity m_ignored;
             };
             const Filter filter(to, ignored);
-            // Du genou (30 cm au-dessus des pieds) à `below` sous eux, vers le bas de ce monde.
-            const JPH::Vec3 down = -UpFrom(GravityAt(to, JPH::RVec3(ToJolt(feet))));
-            constexpr float Knee = 0.3f;
-            const JPH::RRayCast ray(JPH::RVec3(ToJolt(feet)) - down * Knee, down * (Knee + below));
+            const JPH::RRayCast ray(JPH::RVec3(ToJolt(from)), segment);
             JPH::RayCastResult hit;
-            return to.system->GetNarrowPhaseQuery().CastRay(ray, hit, to.system->GetDefaultBroadPhaseLayerFilter(Layers::Moving),
-                                                            to.system->GetDefaultLayerFilter(Layers::Moving), filter);
+            if (!to.system->GetNarrowPhaseQuery().CastRay(ray, hit, to.system->GetDefaultBroadPhaseLayerFilter(Layers::Moving),
+                                                          to.system->GetDefaultLayerFilter(Layers::Moving), filter)) {
+                return std::nullopt;
+            }
+            return hit.mFraction;
+        }
+
+        // Un sol sous ces pieds (point du monde `to`, dans son repère), à moins de `below` mètres, qui n'est pas le
+        // vaisseau `ignored`.
+        bool HasGroundBelow(const Grid& to, const Math::Vector3d& feet, Entity ignored, float below) const {
+            // Du genou (30 cm au-dessus des pieds) à `below` sous eux, vers le bas de ce monde.
+            const Math::Vector3d up(FromJolt(UpFrom(GravityAt(to, JPH::RVec3(ToJolt(feet))))));
+            constexpr float Knee = 0.3f;
+            return CastOutside(to, feet + up * static_cast<double>(Knee), ToJolt(up * -static_cast<double>(Knee + below)), ignored).has_value();
+        }
+
+        // Sortie d'un siège (pieds, dans le repère du vaisseau) remontée sur le sol du dehors quand il passe au-dessus :
+        // le nez sur une butte, la place prévue pour un sol plat est sous le terrain, et le personnage tombait dans le
+        // vide. `eye` : l'œil du siège, forcément à l'air libre, d'où l'on cherche ce sol.
+        JPH::Vec3 AboveOutsideGround(const Scene& scene, const Grid& grid, JPH::Vec3Arg eye, JPH::Vec3Arg exit) {
+            const Grid* outer = FindOuterGrid(scene, grid);
+            if (!outer) {
+                return exit;
+            }
+            const Math::Vector3d from = Convert(grid, *outer, JPH::RVec3(eye));
+            const Math::Vector3d feet = Convert(grid, *outer, JPH::RVec3(exit));
+            const Math::Vector3d up(FromJolt(UpFrom(GravityAt(*outer, JPH::RVec3(ToJolt(feet))))));
+            const double eyeHeight = std::max(Math::Dot(from - feet, up), 0.0);
+            // A hauteur de l'œil d'abord : de plus haut, on finirait sur ce qui surplombe la sortie (passerelle d'un
+            // hangar). De plus haut seulement si la butte cache la sortie depuis l'œil.
+            constexpr double Rise = 10.0;
+            for (const double rise : {0.0, Rise}) {
+                const Math::Vector3d start = from + up * rise;
+                const Math::Vector3d top = feet + up * (eyeHeight + rise);
+                if ((rise > 0.0 && CastOutside(*outer, from, ToJolt(up * rise), grid.frame))
+                    || CastOutside(*outer, start, ToJolt(top - start), grid.frame)) {
+                    continue;
+                }
+                const double drop = eyeHeight + rise;
+                const std::optional<float> hit = CastOutside(*outer, top, ToJolt(up * -drop), grid.frame);
+                if (!hit) {
+                    return exit; // le sol est plus bas : la sortie est à l'air libre
+                }
+                // Un peu au-dessus : ses pieds arrondis ne touchent pas une pente par leur milieu.
+                constexpr double Margin = 0.05;
+                const Math::Vector3d ground = top - up * (drop * static_cast<double>(*hit) - Margin);
+                return ToJolt(Convert(*outer, grid, JPH::RVec3(ToJolt(ground))));
+            }
+            return exit; // un mur entre le siège et la sortie
         }
 
         // Monde où un personnage doit passer, d'après ce qui le porte : monter sur le décor d'un vaisseau (sa copie
@@ -1346,9 +1390,10 @@ namespace Flux {
             if (seat == NullEntity) {
                 // Vient de se relever : à la sortie du siège, dans son repère.
                 const auto* component = scene.IsValid(previous) ? scene.TryGet<SeatComponent>(previous) : nullptr;
-                const Math::Vector3f exit = component ? component->exit : SeatComponent{}.exit;
-                position += ToJolt(transform.rotation.Rotate(exit));
-                body.SetPosition(JPH::RVec3(position));
+                const SeatComponent settings = component ? *component : SeatComponent{};
+                const JPH::Vec3 eye = position + ToJolt(transform.rotation.Rotate(settings.eye));
+                position += ToJolt(transform.rotation.Rotate(settings.exit));
+                body.SetPosition(JPH::RVec3(AboveOutsideGround(scene, grid, eye, position)));
                 body.SetLinearVelocity(JPH::Vec3::sZero());
                 return false;
             }

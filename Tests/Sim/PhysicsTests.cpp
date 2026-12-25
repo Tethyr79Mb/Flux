@@ -616,6 +616,44 @@ namespace {
         return true;
     }
 
+    // Vaisseau posé le nez sur une butte : la sortie du siège, prévue au ras d'un sol plat, tombe sous la surface du
+    // relief. Le joueur se relève sur la butte, pas dessous. La butte est plus basse que l'œil, puis le cache.
+    bool RunSeatMoundTests() {
+        for (const float top : {1.5f, 5.0f}) {
+            Scene scene;
+            AddFloor(scene);
+            const Entity mound = scene.CreateEntity("Butte");
+            TransformComponent& moundTransform = scene.Get<TransformComponent>(mound);
+            moundTransform.position = {0.0, top * 0.5, -8.0};
+            moundTransform.scale = {10.0f, top, 6.0f}; // de z = -11 à -5
+            scene.Add<ColliderComponent>(mound);
+            const Entity ship = scene.CreateEntity("Chasseur");
+            scene.Get<TransformComponent>(ship).position = {0.0, 1.66, 0.0};
+            scene.Add<ShipComponent>(ship).fallsWithoutPilot = false;
+            const Entity seat = scene.CreateEntity("Poste de pilotage", ship);
+            SeatComponent& component = scene.Add<SeatComponent>(seat);
+            component.pilot = true;
+            component.exit = {-1.0f, -1.66f, -6.0f}; // devant le nez, dans la butte
+            const Entity hero = scene.CreateEntity("Joueur");
+            scene.Add<CharacterComponent>(hero);
+
+            PhysicsWorld world;
+            const auto frames = [&](double seconds) {
+                for (int frame = 0; frame < static_cast<int>(std::lround(seconds / Frame)); ++frame) {
+                    world.Update(scene, Frame, {});
+                }
+            };
+            CHECK(Seats::Sit(scene, hero, seat));
+            frames(0.2);
+            Seats::StandUp(scene, hero);
+            frames(1.0);
+            CHECK(scene.GetParent(hero) == NullEntity);
+            const Math::Vector3d feet = Math::Delta({}, scene.GetWorldPosition(hero));
+            CHECK(std::abs(feet.x + 1.0) < 0.05 && std::abs(feet.y - top) < 0.05 && std::abs(feet.z + 6.0) < 0.05);
+        }
+        return true;
+    }
+
     // Siège à grande portée (chasseur) : du dehors, E monte à bord, droit sur le siège ; en se relevant, le joueur
     // sort au sol à côté du vaisseau et repasse dans le monde du dehors.
     bool RunSeatBoardingTests() {
@@ -1258,6 +1296,39 @@ namespace {
         CHECK(std::abs(aboard.x) < 2.0 && std::abs(aboard.y - 2.3) < 0.05);
         return true;
     }
+
+    // Même chose que RunSeatMoundTests sur le vrai sol d'une planète, une surface sans épaisseur : sorti 1,5 m
+    // dessous, le personnage tombait jusqu'au centre.
+    bool RunPlanetSeatTests() {
+        Scene scene;
+        const Entity planet = scene.CreateEntity("Planète");
+        const Planetology::Terrain terrain(scene.Add<PlanetComponent>(planet));
+        const std::uint32_t octaves = terrain.GetOctaves(terrain.GetMaxLevel());
+        const auto ground = [&](const Math::Vector3d& direction) {
+            return terrain.GetRadius() + terrain.GetHeight(direction, octaves);
+        };
+        const Math::Vector3d up = Math::Normalize(Math::Vector3d{1.0, 0.3, 0.2});
+        const Entity ship = scene.CreateEntity("Vaisseau");
+        scene.Get<TransformComponent>(ship).position = up * ground(up);
+        scene.Get<TransformComponent>(ship).rotation = Math::Quaternionf::FromTo({0.0f, 1.0f, 0.0f}, Math::Vector3f(up));
+        scene.Add<ShipComponent>(ship).fallsWithoutPilot = false;
+        const Entity seat = scene.CreateEntity("Poste de pilotage", ship);
+        scene.Get<TransformComponent>(seat).position = {0.0, 1.5, 0.0};
+        scene.Add<SeatComponent>(seat).exit = {-1.0f, -3.0f, -4.5f};
+        const Entity hero = scene.CreateEntity("Joueur", ship);
+        scene.Add<CharacterComponent>(hero);
+
+        PhysicsWorld world;
+        world.Prepare(scene);
+        CHECK(Seats::Sit(scene, hero, seat));
+        Run(world, scene, 0.5);
+        Seats::StandUp(scene, hero);
+        Run(world, scene, 1.0);
+        CHECK(scene.GetParent(hero) == NullEntity);
+        const Math::Vector3d position = Math::Delta(scene.GetWorldPosition(planet), scene.GetWorldPosition(hero));
+        CHECK(std::abs(Math::Length(position) - ground(Math::Normalize(position))) < 0.2);
+        return true;
+    }
 }
 
 namespace {
@@ -1463,7 +1534,7 @@ namespace {
 
 bool RunPhysicsTests() {
     return RunFallTests() && RunDegenerateTests() && RunCharacterTests() && RunSlopeTests() && RunTwoCharactersTests() && RunShipTests()
-        && RunBoardingTests() && RunCameraTests() && RunSeatTests() && RunSeatSitTests() && RunSeatBoardingTests() && RunMeshTests()
-        && RunShipCollisionTests() && RunShipFallTests() && RunShipRestingTests() && RunPlanetSurfaceTests() && RunPlanetRampTests()
-        && RunFarPlanetTests() && RunPlanetTreeTests() && RunPlanetLogTests() && RunWorldTests() && RunCarriedOutsideGravityTests();
+        && RunBoardingTests() && RunCameraTests() && RunSeatTests() && RunSeatSitTests() && RunSeatBoardingTests() && RunSeatMoundTests()
+        && RunMeshTests() && RunShipCollisionTests() && RunShipFallTests() && RunShipRestingTests() && RunPlanetSurfaceTests()
+        && RunPlanetRampTests() && RunPlanetSeatTests() && RunFarPlanetTests() && RunPlanetTreeTests() && RunPlanetLogTests() && RunWorldTests() && RunCarriedOutsideGravityTests();
 }
