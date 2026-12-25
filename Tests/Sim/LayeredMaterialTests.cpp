@@ -37,7 +37,7 @@ bool RunLayeredMaterialTests() {
     constexpr std::string_view Text = R"({
         "format": "flux.material", "version": 1, "mask": "Modeles/Test/usure.png",
         "layers": [
-            { "name": "Peinture", "colorImage": "Couches/peinture.png", "tint": [0.5, 0.25, 1.0], "tiling": 8 },
+            { "name": "Peinture", "colorImage": "Couches/peinture.png", "tint": [0.5, 0.25, 1.0], "tiling": 8, "detail": true },
             { "name": "Métal nu", "mask": "g", "normalImage": "Couches/metal-normales.png", "metallicImage": "Couches/metal.png",
               "normalDirectX": true, "sharpness": 8, "heightInfluence": 0.75, "rotation": 90 }
         ]
@@ -50,6 +50,7 @@ bool RunLayeredMaterialTests() {
     CHECK(paint.settings.maskChannel == -1);
     CHECK(paint.settings.metallic == 0.0f);
     CHECK(paint.settings.tiling == 8.0f);
+    CHECK(paint.settings.detail && !material->layers[1].settings.detail);
     CHECK(paint.settings.tint.g == 0.25f);
     const LayeredMaterialLayer& metal = material->layers[1];
     CHECK(metal.settings.maskChannel == 1);
@@ -64,6 +65,7 @@ bool RunLayeredMaterialTests() {
     CHECK(again->layers.size() == 2);
     CHECK(again->layers[1].normalImage == metal.normalImage);
     CHECK(again->layers[1].normalDirectX);
+    CHECK(again->layers[0].settings.detail && !again->layers[1].settings.detail);
     CHECK(again->layers[1].settings.maskChannel == 1);
     CHECK(again->layers[1].settings.heightInfluence == 0.75f);
     CHECK(again->layers[1].settings.rotation == 90.0f);
@@ -82,6 +84,18 @@ bool RunLayeredMaterialTests() {
     for (std::size_t i = 1; i < static_cast<std::size_t>(SurfaceKind::Count); ++i) {
         CHECK(FindSurfaceKind(GetSurfaceKindId(static_cast<SurfaceKind>(i))) == static_cast<SurfaceKind>(i));
     }
+
+    // Verre : partie « glass » lue, bornée, réécrite ; sans couches, le fichier reste lisible.
+    const auto glass = ParseLayeredMaterial(R"({"glass": {"transmission": 2, "color": [1, 0.5, 0.25], "ior": 1.33,
+                                                          "absorptionColor": [0.5, 0.5, 1], "absorptionDistance": 0.1}})");
+    CHECK(glass.has_value() && glass->glass && glass->layers.empty());
+    CHECK(glass->glass->transmission == 1.0f && glass->glass->color.g == 0.5f && std::abs(glass->glass->ior - 1.33f) < 1.0e-6f);
+    CHECK(glass->glass->roughness == MaterialGlass{}.roughness && glass->glass->absorptionColor.r == 0.5f);
+    const auto glassAgain = ParseLayeredMaterial(SerializeLayeredMaterial(*glass));
+    CHECK(glassAgain.has_value() && glassAgain->glass == glass->glass);
+    CHECK(!material->glass && SerializeLayeredMaterial(*material).find("glass") == std::string::npos);
+    CHECK(!ParseLayeredMaterial(R"({"glass": 1})").has_value());
+    CHECK(!ParseLayeredMaterial(R"({"glass": {"color": [1, 1]}})").has_value());
 
     // Refusés : trop de couches, canal inconnu, répétition nulle bornée.
     CHECK(!ParseLayeredMaterial(R"({"layers": [{}, {}, {}, {}, {}]})").has_value());
@@ -154,6 +168,16 @@ bool RunLayeredMaterialTests() {
     dependencies.clear();
     ApplyLayeredMaterials(previewed, assets / "Modeles/Test/Test.glb", assets, dependencies, &previews);
     CHECK(previewed.materials[0].layers.size() == 1 && previewed.materials[0].layers[0].tiling == 3.0f);
+    // Verre posé par le .fluxmat : remplace couleur, métal et rugosité, passe dans la passe triée.
+    previews[MaterialPreviewKey(assets / "Materiaux/Coque.fluxmat")] = R"({"glass": {"color": [0.2, 0.4, 0.6], "roughness": 0.1}})";
+    ModelData glazed;
+    glazed.materials.resize(1);
+    glazed.materials[0].name = "Coque";
+    dependencies.clear();
+    ApplyLayeredMaterials(glazed, assets / "Modeles/Test/Test.glb", assets, dependencies, &previews);
+    const ModelMaterial& pane = glazed.materials[0];
+    CHECK(pane.blend && pane.transmission == 1.0f && pane.metallic == 0.0f && pane.roughness == 0.1f);
+    CHECK(pane.baseColor.b == 0.6f && pane.baseColor.a == 1.0f && pane.layers.empty());
 
     // Bibliothèque : chaque image de couche porte sa clé, la même pour un autre modèle qui lit le même matériau.
     CHECK(data.sharedImages.size() == 2);
@@ -188,6 +212,29 @@ bool RunLayeredMaterialTests() {
     ApplyLayeredMaterials(third, assets / "Modeles/Test/Test.glb", assets, dependencies);
     CHECK(third.sharedImages.size() == 2 && third.sharedImages[0].key == data.sharedImages[0].key
           && third.sharedImages[1].key != data.sharedImages[1].key);
+
+    // Matériaux de l'objet : texte du composant relu à l'identique, posés par-dessus la liste du modèle.
+    const MaterialList objectList = ParseObjectMaterials("Coque=Materiaux/Cuivre.fluxmat\nmauvaise ligne\nVerre=Materiaux/Verre.fluxmat");
+    CHECK(objectList.size() == 2 && objectList[0].first == "Coque" && objectList[1].second == "Materiaux/Verre.fluxmat");
+    CHECK(ParseObjectMaterials(SerializeObjectMaterials(objectList)) == objectList);
+    CHECK(SerializeObjectMaterials({}).empty() && ParseObjectMaterials("").empty());
+    WriteText(assets / "Materiaux/Cuivre.fluxmat", R"({"layers": [{"name": "Cuivre", "colorImage": "Couches/peinture.png", "tiling": 5}]})");
+    ModelData coppered;
+    coppered.materials.resize(2);
+    coppered.materials[0].name = "Verre";
+    coppered.materials[1].name = "Coque";
+    dependencies.clear();
+    ApplyLayeredMaterials(coppered, assets / "Modeles/Test/Test.glb", assets, dependencies, nullptr, {},
+                          ParseObjectMaterials("Coque=Materiaux/Cuivre.fluxmat"));
+    CHECK(coppered.materials[1].layers.size() == 1 && coppered.materials[1].layers[0].tiling == 5.0f);
+    CHECK(std::ranges::find(dependencies, assets / "Materiaux/Cuivre.fluxmat") != dependencies.end());
+    // Sans liste du modèle, ceux de l'objet seuls.
+    ModelData alone;
+    alone.materials.resize(1);
+    alone.materials[0].name = "Coque";
+    ApplyLayeredMaterials(alone, assets / "Modeles/Test/Autre.glb", assets, dependencies, nullptr, {},
+                          ParseObjectMaterials("Coque=Materiaux/Cuivre.fluxmat"));
+    CHECK(alone.materials[0].layers.size() == 1);
     std::filesystem::remove_all(assets);
     return true;
 }

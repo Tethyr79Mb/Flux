@@ -1,13 +1,15 @@
 #pragma once
 
 #include "Flux/Export.hpp"
+#include "Flux/Math/Color.hpp"
 #include "Flux/Math/Vector2.hpp"
 
 namespace Flux::UI {
     class DrawList;
 
-    // Pictogrammes de l'éditeur, dessinés en formes simples (pas d'image) : nets à toutes les tailles, des lignes
-    // d'arbre (14 pixels) aux vignettes (48 pixels).
+    // Pictogrammes de l'éditeur, tirés de la police Lucide (assets/fonts/Icons.ttf, Engine/tools/MakeIconFont.py) et
+    // rendus en MSDF dans l'atlas de la police de l'interface : nets à toutes les tailles, des lignes d'arbre (13 pixels)
+    // aux vignettes (48 pixels). Un seul style de trait ; la couleur dit la famille (vaisseaux, lumières, planètes...).
     enum class Icon {
         None,
         Folder,
@@ -77,8 +79,26 @@ namespace Flux::UI {
         // Catégories de la fenêtre Paramètres.
         Monitor,     // écran sur son pied : graphismes
         Keyboard,    // clavier : touches
+        // Menu d'un composant dans l'inspecteur.
+        More,        // trois points verticaux : ouvre un menu
+        Reset,       // flèche circulaire : valeurs par défaut
+        Copy,
+        Paste,
+        Trash,       // corbeille : retirer
+        // Panneau Scène.
+        Eye,         // œil : objet visible
+        EyeOff,      // œil barré : objet caché
+        Filter,      // entonnoir de lignes : filtrer par type
+        Code,        // chevrons « </> » : ouvrir le code source
+        Build,       // marteau : recompiler
+        List,        // lignes à puces : affichage en liste
     };
 
-    // Dessine l'icône dans le carré [min, min + size].
-    FLUX_API void DrawIcon(DrawList& list, Icon icon, Math::Vector2f min, float size);
+    // Couleur propre à l'icône (famille d'objets, état d'une commande), ou neutral pour une icône sans famille.
+    FLUX_API Math::LinearColor GetIconColor(Icon icon, Math::LinearColor neutral);
+
+    // Dessine l'icône dans le carré [min, min + size], dans sa couleur (GetIconColor). Rien si la police de l'interface
+    // n'a pas de pictogrammes (tests sans GPU).
+    FLUX_API void DrawIcon(DrawList& list, Icon icon, Math::Vector2f min, float size,
+                           Math::LinearColor neutral = Math::LinearColor::FromSrgb8(176, 183, 196));
 }

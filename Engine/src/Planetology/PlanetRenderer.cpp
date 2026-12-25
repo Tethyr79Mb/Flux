@@ -27,6 +27,17 @@ namespace Flux::Planetology {
         constexpr double GroundAroundRange = 500.0;
         // Au-delà (m/s), la caméra a sauté (téléportation, autre scène) : pas de vitesse.
         constexpr double MaxCameraSpeed = 100000.0;
+        // Découpe selon le relief : une tuile se coupe à GetSplitDistance x (son écart à la parente / ReliefError x son
+        // bord), borné à [MinReliefFactor, MaxReliefFactor]. Écart moyen mesuré sur une planète comme Sol (600 km,
+        // 3 500 m de relief, montagnes de 60 km) : de 0,1 % du bord sur les plaines à 4 % sur les crêtes ; à 0,69 %, la
+        // moyenne du carré du facteur (le nombre de tuiles) reste celle de la découpe par la distance seule. Les
+        // montagnes prennent jusqu'à 4 fois plus de tuiles, les plaines un tiers.
+        constexpr double ReliefError = 0.0069;
+        constexpr double MinReliefFactor = 0.6;
+        constexpr double MaxReliefFactor = 2.0;
+        // Une enfant se coupe au plus à MorphStart x 2 fois la distance de coupe de sa parente (MorphStart = 0,7) :
+        // elle n'a pas commencé à glisser vers la parente quand ses propres enfants la remplacent (pas de saut).
+        constexpr double MaxChildFactor = 2.0 * MorphStart;
 
         // Distance de `point` au trajet de la caméra, de `from` à `to`.
         double DistanceToPath(const Math::Vector3d& from, const Math::Vector3d& to, const Math::Vector3d& point) {
@@ -75,6 +86,7 @@ namespace Flux::Planetology {
                     node->second.lowest = stats[i].lowest;
                     node->second.highest = stats[i].highest;
                     node->second.lake = stats[i].lake;
+                    node->second.error = stats[i].error;
                     // Un mètre de marge : les mesures sont en float, la sphère passe par quelques points seulement.
                     node->second.bounds = GetTileBounds(*state->terrain, key, node->second.lowest - 1.0, node->second.highest + 1.0);
                     node->second.tight = true;
@@ -90,7 +102,10 @@ namespace Flux::Planetology {
                 const std::vector<std::uint32_t> part = BuildTileIndices(step);
                 indices.insert(indices.end(), part.begin(), part.end());
             }
-            auto buffer = m_device.CreateBuffer({indices.size() * sizeof(std::uint32_t), RHI::BufferUsage::Index}, indices.data());
+            // Avec le ray tracing, lus aussi par la construction des structures du sol proche (RayGround).
+            const RHI::BufferUsage usage = m_device.HasRayTracing() ? RHI::BufferUsage::Index | RHI::BufferUsage::AccelerationInput
+                                                                    : RHI::BufferUsage::Index;
+            auto buffer = m_device.CreateBuffer({indices.size() * sizeof(std::uint32_t), usage}, indices.data());
             if (!buffer) {
                 Log::Error("Planète : {}", buffer.error());
                 return;
@@ -102,6 +117,9 @@ namespace Flux::Planetology {
     PlanetRenderer::Node& PlanetRenderer::GetNode(PlanetState& state, TileKey key, const Node* parent) {
         auto [it, created] = state.nodes.try_emplace(key.Pack());
         Node& node = it->second;
+        if (parent) {
+            node.parentFactor = static_cast<float>(ReliefFactor(key.level - 1u, *parent));
+        }
         if (!created && (node.tight || !parent || !parent->measured)) {
             return node;
         }
@@ -163,7 +181,7 @@ namespace Flux::Planetology {
 
         const Terrain& terrain = *state.terrain;
         const Math::Vector3d camera = rotation.Conjugate().Rotate(-position);
-        const double maxRadius = terrain.GetRadius() + terrain.GetRelief() + terrain.GetCraterRise();
+        const double maxRadius = terrain.GetRadius() + terrain.GetRelief() + terrain.GetCraterRise() + terrain.GetErosionRise();
         // Rien n'est plus bas que le sol le plus bas possible ; avec un océan, caméra au-dessus de lui, rien n'est plus
         // bas que sa surface non plus : ce qui passe sous son horizon (eau, fond, îles basses) est caché. Le fond vu
         // au travers de l'eau ne l'est qu'en rasant la surface, où elle reflète tout (fresnel de fragmentOcean).
@@ -235,6 +253,20 @@ namespace Flux::Planetology {
         return visit.inView(Math::Vector3f(relative), static_cast<float>(bounds.radius));
     }
 
+    double PlanetRenderer::ReliefFactor(std::uint32_t level, const Node& node) {
+        // Pas encore mesurée (ou racine, sans parente) : celui de la parente, le relief change peu d'une tuile à
+        // l'enfant qui la couvre.
+        double factor = node.parentFactor;
+        if (node.measured && level > 0 && node.bounds.edge > 0.0) {
+            factor = std::clamp(node.error / (ReliefError * node.bounds.edge), MinReliefFactor, MaxReliefFactor);
+        }
+        return std::min(factor, MaxChildFactor * node.parentFactor);
+    }
+
+    double PlanetRenderer::GetNodeSplit(const Terrain& terrain, TileKey key, const Node& node) const {
+        return GetSplitDistance(terrain, key.level, m_splitFactor) * ReliefFactor(key.level, node);
+    }
+
     void PlanetRenderer::VisitNode(Visit& visit, TileKey key, Node& node) {
         node.lastUsed = m_frame;
         if (IsCulled(visit, node)) {
@@ -250,7 +282,7 @@ namespace Flux::Planetology {
         // le sol autour de la caméra, derrière elle comprise, était calculé à la finesse de l'écran).
         const bool fineEnough = !inView && visit.shadowSpacing
                              && node.bounds.edge / static_cast<double>(TileQuads) <= (*visit.shadowSpacing)(std::max(distance, 0.0));
-        if (key.level < terrain.GetMaxLevel() && distance < GetSplitDistance(terrain, key.level, m_splitFactor) && !fineEnough) {
+        if (key.level < terrain.GetMaxLevel() && distance < GetNodeSplit(terrain, key, node) && !fineEnough) {
             // Les enfants visibles et prêts sont dessinés ; à la place de ceux qui ne le sont pas encore (demandés), le
             // quart de cette tuile qu'ils couvrent. Toute la tuile à leur place : quand la caméra tournait, un enfant
             // qui entrait dans le champ remettait pour une image tout le sol grossier, jusque sous la caméra.
@@ -307,7 +339,7 @@ namespace Flux::Planetology {
     void PlanetRenderer::Prefetch(Visit& visit, TileKey key, Node& node, bool around) {
         const Terrain& terrain = *visit.state.terrain;
         const double distance = DistanceToPath(visit.camera, visit.ahead, node.bounds.center) - node.bounds.radius;
-        if (key.level >= terrain.GetMaxLevel() || distance >= GetSplitDistance(terrain, key.level, m_splitFactor)
+        if (key.level >= terrain.GetMaxLevel() || distance >= GetNodeSplit(terrain, key, node)
             || (around && distance >= GroundAroundRange)) {
             return;
         }
@@ -367,19 +399,21 @@ namespace Flux::Planetology {
                 AddPlains(visit, covered);
             }
         }
-        // Glisse vers la forme parente jusqu'à la distance où la parente reprend la place (une voisine plus grossière
-        // n'est jamais plus proche) : là, son bord est celui de la parente, sans fente.
+        // Glisse vers la forme parente jusqu'à la distance où la parente reprend la place (la sienne, selon son relief) :
+        // là, son bord est celui de la parente. Deux voisines de parentes différentes glissent à des distances un peu
+        // différentes, et une voisine peut avoir deux niveaux de moins : les jupes couvrent ces fentes.
         float morphStart = 1.0e30f;
         float morphScale = 0.0f;
         if (key.level > 0) {
-            const double end = GetSplitDistance(terrain, key.level - 1u, m_splitFactor);
+            const double end = GetSplitDistance(terrain, key.level - 1u, m_splitFactor) * node.parentFactor;
             morphStart = static_cast<float>(MorphStart * end);
             morphScale = static_cast<float>(1.0 / ((1.0 - MorphStart) * end));
         }
         visit.tiles.push_back({node.tile, visit.position + visit.rotation.Rotate(node.bounds.origin), node.bounds.origin,
                                visit.position + visit.rotation.Rotate(bounds.center), static_cast<float>(bounds.radius),
                                static_cast<float>(node.bounds.edge), morphStart, morphScale, node.lowest, node.lake, whole ? 0u : quarter * TileQuarterIndices,
-                               whole ? 4u * TileQuarterIndices : TileQuarterIndices, covered, shadowOnly});
+                               whole ? 4u * TileQuarterIndices : TileQuarterIndices, covered, shadowOnly,
+                               static_cast<float>(node.bounds.skirt)});
     }
 
     // Plaines sous une tuile dessinée plus grossière qu'elles (loin, ou vue de haut) : les arbres ne s'arrêtent pas
@@ -454,6 +488,13 @@ namespace Flux::Planetology {
         } else {
             auto created = m_compute->CreateTile();
             if (!created) {
+                // Cases rendues mais encore lues par le GPU (forme de la planète changée, carte d'érosion arrivée,
+                // planète retirée, toutes les cases prises) : libres dans quelques images, les tuiles attendent jusque-là.
+                // Ce n'était pas un manque, mais le message s'affichait : seul un vrai manque est signalé.
+                if (!m_freeTiles.empty()) {
+                    return false;
+                }
+                m_poolExhausted = true;
                 if (!std::exchange(m_poolFullLogged, true))
                     Log::Error("Planète : {}", created.error());
                 return false;
@@ -509,7 +550,7 @@ namespace Flux::Planetology {
         }
     }
 
-    void PlanetRenderer::EndFrame(std::uint32_t frameIndex) {
+    void PlanetRenderer::EndFrame(std::uint32_t frameIndex, JobSystem* jobs) {
         // Tuiles demandées : les plus grossières d'abord (elles débloquent les suivantes), puis les plus proches, autant
         // que le GPU en calcule par image.
         struct Pending
@@ -543,6 +584,10 @@ namespace Flux::Planetology {
                 ++m_scheduledTiles;
             }
         }
+        // Avant d'oublier les planètes disparues : leurs tuiles déjà choisies lisent encore leur forme.
+        const auto writeStart = std::chrono::steady_clock::now();
+        m_compute->WriteInputs(frameIndex, jobs);
+        m_writeMilliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - writeStart).count();
 
         // Planètes disparues de la scène (ou plus dessinées) : leurs tuiles sont libérées.
         for (auto it = m_planets.begin(); it != m_planets.end();) {

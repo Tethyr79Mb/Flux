@@ -7,7 +7,10 @@
 #include "Flux/Core/Log.hpp"
 #include "Flux/Graphics/Camera.hpp"
 #include "Flux/Platform/Filesystem.hpp"
+#include "Flux/Planetology/PlanetLight.hpp"
+#include "Planetology/TreeSowing.hpp"
 #include "Renderer/LightingRenderer.hpp"
+#include "Renderer/WorldScreenRenderer.hpp"
 #include "Scene/Photometry.hpp"
 
 #include <algorithm>
@@ -46,9 +49,35 @@ namespace Flux {
     };
 
     namespace {
+        // 1 si la caméra (origine du repère relatif) est dans la boîte du modèle, 0 à InsideFade mètres au-dehors ; fondu
+        // entre les deux : la teinte d'une verrière ne saute pas quand la tête passe le bord (Mesh.slang, fragmentGlass).
+        constexpr float InsideFade = 0.5f;
+
+        float InsideAmount(const RelativeTransform& transform, const Math::Box3f& box) {
+            const Math::Vector3f eye = transform.rotation.Conjugate().Rotate(Math::Vector3f(transform.position) * -1.0f);
+            const auto outside = [](float position, float a, float b) {
+                return std::max({std::min(a, b) - position, position - std::max(a, b), 0.0f});
+            };
+            const Math::Vector3f gap{outside(eye.x, box.min.x * transform.scale.x, box.max.x * transform.scale.x),
+                                     outside(eye.y, box.min.y * transform.scale.y, box.max.y * transform.scale.y),
+                                     outside(eye.z, box.min.z * transform.scale.z, box.max.z * transform.scale.z)};
+            return std::clamp(1.0f - Math::Length(gap) / InsideFade, 0.0f, 1.0f);
+        }
+
         static_assert(sizeof(ModelVertex) == 32, "ModelVertex doit correspondre à VertexInput dans shaders/Mesh.slang");
         static_assert(sizeof(ModelSkinVertex) == 24, "ModelSkinVertex doit correspondre à SkinnedVertexInput dans shaders/Mesh.slang");
-        static_assert(sizeof(Planetology::MorphVertex) == 28, "MorphVertex doit correspondre à PlanetVertexInput dans shaders/Mesh.slang");
+        static_assert(sizeof(Planetology::PackedTileVertex) == 32, "PackedTileVertex doit correspondre à PlanetVertexInput dans shaders/Mesh.slang");
+        // Doit correspondre à NoTileCase dans shaders/Mesh.slang : boîte des sommets dans la donnée de dessin (rivières).
+        constexpr std::uint32_t NoTileCase = 0xFFFFFFFFu;
+
+        // Où les shaders trouvent la boîte des sommets compacts d'une tuile (ReadTileBox, shaders/Mesh.slang) :
+        // previousWorld, que les tuiles ne lisent pas. Sa case dans PlanetTileCompute::GetBoxes, ou la boîte elle-même.
+        Math::Matrix4f TileBoxColumns(std::uint32_t tileCase, const Planetology::TileBox& box = {}) {
+            Math::Matrix4f columns;
+            columns.columns[0] = {box.low.x, box.low.y, box.low.z, box.morphStep};
+            columns.columns[1] = {box.step.x, box.step.y, box.step.z, std::bit_cast<float>(tileCase)};
+            return columns;
+        }
 
         // Volumes intérieurs envoyés au GPU au plus (les plus proches de la caméra) : chaque pixel les parcourt.
         constexpr std::size_t MaxInteriors = 8;
@@ -102,7 +131,7 @@ namespace Flux {
             std::array<float, 4> cameraRight;
             std::array<float, 4> cameraUp;
             std::array<std::uint32_t, 4> lightCount; // x : lumières ; y : volumes intérieurs ; z : planètes ; w : TemporalView::noiseFrame
-            std::array<float, 8> groundRotations; // GroundTextures::GetMaxAngles, une par GroundLayer
+            std::array<float, 12> groundRotations; // GroundTextures::GetMaxAngles, une par GroundLayer ; [11] : fondu des échelles
             std::array<InteriorData, MaxInteriors> interiors;
             std::array<Planetology::PlanetGpu, MaxPlanets> planets;
             Planetology::AtmosphereGpu atmosphere;
@@ -120,10 +149,14 @@ namespace Flux {
             std::array<std::uint32_t, 4> probeOptions; // x : sondes dans probes
             // Vagues (MeshRenderer::m_waveFrame) : waveOrigin, waveEast, waveNorth, waveOffsets[2].
             std::array<std::array<float, 4>, 5> waves;
+            // Sous la mer (MeshRenderer::m_underwaterFrame) : waterUp, waterOptics, waterColor.
+            std::array<std::array<float, 4>, 3> underwater;
+            // Sol dans les rayons (RayGround) : xy, adresse de ses sommets copiés ; zw, des indices communs des tuiles.
+            std::array<std::uint32_t, 4> rayGround;
         };
-        static_assert(sizeof(FrameData) == 576 + 4 * 64 + 3 * 16 + MaxInteriors * sizeof(InteriorData) + MaxPlanets * sizeof(Planetology::PlanetGpu)
+        static_assert(sizeof(FrameData) == 592 + 4 * 64 + 3 * 16 + MaxInteriors * sizeof(InteriorData) + MaxPlanets * sizeof(Planetology::PlanetGpu)
                                                + sizeof(Planetology::AtmosphereGpu) + 128
-                                               + ReflectionProbes::MaxProbes * sizeof(ProbeData) + 6 * 64 + 32 + 5 * 16
+                                               + ReflectionProbes::MaxProbes * sizeof(ProbeData) + 6 * 64 + 32 + 5 * 16 + 3 * 16 + 16
                       && ShadowCascadeCount == 4 && TerrainShadowCascadeCount == 2);
 
 
@@ -175,6 +208,8 @@ namespace Flux {
         // Vagues de l'océan (OceanWavesGpu), un emplacement par cascade : déplacement, puis pentes.
         constexpr std::uint32_t FirstWaveDisplacementSlot = 25;
         constexpr std::uint32_t FirstWaveSlopesSlot = 28;
+        constexpr std::uint32_t TileBoxSlot = 31; // boîtes des sommets compacts des tuiles (PlanetTileCompute::GetBoxes)
+        constexpr std::uint32_t MorphSlot = 32;   // écarts des formes des modèles animés (MorphTargets)
         // Les vagues soulèvent les sommets de l'eau jusqu'à cette distance de la caméra (m), puis s'effacent au pixel
         // (normales, écume) jusqu'à la seconde : au-delà, plus fines qu'un pixel, elles ne font que rendre le reflet du
         // soleil plus large (rugosité).
@@ -202,6 +237,7 @@ namespace Flux {
         constexpr float GrassVertexDensity = 0.25f;
         constexpr float GrassVertexRange = 0.6f;
         constexpr float GrassFullDistance = 20.0f; // m, Grass.slang
+        constexpr float GrassFadeShare = 0.15f; // Grass.slang
         // Plus grande tuile qui porte de l'herbe : 10 m entre sommets au plus. Les tuiles de 80 m au plus d'avant
         // s'arrêtaient vers 50 m de la caméra, bien avant la portée de 150 m ; une tuile grossière à portée pendant le
         // chargement reste bornée (GrassMaxPatchArea et GrassMaxPatchBlades dans GrassMesh.slang, clusters ici).
@@ -247,6 +283,11 @@ namespace Flux {
         // comptait 3 à 3,6 millions de triangles de 2 à 4 texels (près de 2 ms sur une RX 7700 XT) ; à 4, quatre
         // fois moins, et le bord de l'ombre reste à quelques mètres près (6 m à 3 km, 86 m à 40 km).
         constexpr float TerrainShadowVertexTexels = 4.0f;
+        // Même écart pour le sol des cascades proches, plus serré : ce sol est vu de près, une ombre trop grossière s'y
+        // remarquerait (tache sur une bosse plus fine que l'écart). Sans lui, une tuile proche, découpée pour l'écran
+        // (quelques centimètres entre deux sommets), était dessinée en pleine finesse dans la cascade de 60 à 200 m
+        // (environ 20 cm par texel) : des triangles bien plus petits qu'un texel, que le GPU trace mal.
+        constexpr float NearShadowVertexTexels = 2.0f;
 
         // `entity` est `ancestor` ou l'un de ses descendants.
         bool IsInside(const Scene& scene, Entity entity, Entity ancestor) {
@@ -269,8 +310,8 @@ namespace Flux {
     }
 
     std::expected<std::unique_ptr<MeshRenderer>, std::string> MeshRenderer::Create(RHI::Device& device, EnvironmentRenderer& environment,
-                                                                                   RHI::Format colorFormat, RHI::Format motionFormat,
-                                                                                   RHI::Format depthFormat) {
+                                                                                   ModelCache& models, RHI::Format colorFormat,
+                                                                                   RHI::Format motionFormat, RHI::Format depthFormat) {
         static_assert(ReflectionProbes::MaxProbes == 4); // les emplacements FirstProbeSlot à + 3
         std::unique_ptr<MeshRenderer> renderer(new MeshRenderer(device));
         auto probes = ReflectionProbes::Create(device, environment);
@@ -278,13 +319,14 @@ namespace Flux {
             return std::unexpected(probes.error());
         }
         renderer->m_probes = std::move(*probes);
-        auto models = ModelCache::Create(device);
-        if (!models) {
-            return std::unexpected(models.error());
-        }
-        renderer->m_models = std::move(*models);
+        renderer->m_models = &models;
         if (device.HasRayTracing()) {
             renderer->m_rayTracing = std::make_unique<RayTracingScene>(device);
+            auto ground = RayGround::Create(device);
+            if (!ground) {
+                return std::unexpected(ground.error());
+            }
+            renderer->m_rayGround = std::move(*ground);
         }
         auto planets = Planetology::PlanetRenderer::Create(device);
         if (!planets) {
@@ -314,6 +356,11 @@ namespace Flux {
             return std::unexpected(occlusion.error());
         }
         renderer->m_occlusion = std::move(*occlusion);
+        auto morphs = MorphTargets::Create(device);
+        if (!morphs) {
+            return std::unexpected(morphs.error());
+        }
+        renderer->m_morphs = std::move(*morphs);
 
         auto shadowMap = device.CreateRenderTarget(RHI::Format::D32Float, {ShadowMapResolution, ShadowMapResolution}, true);
         if (!shadowMap) {
@@ -360,7 +407,8 @@ namespace Flux {
             RHI::Binding{LightSlot, RHI::BindingType::StorageBuffer, pixels},
             RHI::Binding{EnvironmentSlot, RHI::BindingType::Texture, pixels},
             RHI::Binding{InstanceSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
-            RHI::Binding{TreeSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
+            // Lue aussi par pixel : la litière (Litter.slang) se pose dans le repère de son arbre.
+            RHI::Binding{TreeSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex | RHI::ShaderStage::Fragment},
             RHI::Binding{AirRayleighSlot, RHI::BindingType::Texture, both}, // lue par sommet (sol, eau, arbres) et par pixel
             RHI::Binding{AirMieSlot, RHI::BindingType::Texture, both},
             RHI::Binding{PyramidSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
@@ -383,6 +431,8 @@ namespace Flux {
             RHI::Binding{FirstWaveSlopesSlot + 0, RHI::BindingType::Texture, pixels},
             RHI::Binding{FirstWaveSlopesSlot + 1, RHI::BindingType::Texture, pixels},
             RHI::Binding{FirstWaveSlopesSlot + 2, RHI::BindingType::Texture, pixels},
+            RHI::Binding{TileBoxSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
+            RHI::Binding{MorphSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
             // En dernier : absente sans ray tracing.
             RHI::Binding{SceneStructureSlot, RHI::BindingType::AccelerationStructure, pixels},
         };
@@ -418,6 +468,8 @@ namespace Flux {
                 || !renderer->GrowBuffer(renderer->m_instanceBuffers[f], f, InstanceSlot, MinInstanceBufferSize)) {
                 return std::unexpected("création des buffers de l'image");
             }
+            renderer->m_frameGroups[f]->SetBuffer(TileBoxSlot, renderer->m_planets->GetTiles().GetBoxes());
+            renderer->m_frameGroups[f]->SetBuffer(MorphSlot, renderer->m_morphs->GetDeltas(f));
             renderer->m_frameGroups[f]->SetTexture(ShadowMapSlot, *renderer->m_shadowMap, *renderer->m_shadowSampler);
             renderer->m_frameGroups[f]->SetTexture(TerrainShadowMapSlot, *renderer->m_terrainShadowMap, *renderer->m_shadowSampler);
             renderer->m_frameGroups[f]->SetTexture(ShadowDepthSlot, *renderer->m_shadowMap, *renderer->m_shadowDepthSampler);
@@ -500,26 +552,25 @@ namespace Flux {
         const std::array staticBuffers{RHI::VertexBufferLayout{0, sizeof(ModelVertex)}};
         const std::array skinnedBuffers{RHI::VertexBufferLayout{0, sizeof(ModelVertex)},
                                         RHI::VertexBufferLayout{1, sizeof(ModelSkinVertex)}};
-        const std::array planetBuffers{RHI::VertexBufferLayout{0, sizeof(ModelVertex)},
-                                       RHI::VertexBufferLayout{1, sizeof(Planetology::MorphVertex)}};
+        const std::array planetBuffers{RHI::VertexBufferLayout{0, sizeof(Planetology::PackedTileVertex)}};
         const RHI::VertexAttribute position{0, 0, RHI::Format::RGB32Float, offsetof(ModelVertex, position)};
         const RHI::VertexAttribute normal{1, 0, RHI::Format::RGB32Float, offsetof(ModelVertex, normal)};
         const RHI::VertexAttribute uv{2, 0, RHI::Format::RG32Float, offsetof(ModelVertex, uv)};
         const RHI::VertexAttribute joints{3, 1, RHI::Format::RGBA16Uint, offsetof(ModelSkinVertex, joints)};
         const RHI::VertexAttribute weights{4, 1, RHI::Format::RGBA32Float, offsetof(ModelSkinVertex, weights)};
-        const RHI::VertexAttribute morphOffset{5, 1, RHI::Format::RGB32Float, offsetof(Planetology::MorphVertex, offset)};
-        const RHI::VertexAttribute morphNormal{6, 1, RHI::Format::RGB32Float, offsetof(Planetology::MorphVertex, normal)};
-        const RHI::VertexAttribute lake{7, 1, RHI::Format::R32Float, offsetof(Planetology::MorphVertex, lake)};
+        // Sommets compacts des tuiles (shaders/TileVertex.slang), décodés par le shader : deux fois quatre mots.
+        const RHI::VertexAttribute tileFirst{0, 0, RHI::Format::RGBA32Uint, 0};
+        const RHI::VertexAttribute tileSecond{1, 0, RHI::Format::RGBA32Uint, 16};
         // Ombres : les normales ne sont pas lues (profondeur seule) ; les déclarer quand même fait avertir la
         // validation Vulkan (attribut non consommé, lu pour rien par le GPU).
         const std::array staticAttributes{position, normal, uv};
         const std::array staticShadow{position, uv};
         const std::array skinnedAttributes{position, normal, uv, joints, weights};
         const std::array skinnedShadow{position, uv, joints, weights};
-        const std::array planetAttributes{position, normal, uv, morphOffset, morphNormal}; // uv : zones du relief (biomes)
-        const std::array planetShadow{position, uv, morphOffset};
-        // L'eau fait sa normale et sa profondeur elle-même ; lake : la surface d'un lac au-dessus du sommet.
-        const std::array oceanAttributes{position, morphOffset, lake};
+        const std::array planetAttributes{tileFirst, tileSecond};
+        const std::array planetShadow{tileFirst}; // position et glissement
+        // L'eau fait sa normale et sa profondeur elle-même ; le second mot porte la surface d'un lac au-dessus du sommet.
+        const std::array oceanAttributes{tileFirst, tileSecond};
         const std::array<const RHI::BindGroupLayout*, 3> layouts{&m_models->GetGroundLayout(), m_frameLayout.get(),
                                                                  &m_models->GetSceneLayout()};
 
@@ -621,13 +672,12 @@ namespace Flux {
             desc.depthClamp = false;
             // scenePass : dessiné dans la passe de la scène (l'eau, mélangée, y est aussi), sinon dans celle des transparents.
             const auto createMain = [&](std::unique_ptr<RHI::Pipeline>& pipeline, RHI::CullMode cullMode, bool transparent,
-                                        bool scenePass = true) {
+                                        bool scenePass = true, RHI::BlendMode transparentBlend = RHI::BlendMode::Premultiplied) {
                 desc.cullMode = cullMode;
                 // Transparents : mélangés à ce qui est déjà dessiné, cachés par les opaques plus proches, mais sans
                 // écrire la profondeur (un transparent ne doit pas masquer ce qui est derrière lui).
                 desc.depthWrite = !transparent;
-                // Prémultiplié : les reflets d'un verre s'ajoutent entiers, quel que soit son alpha (Mesh.slang).
-                desc.blend = transparent ? RHI::BlendMode::Premultiplied : RHI::BlendMode::Opaque;
+                desc.blend = transparent ? transparentBlend : RHI::BlendMode::Opaque;
                 if (kind.gbuffer && !transparent) {
                     setGBufferTargets(desc);
                     return create(pipeline, desc);
@@ -654,19 +704,26 @@ namespace Flux {
                 desc.fragmentEntryPoint = kind.fragment;
             }
             if (!kind.materials) {
-                return kind.transparent ? createMain(pipelines.transparent, RHI::CullMode::Back, true)
-                                        : std::expected<void, std::string>{};
+                if (!kind.transparent) {
+                    return {};
+                }
+                // L'eau : vue d'en dessous (caméra sous la mer), ce sont les faces arrière de sa surface.
+                if (auto result = createMain(pipelines.transparent, RHI::CullMode::Back, true); !result) {
+                    return result;
+                }
+                return createMain(pipelines.transparentBack, RHI::CullMode::Front, true);
             }
             if (auto result = createMain(pipelines.opaqueDoubleSided, RHI::CullMode::None, false); !result) {
                 return result;
             }
             if (kind.depthVertex) {
-                // Pré-passe : profondeur seule, pixels sous le seuil jetés ; mêmes attributs que les ombres.
+                // Pré-passe : profondeur seule, pixels non couverts jetés (couverture tramée comme la passe qui
+                // éclaire, voir fragmentTreeDepth) ; mêmes attributs que les ombres.
                 desc.vertexEntryPoint = kind.depthVertex;
                 desc.vertexAttributes = kind.shadowAttributes;
-                desc.fragmentEntryPoint = "fragmentShadow";
-                // Mêmes cibles que la passe où elle est dessinée (celles de createMain), aucune écrite : fragmentShadow
-                // n'écrit que la profondeur.
+                desc.fragmentEntryPoint = "fragmentTreeDepth";
+                // Mêmes cibles que la passe où elle est dessinée (celles de createMain), aucune écrite :
+                // fragmentTreeDepth n'écrit que la profondeur.
                 desc.writeColor = false;
                 for (RHI::ExtraColorTarget& extra : desc.extraColors) {
                     extra.write = false;
@@ -732,7 +789,15 @@ namespace Flux {
             if (auto result = createMain(pipelines.transparent, RHI::CullMode::Back, true, false); !result) {
                 return result;
             }
-            return createMain(pipelines.transparentBack, RHI::CullMode::Front, true, false);
+            if (auto result = createMain(pipelines.transparentBack, RHI::CullMode::Front, true, false); !result) {
+                return result;
+            }
+            // Verre : sa seule sortie est la couleur (deux sources, une cible) ; la cible du mouvement reste sans écriture.
+            desc.fragmentEntryPoint = "fragmentGlass";
+            if (auto result = createMain(pipelines.glass, RHI::CullMode::Back, true, false, RHI::BlendMode::Transmission); !result) {
+                return result;
+            }
+            return createMain(pipelines.glassBack, RHI::CullMode::Front, true, false, RHI::BlendMode::Transmission);
         };
         if (auto result = createAll(m_static, {staticBuffers, staticAttributes, staticShadow, "vertexMain", "vertexShadow",
                                                "fragmentGBuffer", "fragmentGBufferMasked", true, true, true, nullptr, nullptr, true});
@@ -1022,6 +1087,7 @@ namespace Flux {
         };
         const Clock::time_point start = Clock::now();
         double groundMilliseconds = 0.0;
+        m_prepareTimes.groundVisit = 0.0;
         m_models->Update();
         m_lodSeconds = std::chrono::duration<double>(start - m_start).count();
         m_lodPixelsPerMeter = m_viewHeight / (2.0f * std::tan(0.5f * camera.verticalFov)) / GetModelDetailPixels(m_modelDetail);
@@ -1046,6 +1112,7 @@ namespace Flux {
         // La soustraction des positions se fait en double (secteurs compris) : le GPU ne voit que de petits nombres.
         scene.ComputeRelativeTransforms(camera.position, m_relativeTransforms);
         ClearDraws();
+        m_morphs->Begin(frameIndex);
         m_drawData.clear();
         m_tileData.clear();
         m_riverData = NoRiverData;
@@ -1125,6 +1192,11 @@ namespace Flux {
                 draw.model = m_erosionTests->Find(transform.entity, *test, assetsDirectory);
                 draw.automaticLod = false; // pas de niveaux simplifiés : les ravines resteraient de près
                 draw.tint = {1.0f, 1.0f, 1.0f, 1.0f};
+            } else if (const auto* screen = scene.TryGet<WorldScreenComponent>(transform.entity); screen && m_worldScreens) {
+                draw.model = m_worldScreens->Find(transform.entity, *screen);
+                draw.automaticLod = false; // deux triangles
+                draw.tint = {1.0f, 1.0f, 1.0f, 1.0f};
+                draw.worldScreen = true;
             } else if (const auto* renderer = scene.TryGet<MeshRendererComponent>(transform.entity)) {
                 draw.model = renderer->mesh == MeshType::Sphere ? &m_models->GetSphere() : &m_models->GetCube();
                 draw.tint = renderer->color;
@@ -1134,7 +1206,17 @@ namespace Flux {
                 draw.roughness = std::clamp(renderer->roughness, 0.0f, 1.0f);
             } else if (const auto* component = scene.TryGet<ModelComponent>(transform.entity);
                        component && component->visible && !component->model.empty() && !assetsDirectory.empty()) {
-                draw.model = m_models->Find(assetsDirectory, component->model);
+                draw.model = m_models->Find(assetsDirectory, component->model, component->materials);
+                draw.morphs = component->morphs;
+                if (component->followParent) {
+                    const Entity parent = scene.GetParent(transform.entity);
+                    const auto* body = parent != NullEntity ? scene.TryGet<ModelComponent>(parent) : nullptr;
+                    if (body && !body->model.empty()) {
+                        draw.poseModel = m_models->Find(assetsDirectory, body->model, body->materials);
+                        draw.poseEntity = parent;
+                        draw.poseMorphs = body->morphs;
+                    }
+                }
                 if (!component->farModel.empty()) {
                     draw.farModel = m_models->Find(assetsDirectory, component->farModel);
                     draw.farDistance = component->farDistance;
@@ -1191,17 +1273,33 @@ namespace Flux {
             computeEntities(0, entityCount);
         }
 
+        PoseModels(scene);
+        // Formes : une case par entité gardée qui en a ; les mélanges à refaire sont choisis ici, enregistrés par
+        // MorphModels.
+        for (EntityDraw& draw : m_entityDraws) {
+            if (draw.kept && draw.model->morphs) {
+                draw.morphSlot = m_morphs->Use(draw.transform->entity, *draw.model, draw.poseMorphs, draw.morphs);
+            }
+        }
+        if (m_morphs->End(frameIndex)) {
+            m_frameGroups[frameIndex]->SetBuffer(MorphSlot, m_morphs->GetDeltas(frameIndex));
+        }
         for (EntityDraw& draw : m_entityDraws) {
             if (!draw.kept) {
                 continue;
             }
             const GpuModel& model = *draw.model;
+            if (draw.worldScreen && draw.inView) {
+                m_worldScreens->SetVisible(draw.transform->entity);
+            }
             if (!model.skeleton.joints.empty()) {
-                const auto firstJoint = static_cast<std::uint32_t>(m_jointMatrices.size());
-                Pose(model, scene, draw.transform->entity);
-                const std::span<const Math::Matrix4f> joints = m_poseEvaluator.GetJointMatrices();
-                m_jointMatrices.insert(m_jointMatrices.end(), joints.begin(), joints.end());
-                draw.data.normal[1][3] = std::bit_cast<float>(firstJoint);
+                draw.data.normal[1][3] = std::bit_cast<float>(draw.firstJoint);
+            }
+            // Place de ses écarts moins son premier sommet : le shader y ajoute l'indice du sommet dans la page.
+            if (draw.morphSlot != EntityDraw::NoMorph) {
+                if (const std::optional<std::uint32_t> base = m_morphs->GetDeltaBase(draw.morphSlot, frameIndex)) {
+                    draw.data.ground = {std::bit_cast<float>(*base - model.resources.firstVertex), 1.0f, 0.0f, 0.0f};
+                }
             }
             m_drawData.push_back(draw.data);
             // Blocs d'un grand modèle : chacun écarté à part, du champ ici et des cascades au rangement des ombres.
@@ -1229,26 +1327,13 @@ namespace Flux {
                 m_drawData.push_back(leaving);
             }
         }
-        // Ray tracing : toutes les entités gardées, en vue ou non (une hors du champ peut faire de l'ombre dedans).
-        // Une entité teintée transparente laisse passer la lumière : pas de rayon arrêté par elle.
-        m_rayShadowsActive = false;
-        m_rayReflectionsActive = false;
-        if (m_rayTracing) {
-            m_rayTracing->Begin();
-            for (std::uint32_t d = 0; d < m_draws.size(); ++d) {
-                m_draws[d].traced = m_draws[d].tint.a >= 1.0f && m_draws[d].fade >= 0.0f
-                                 && m_rayTracing->Add(*m_draws[d].model, m_drawData[d].world, d);
-            }
-            const bool built = m_rayTracing->End(frameIndex);
-            m_rayShadowsActive = built && m_rayTracedShadows;
-            m_rayReflectionsActive = built && m_rayTracedReflections;
-        }
         m_prepareTimes.entities = since(start) - groundMilliseconds;
         // Tuiles manquantes des planètes (calculées au début de l'image suivante, dessinées à partir d'elle).
         Clock::time_point partStart = Clock::now();
-        m_planets->EndFrame(frameIndex);
+        m_planets->EndFrame(frameIndex, m_burstJobs);
         m_computedTiles += m_planets->GetScheduledTileCount();
         m_prepareTimes.ground = groundMilliseconds + since(partStart);
+        m_prepareTimes.groundTiles = m_planets->GetWriteMilliseconds();
         partStart = Clock::now();
         PrepareVegetation(camera, aspect, assetsDirectory, frameIndex);
         m_prepareTimes.trees = since(partStart);
@@ -1256,6 +1341,7 @@ namespace Flux {
         if (!m_boundEnvironment[frameIndex]) {
             ClearDraws(); // pas de texture du ciel (mémoire épuisée) : rien plutôt qu'une lecture invalide
         }
+        PrepareRayTracing(frameIndex);
         Upload(camera, aspect, sky, temporal, frameIndex);
         if (!BuildTileCommands(frameIndex)) {
             m_tileDraws.clear();
@@ -1302,8 +1388,61 @@ namespace Flux {
         m_prepareTimes.uploads = since(partStart);
     }
 
+    // Ray tracing : toutes les entités gardées, en vue ou non (une hors du champ peut faire de l'ombre dedans).
+    // Une entité teintée transparente laisse passer la lumière : pas de rayon arrêté par elle. Avec les reflets en
+    // rayons, les tuiles du sol à moins de RayGroundRange (RayGround), vues des seuls reflets (RayMaskGround). Après
+    // PrepareVegetation : les données des tuiles suivent alors toutes celles des entités (leur indice est connu).
+    void MeshRenderer::PrepareRayTracing(std::uint32_t frameIndex) {
+        m_rayShadowsActive = false;
+        m_rayReflectionsActive = false;
+        if (!m_rayTracing) {
+            return;
+        }
+        m_rayTracing->Begin();
+        for (std::uint32_t d = 0; d < m_draws.size(); ++d) {
+            m_draws[d].traced = m_draws[d].tint.a >= 1.0f && m_draws[d].fade >= 0.0f
+                             && m_rayTracing->Add(*m_draws[d].model, m_drawData[d].world, d);
+        }
+        if (m_rayGround) {
+            m_rayGround->Begin(++m_rayFrame);
+            const RHI::Buffer* indices = m_planets->GetIndices();
+            if (m_rayTracedReflections && indices) {
+                const auto firstTile = static_cast<std::uint32_t>(m_drawData.size());
+                // De près à loin : quand les cases ou le budget de l'image manquent, ce sont les plus lointaines qui attendent.
+                m_rayTiles.clear();
+                for (std::uint32_t t = 0; t < m_tileDraws.size(); ++t) {
+                    if (m_tileDraws[t].distance < RayGroundRange) {
+                        m_rayTiles.push_back(t);
+                    }
+                }
+                std::ranges::sort(m_rayTiles, {}, [this](std::uint32_t t) { return m_tileDraws[t].distance; });
+                for (const std::uint32_t t : m_rayTiles) {
+                    const TileDraw& tile = m_tileDraws[t];
+                    const std::uint32_t entry = m_rayGround->Request(m_planets->GetTiles(), *indices, tile.tile, tile.firstIndex,
+                                                                     tile.indexCount);
+                    if (entry == RayGround::NoEntry) {
+                        continue;
+                    }
+                    DrawData& data = m_tileData[tile.data];
+                    if (m_rayTracing->AddStructure(m_rayGround->GetStructure(entry), m_rayGround->GetBuilt(entry), data.world,
+                                                   (firstTile + tile.data) | RayGroundFlag, RayTracingScene::RayMaskGround)) {
+                        // Lus au point touché (RayGroundHit dans Lighting.slang) : sa case et son premier indice.
+                        data.tint[1] = std::bit_cast<float>(entry);
+                        data.tint[2] = std::bit_cast<float>(tile.firstIndex);
+                    }
+                }
+            }
+        }
+        const bool built = m_rayTracing->End(frameIndex);
+        m_rayShadowsActive = built && m_rayTracedShadows;
+        m_rayReflectionsActive = built && m_rayTracedReflections;
+    }
+
     void MeshRenderer::BuildRayTracingModels(RHI::CommandList& commands, std::uint32_t frameIndex) {
         if (m_rayTracing) {
+            if (m_rayGround) {
+                m_rayGround->Copy(commands, m_planets->GetTiles()); // avant la construction de leurs structures
+            }
             m_rayTracing->BuildBottomLevels(commands, frameIndex);
         }
     }
@@ -1316,8 +1455,8 @@ namespace Flux {
 
     // Niveau de détail de l'entité : le plus léger dont l'écart au modèle complet reste sous l'écart toléré à l'écran
     // (ModelDetail), vu de `distance` (au bord de sa sphère). Un changement de niveau passe par un fondu de
-    // LodFadeSeconds ; un autre ne commence qu'à la fin du précédent. Sur un fil de travail : n'écrit que la case de
-    // l'entité.
+    // LodFadeSeconds ; un autre ne commence qu'à la fin du précédent, sauf vers un niveau plus fin (sans fondu). Sur un
+    // fil de travail : n'écrit que la case de l'entité.
     void MeshRenderer::SelectLod(std::size_t entity, float distance, EntityDraw& draw) {
         const GpuModel& model = *draw.model;
         draw.lod = 0;
@@ -1354,10 +1493,17 @@ namespace Flux {
                 }
                 target = level;
             }
-            if (target != state.level && m_lodSeconds - state.fadeStart >= LodFadeSeconds) {
+            const bool fading = state.previous != state.level && m_lodSeconds - state.fadeStart < LodFadeSeconds;
+            if (target != state.level && !fading) {
                 state.previous = state.level;
                 state.level = target;
                 state.fadeStart = m_lodSeconds;
+            } else if (target < state.level) {
+                // Plus fin pendant un fondu (caméra qui arrive vite) : tout de suite, sans fondu. Attendre la fin du
+                // fondu, puis en refaire un, gardait 0,6 s un niveau trop grossier : facettes des sphères.
+                state.previous = state.level = target;
+            } else if (fading && state.previous > state.level && !fits(state.previous, LodSnapPixels)) {
+                state.previous = state.level; // le niveau qui part est devenu bien trop grossier : retiré
             }
             state.frame = m_preparedFrame;
         }
@@ -1478,7 +1624,7 @@ namespace Flux {
                      rim, {}, previous,
                      {draw.tint.r, draw.tint.g, draw.tint.b, draw.tint.a},
                      {draw.emissive.r, draw.emissive.g, draw.emissive.b, draw.materialOverride ? 1.0f : 0.0f},
-                     {draw.metallic, draw.roughness, 0.0f, 0.0f}};
+                     {draw.metallic, draw.roughness, 0.0f, InsideAmount(transform, draw.model->bounds)}};
         const float smallest = std::min({transform.scale.x, transform.scale.y, transform.scale.z});
         const float largest = std::max({transform.scale.x, transform.scale.y, transform.scale.z});
         draw.uniformScale = smallest > 0.0f && largest <= smallest * 1.001f;
@@ -1529,7 +1675,32 @@ namespace Flux {
         m_waveFrame[4] = {fractions[4], fractions[5], static_cast<float>(m_waves->GetCascadeCount()), 0.0f};
     }
 
+    // Caméra sous la mer retenue par AddPlanet (sa sphère, sans les vagues : la ligne de flottaison n'est pas encore
+    // suivie) : ce que l'eau voile et absorbe (FrameData::waterUp et suivants, AirTo et fragmentOcean).
+    void MeshRenderer::PrepareUnderwater(float ambient) {
+        m_underwaterFrame = {};
+        const WaveCandidate& sea = m_waveCandidate;
+        const double depth = sea.entity == NullEntity ? 0.0 : sea.sea - Math::Length(sea.camera);
+        m_underwater = depth > 0.0;
+        if (!m_underwater) {
+            return;
+        }
+        // Absorption par canal : la couleur la plus forte de la teinte s'éteint à 5 % (exp(-3)) à la distance de
+        // visibilité, les autres jusqu'à trois fois plus vite (le rouge disparaît en premier dans l'eau de mer).
+        const float clarity = std::max(sea.clarity, 0.5f);
+        const float strongest = std::max({sea.tint.r, sea.tint.g, sea.tint.b, 1.0e-3f});
+        const auto absorb = [&](float tint) { return 3.0f / clarity * (1.0f + 2.0f * (1.0f - std::clamp(tint / strongest, 0.0f, 1.0f))); };
+        const Math::Vector3f up(sea.rotation.Rotate(Math::Normalize(sea.camera)));
+        m_underwaterFrame[0] = ToArray(up, static_cast<float>(depth));
+        m_underwaterFrame[1] = {absorb(sea.tint.r), absorb(sea.tint.g), absorb(sea.tint.b), static_cast<float>(sea.sea)};
+        m_underwaterFrame[2] = {sea.color.r, sea.color.g, sea.color.b, ambient * 0.05f};
+    }
+
     void MeshRenderer::SimulateOcean(RHI::CommandList& commands) {
+        if (!HasOceanWaves()) {
+            m_waves->Prepare(commands); // une fois, scène sans mer visible au départ
+            return;
+        }
         const double time = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_start).count();
         const float seconds = m_waveTime >= 0.0 ? static_cast<float>(time - m_waveTime) : 0.0f;
         m_waveTime = time;
@@ -1568,10 +1739,12 @@ namespace Flux {
         };
         // Portée de la planète (réglage artistique) multipliée par la distance choisie par le joueur.
         const float rangeScale = GetVegetationDistanceScale(m_vegetationDistance);
+        const auto visitStart = std::chrono::steady_clock::now();
         m_planets->Collect(transform.entity, planet, craters, erosion, transform.position, transform.rotation,
                            [&view](const Math::Vector3f& center, float radius) { return view.Contains(center, radius); },
                            m_planetTiles, trees ? &m_plains : nullptr, trees ? Planetology::VegetationRenderer::GetPlainLevel(*known) : 0u,
                            trees ? static_cast<double>(vegetation->range * rangeScale) : 0.0, &castsShadow, &shadowSpacing);
+        m_prepareTimes.groundVisit += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - visitStart).count();
         bool grass = false;
         if (const Planetology::Terrain* terrain = m_planets->FindTerrain(transform.entity); trees && terrain == known) {
             m_vegetationComponent = vegetation;
@@ -1623,6 +1796,15 @@ namespace Flux {
                 m_planetData[index].strata = {std::min(planet.strata, 1.0f), std::max(planet.strataThickness, 0.2f),
                                               std::max(planet.strataFolds, 0.0f), 0.0f};
             }
+            m_planetData[index].rocks = {planet.rockLine * 0.01f * planet.relief, Planetology::GetRockCosine(planet),
+                                         std::clamp(planet.litter, 0.0f, 2.0f), std::clamp(planet.dryGround, 0.0f, 2.0f)};
+            // Textures du sol à plusieurs échelles : la plus petite en puissance de 2 (de 1 à 8 m), pour que ses
+            // quatre tailles (x1 à x64) divisent GroundPeriod un nombre pair de fois (pavage sans couture entre tuiles).
+            const float groundScale = std::exp2(std::round(std::log2(std::clamp(planet.groundScale, 1.0f, 8.0f))));
+            const float scaleDistance = std::clamp(planet.groundScaleDistance, 5.0f, 500.0f);
+            m_planetData[index].ground = {groundScale, scaleDistance,
+                                          std::max(planet.groundAverageDistance, 2.0f * scaleDistance),
+                                          std::clamp(planet.groundMacroTint, 0.0f, 2.0f)};
             // Lumière de contour sur les corps sans air seulement : une atmosphère dessine déjà son halo vu de l'espace
             // (ciel et air du sol, diffusion multiple), un contour ajouté le doublait et brillait aussi côté nuit.
             // Effacée sous 5 % du rayon : au sol, presque tout le terrain est vu de biais et la prenait en plein.
@@ -1637,7 +1819,20 @@ namespace Flux {
                                                std::max(rim->sharpness, 0.5f)};
                 }
             }
-            if (vegetation && !biomes.biomes.empty()) {
+            // Lumière qu'elle renvoie sur les vaisseaux et les lunes (PlanetBounce dans Mesh.slang). Le soleil caché
+            // derrière son sol le plus bas : jamais d'ombre de trop sur une plaine au couchant.
+            const double lowest = std::max(static_cast<double>(planet.radius) - planet.relief
+                                               - Planetology::GetCraterDepth(planet, craters, erosion), 1.0);
+            const Math::LinearColor albedo = Planetology::GetSpaceAlbedo(planet, clouds);
+            m_planetData[index].body = {static_cast<float>(transform.position.x), static_cast<float>(transform.position.y),
+                                        static_cast<float>(transform.position.z), static_cast<float>(lowest)};
+            m_planetData[index].light = {albedo.r, albedo.g, albedo.b,
+                                         planet.atmosphere > 0.0f ? std::max(planet.atmosphereHeight, 100.0f) : 0.0f};
+            m_planetData[index].shallowWater = {planet.shallowWaterColor.r, planet.shallowWaterColor.g, planet.shallowWaterColor.b,
+                                                std::max(planet.shallowWaterDepth, 0.5f)};
+            m_planetData[index].dry = {planet.dryClimate ? 1.0f : 0.0f, planet.frostTemperature, 0.0f, 0.0f};
+            // Climat sec : pas d'arbres (GetSowSettings), donc pas de forêts sur le sol au loin non plus.
+            if (vegetation && !biomes.biomes.empty() && !planet.dryClimate) {
                 // Les forêts sur le sol à partir de la moitié de la portée, entières à la portée, où les arbres
                 // finissent de rapetisser (voir computeCull) : elles prennent leur relais au loin. Selon les biomes ;
                 // elles s'arrêtent sur les pentes trop raides pour toutes les espèces.
@@ -1677,7 +1872,8 @@ namespace Flux {
                                                 .fetch = std::clamp(planet.waveFetch, 1.0f, 2000.0f) * 1000.0f,
                                                 .spread = std::clamp(planet.waveSpread, 0.2f, 4.0f),
                                                 .choppiness = std::clamp(planet.waveChoppiness, 0.0f, 2.0f),
-                                                .seed = std::bit_cast<std::uint32_t>(planet.seed)}};
+                                                .seed = std::bit_cast<std::uint32_t>(planet.seed)},
+                                   .clarity = planet.waterClarity, .tint = planet.waterTint, .color = planet.waterColor};
             }
         }
         // Ce que les vagues soulèvent au-dessus de la mer : celles de l'image d'avant (une seule mer en a).
@@ -1723,7 +1919,8 @@ namespace Flux {
                                    // Altitude du centre en double : un float à des milliers de km du centre ne garde
                                    // que 0,5 m, trop peu pour des strates de 1 m (StrataCoordinate).
                                    static_cast<float>(Math::Length(tile.local) - static_cast<double>(planet.radius))},
-                                  {}, {}, {}, {}});
+                                  // tint.x : profondeur des jupes, que l'eau remonte au bord (vertexOcean).
+                                  TileBoxColumns(tile.tile), {tile.skirt, 0.0f, 0.0f, 0.0f}, {}, {}});
         }
         // Mer retenue pour les vagues : celle-ci, si une autre plus proche ne la remplace pas ensuite.
         if (ocean && m_waveCandidate.entity == transform.entity) {
@@ -1745,7 +1942,7 @@ namespace Flux {
                                       {{{x.x, x.y, x.z, 1.0e30f}, {y.x, y.y, y.z, 4.0f}, {z.x, z.y, z.z, 0.0f}}},
                                       {local.x, local.y, local.z, std::bit_cast<float>(index)},
                                       {},
-                                      {}, {}, {}, {}});
+                                      TileBoxColumns(NoTileCase, Planetology::FloatTileBox), {}, {}, {}});
             }
         }
     }
@@ -1875,6 +2072,61 @@ namespace Flux {
         Animator::Pose(m_poseEvaluator, model.skeleton, set, animator);
     }
 
+    void MeshRenderer::PoseModels(const Scene& scene) {
+        m_posedBodies.clear();
+        m_bodyNodes.clear();
+        const auto keepJoints = [&](EntityDraw& draw) {
+            draw.firstJoint = static_cast<std::uint32_t>(m_jointMatrices.size());
+            const std::span<const Math::Matrix4f> joints = m_poseEvaluator.GetJointMatrices();
+            m_jointMatrices.insert(m_jointMatrices.end(), joints.begin(), joints.end());
+        };
+        const auto follows = [](const EntityDraw& draw) { return draw.poseModel && !draw.poseModel->skeleton.nodes.empty(); };
+        // Corps d'abord : une pose chacun, gardée pour les vêtements qui la suivent.
+        for (EntityDraw& draw : m_entityDraws) {
+            if (draw.kept && !draw.model->skeleton.joints.empty() && !follows(draw)) {
+                Pose(*draw.model, scene, draw.transform->entity);
+                keepJoints(draw);
+                KeepBodyPose(*draw.model, draw.transform->entity);
+            }
+        }
+        for (EntityDraw& draw : m_entityDraws) {
+            if (draw.kept && !draw.model->skeleton.joints.empty() && follows(draw)) {
+                const std::span<const Math::Matrix4f> body = BodyPose(*draw.poseModel, scene, draw.poseEntity);
+                m_poseEvaluator.Follow(draw.model->skeleton, MatchedNodes(*draw.model, *draw.poseModel), body);
+                keepJoints(draw);
+            }
+        }
+    }
+
+    void MeshRenderer::KeepBodyPose(const GpuModel& body, Entity entity) {
+        const std::span<const Math::Matrix4f> nodes = m_poseEvaluator.GetNodeMatrices();
+        m_posedBodies.push_back({entity, &body, static_cast<std::uint32_t>(m_bodyNodes.size()), static_cast<std::uint32_t>(nodes.size())});
+        m_bodyNodes.insert(m_bodyNodes.end(), nodes.begin(), nodes.end());
+    }
+
+    std::span<const Math::Matrix4f> MeshRenderer::BodyPose(const GpuModel& body, const Scene& scene, Entity entity) {
+        const auto found = std::ranges::find_if(m_posedBodies, [&](const PosedBody& posed) { return posed.entity == entity && posed.model == &body; });
+        if (found == m_posedBodies.end()) {
+            Pose(body, scene, entity);
+            KeepBodyPose(body, entity);
+            return std::span(m_bodyNodes).subspan(m_posedBodies.back().firstNode, m_posedBodies.back().nodeCount);
+        }
+        return std::span(m_bodyNodes).subspan(found->firstNode, found->nodeCount);
+    }
+
+    const std::vector<NodeMatch>& MeshRenderer::MatchedNodes(const GpuModel& garment, const GpuModel& body) {
+        auto found = std::ranges::find_if(m_nodeMatches, [&](const NodeMatches& m) { return m.garment == &garment && m.body == &body; });
+        if (found == m_nodeMatches.end()) {
+            found = m_nodeMatches.insert(m_nodeMatches.end(), NodeMatches{.garment = &garment, .body = &body});
+        }
+        if (found->matches.size() != garment.skeleton.nodes.size() || found->garmentTime != garment.writeTime || found->bodyTime != body.writeTime) {
+            found->matches = MatchNodes(garment.skeleton, body.skeleton);
+            found->garmentTime = garment.writeTime;
+            found->bodyTime = body.writeTime;
+        }
+        return found->matches;
+    }
+
     // Envoie au GPU les matrices des os (par colonnes comme jointColumns dans shaders/Mesh.slang), celles des entités
     // et les données de l'image (caméra, cascades). Si un buffer ne peut grandir (mémoire épuisée), rien n'est dessiné
     // plutôt que lu hors du buffer.
@@ -1939,8 +2191,10 @@ namespace Flux {
         frame.forestCascade = {m_forestStart, m_forestSplit, m_forestEnd, m_forestShadows ? 1.0f : 0.0f};
         // w : secondes écoulées (vagues des océans), repartent de 0 toutes les heures pour garder leur précision.
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_start).count();
+        PrepareUnderwater(sky.ambient);
         PrepareWaves();
         frame.waves = m_waveFrame;
+        frame.underwater = m_underwaterFrame;
         frame.cameraForward = ToArray(camera.GetForward(), static_cast<float>(std::fmod(seconds, 3600.0)));
         // w : tangente du rayon apparent du soleil, la pénombre d'une ombre par mètre entre l'obstacle et le sol.
         frame.toSun = ToArray(sky.toSun, std::tan(sky.sunRadius));
@@ -2048,9 +2302,16 @@ namespace Flux {
         }
         frame.shadowOptions = {m_showShadowCascades ? 1u : 0u, m_shadowTaps, m_rayShadowsActive ? 1u : 0u,
                                m_rayReflectionsActive ? 1u : 0u};
+        const std::uint64_t groundVertices = m_rayGround ? m_rayGround->GetVertexAddress() : 0;
+        const std::uint64_t groundIndices = m_rayGround && m_planets->GetIndices() ? m_planets->GetIndices()->GetDeviceAddress() : 0;
+        frame.rayGround = {static_cast<std::uint32_t>(groundVertices), static_cast<std::uint32_t>(groundVertices >> 32),
+                           static_cast<std::uint32_t>(groundIndices), static_cast<std::uint32_t>(groundIndices >> 32)};
         frame.lightCount = {static_cast<std::uint32_t>(m_lightData.size()), static_cast<std::uint32_t>(m_interiors.size()),
                             static_cast<std::uint32_t>(m_planetData.size()), temporal.noiseFrame};
         std::ranges::copy(m_ground.GetMaxAngles(), frame.groundRotations.begin());
+        // Part de chaque échelle des textures du sol où elle passe en fondu à la suivante (deux lectures) : moitié
+        // en configuration recommandée, un quart sans mesh shaders (repli GTX 1060), transitions plus courtes.
+        frame.groundRotations[11] = m_device.HasMeshShaders() ? 0.5f : 0.25f;
         std::ranges::copy(m_planetData, frame.planets.begin());
         frame.atmosphere = sky.atmosphere;
         if (m_planetMesh || m_modelMesh.opaque) {
@@ -2222,7 +2483,9 @@ namespace Flux {
                               .groundLoading = m_groundGroup == nullptr && m_ground.IsLoading(),
                               .meshThreads = m_planetMesh ? m_planetMeshThreads : 0u,
                               .terrainShadowTiles = m_terrainShadowTiles,
-                              .terrainShadowTriangles = m_terrainShadowTriangles};
+                              .terrainShadowTriangles = m_terrainShadowTriangles,
+                              .shadowTiles = m_shadowTiles,
+                              .shadowTriangles = m_shadowTriangles};
         for (const TileDraw& draw : m_tileDraws) {
             stats.drawn += draw.shadowOnly ? 0u : 1u;
             stats.ocean += draw.ocean ? 1u : 0u;
@@ -2249,6 +2512,8 @@ namespace Flux {
         m_grassBatches = {};
         m_terrainShadowTiles = {};
         m_terrainShadowTriangles = {};
+        m_shadowTiles = {};
+        m_shadowTriangles = {};
         const RHI::Buffer* indices = m_planets->GetIndices();
         if (m_tileDraws.empty() || !indices) {
             return true;
@@ -2282,15 +2547,18 @@ namespace Flux {
                 ++m_tileBatches.back().count;
                 std::uint32_t firstIndex = draw.firstIndex;
                 std::uint32_t indexCount = draw.indexCount;
-                if (pass >= FirstTerrainShadowPass) {
-                    // Cartes du relief : un texel y couvre souvent plusieurs sommets (21 m dans celle des 40 km), la
-                    // tuile y est dessinée avec un sommet sur 2 à 16 tant que l'écart reste sous TerrainShadowVertexTexels : les tuiles
-                    // fines près de la caméra n'y coûtent presque rien. Par le côté et pas par le rayon : celui-ci
-                    // compte la hauteur du relief, et les tuiles de montagne restaient dessinées trop finement.
+                const bool terrainPass = pass >= FirstTerrainShadowPass;
+                if (terrainPass || (pass >= 2 && m_lightShadowGround)) {
+                    // Cartes d'ombre : un texel y couvre souvent plusieurs sommets (21 m dans celle des 40 km, 20 cm
+                    // dans la cascade proche de 200 m), la tuile y est dessinée avec un sommet sur 2 à 16 tant que
+                    // l'écart reste sous TerrainShadowVertexTexels (NearShadowVertexTexels) : les tuiles fines près de
+                    // la caméra n'y coûtent presque rien. Par le côté et pas par le rayon : celui-ci compte la hauteur
+                    // du relief, et les tuiles de montagne restaient dessinées trop finement.
                     const float spacing = draw.edge / static_cast<float>(Planetology::TileQuads);
-                    const float texel = m_terrainCascades[pass - FirstTerrainShadowPass].texelSize;
+                    const float reach = terrainPass ? TerrainShadowVertexTexels * m_terrainCascades[pass - FirstTerrainShadowPass].texelSize
+                                                    : NearShadowVertexTexels * m_cascades[pass - 2].texelSize;
                     std::uint32_t step = 1;
-                    while (step < Planetology::TileQuads / 2 && spacing * static_cast<float>(2 * step) <= TerrainShadowVertexTexels * texel) {
+                    while (step < Planetology::TileQuads / 2 && spacing * static_cast<float>(2 * step) <= reach) {
                         step *= 2;
                     }
                     if (step > 1) {
@@ -2300,8 +2568,13 @@ namespace Flux {
                         firstIndex = Planetology::PlanetRenderer::GetFirstIndex(step) + (whole ? 0u : quarter * count);
                         indexCount = whole ? 4 * count : count;
                     }
+                }
+                if (terrainPass) {
                     ++m_terrainShadowTiles[pass - FirstTerrainShadowPass];
                     m_terrainShadowTriangles[pass - FirstTerrainShadowPass] += indexCount / 3;
+                } else if (pass >= 2) {
+                    ++m_shadowTiles[pass - 2];
+                    m_shadowTriangles[pass - 2] += indexCount / 3;
                 }
                 m_tileCommands.push_back({indexCount, 1, firstIndex, static_cast<std::int32_t>(Planetology::PlanetTileCompute::GetFirstVertex(draw.tile)),
                                           firstData + draw.data});
@@ -2318,7 +2591,7 @@ namespace Flux {
             }
             const float distance = std::max(draw.distance, 1.0e-3f);
             const float keep = std::min(std::pow(GrassFullDistance / distance, 1.5f), 1.0f)
-                             * std::clamp((m_grass.range - distance) / (0.4f * m_grass.range), 0.0f, 1.0f);
+                             * std::clamp((m_grass.range - distance) / (GrassFadeShare * m_grass.range), 0.0f, 1.0f);
             const float blades = std::ceil(draw.edge * draw.edge * m_grass.density) * std::min(keep * 1.25f, 1.0f); // GrassKept
             const auto clusters = std::min(static_cast<std::uint32_t>(std::ceil(blades / GrassClusterBlades)), (1u << GrassInstanceShift) - 1u);
             if (clusters == 0) {
@@ -2367,7 +2640,7 @@ namespace Flux {
                         return false;
                     }
                     group->SetBuffer(0, tiles.GetVertices(batch.page));
-                    group->SetBuffer(1, tiles.GetMorph(batch.page));
+                    group->SetBuffer(1, tiles.GetBoxes()); // non lue (ReadTileBox passe par le groupe de l'image)
                     group->SetBuffer(2, tiles.GetMeshlets(batch.page));
                 }
             }
@@ -2575,9 +2848,9 @@ namespace Flux {
                 AddToBatch(pipeline, page, merge);
             };
             if (material.doubleSided) {
-                add(*pipelines.transparentBack, !first);
+                add(material.glass ? *pipelines.glassBack : *pipelines.transparentBack, !first);
             }
-            add(*pipelines.transparent, !first || material.doubleSided);
+            add(material.glass ? *pipelines.glass : *pipelines.transparent, !first || material.doubleSided);
         }
 
         // Ombres : toutes les entités qui en font une dans la cascade, même hors champ ou cachées (le personnage vu
@@ -2822,7 +3095,7 @@ namespace Flux {
         const Planetology::PlanetTileCompute& tiles = m_planets->GetTiles();
         commands.BindIndexBuffer(*m_planets->GetIndices());
         for (const TileBatch& batch : m_tilePasses[pass]) {
-            const std::array<const RHI::Buffer*, 2> vertexBuffers{&tiles.GetVertices(batch.page), &tiles.GetMorph(batch.page)};
+            const std::array<const RHI::Buffer*, 1> vertexBuffers{&tiles.GetVertices(batch.page)};
             commands.BindVertexBuffers(0, vertexBuffers);
             commands.DrawIndexedIndirect(*m_indirectBuffers[frameIndex], batch.first * sizeof(RHI::DrawIndexedCommand), batch.count);
         }
@@ -2969,6 +3242,10 @@ namespace Flux {
 
     void MeshRenderer::CullHidden(RHI::CommandList& commands, std::uint32_t frameIndex) {
         m_occlusion->Record(commands, frameIndex);
+    }
+
+    void MeshRenderer::MorphModels(RHI::CommandList& commands, std::uint32_t frameIndex) {
+        m_morphs->Record(commands, frameIndex);
     }
 
     void MeshRenderer::BuildDepthPyramid(RHI::CommandList& commands, std::uint32_t frameIndex, const RHI::Texture& depth,
@@ -3147,11 +3424,12 @@ namespace Flux {
 
     void MeshRenderer::DrawOcean(RHI::CommandList& commands, std::uint32_t frameIndex) const {
         BindState state;
-        DrawTiles(commands, state, frameIndex, OceanPass, *m_ocean.transparent);
+        const RHI::Pipeline& pipeline = m_underwater ? *m_ocean.transparentBack : *m_ocean.transparent;
+        DrawTiles(commands, state, frameIndex, OceanPass, pipeline);
         // Eau des rivières : le même programme, ses propres sommets, un appel (après les tuiles : leur eau est derrière
         // ou ailleurs).
         if (m_riverData != NoRiverData) {
-            BindPipeline(commands, state, frameIndex, *m_ocean.transparent);
+            BindPipeline(commands, state, frameIndex, pipeline);
             const RHI::BindGroup* group = m_groundGroup ? m_groundGroup : &m_models->GetWhiteGroup();
             if (group != state.group) {
                 state.group = group;
@@ -3169,7 +3447,9 @@ namespace Flux {
     }
 
     void MeshRenderer::BindScene(RHI::CommandList& commands, std::uint32_t frameIndex) const {
-        commands.SetBindGroup(0, m_models->GetWhiteGroup());
+        // Les textures du sol quand elles sont prêtes : le sol touché par un rayon de reflet les lit (même forme de
+        // groupe que le blanc).
+        commands.SetBindGroup(0, m_groundGroup ? *m_groundGroup : m_models->GetWhiteGroup());
         commands.SetBindGroup(1, *m_frameGroups[frameIndex]);
         commands.SetBindGroup(2, m_models->GetSceneGroup());
     }

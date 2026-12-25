@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <ctime>
 #include <deque>
+#include <fstream>
 #include <mutex>
 
 namespace Flux::Log {
@@ -12,6 +13,7 @@ namespace Flux::Log {
             std::mutex mutex;
             std::deque<LogEntry> entries;
             std::uint64_t lastId = 0;
+            std::ofstream file; // WriteToFile
         };
 
         Journal& GetJournal() {
@@ -35,17 +37,27 @@ namespace Flux::Log {
 
     void Write(LogLevel level, std::string text) {
         std::FILE* stream = level == LogLevel::Info ? stdout : stderr;
-        std::fprintf(stream, "%s%s\n", level == LogLevel::Error ? "Erreur : " : level == LogLevel::Warning ? "Attention : " : "",
-                     text.c_str());
+        const char* prefix = level == LogLevel::Error ? "Erreur : " : level == LogLevel::Warning ? "Attention : " : "";
+        std::fprintf(stream, "%s%s\n", prefix, text.c_str());
         std::fflush(stream);
 
         Journal& journal = GetJournal();
         std::string time = LocalTime();
         const std::scoped_lock lock(journal.mutex);
+        if (journal.file.is_open()) {
+            journal.file << time << "  " << prefix << text << '\n' << std::flush;
+        }
         journal.entries.push_back({++journal.lastId, level, std::move(time), std::move(text)});
         if (journal.entries.size() > MaxEntries) {
             journal.entries.pop_front();
         }
+    }
+
+    bool WriteToFile(const std::filesystem::path& path) {
+        Journal& journal = GetJournal();
+        const std::scoped_lock lock(journal.mutex);
+        journal.file = std::ofstream(path, std::ios::binary | std::ios::trunc);
+        return journal.file.is_open();
     }
 
     std::uint64_t Read(std::uint64_t after, std::vector<LogEntry>& out) {

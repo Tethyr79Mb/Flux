@@ -51,14 +51,16 @@ namespace Flux::RHI {
         RGB32Float,
         RGBA32Float,
         RGBA16Uint,
+        RGBA32Uint, // quatre mots bruts (sommets compacts des tuiles de planète, décodés par le shader)
         RGBA16Float, // couleur au-delà de 1 (lumières, ciel) sans perte
         RG16Float,   // deux valeurs signées (déplacement des pixels d'une image à l'autre)
         RGBA16Unorm, // quatre valeurs de 0 à 1 précises (normales du G-buffer, octaédriques)
         R8Unorm,     // une valeur de 0 à 1 (masque)
         // Compressés par blocs de 4 x 4 pixels, 16 octets chacun (1 octet par pixel au lieu de 4) : textures lues
-        // souvent (sol des planètes). Device::HasTextureCompressionBC.
+        // souvent (sol des planètes, images des modèles). Device::HasTextureCompressionBC.
         BC7Unorm,
         BC7Srgb,
+        BC5Unorm, // deux canaux (rouge, vert) : normales dont z est recalculé, plus fidèles qu'en BC7
     };
 
     enum class BufferUsage : std::uint8_t {
@@ -87,6 +89,7 @@ namespace Flux::RHI {
         Compute = 0,
         Draw = 1 << 0, // commandes indirectes, sommets, index, shaders des dessins (tâche et maillage compris)
         Host = 1 << 1, // le CPU (MemoryType::Readback), après Device::Submit ou deux images plus tard
+        AccelerationBuild = 1 << 2, // sommets et indices lus par la construction des structures du ray tracing
     };
 
     // Opérateurs de bits pour les énumérations de drapeaux.
@@ -141,6 +144,9 @@ namespace Flux::RHI {
         // Comme Alpha, mais l'alpha de la cible reste tel quel : un décalque peint la couleur du G-buffer sans toucher
         // à la sorte de matériau qu'il y range (litière au pied des arbres).
         Decal,
+        // Mélange à deux sources : ce qui est derrière multiplié par la deuxième sortie du programme (couleur par
+        // canal), plus la première. Un verre teinté filtre le fond sans le cacher (Mesh.slang, fragmentGlass).
+        Transmission,
     };
 
     // Ce qu'une passe fait d'une texture : le graphe de rendu le déclare (RenderGraph), CommandList::UseTextures en

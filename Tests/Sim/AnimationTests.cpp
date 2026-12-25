@@ -95,6 +95,53 @@ namespace {
              + R"(, "uri": "data:application/octet-stream;base64,)" + Base64(bytes) + R"("}]})";
     }
 
+    // Le triangle du bras avec deux formes : « Nez » avance son 2e sommet (et tourne sa normale), « Joue » pousse le
+    // 1er (poids par défaut 0,25). Une pièce rigide porte aussi « Nez » : une seule forme de ce nom dans le modèle.
+    std::string MorphGltf() {
+        std::vector<std::uint8_t> bytes;
+        const auto floats = [&bytes](std::initializer_list<float> values) {
+            for (const float value : values) {
+                std::uint8_t raw[4];
+                std::memcpy(raw, &value, 4);
+                bytes.insert(bytes.end(), raw, raw + 4);
+            }
+        };
+        floats({0, 1, 0, 1, 1, 0, 0, 2, 0});                            // 0 : positions
+        floats({0, 0, 1, 0, 0, 1, 0, 0, 1});                            // 36 : normales
+        bytes.insert(bytes.end(), {1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0}); // 72 : os
+        floats({1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0});                   // 84 : poids
+        floats({1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1,         // 132 : inverses de liaison
+                1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -1, 0, 1});
+        floats({0, 0, 0, 0, 0, 0.5f, 0, 0, 0});                         // 260 : Nez, positions
+        floats({0, 0, 0, 0.1f, 0, 0, 0, 0, 0});                         // 296 : Nez, normales
+        floats({0.2f, 0, 0, 0, 0, 0, 0, 0, 0});                         // 332 : Joue, positions
+        return R"({"asset": {"version": "2.0"}, "scene": 0, "scenes": [{"nodes": [0, 1, 3]}],
+            "nodes": [{"mesh": 0, "skin": 0}, {"name": "racine", "children": [2]},
+                      {"name": "bras", "translation": [0, 1, 0]}, {"mesh": 1, "translation": [5, 0, 0]}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "JOINTS_0": 2, "WEIGHTS_0": 3},
+                                        "targets": [{"POSITION": 5, "NORMAL": 6}, {"POSITION": 7}]}],
+                        "weights": [0, 0.25], "extras": {"targetNames": ["Nez", "Joue"]}},
+                       {"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1}, "targets": [{"POSITION": 5}]}],
+                        "weights": [0], "extras": {"targetNames": ["Nez"]}}],
+            "skins": [{"joints": [1, 2], "inverseBindMatrices": 4}],
+            "accessors": [
+                {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+                {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC3"},
+                {"bufferView": 2, "componentType": 5121, "count": 3, "type": "VEC4"},
+                {"bufferView": 3, "componentType": 5126, "count": 3, "type": "VEC4"},
+                {"bufferView": 4, "componentType": 5126, "count": 2, "type": "MAT4"},
+                {"bufferView": 5, "componentType": 5126, "count": 3, "type": "VEC3"},
+                {"bufferView": 6, "componentType": 5126, "count": 3, "type": "VEC3"},
+                {"bufferView": 7, "componentType": 5126, "count": 3, "type": "VEC3"}],
+            "bufferViews": [
+                {"buffer": 0, "byteOffset": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 36},
+                {"buffer": 0, "byteOffset": 72, "byteLength": 12}, {"buffer": 0, "byteOffset": 84, "byteLength": 48},
+                {"buffer": 0, "byteOffset": 132, "byteLength": 128}, {"buffer": 0, "byteOffset": 260, "byteLength": 36},
+                {"buffer": 0, "byteOffset": 296, "byteLength": 36}, {"buffer": 0, "byteOffset": 332, "byteLength": 36}],
+            "buffers": [{"byteLength": )" + std::to_string(bytes.size())
+             + R"(, "uri": "data:application/octet-stream;base64,)" + Base64(bytes) + R"("}]})";
+    }
+
     // Position du sommet v du modèle dans la pose calculée.
     Vector3f Skinned(const ModelData& model, const PoseEvaluator& pose, std::size_t v) {
         return SkinPosition(pose.GetJointMatrices(), model.skinVertices[v], model.vertices[v].position);
@@ -155,6 +202,40 @@ namespace {
         pose.EvaluateBlend(skeleton, halves);
         const float angle = 0.125f * 3.14159265f;
         CHECK(Near(Skinned(*model, pose, 0), {-1.5f * std::sin(angle), 1.5f * std::cos(angle), 0}));
+        return true;
+    }
+
+    // Formes (morph targets) : réunies par nom, rangées par sommet, écarts nuls écartés ; poids d'un objet en texte.
+    bool RunMorphTests(const std::filesystem::path& directory) {
+        const std::string json = MorphGltf();
+        const std::filesystem::path path = directory / "formes.gltf";
+        std::ofstream(path, std::ios::binary).write(json.data(), static_cast<std::streamsize>(json.size()));
+        const auto model = LoadModelFile(path);
+        CHECK(model);
+        for (const std::string& warning : model->warnings) {
+            std::printf("  %s\n", warning.c_str());
+        }
+        CHECK(model->warnings.empty());
+        const ModelMorphs& morphs = model->morphs;
+        CHECK((morphs.names == std::vector<std::string>{"Nez", "Joue"}));
+        CHECK((morphs.defaults == std::vector<float>{0.0f, 0.25f}));
+        CHECK(morphs.offsets.size() == model->vertices.size() + 1 && model->vertices.size() == 6);
+        // Sommet 0 : Joue ; 1 : Nez (position et normale) ; 4 (2e de la pièce rigide) : Nez ; les autres : rien.
+        const std::vector<std::uint32_t> expected{0, 1, 2, 2, 2, 3, 3};
+        CHECK(morphs.offsets == expected && morphs.deltas.size() == 3);
+        CHECK(morphs.deltas[0].target == 1 && Near(morphs.deltas[0].position, {0.2f, 0, 0}));
+        CHECK(morphs.deltas[1].target == 0 && Near(morphs.deltas[1].position, {0, 0, 0.5f})
+              && Near(morphs.deltas[1].normal, {0.1f, 0, 0}));
+        CHECK(morphs.deltas[2].target == 0 && Near(morphs.deltas[2].position, {0, 0, 0.5f})
+              && Near(morphs.deltas[2].normal, {0, 0, 0}));
+
+        // Le nom peut contenir « = » ; une ligne sans poids lisible est ignorée.
+        const MorphWeights weights = ParseMorphWeights("Nez=0.5\nJoue=1\r\nmauvais\nA=B=-0.25\nvide=\n=0.3");
+        CHECK(weights.size() == 3 && weights[0].first == "Nez" && weights[0].second == 0.5f);
+        CHECK(weights[1].first == "Joue" && weights[1].second == 1.0f);
+        CHECK(weights[2].first == "A=B" && weights[2].second == -0.25f);
+        CHECK(SerializeMorphWeights(weights) == "Nez=0.5\nJoue=1\nA=B=-0.25");
+        CHECK(ParseMorphWeights(SerializeMorphWeights({{"Sourire", 0.1f}}))[0].second == 0.1f);
         return true;
     }
 
@@ -442,6 +523,72 @@ namespace {
         return true;
     }
 
+    bool RunFollowTests() {
+        // Corps : hanches 1 m au-dessus de la racine, torse 0,5 m au-dessus des hanches ; « Pencher » tourne les
+        // hanches d'un quart de tour autour de z.
+        ModelSkeleton body;
+        body.nodes.push_back({"Armature", -1, {}, {}, {1, 1, 1}});
+        body.nodes.push_back({"mixamorig:Hips", 0, {0, 1, 0}, {}, {1, 1, 1}});
+        body.nodes.push_back({"mixamorig:Spine", 1, {0, 0.5f, 0}, {}, {1, 1, 1}});
+        const Math::Quaternionf quarter = Math::Quaternionf::FromAxisAngle({0, 0, 1}, 0.5f * 3.14159265f);
+        ModelAnimation lean{"Pencher", 1.0f, {}};
+        lean.channels.push_back({1, AnimationPath::Rotation, AnimationInterpolation::Step, {0}, {quarter.x, quarter.y, quarter.z, quarter.w}});
+        body.animations.push_back(std::move(lean));
+
+        // Vêtement exporté à part : ses nœuds dans un autre ordre, sans espace de noms, une capuche à lui 0,3 m
+        // au-dessus du torse, un nœud sans nom et un os inconnu du corps (posés au repos). Son torse, au même
+        // endroit, a d'autres axes (réorienté par Blender : un demi-tour autour de x) : la capuche est donc à -0,3 m
+        // sur son y.
+        ModelSkeleton garment;
+        const Math::Quaternionf half = Math::Quaternionf::FromAxisAngle({1, 0, 0}, 3.14159265f);
+        garment.nodes.push_back({"", -1, {2, 0, 0}, {}, {1, 1, 1}});
+        garment.nodes.push_back({"Armature", -1, {}, {}, {1, 1, 1}});
+        garment.nodes.push_back({"Spine", 1, {0, 1.5f, 0}, half, {1, 1, 1}});
+        garment.nodes.push_back({"Capuche", 2, {0, -0.3f, 0}, {}, {1, 1, 1}});
+        garment.joints.push_back({2, Math::Matrix4f::Identity()});
+        garment.joints.push_back({3, Math::Matrix4f::Identity()});
+        const std::vector<NodeMatch> matches = MatchNodes(garment, body);
+        CHECK(matches.size() == 4 && matches[0].node == -1 && matches[1].node == 0 && matches[2].node == 2 && matches[3].node == -1);
+
+        PoseEvaluator bodyPose;
+        bodyPose.Evaluate(body, AnimationSample{&body.animations[0], 0.0, false});
+        const std::vector<Math::Matrix4f> bodyNodes(bodyPose.GetNodeMatrices().begin(), bodyPose.GetNodeMatrices().end());
+        PoseEvaluator garmentPose;
+        garmentPose.Follow(garment, matches, bodyNodes);
+        // Torse penché avec les hanches : 0,5 m vers -x ; la capuche suit, 0,3 m plus loin.
+        const auto at = [](const Math::Matrix4f& matrix) { return DecomposeMatrix(matrix).translation; };
+        CHECK(Near(at(garmentPose.GetNodeMatrices()[2]), {-0.5f, 1, 0}));
+        // Au repos, chaque nœud du vêtement retrouve exactement son repos, axes compris.
+        {
+            PoseEvaluator rest;
+            rest.Evaluate(body, AnimationSample{});
+            PoseEvaluator still;
+            still.Follow(garment, matches, rest.GetNodeMatrices());
+            const NodePose spine = DecomposeMatrix(still.GetNodeMatrices()[2]);
+            CHECK(Near(spine.translation, {0, 1.5f, 0}) && std::abs(std::abs(Math::Dot(spine.rotation, half)) - 1.0f) < 1.0e-5f);
+            CHECK(Near(at(still.GetNodeMatrices()[3]), {0, 1.8f, 0}));
+        }
+        CHECK(Near(at(garmentPose.GetNodeMatrices()[3]), {-0.8f, 1, 0}));
+        CHECK(Near(at(garmentPose.GetNodeMatrices()[0]), {2, 0, 0}));
+        CHECK(Near(at(garmentPose.GetJointMatrices()[1]), {-0.8f, 1, 0}));
+
+        // Dans la scène : le vêtement est ramené sur son parent, quel que soit l'endroit où on l'a posé.
+        AnimationLibrary library;
+        Scene scene;
+        const Entity character = scene.CreateEntity("Personnage");
+        scene.Add<ModelComponent>(character).model = "corps.glb";
+        const Entity suit = scene.CreateEntity("Combinaison", character);
+        scene.Add<ModelComponent>(suit, ModelComponent{.model = "combinaison.glb", .followParent = true});
+        scene.Get<TransformComponent>(suit).position = {3, 0, 0};
+        const Entity loose = scene.CreateEntity("Sac");
+        scene.Add<ModelComponent>(loose, ModelComponent{.model = "sac.glb", .followParent = true});
+        scene.Get<TransformComponent>(loose).position = {3, 0, 0};
+        Attachments::Update(scene, library, bodyPose);
+        CHECK(Near(Vector3f(scene.Get<TransformComponent>(suit).position), {0, 0, 0}));
+        CHECK(Near(Vector3f(scene.Get<TransformComponent>(loose).position), {3, 0, 0})); // sans parent : laissé
+        return true;
+    }
+
     bool RunAnimationFileTests() {
         // Liste des fichiers d'animations du graphe.
         auto parsed = ParseAnimationGraph(R"({"files": ["Animations/marche.glb"], "states": [{"name": "Marche", "animation": "Marche"}]})");
@@ -704,7 +851,7 @@ bool RunAnimationTests() {
     std::error_code error;
     std::filesystem::remove_all(directory, error);
     std::filesystem::create_directories(directory);
-    const bool passed = RunLoadingTests(directory) && RunSamplingTests() && RunGraphParsingTests() && RunLayerParsingTests() && RunAnimatorTests() && RunLayerTests() && RunAttachmentTests()
+    const bool passed = RunLoadingTests(directory) && RunMorphTests(directory) && RunSamplingTests() && RunGraphParsingTests() && RunLayerParsingTests() && RunAnimatorTests() && RunLayerTests() && RunAttachmentTests() && RunFollowTests()
                         && RunAnimationFileTests();
     std::filesystem::remove_all(directory, error);
     return passed;

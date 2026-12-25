@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <format>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -24,6 +26,36 @@ namespace Flux::RHI {
 }
 
 namespace Flux::Vk {
+    namespace {
+        bool IsBlockCompressed(RHI::Format format) {
+            return format == RHI::Format::BC7Unorm || format == RHI::Format::BC7Srgb || format == RHI::Format::BC5Unorm;
+        }
+
+        // Formats dont les mips peuvent être donnés déjà calculés : RGBA8 (feuillage), BC7 et BC5 si le GPU les lit.
+        bool HasGivenLevels(RHI::Format format, bool textureCompressionBC) {
+            return format == RHI::Format::RGBA8Unorm || format == RHI::Format::RGBA8Srgb
+                || (textureCompressionBC && IsBlockCompressed(format));
+        }
+
+        // Layouts d'un pipeline, et celui dont les ressources sont poussées ; false s'il y en a plusieurs (Vulkan n'en
+        // permet qu'un).
+        bool CollectLayouts(std::span<const RHI::BindGroupLayout* const> layouts, std::vector<VkDescriptorSetLayout>& handles,
+                            PushedLayout& pushed) {
+            for (std::uint32_t i = 0; i < layouts.size(); ++i) {
+                const auto& layout = static_cast<const RhiBindGroupLayout&>(*layouts[i]);
+                handles.push_back(layout.GetHandle());
+                if (layout.GetPushedCount() == 0) {
+                    continue;
+                }
+                if (pushed.layout != VK_NULL_HANDLE) {
+                    return false;
+                }
+                pushed = {layout.GetHandle(), i, layout.GetPushedCount()};
+            }
+            return true;
+        }
+    }
+
     std::expected<std::unique_ptr<RhiDevice>, std::string> RhiDevice::Create(void* nativeWindowHandle, const RHI::SwapchainDesc& swapchain) {
         // Le constructeur est privé : pas de std::make_unique.
         std::unique_ptr<RhiDevice> rhi(new RhiDevice());
@@ -44,6 +76,8 @@ namespace Flux::Vk {
         rhi->m_commandList.SetDebugLabels(rhi->m_device->HasDebugLabels());
         rhi->m_commandList.SetMeshShaders(rhi->m_device->HasMeshShaders());
         rhi->m_submitList.SetMeshShaders(rhi->m_device->HasMeshShaders());
+        rhi->m_commandList.SetPushDescriptors(rhi->m_device->GetPushDescriptorSet());
+        rhi->m_submitList.SetPushDescriptors(rhi->m_device->GetPushDescriptorSet());
         for (auto& batch : rhi->m_batches) {
             batch = std::make_unique<CommandBatch>(*rhi->m_device);
         }
@@ -162,8 +196,8 @@ namespace Flux::Vk {
     std::expected<std::unique_ptr<RHI::Texture>, std::string> RhiDevice::CreateTextureLevels(RHI::Format format, RHI::Extent extent,
                                                                                              std::uint32_t levels,
                                                                                              std::span<const std::uint8_t> pixels) {
-        if (format != RHI::Format::RGBA8Unorm && format != RHI::Format::RGBA8Srgb) {
-            return std::unexpected("texture à mips donnés : RGBA8 seulement");
+        if (!HasGivenLevels(format, m_device->HasTextureCompressionBC())) {
+            return std::unexpected("texture à mips donnés : RGBA8, BC7 ou BC5 seulement");
         }
         auto image = Image::CreateTextureLevels(*m_device, ToVulkan(format), {extent.width, extent.height}, pixels, levels);
         if (!image) {
@@ -177,12 +211,15 @@ namespace Flux::Vk {
                                                                                              const RHI::StagingBuffer& source,
                                                                                              std::uint64_t offset) {
         const auto& staging = static_cast<const RhiStagingBuffer&>(source);
-        if (format != RHI::Format::RGBA8Unorm && format != RHI::Format::RGBA8Srgb) {
-            return std::unexpected("texture à mips donnés : RGBA8 seulement");
+        if (!HasGivenLevels(format, m_device->HasTextureCompressionBC())) {
+            return std::unexpected("texture à mips donnés : RGBA8, BC7 ou BC5 seulement");
         }
+        const bool compressed = IsBlockCompressed(format);
         std::uint64_t bytes = 0;
         for (std::uint32_t level = 0; level < levels; ++level) {
-            bytes += std::uint64_t{std::max(extent.width >> level, 1u)} * std::max(extent.height >> level, 1u) * 4;
+            const std::uint64_t width = std::max(extent.width >> level, 1u);
+            const std::uint64_t height = std::max(extent.height >> level, 1u);
+            bytes += compressed ? (width + 3) / 4 * ((height + 3) / 4) * 16 : width * height * 4;
         }
         if (levels == 0 || offset + bytes > staging.GetSize()) {
             return std::unexpected("texture depuis une mémoire d'envoi : niveaux hors de la mémoire");
@@ -261,7 +298,7 @@ namespace Flux::Vk {
 
     std::expected<std::unique_ptr<RHI::Texture>, std::string> RhiDevice::CreateRenderTarget(RHI::Format format, RHI::Extent extent,
                                                                                             bool sampled, bool storage,
-                                                                                            std::uint32_t mipLevels) {
+                                                                                            std::uint32_t mipLevels, bool copyable) {
         const bool depth = format == RHI::Format::D32Float;
         const VkImageAspectFlags aspect = depth ? VK_IMAGE_ASPECT_DEPTH_BIT : VK_IMAGE_ASPECT_COLOR_BIT;
         VkImageUsageFlags usage = depth ? VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
@@ -270,6 +307,9 @@ namespace Flux::Vk {
         }
         if (storage && !depth) {
             usage |= VK_IMAGE_USAGE_STORAGE_BIT;
+        }
+        if (copyable && !depth) {
+            usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
         }
         if (depth) {
             mipLevels = 1;
@@ -347,7 +387,13 @@ namespace Flux::Vk {
                                           | VK_DESCRIPTOR_BINDING_UPDATE_UNUSED_WHILE_PENDING_BIT
                                     : 0);
             table = table || isTable;
+            if (desc.pushed && (isTable || binding.type == RHI::BindingType::AccelerationStructure)) {
+                return std::unexpected("layout « pushed » : textures et buffers seulement");
+            }
             counts[type] += count * desc.maxGroups;
+        }
+        if (desc.pushed && (bindings.empty() || bindings.size() > RHI::MaxPushedResources)) {
+            return std::unexpected(std::format("layout « pushed » : 1 à {} ressources", RHI::MaxPushedResources));
         }
         VkDescriptorSetLayoutBindingFlagsCreateInfo flagsInfo{};
         flagsInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_BINDING_FLAGS_CREATE_INFO;
@@ -357,11 +403,18 @@ namespace Flux::Vk {
         layoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
         layoutInfo.pNext = table ? &flagsInfo : nullptr;
         layoutInfo.flags = table ? VK_DESCRIPTOR_SET_LAYOUT_CREATE_UPDATE_AFTER_BIND_POOL_BIT : 0;
+        if (desc.pushed && m_device->GetPushDescriptorSet()) {
+            layoutInfo.flags |= VK_DESCRIPTOR_SET_LAYOUT_CREATE_PUSH_DESCRIPTOR_BIT;
+        }
         layoutInfo.bindingCount = static_cast<std::uint32_t>(bindings.size());
         layoutInfo.pBindings = bindings.data();
         VkDescriptorSetLayout layout = VK_NULL_HANDLE;
         if (!Check(vkCreateDescriptorSetLayout(device, &layoutInfo, nullptr, &layout), "vkCreateDescriptorSetLayout")) {
             return std::unexpected("création d'un descriptor set layout");
+        }
+        if (desc.pushed) {
+            // Sans pool : poussé dans la liste de commandes, ou pris dans la réserve de celle-ci (TransientSets).
+            return std::make_unique<RhiBindGroupLayout>(device, layout, VK_NULL_HANDLE, static_cast<std::uint32_t>(bindings.size()));
         }
 
         // Groupes libérables un par un : un modèle rechargé rend ceux de l'ancienne version.
@@ -386,6 +439,9 @@ namespace Flux::Vk {
 
     std::unique_ptr<RHI::BindGroup> RhiDevice::CreateBindGroup(const RHI::BindGroupLayout& layout) {
         const auto& vkLayout = static_cast<const RhiBindGroupLayout&>(layout);
+        if (vkLayout.GetPushedCount() > 0) {
+            return nullptr; // ses ressources passent par CommandList::PushResources
+        }
         const VkDescriptorSetLayout setLayout = vkLayout.GetHandle();
         VkDescriptorSetAllocateInfo allocateInfo{};
         allocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
@@ -410,8 +466,9 @@ namespace Flux::Vk {
             attributes.push_back({attribute.location, attribute.binding, Vk::ToVulkan(attribute.format), attribute.offset});
         }
         std::vector<VkDescriptorSetLayout> setLayouts;
-        for (const RHI::BindGroupLayout* layout : desc.bindGroupLayouts) {
-            setLayouts.push_back(static_cast<const RhiBindGroupLayout*>(layout)->GetHandle());
+        PushedLayout pushed;
+        if (!CollectLayouts(desc.bindGroupLayouts, setLayouts, pushed)) {
+            return std::unexpected("plusieurs layouts « pushed » pour un pipeline : " + desc.shaderPath.string());
         }
         if (desc.meshEntryPoint && !m_device->HasMeshShaders()) {
             return std::unexpected("mesh shaders demandés, absents de ce GPU : " + desc.shaderPath.string());
@@ -446,6 +503,7 @@ namespace Flux::Vk {
         vkDesc.additiveBlend = desc.blend == RHI::BlendMode::Additive;
         vkDesc.premultipliedBlend = desc.blend == RHI::BlendMode::Premultiplied;
         vkDesc.decalBlend = desc.blend == RHI::BlendMode::Decal;
+        vkDesc.transmissionBlend = desc.blend == RHI::BlendMode::Transmission;
         vkDesc.depthBiasConstant = desc.depthBiasConstant;
         vkDesc.depthBiasSlope = desc.depthBiasSlope;
         vkDesc.depthClamp = desc.depthClamp;
@@ -454,13 +512,14 @@ namespace Flux::Vk {
         if (!pipeline) {
             return std::unexpected(pipeline.error());
         }
-        return std::make_unique<RhiPipeline>(std::move(*pipeline));
+        return std::make_unique<RhiPipeline>(std::move(*pipeline), pushed);
     }
 
     std::expected<std::unique_ptr<RHI::Pipeline>, std::string> RhiDevice::CreateComputePipeline(const RHI::ComputePipelineDesc& desc) {
         std::vector<VkDescriptorSetLayout> setLayouts;
-        for (const RHI::BindGroupLayout* layout : desc.bindGroupLayouts) {
-            setLayouts.push_back(static_cast<const RhiBindGroupLayout*>(layout)->GetHandle());
+        PushedLayout pushed;
+        if (!CollectLayouts(desc.bindGroupLayouts, setLayouts, pushed)) {
+            return std::unexpected("plusieurs layouts « pushed » pour un pipeline : " + desc.shaderPath.string());
         }
         ComputePipelineDesc vkDesc;
         vkDesc.shaderPath = desc.shaderPath;
@@ -472,7 +531,7 @@ namespace Flux::Vk {
         if (!pipeline) {
             return std::unexpected(pipeline.error());
         }
-        return std::make_unique<RhiPipeline>(std::move(*pipeline));
+        return std::make_unique<RhiPipeline>(std::move(*pipeline), pushed);
     }
 
     // Compteurs tenus par VMA (pas de parcours des blocs) : assez léger pour chaque image.

@@ -33,6 +33,7 @@ namespace Flux {
     class Window;
     struct Camera;
     class Scene;
+    struct DebugLine;
     struct Projectile;
     struct Impact;
     class AnimationLibrary;
@@ -58,6 +59,8 @@ namespace Flux {
         double prepareSky = 0.0;
         double prepareEntities = 0.0;
         double prepareGround = 0.0;
+        double prepareGroundVisit = 0.0; // dans prepareGround : parcours des tuiles
+        double prepareGroundTiles = 0.0; // dans prepareGround : données des tuiles demandées (érosion, rivières, lacs)
         double prepareTrees = 0.0;
         double prepareUploads = 0.0;
         double record = 0.0;   // CPU : enregistrement des commandes de dessin et soumission
@@ -86,6 +89,9 @@ namespace Flux {
         // Tuiles et triangles dessinés dans les cartes du relief (près : 3 km, loin : 40 km) à cette image, 0 si gardée.
         std::array<std::uint32_t, 2> terrainShadowTiles{};
         std::array<std::uint32_t, 2> terrainShadowTriangles{};
+        // Tuiles et triangles du sol dessinés dans chaque cascade proche (6, 20, 60, 200 m) à cette image, 0 si gardée.
+        std::array<std::uint32_t, 4> shadowTiles{};
+        std::array<std::uint32_t, 4> shadowTriangles{};
         std::uint32_t treePlains = 0;
         std::uint32_t pendingTreePlains = 0;
         std::uint32_t aheadTreePlains = 0; // hors du champ, à semer d'avance, pas encore semées
@@ -125,7 +131,9 @@ namespace Flux {
     // Aucun type d'API graphique ici : le rendu passe par le RHI (src/Renderer/RHI), implémenté avec Vulkan.
     class FLUX_API Renderer {
         public:
-        static std::expected<std::unique_ptr<Renderer>, std::string> Create(Window& window);
+        // uiFont : police de l'interface (FluxUI, textes à l'écran sans police choisie) ; vide : Arimo.
+        static std::expected<std::unique_ptr<Renderer>, std::string> Create(Window& window,
+                                                                            const std::filesystem::path& uiFont = {});
 
         ~Renderer();
 
@@ -150,12 +158,38 @@ namespace Flux {
         void SetSceneVisible(bool visible);
         // Comme SetSceneVisible(false), mais demandé par le jeu (menu opaque) : les deux se cumulent.
         void SetSceneCovered(bool covered);
+
+        // Vues de plus (aperçu d'un modèle dans l'éditeur, comme les fenêtres d'Unreal) : une autre scène, vue par
+        // une autre caméra, dessinée dans une image que l'interface affiche (UI::DrawList::AddImage). Chaque vue a ses
+        // propres renderers, textures et historiques (anticrénelage, exposition, nuages) ; les modèles chargés sont
+        // partagés. Coût : créer une vue prend le temps de ses pipelines, et sa mémoire vidéo reste prise jusqu'à
+        // DestroyView. Les réglages de Renderer (qualités, anticrénelage…) valent pour toutes les vues, sauf ceux
+        // de la vue principale (zone, scène visible, grille, vue du G-buffer) : SetView… pour une vue de plus.
+        using ViewId = std::uint32_t;
+        std::optional<ViewId> CreateView();
+        void DestroyView(ViewId view);
+        // À cette image : `scene` vue par `camera` dessinée dans l'image de la vue, à `size` pixels. Appelé avant
+        // BeginFrame ; scène et caméra vivent jusqu'à Render. Sans appel, la vue n'est pas dessinée et son image
+        // garde la dernière (aperçu redessiné seulement quand il change). nullopt : vue inconnue ou image impossible.
+        std::optional<UI::TextureInfo> DrawView(ViewId view, const Scene& scene, const Camera& camera, Math::Vector2i size);
+        // L'image de la vue telle que dessinée la dernière fois ; nullopt avant le premier dessin.
+        std::optional<UI::TextureInfo> GetViewImage(ViewId view) const;
+        // Pixels de l'image de la vue (vignette d'un modèle), copiés à la prochaine image où elle est dessinée
+        // (DrawView), puis lus par le CPU quand le GPU a fini cette image : prêts deux ou trois images plus tard dans
+        // TakeViewImage (une seule fois). false : vue inconnue.
+        bool ReadViewImage(ViewId view);
+        std::optional<ImageData> TakeViewImage(ViewId view);
+        void SetViewGrid(ViewId view, bool visible);
+        void SetViewGBufferView(ViewId view, GBufferView mode);
         // Flammes des réacteurs montrées à pleine poussée, quels que soient les moteurs : dans l'éditeur, jeu arrêté,
         // pour les voir et les régler (sinon, au ralenti, elles sont à peine visibles).
         void SetThrusterPreview(bool preview);
         // Projectiles à dessiner en traçantes, et éclats d'impact, aux prochains Render (Projectiles). Les tableaux
         // ne sont pas copiés : ils doivent rester valides jusqu'au prochain appel (vides : rien).
         void SetProjectiles(std::span<const Projectile> projectiles, std::span<const Impact> impacts = {});
+        // Traits de débogage (DebugDraw), dessinés avec les traçantes dans la vue principale ; non copiés, comme
+        // SetProjectiles.
+        void SetDebugLines(std::span<const DebugLine> lines);
         // Animations lues par la simulation (celles venues des fichiers des graphes), pour poser les personnages ;
         // doit vivre plus longtemps que le rendu, ou être remise à nullptr.
         void SetAnimations(const AnimationLibrary* animations);
@@ -189,6 +223,8 @@ namespace Flux {
         void SetUpscaling(Upscaling upscaling);
         Upscaling GetUpscaling() const;
         bool IsUpscalingAvailable() const;
+        // Agrandisseur qui tourne (« FSR 4.1.2 » ou « FSR 3.1.6 » : la DLL d'AMD choisit selon le GPU) ; vide en Natif.
+        std::string_view GetActiveUpscaler() const;
         // Netteté ajoutée par FSR (0 à 1, DefaultSharpness par défaut).
         void SetSharpness(float sharpness);
         float GetSharpness() const;
@@ -215,6 +251,10 @@ namespace Flux {
         // « dont sol » dans le panneau Moteur donne le coût des pixels ; le reste, celui des sommets et des triangles.
         void SetGroundGeometryOnly(bool enabled);
         bool IsGroundGeometryOnly() const;
+        // Sol des cascades d'ombre proches allégé (un sommet sur 2 à 16 quand ses triangles sont plus fins que la carte,
+        // par défaut) ; coupé, en pleine finesse, pour comparer.
+        void SetLightShadowGround(bool enabled);
+        bool IsLightShadowGround() const;
         // Vue de débogage des ombres du soleil : chaque pixel teinté selon la carte qu'il lit (rouge, vert, bleu, jaune
         // pour les 4 cascades proches ; magenta et cyan pour le relief au loin ; gris sans ombre).
         void SetShowShadowCascades(bool enabled);
@@ -258,6 +298,15 @@ namespace Flux {
 
         // Overlay 2D de la frame en cours, dessiné par-dessus la scène puis vidé par chaque EndFrame.
         UI::DrawList& GetOverlay();
+        // Écran posé dans la scène (WorldScreenComponent) : la liste où dessiner son interface à cette image, en pixels
+        // de sa texture (0, 0 en haut à gauche, jusqu'à size), vidée ; dessinée dans la texture au prochain Render.
+        // nullopt quand l'écran n'était pas dans le champ à l'image précédente (sa texture garde sa dernière image).
+        struct WorldScreenCanvas
+        {
+            UI::DrawList& list;
+            Math::Vector2f size;
+        };
+        std::optional<WorldScreenCanvas> BeginWorldScreen(Entity entity, const WorldScreenComponent& screen);
 
         // Image (PNG, JPEG, TGA, BMP) à dessiner dans l'overlay (DrawList::AddImage), chargée au premier appel puis
         // gardée jusqu'à la fermeture ; appeler à chaque frame est prévu : c'est une recherche dans un cache, et le
@@ -267,6 +316,10 @@ namespace Flux {
         // Image déjà en mémoire (icône du système...) : une nouvelle texture à chaque appel, gardée jusqu'à la
         // fermeture ; l'appelant garde le résultat. Compte dans les 256 images. nullopt si l'image est invalide.
         std::optional<UI::TextureInfo> CreateTexture(const ImageData& image);
+        // Nouveaux pixels pour une image de CreateTexture (planche de vignettes de l'éditeur), à toute taille. Coût :
+        // attend que le GPU ait fini les images en vol (une image en cours lit peut-être l'ancienne) : pour des mises à
+        // jour espacées, pas à chaque image. false : id inconnu (pas de CreateTexture) ou image invalide.
+        bool UpdateTexture(UI::TextureId id, const ImageData& image);
         // Police (.ttf, .otf) pour DrawList::AddText, gardée jusqu'à la fermeture ; appeler à chaque frame est prévu.
         // Le premier appel lance la construction de son atlas MSDF sur un autre fil (0,3 à 0,5 s par police) et
         // retourne nullopt jusqu'à ce qu'il soit prêt : le texte s'affiche dans la police de l'interface en attendant
@@ -288,6 +341,8 @@ namespace Flux {
         std::vector<std::string> GetAnimationNames(const std::filesystem::path& path);
         // Noms des matériaux du modèle, dans l'ordre du fichier (chargé au besoin) ; vide tant qu'il n'est pas arrivé.
         std::vector<std::string> GetMaterialNames(const std::filesystem::path& path);
+        // Noms des formes (morph targets) du modèle, dans l'ordre du fichier ; vide sans forme ou avant son arrivée.
+        std::vector<std::string> GetMorphNames(const std::filesystem::path& path);
         // Aperçu d'un matériau multicouche ou de la liste d'un modèle : `text` lu à la place du fichier par les modèles
         // qui le lisent (relus) ; vide : le fichier de nouveau.
         void PreviewMaterial(const std::filesystem::path& file, std::string text);

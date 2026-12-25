@@ -1,0 +1,28 @@
+{
+  "format": "flux.material",
+  "version": 1,
+  "surface": "concrete",
+  "layers": [
+    {
+      "name": "Béton",
+      "colorImage": "Materiaux/Couches/Beton/couleur.jpg",
+      "normalImage": "Materiaux/Couches/Beton/normales.jpg",
+      "roughnessImage": "Materiaux/Couches/Beton/rugosite.jpg",
+      "heightImage": "Materiaux/Couches/Beton/hauteur.jpg",
+      "mask": "none",
+      "tint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0,
+      "roughness": 1,
+      "tiling": 8,
+      "normalScale": 1,
+      "opacity": 1,
+      "sharpness": 4,
+      "heightInfluence": 0.5,
+      "rotation": 90
+    }
+  ]
+}

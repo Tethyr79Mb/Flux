@@ -2,11 +2,13 @@
 
 #include "GameSim.hpp"
 #include "MissionGiver.hpp"
+#include "Wallet.hpp"
 
 #include <Flux/Core/Log.hpp>
 #include <Flux/Core/Simulation.hpp>
 #include <Flux/Scene/Scene.hpp>
 
+#include <algorithm>
 #include <sstream>
 
 namespace Game::Missions {
@@ -28,7 +30,12 @@ namespace Game::Missions {
             MissionState& missions = state.missions;
             // Tous les ennemis détruits : mission accomplie.
             if (missions.mission && CountAlive(scene, missions.mission->enemies) == 0) {
+                const std::int32_t reward = std::max(missions.mission->reward, 0);
+                Wallet::Add(scene, player, reward);
                 missions.message = "Mission accomplie : " + missions.mission->title;
+                if (reward > 0) {
+                    missions.message += " (+" + Wallet::Format(reward) + ")";
+                }
                 missions.messageSeconds = MessageSeconds;
                 Log::Info("{}", missions.message);
                 SetMission(state, std::nullopt);
@@ -66,7 +73,7 @@ namespace Game::Missions {
             state.missions.messageSeconds = MessageSeconds;
             return std::unexpected(enemies.error());
         }
-        SetMission(state, ActiveMission{giver, component->title, std::move(*enemies), GetTargetArea(scene, giver)});
+        SetMission(state, ActiveMission{giver, component->title, std::move(*enemies), GetTargetArea(scene, giver), component->reward});
         Log::Info("Mission acceptée : {}", state.missions.mission->title);
         return {};
     }
@@ -118,7 +125,7 @@ namespace Game::Missions {
             Log::Warning("sauvegarde : donneur de la mission introuvable, mission oubliée");
             return;
         }
-        ActiveMission mission{giver, component->title, {}, GetTargetArea(scene, giver)};
+        ActiveMission mission{giver, component->title, {}, GetTargetArea(scene, giver), component->reward};
         while (words >> word) {
             if (const std::optional<Uuid> id = Uuid::Parse(word)) {
                 if (const Entity enemy = scene.FindById(*id); enemy != NullEntity) {

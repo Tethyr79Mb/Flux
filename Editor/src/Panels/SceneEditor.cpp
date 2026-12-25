@@ -4,12 +4,13 @@
 #include "Document/UndoHistory.hpp"
 #include "Panels/AssetPicker.hpp"
 #include "Panels/FontList.hpp"
+#include "Panels/MaterialLibrary.hpp"
 #include "Panels/MaterialPanel.hpp"
 #include "Panels/ModelMaterials.hpp"
-#include "Panels/ContentBrowser.hpp"
 #include "Panels/Mounts.hpp"
 #include "Search.hpp"
 
+#include <Flux/Assets/Model.hpp>
 #include <Flux/Core/Engine.hpp>
 #include <Flux/Core/Log.hpp>
 #include <Flux/Core/Project.hpp>
@@ -28,6 +29,7 @@
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
+#include <format>
 #include <functional>
 #include <map>
 #include <numbers>
@@ -44,7 +46,6 @@ namespace FluxEditor {
     namespace {
         constexpr float DegreesPerRadian = 180.0f / std::numbers::pi_v<float>;
         constexpr float DragThreshold = 4.0f; // pixels avant qu'une ligne tenue devienne un glisser-déposer
-        constexpr float SceneTilesHeight = 214.0f; // zone des scènes : deux rangées de vignettes
 
         // ancestor est entity ou l'un de ses ancêtres.
         bool IsSelfOrAncestor(const Scene& scene, Entity ancestor, Entity entity) {
@@ -180,6 +181,22 @@ namespace FluxEditor {
             return {static_cast<int>(std::size(Categories)) + 1, std::string(EmptyTitle), UI::Icon::Empty};
         }
 
+        // Genre de l'objet en tête de l'inspecteur, au singulier : le nom du composant qui le range dans son groupe.
+        std::string KindLabel(const ComponentRegistry& components, const Kind& kind) {
+            if (kind.rank < static_cast<int>(std::size(Categories))) {
+                if (const ComponentInfo* info = components.Find(Categories[kind.rank].key)) {
+                    return info->label;
+                }
+            }
+            return kind.rank == static_cast<int>(std::size(Categories)) + 1 ? std::string("Objet vide") : kind.title;
+        }
+
+        // Champ montré dans l'onglet d'un groupe (-1 : tout le composant) ; un champ hors groupe d'un composant qui en
+        // a va dans le premier onglet.
+        bool InGroup(const FieldInfo& field, int group) {
+            return group < 0 || field.group == group || (field.group < 0 && group == 0);
+        }
+
         // Nom affiché d'une scène : son fichier sans « .scene.json ».
         std::string SceneName(const std::filesystem::path& path) {
             std::string name = Platform::ToUtf8(path.filename());
@@ -190,7 +207,7 @@ namespace FluxEditor {
         }
     }
 
-    void SceneEditor::Update(Engine& engine, UndoHistory& history, SceneDocument& document, ContentBrowser& files) {
+    void SceneEditor::Update(Engine& engine, UndoHistory& history, SceneDocument& document) {
         Scene& scene = engine.GetScene();
         // Mode Jouer : la scène du jeu est jetée à l'arrêt, la modifier ne servirait qu'à perdre des changements.
         // On peut toujours sélectionner et regarder les valeurs.
@@ -200,7 +217,7 @@ namespace FluxEditor {
             RequestDelete();
         }
         Entity selected = m_selection ? scene.FindById(m_selection) : NullEntity;
-        DrawScenes(engine, scene, document, files);
+        DrawScenes(engine, scene, document);
         DrawInspector(engine, scene, selected);
         ApplyAction(engine, scene, selected, history);
         // En dernier : ouvrir le prefab remplace la scène.
@@ -223,7 +240,7 @@ namespace FluxEditor {
         m_revealRoot = root == NullEntity ? Uuid{} : scene.GetId(root);
     }
 
-    void SceneEditor::DrawScenes(Engine& engine, Scene& scene, SceneDocument& document, ContentBrowser& files) {
+    void SceneEditor::DrawScenes(Engine& engine, Scene& scene, SceneDocument& document) {
         UI::Context& ui = engine.GetUi();
         const float screenHeight = static_cast<float>(engine.GetWindow().GetSize().y);
         // Position sans ancrage (l'éditeur l'ancre à gauche, en onglet avec « Placer ») : jusqu'en bas.
@@ -239,16 +256,25 @@ namespace FluxEditor {
             m_mouse = input.GetMousePosition();
             m_hierarchyDrag.target = {};
 
-            // En haut, les fichiers de scène en vignettes (deux rangées visibles) ; en dessous, les objets de la
-            // scène ouverte.
-            files.DrawSceneBrowser(ui, engine, document, SceneTilesHeight);
-            const std::filesystem::path& path = document.GetPath();
-            const std::string name = path.empty() ? std::string("nouvelle scène") : SceneName(path);
-            ui.Text("Objets de « " + name + " »");
-            ui.SearchField("recherche", m_search, "Rechercher un objet...");
+            // Les fichiers de scène sont dans Contenu et s'ouvrent en onglets au-dessus de la vue : ici, l'arbre seul.
+            // En haut, la recherche par nom et le filtre par type.
+            const UI::Style& style = ui.GetStyle();
+            const float filterWidth = std::round(style.fontSize * 0.9f) + 2.0f * style.framePadding.x;
+            ui.SearchField("recherche", m_search, "Rechercher un objet...",
+                           std::max(60.0f, ui.GetAvailableWidth() - filterWidth - style.itemSpacing));
+            ui.SameLine();
+            if (ui.Button("##type", UI::Icon::Filter)) {
+                ui.OpenPopupMenu("types");
+            }
+            ui.SetItemTooltip("Filtrer par type");
+            DrawTypeMenu(ui, engine, scene);
+            if (!m_typeFilter.empty()) {
+                ui.TextDisabled("Type : " + m_typeFilter);
+            }
             ui.BeginChild("objets", 0.0f, 0.0f);
-            if (m_search.empty()) {
-                DrawObjects(ui, engine, scene);
+            if (m_search.empty() && m_typeFilter.empty()) {
+                const std::filesystem::path& path = document.GetPath();
+                DrawObjects(ui, engine, scene, path.empty() ? std::string("Sans titre") : SceneName(path));
             } else {
                 DrawSearchResults(ui, engine, scene);
             }
@@ -270,62 +296,71 @@ namespace FluxEditor {
         ui.EndPanel();
     }
 
-    // Objets de la scène ouverte : les racines rangées par type, dans l'ordre de la scène à l'intérieur d'un groupe
-    // (l'ordre d'affichage de l'interface à l'écran), chacune avec ses enfants en arbre.
-    void SceneEditor::DrawObjects(UI::Context& ui, Engine& engine, Scene& scene) {
-        const ComponentRegistry& components = engine.GetComponents();
-        std::map<std::pair<int, std::string>, std::pair<UI::Icon, std::vector<Entity>>> groups;
-        scene.ForEachRoot([&](Entity root) {
-            if (IsWorldSettings(scene, root)) {
-                return;
-            }
-            Kind kind = KindOf(scene, components, root);
-            auto& group = groups[{kind.rank, std::move(kind.title)}];
-            group.first = kind.icon;
-            group.second.push_back(root);
-        });
-        if (groups.empty()) {
-            ui.TextDisabled("Scène vide");
-            return;
+    // Objets de la scène ouverte en arbre, sous un nœud qui porte le nom de la scène : les racines dans l'ordre de la
+    // scène (celui de l'affichage de l'interface à l'écran), chacune avec ses enfants.
+    void SceneEditor::DrawObjects(UI::Context& ui, Engine& engine, Scene& scene, const std::string& sceneName) {
+        bool any = false;
+        scene.ForEachRoot([&](Entity root) { any = any || !IsWorldSettings(scene, root); });
+        // L'arbre se déplie de lui-même quand il faut montrer une entité (sélectionnée dans la vue 3D).
+        if (m_revealRoot) {
+            ui.SetNextTreeNodeOpen(true);
+            m_revealRoot = {};
         }
-        for (const auto& [key, group] : groups) {
-            const struct
-            {
-                const std::string& title;
-                UI::Icon icon;
-            } category{key.second, group.first};
-            const std::vector<Entity>& roots = group.second;
-            ui.PushId(category.title);
-            // Un groupe se déplie de lui-même quand il contient l'entité à montrer (sélectionnée dans la vue 3D).
-            if (m_revealRoot && std::ranges::any_of(roots, [&](Entity root) { return scene.GetId(root) == m_revealRoot; })) {
-                ui.SetNextTreeNodeOpen(true);
-                m_revealRoot = {};
+        const bool open = ui.TreeNode(sceneName + "###scène", false, !any, true, UI::Icon::Scene).open;
+        // Un enfant glissé sur la scène redevient une racine (à la fin).
+        HierarchyDrag& drag = m_hierarchyDrag;
+        const Entity dragged = drag.dragging ? scene.FindById(drag.entity) : NullEntity;
+        if (dragged != NullEntity && scene.GetParent(dragged) != NullEntity && ui.IsMouseOverItem()) {
+            drag.target = drag.entity;
+            drag.zone = DropZone::Root;
+            if (UI::DrawList* list = ui.GetPanelDrawList()) {
+                const UI::Rect row = ui.GetItemRect();
+                list->AddRectOutline(row.min, row.max, ui.GetStyle().checkMark, 2.0f);
             }
-            const std::string title = category.title + " (" + std::to_string(roots.size()) + ")";
-            const bool open = ui.TreeNode(title, false, false, true, category.icon).open;
-            // Un enfant glissé sur le titre d'un groupe redevient une racine (il rejoint le groupe de son type).
-            HierarchyDrag& drag = m_hierarchyDrag;
-            const Entity dragged = drag.dragging ? scene.FindById(drag.entity) : NullEntity;
-            if (dragged != NullEntity && scene.GetParent(dragged) != NullEntity && ui.IsMouseOverItem()) {
-                drag.target = drag.entity;
-                drag.zone = DropZone::Root;
-                if (UI::DrawList* list = ui.GetPanelDrawList()) {
-                    const UI::Rect row = ui.GetItemRect();
-                    list->AddRectOutline(row.min, row.max, ui.GetStyle().checkMark, 2.0f);
-                }
-            }
-            if (open) {
-                for (const Entity root : roots) {
+        }
+        if (!any) {
+            ui.TextDisabled("Scène vide : poser des objets avec l'onglet Placer.");
+        }
+        if (open) {
+            scene.ForEachRoot([&](Entity root) {
+                if (!IsWorldSettings(scene, root)) {
                     DrawNode(ui, engine, scene, root);
                 }
-                ui.TreePop();
-            }
-            ui.PopId();
+            });
+            ui.TreePop();
         }
     }
 
-    // Objets dont le nom contient la recherche, de toute la hiérarchie, dans l'ordre de l'arbre ; chacun suivi du chemin
-    // de ses parents. Clic : sélectionner ; double-clic : le montrer dans l'arbre (la recherche s'efface).
+    // Types présents dans la scène (ceux des groupes d'avant : Vaisseaux, Lumières...) ; en choisir un ne montre que ses
+    // objets, en liste.
+    void SceneEditor::DrawTypeMenu(UI::Context& ui, Engine& engine, Scene& scene) {
+        if (!ui.BeginPopupMenu("types")) {
+            return;
+        }
+        if (ui.MenuItem("Tous les objets", {}, true, UI::Icon::Scene)) {
+            m_typeFilter.clear();
+        }
+        ui.Separator();
+        std::map<std::pair<int, std::string>, UI::Icon> kinds;
+        const auto visit = [&](const auto& self, Entity entity) -> void {
+            if (!IsWorldSettings(scene, entity)) {
+                Kind kind = KindOf(scene, engine.GetComponents(), entity);
+                kinds.try_emplace({kind.rank, std::move(kind.title)}, kind.icon);
+            }
+            scene.ForEachChild(entity, [&](Entity child) { self(self, child); });
+        };
+        scene.ForEachRoot([&](Entity root) { visit(visit, root); });
+        for (const auto& [key, icon] : kinds) {
+            if (ui.MenuItem(key.second, {}, true, icon)) {
+                m_typeFilter = key.second;
+            }
+        }
+        ui.EndMenu();
+    }
+
+    // Objets dont le nom contient la recherche (et du type choisi), de toute la hiérarchie, dans l'ordre de l'arbre ;
+    // chacun suivi du chemin de ses parents. Clic : sélectionner ; double-clic : le montrer dans l'arbre (la recherche
+    // et le filtre s'effacent).
     void SceneEditor::DrawSearchResults(UI::Context& ui, Engine& engine, Scene& scene) {
         const SearchQuery query(m_search);
         const ComponentRegistry& components = engine.GetComponents();
@@ -333,13 +368,13 @@ namespace FluxEditor {
         bool any = false;
         const auto visit = [&](const auto& self, Entity entity, const std::string& path) -> void {
             const std::string name = DisplayName(scene, entity);
-            if (query.Matches(name) && !IsWorldSettings(scene, entity)) {
+            const Kind kind = KindOf(scene, components, entity);
+            if (query.Matches(name) && (m_typeFilter.empty() || kind.title == m_typeFilter) && !IsWorldSettings(scene, entity)) {
                 any = true;
                 const Uuid id = scene.GetId(entity);
                 ui.PushId(id.value);
                 const std::string label = path.empty() ? name : name + "   (" + path + ")";
-                const UI::Context::TreeNodeResult node =
-                    ui.TreeNode(label, id == m_selection, true, false, KindOf(scene, components, entity).icon);
+                const UI::Context::TreeNodeResult node = ui.TreeNode(label, id == m_selection, true, false, kind.icon);
                 if (node.clicked) {
                     m_selection = id;
                 }
@@ -354,10 +389,11 @@ namespace FluxEditor {
         };
         scene.ForEachRoot([&](Entity root) { visit(visit, root, {}); });
         if (!any) {
-            ui.TextDisabled("Aucun objet ne s'appelle ainsi.");
+            ui.TextDisabled(m_search.empty() ? "Aucun objet de ce type." : "Aucun objet ne s'appelle ainsi.");
         }
         if (reveal != NullEntity) {
             m_search.clear();
+            m_typeFilter.clear();
             Select(scene, reveal);
         }
     }
@@ -373,10 +409,30 @@ namespace FluxEditor {
         }
         // Portée d'identifiant par entité : plusieurs « Cube » ne se confondent pas, et l'état déplié suit l'entité.
         ui.PushId(id.value);
+        // Au bout de la ligne : l'œil des objets qu'on peut cacher (modèle, décalque ; champ « Visible » enregistré),
+        // la marque d'un exemplaire de prefab.
+        auto* model = scene.TryGet<ModelComponent>(entity);
+        auto* decal = scene.TryGet<DecalComponent>(entity);
+        const bool visible = (model && model->visible) || (decal && decal->visible);
+        const UI::Icon badge = scene.TryGet<PrefabInstanceComponent>(entity) ? UI::Icon::Prefab : UI::Icon::None;
+        ui.SetNextTreeNodeExtras(model || decal ? (visible ? UI::Icon::Eye : UI::Icon::EyeOff) : UI::Icon::None, !visible,
+                                 badge);
         const UI::Context::TreeNodeResult node = ui.TreeNode(DisplayName(scene, entity), id == m_selection, leaf, false,
                                                              KindOf(scene, engine.GetComponents(), entity).icon);
         if (node.clicked) {
             m_selection = id;
+        }
+        if (node.buttonClicked && !m_readOnly) {
+            if (model) {
+                model->visible = !visible;
+            }
+            if (decal) {
+                decal->visible = !visible;
+            }
+            m_modified = true;
+        }
+        if (badge != UI::Icon::None) {
+            ui.SetItemTooltip("Exemplaire de prefab");
         }
         HierarchyDrag& drag = m_hierarchyDrag;
         if (ui.IsItemActive() && !drag.entity && !m_readOnly) {
@@ -417,6 +473,7 @@ namespace FluxEditor {
                                     static_cast<float>(engine.GetWindow().GetSize().y)};
         // Position sans ancrage (l'éditeur l'ancre à droite) : à droite de la vue. Hauteur fixe : la colonne
         // d'onglets et les réglages vont jusqu'en bas, chacun avec son défilement.
+        m_codeComponent.clear();
         ui.SetNextPanelIcon(UI::Icon::Inspector);
         if (ui.BeginPanel("Inspecteur", {std::max(316.0f, screen.x - 752.0f), 8.0f}, 368.0f, std::max(300.0f, screen.y - 16.0f))) {
             m_overrides = {};
@@ -438,6 +495,12 @@ namespace FluxEditor {
                     m_angles.clear();
                     m_anglesFor = id;
                 }
+
+                // En-tête : ce qu'est l'objet, puis le filtre des réglages (sur tous ses composants à la fois).
+                const ComponentRegistry& registry = engine.GetComponents();
+                const Kind kind = KindOf(scene, registry, selected);
+                ui.TitleLine(DisplayName(scene, selected), kind.icon, KindLabel(registry, kind));
+                ui.SearchField("filtre", m_filter, "Filtrer les réglages");
 
                 // Composants enregistrés (moteur puis jeu) : un onglet chacun, ou un par groupe de champs ; ceux
                 // qu'on ne peut pas retirer (la transformation) vont dans l'onglet « Objet ».
@@ -468,6 +531,19 @@ namespace FluxEditor {
                         }
                         m_tabs.push_back({&info, component, group});
                     }
+                }
+
+                // Bouton « Code » : l'onglet affiché, ou sur l'onglet Objet le premier composant de l'objet.
+                if (m_tabs[shown].info) {
+                    m_codeComponent = m_tabs[shown].info->key;
+                } else if (m_tabs.size() > 1) {
+                    m_codeComponent = m_tabs[1].info->key;
+                }
+
+                if (!m_filter.empty()) {
+                    DrawFilteredFields(engine, scene, selected);
+                    ui.EndPanel();
+                    return;
                 }
 
                 // Colonne d'onglets, hors de la portée de l'entité : les réglages de chaque onglet gardent leur
@@ -520,6 +596,7 @@ namespace FluxEditor {
                     DrawComponent(engine, *tab.info, tab.component, tab.group);
                     if (tab.info->key == "model" && tab.group <= 0) {
                         DrawModelMaterials(engine, scene, selected);
+                        DrawModelMorphs(engine, scene, selected);
                     }
                 } else {
                     DrawObjectTab(engine, scene, selected);
@@ -535,6 +612,29 @@ namespace FluxEditor {
             }
         }
         ui.EndPanel();
+    }
+
+    void SceneEditor::DrawFilteredFields(Engine& engine, Scene& scene, Entity selected) {
+        UI::Context& ui = engine.GetUi();
+        const SearchQuery filter(m_filter);
+        ui.BeginChild("filtrés", 0.0f, 0.0f, false);
+        ui.PushId(scene.GetId(selected).value);
+        bool any = false;
+        for (const ComponentInfo* info : m_present) {
+            const bool matches = filter.Matches(info->label)
+                              || std::ranges::any_of(info->fields, [&](const FieldInfo& field) {
+                                     return !field.options.hidden && filter.Matches(field.label);
+                                 });
+            if (matches) {
+                any = true;
+                DrawComponent(engine, *info, info->get(scene.GetRegistry(), selected), -1, &filter);
+            }
+        }
+        if (!any) {
+            ui.TextDisabled("Aucun réglage ne correspond.");
+        }
+        ui.PopId();
+        ui.EndChild();
     }
 
     void SceneEditor::DrawObjectTab(Engine& engine, Scene& scene, Entity selected) {
@@ -648,36 +748,69 @@ namespace FluxEditor {
         return true;
     }
 
-    void SceneEditor::DrawComponent(Engine& engine, const ComponentInfo& info, void* component, int group) {
+    void SceneEditor::DrawComponent(Engine& engine, const ComponentInfo& info, void* component, int group,
+                                    const SearchQuery* filter) {
         UI::Context& ui = engine.GetUi();
         ui.PushId(info.key); // deux composants peuvent avoir des champs de même libellé
         // Pièce de prefab : section marquée si elle diffère du prefab (identifiant fixe : elle reste dépliée).
         const bool added = std::ranges::contains(m_overrides.added, info.key);
         const bool changed = std::ranges::any_of(m_overrides.fields, [&](const auto& field) { return field.first == info.key; });
-        // Onglet d'un groupe : « Planète · Relief » ; la croix et « Revenir au prefab » portent sur tout le composant.
+        // Onglet d'un groupe : « Planète · Relief » ; le menu porte sur les champs de l'onglet (valeurs par défaut,
+        // copier, coller), « Revenir au prefab » et « Retirer » sur tout le composant.
         const std::string title = group < 0 ? info.label : info.label + " · " + info.groups[group].label;
         const std::string header = title + (added ? " (ajouté)" : changed ? " (modifié)" : "") + "###en-tête";
-        // Croix au bout du titre pour retirer le composant (pas la transformation, ni pendant le jeu).
-        bool remove = false;
-        if (ui.CollapsingHeader(header, true, ComponentIcon(info.key), info.removable && !m_readOnly ? &remove : nullptr)) {
-            if (changed && !m_readOnly && ui.Button("Revenir au prefab")) {
-                m_pendingAction = Action::RevertComponent;
-                m_pendingComponent = info.key;
-            }
+        // Nom du composant cherché : tous ses champs.
+        const bool allFields = !filter || filter->Matches(info.label);
+        bool menu = false;
+        const bool open = ui.CollapsingHeader(header, true, ComponentIcon(info.key), nullptr, &menu);
+        if (menu) {
+            ui.OpenPopupMenu("menu"); // avant les champs : le menu s'ouvre sous le titre
+        }
+        if (open) {
             ui.BeginDisabled(m_readOnly); // l'en-tête reste repliable
             for (const FieldInfo& field : info.fields) {
-                // Champ hors groupe d'un composant qui en a : dans le premier onglet.
-                if (group < 0 || field.group == group || (field.group < 0 && group == 0)) {
+                if (!field.options.hidden && InGroup(field, group) && (allFields || filter->Matches(field.label))) {
                     m_modified |= DrawField(engine, info, field, field.access(component));
                 }
             }
             ui.EndDisabled();
         }
-        if (remove) {
-            m_pendingAction = Action::RemoveComponent;
+        DrawComponentMenu(engine, info, component, group, changed);
+        ui.PopId();
+    }
+
+    void SceneEditor::DrawComponentMenu(Engine& engine, const ComponentInfo& info, void* component, int group,
+                                        bool changed) {
+        UI::Context& ui = engine.GetUi();
+        if (!ui.BeginPopupMenu("menu")) {
+            return;
+        }
+        const auto inTab = [group](const FieldInfo& field) { return InGroup(field, group); };
+        if (ui.MenuItem("Valeurs par défaut", {}, !m_readOnly, UI::Icon::Reset)) {
+            const std::shared_ptr<void> defaults = info.create();
+            m_modified |= SceneSerializer::LoadComponent(info, component, SceneSerializer::SaveComponent(info, defaults.get(), inTab))
+                              .has_value();
+        }
+        if (ui.MenuItem("Copier les valeurs", {}, true, UI::Icon::Copy)) {
+            m_copied = SceneSerializer::SaveComponent(info, component, inTab);
+            m_copiedKey = info.key;
+        }
+        // Collées sur un composant du même type seulement (même onglet ou non : les champs copiés).
+        if (ui.MenuItem("Coller les valeurs", {}, !m_readOnly && m_copiedKey == info.key, UI::Icon::Paste)) {
+            m_modified |= SceneSerializer::LoadComponent(info, component, m_copied).has_value();
+        }
+        if (changed && ui.MenuItem("Revenir au prefab", {}, !m_readOnly, UI::Icon::Prefab)) {
+            m_pendingAction = Action::RevertComponent;
             m_pendingComponent = info.key;
         }
-        ui.PopId();
+        if (info.removable) {
+            ui.Separator();
+            if (ui.MenuItem("Retirer le composant", {}, !m_readOnly, UI::Icon::Trash)) {
+                m_pendingAction = Action::RemoveComponent;
+                m_pendingComponent = info.key;
+            }
+        }
+        ui.EndMenu();
     }
 
     bool SceneEditor::DrawFields(Engine& engine, const ComponentInfo& info, void* component) {
@@ -686,7 +819,9 @@ namespace FluxEditor {
         engine.GetUi().PushId(info.key);
         bool changed = false;
         for (const FieldInfo& field : info.fields) {
-            changed |= DrawField(engine, info, field, field.access(component));
+            if (!field.options.hidden) {
+                changed |= DrawField(engine, info, field, field.access(component));
+            }
         }
         engine.GetUi().PopId();
         m_overrides = std::move(overrides);
@@ -700,6 +835,9 @@ namespace FluxEditor {
         // devenant modifié au milieu d'un glissement.
         const bool overridden = std::ranges::contains(m_overrides.fields, std::pair<std::string, std::string>{info.key, field.key});
         const std::string label = (overridden ? "» " : "") + field.label + "###" + field.key;
+        if (!o.unit.empty()) {
+            ui.SetNextUnit(o.unit);
+        }
         switch (field.type) {
             case FieldType::Bool:
                 return ui.Checkbox(label, *static_cast<bool*>(value));
@@ -723,6 +861,7 @@ namespace FluxEditor {
                     // Affichés par axe : x = tangage, y = lacet, z = roulis.
                     angles.degrees = Math::Vector3f{radians.y, radians.x, radians.z} * DegreesPerRadian;
                 }
+                ui.SetNextUnit("°");
                 const bool changed = ui.DragFloat3(label, angles.degrees, 0.5f, UI::Context::NoMin, UI::Context::NoMax, 1);
                 if (changed) {
                     const Math::Vector3f radians = angles.degrees * (1.0f / DegreesPerRadian);
@@ -772,6 +911,8 @@ namespace FluxEditor {
                 field.setEnum(value, field.enumOptions[static_cast<std::size_t>(index)].value);
                 return true;
             }
+            case FieldType::EntityRef:
+            case FieldType::Byte: break; // état du jeu, jamais dans ComponentInfo::fields
         }
         return false;
     }
@@ -808,21 +949,131 @@ namespace FluxEditor {
 
     void SceneEditor::DrawModelMaterials(Engine& engine, Scene& scene, Entity selected) {
         UI::Context& ui = engine.GetUi();
-        const auto* model = scene.TryGet<ModelComponent>(selected);
+        auto* model = scene.TryGet<ModelComponent>(selected);
         const Project* project = engine.GetProject();
         if (!model || model->model.empty() || !project) {
             return;
         }
-        if (!ui.CollapsingHeader("Matériaux du modèle###matériaux", false, UI::Icon::Image)) {
+        const Uuid id = scene.GetId(selected);
+        // Matériau choisi dans la bibliothèque à l'image précédente pour cet objet : posé ici, comme un champ modifié
+        // (Ctrl+Z l'annule).
+        if (m_objectChoice && m_objectChoice->entity == id && !m_readOnly) {
+            MaterialList list = ParseObjectMaterials(model->materials);
+            const auto entry = std::ranges::find(list, m_objectChoice->part, &std::pair<std::string, std::string>::first);
+            if (entry != list.end()) {
+                entry->second = m_objectChoice->file;
+            } else {
+                list.emplace_back(m_objectChoice->part, m_objectChoice->file);
+            }
+            model->materials = SerializeObjectMaterials(list);
+            m_modified = true;
+        }
+        m_objectChoice.reset();
+        const std::vector<std::string> names = engine.GetMaterialNames(selected);
+        if (ui.CollapsingHeader("Matériaux du modèle###matériaux", false, UI::Icon::Image)) {
+            if (names.empty()) {
+                ui.TextDisabled("Modèle pas encore chargé.");
+            } else {
+                m_modelMaterials.Draw(engine, project->assetsDirectory / Platform::PathFromUtf8(model->model), names, m_readOnly,
+                                      m_materials);
+            }
+        }
+        if (!ui.CollapsingHeader("Matériaux de l'objet###matériaux-objet", !model->materials.empty(), UI::Icon::Image)) {
             return;
         }
-        const std::vector<std::string> names = engine.GetMaterialNames(selected);
+        ui.TextDisabled("Pour cet objet seulement, à la place de ceux du modèle (un Manta en cuivre, un autre en "
+                        "aluminium). Vide : le matériau du modèle. Chaque combinaison est chargée à part.");
         if (names.empty()) {
             ui.TextDisabled("Modèle pas encore chargé.");
             return;
         }
-        m_modelMaterials.Draw(engine, project->assetsDirectory / Platform::PathFromUtf8(model->model), names, m_readOnly,
-                              m_materials);
+        MaterialList list = ParseObjectMaterials(model->materials);
+        bool changed = false;
+        ui.BeginDisabled(m_readOnly);
+        for (const std::string& name : names) {
+            ui.PushId(name);
+            const auto entry = std::ranges::find(list, name, &std::pair<std::string, std::string>::first);
+            std::string text = entry != list.end() ? entry->second : std::string();
+            bool browse = false;
+            bool edited = ui.InputTextBrowse(name, text, browse);
+            if (browse) {
+                if (std::optional<std::string> chosen = ChooseAsset(engine, AssetType::Material, text)) {
+                    text = std::move(*chosen);
+                    edited = true;
+                }
+            }
+            ui.SetItemTooltip("Vide : le matériau du modèle (liste du modèle ou Blender)");
+            if (edited && text != (entry != list.end() ? entry->second : std::string())) {
+                if (text.empty()) {
+                    list.erase(entry);
+                } else if (entry != list.end()) {
+                    entry->second = text;
+                } else {
+                    list.emplace_back(name, text);
+                }
+                changed = true;
+            }
+            if (m_library) {
+                ui.SameLine();
+                const std::string target = std::format("objet:{}#{}", id.value, name);
+                const bool chosen = m_library->IsTarget(target);
+                if (ui.Button(chosen ? "Bibliothèque *" : "Bibliothèque")) {
+                    m_library->SetTarget(target, std::format("« {} » de cet objet seulement", name),
+                                         [this, id, name](Engine&, const std::string& file) {
+                                             m_objectChoice = ObjectChoice{id, name, file};
+                                         });
+                }
+                ui.SetItemTooltip("Choisir le matériau de cette partie, pour cet objet, dans la bibliothèque");
+            }
+            ui.PopId();
+        }
+        ui.EndDisabled();
+        if (changed) {
+            model->materials = SerializeObjectMaterials(list);
+            m_modified = true;
+        }
+    }
+
+    void SceneEditor::DrawModelMorphs(Engine& engine, Scene& scene, Entity selected) {
+        UI::Context& ui = engine.GetUi();
+        auto* model = scene.TryGet<ModelComponent>(selected);
+        if (!model || model->model.empty()) {
+            return;
+        }
+        const std::vector<std::string> names = engine.GetMorphNames(selected);
+        if (names.empty() || !ui.CollapsingHeader("Formes###formes", !model->morphs.empty(), UI::Icon::Slider)) {
+            return;
+        }
+        ui.TextDisabled(model->followParent ? "Morph targets du modèle. Ceux du parent (mêmes noms) s'appliquent d'abord : "
+                                              "un vêtement suit le corps sans réglage."
+                                            : "Morph targets du modèle (shape keys de Blender) : 0 sans effet, 1 la forme "
+                                              "entière.");
+        MorphWeights weights = ParseMorphWeights(model->morphs);
+        bool changed = false;
+        ui.BeginDisabled(m_readOnly);
+        for (const std::string& name : names) {
+            ui.PushId(name);
+            const auto entry = std::ranges::find(weights, name, &std::pair<std::string, float>::first);
+            float weight = entry != weights.end() ? entry->second : 0.0f;
+            if (ui.DragFloat(name, weight, 0.005f, -1.0, 2.0, 2)) {
+                if (entry != weights.end()) {
+                    entry->second = weight;
+                } else {
+                    weights.emplace_back(name, weight);
+                }
+                changed = true;
+            }
+            ui.PopId();
+        }
+        if (ui.Button("Tout remettre à zéro") && !model->morphs.empty()) {
+            weights.clear();
+            changed = true;
+        }
+        ui.EndDisabled();
+        if (changed) {
+            model->morphs = SerializeMorphWeights(weights);
+            m_modified = true;
+        }
     }
 
     void SceneEditor::ApplyAction(Engine& engine, Scene& scene, Entity selected, UndoHistory& history) {

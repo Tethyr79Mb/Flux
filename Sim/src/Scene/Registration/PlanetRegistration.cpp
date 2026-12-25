@@ -121,6 +121,22 @@ namespace Flux {
                    {.speed = 0.01, .min = 0.5, .max = 4.0, .decimals = 2})
             .Field("erosion", "Érosion", &PlanetComponent::erosion, {.speed = 0.01, .min = 0.0, .max = 5.0, .decimals = 2})
             .Field("warp", "Déformation", &PlanetComponent::warp, {.speed = 0.01, .min = 0.0, .max = 4.0, .decimals = 2})
+            .Field("undulationHeight", "Ondulations : hauteur (m)", &PlanetComponent::undulationHeight,
+                   {.speed = 1.0, .min = 0.0, .max = 1000.0, .decimals = 0})
+            .Field("undulationWidth", "Ondulations : largeur (m)", &PlanetComponent::undulationWidth,
+                   {.speed = 100.0, .min = 500.0, .max = 100000.0, .decimals = 0})
+            .Field("landscapes", "Paysages par région", &PlanetComponent::landscapes,
+                   {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})
+            .Field("landscapeWidth", "Paysages : largeur (m)", &PlanetComponent::landscapeWidth,
+                   {.speed = 500.0, .min = 5000.0, .max = 1.0e6, .decimals = 0})
+            .Field("mesaHeight", "Plateaux : hauteur (m)", &PlanetComponent::mesaHeight,
+                   {.speed = 1.0, .min = 0.0, .max = 1000.0, .decimals = 0})
+            .Field("mesaWidth", "Plateaux : largeur (m)", &PlanetComponent::mesaWidth,
+                   {.speed = 50.0, .min = 1000.0, .max = 200000.0, .decimals = 0})
+            .Field("valeHeight", "Vallons : hauteur (m)", &PlanetComponent::valeHeight,
+                   {.speed = 1.0, .min = 0.0, .max = 500.0, .decimals = 0})
+            .Field("valeWidth", "Vallons : largeur (m)", &PlanetComponent::valeWidth,
+                   {.speed = 50.0, .min = 500.0, .max = 50000.0, .decimals = 0})
             .Field("seed", "Graine", &PlanetComponent::seed, {.speed = 0.1, .min = 0.0, .max = 1.0e6, .decimals = 0})
             .Group("ground", "Sol")
             .Field("color", "Couleur de la roche", &PlanetComponent::color, {.alpha = false})
@@ -144,6 +160,22 @@ namespace Flux {
                    {.speed = 0.05, .min = 0.2, .max = 50.0, .decimals = 2})
             .Field("strataFolds", "Plis des strates (m)", &PlanetComponent::strataFolds,
                    {.speed = 1.0, .min = 0.0, .max = 2000.0, .decimals = 0})
+            .Field("rockSlope", "Roche à partir de (° de pente)", &PlanetComponent::rockSlope,
+                   {.speed = 0.5, .min = 0.0, .max = 90.0, .decimals = 1})
+            .Field("rockLine", "Étage rocheux à partir de (% du relief)", &PlanetComponent::rockLine,
+                   {.speed = 0.5, .min = -100.0, .max = 1000.0, .decimals = 1})
+            .Field("groundScale", "Taille de la plus petite image (m)", &PlanetComponent::groundScale,
+                   {.speed = 0.1, .min = 1.0, .max = 8.0, .decimals = 1})
+            .Field("groundScaleDistance", "Plus petite image jusqu'à (m)", &PlanetComponent::groundScaleDistance,
+                   {.speed = 1.0, .min = 5.0, .max = 500.0, .decimals = 0})
+            .Field("groundAverageDistance", "Couleur moyenne au-delà de (m)", &PlanetComponent::groundAverageDistance,
+                   {.speed = 50.0, .min = 1000.0, .max = 50000.0, .decimals = 0})
+            .Field("groundMacroTint", "Variations de teinte du sol", &PlanetComponent::groundMacroTint,
+                   {.speed = 0.01, .min = 0.0, .max = 2.0, .decimals = 2})
+            .Field("litter", "Litière sous les forêts", &PlanetComponent::litter,
+                   {.speed = 0.01, .min = 0.0, .max = 2.0, .decimals = 2})
+            .Field("dryGround", "Terre sèche craquelée", &PlanetComponent::dryGround,
+                   {.speed = 0.01, .min = 0.0, .max = 2.0, .decimals = 2})
             .Group("climate", "Climat")
             .Field("temperature", "Température à l'équateur (°C)", &PlanetComponent::temperature,
                    {.speed = 0.5, .min = -200.0, .max = 200.0, .decimals = 1})
@@ -151,6 +183,9 @@ namespace Flux {
                    {.speed = 0.5, .min = -200.0, .max = 200.0, .decimals = 1})
             .Field("humidity", "Humidité", &PlanetComponent::humidity,
                    {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})
+            .Field("dryClimate", "Climat sec (sans vie)", &PlanetComponent::dryClimate)
+            .Field("frostTemperature", "Neige sous (°C)", &PlanetComponent::frostTemperature,
+                   {.speed = 0.5, .min = -200.0, .max = 50.0, .decimals = 1})
             .Field("beachHeight", "Plage au-dessus de la mer (m)", &PlanetComponent::beachHeight,
                    {.speed = 0.5, .min = 0.0, .max = 10000.0, .decimals = 1})
             .Field("snowLevel", "Neige à partir de (% du relief)", &PlanetComponent::snowLevel,
@@ -170,6 +205,12 @@ namespace Flux {
             .Field("seaLevel", "Niveau de la mer (% du relief)", &PlanetComponent::seaLevel,
                    {.speed = 0.1, .min = -100.0, .max = 100.0, .decimals = 2})
             .Field("waterColor", "Couleur de l'eau", &PlanetComponent::waterColor, {.alpha = false})
+            .Field("shallowWaterColor", "Couleur près du bord", &PlanetComponent::shallowWaterColor, {.alpha = false})
+            .Field("shallowWaterDepth", "Profondeur du dégradé (m)", &PlanetComponent::shallowWaterDepth,
+                   {.speed = 0.1, .min = 0.5, .max = 500.0, .decimals = 1})
+            .Field("waterClarity", "Visibilité sous l'eau (m)", &PlanetComponent::waterClarity,
+                   {.speed = 0.5, .min = 1.0, .max = 500.0, .decimals = 1})
+            .Field("waterTint", "Teinte sous l'eau", &PlanetComponent::waterTint, {.alpha = false})
             .Field("waveWind", "Vent des vagues (m/s)", &PlanetComponent::waveWind,
                    {.speed = 0.1, .min = 0.5, .max = 40.0, .decimals = 1})
             .Field("waveDirection", "Direction du vent (°)", &PlanetComponent::waveDirection,
@@ -188,7 +229,17 @@ namespace Flux {
                    {.speed = 0.01, .min = 0.0, .max = 10.0, .decimals = 2})
             .Field("atmosphereHeight", "Hauteur de l'atmosphère (m)", &PlanetComponent::atmosphereHeight,
                    {.speed = 10.0, .min = 100.0, .max = 1.0e6, .decimals = 0})
-            .Field("skyColor", "Couleur du ciel", &PlanetComponent::skyColor, {.alpha = false});
+            .Field("skyColor", "Couleur du ciel", &PlanetComponent::skyColor, {.alpha = false})
+            .Field("dust", "Poussières", &PlanetComponent::dust, {.speed = 0.1, .min = 0.0, .max = 1000.0, .decimals = 2})
+            .Field("dustColor", "Poussières : couleur", &PlanetComponent::dustColor, {.alpha = false})
+            .Field("dustHeight", "Poussières : hauteur", &PlanetComponent::dustHeight,
+                   {.speed = 0.05, .min = 0.05, .max = 6.6, .decimals = 2})
+            .Field("dustHalo", "Poussières : halo du soleil", &PlanetComponent::dustHalo,
+                   {.speed = 0.01, .min = 0.0, .max = 0.95, .decimals = 2})
+            .Field("dustBlueHalo", "Poussières : halo bleu", &PlanetComponent::dustBlueHalo,
+                   {.speed = 0.01, .min = -0.5, .max = 0.5, .decimals = 2})
+            .Field("autoSpaceAlbedo", "Albédo vu de l'espace estimé", &PlanetComponent::autoSpaceAlbedo)
+            .Field("spaceAlbedo", "Albédo vu de l'espace", &PlanetComponent::spaceAlbedo, {.alpha = false});
         registry.Register<CraterComponent>("craters", "Cratères")
             .Field("density", "Densité", &CraterComponent::density, {.speed = 0.01, .min = 0.0, .max = 4.0, .decimals = 2})
             .Field("maxRadius", "Rayon des plus grands (m)", &CraterComponent::maxRadius,
@@ -218,6 +269,8 @@ namespace Flux {
             .Field("riverArea", "Rivières à partir de (km²)", &ErosionComponent::riverArea,
                    {.speed = 1.0, .min = 1.0, .max = 1.0e5, .decimals = 0})
             .Field("riverWidth", "Largeur des fleuves (m)", &ErosionComponent::riverWidth,
+                   {.speed = 0.5, .min = 0.0, .max = 400.0, .decimals = 0})
+            .Field("riverMinWidth", "Largeur des ruisseaux (m)", &ErosionComponent::riverMinWidth,
                    {.speed = 0.5, .min = 0.0, .max = 200.0, .decimals = 0})
             .Field("lakes", "Lacs", &ErosionComponent::lakes)
             .Field("lakeArea", "Lacs à partir de (km²)", &ErosionComponent::lakeArea,
@@ -225,7 +278,9 @@ namespace Flux {
             .Field("lakeDepth", "Lacs à partir de (m de fond)", &ErosionComponent::lakeDepth,
                    {.speed = 0.5, .min = 1.0, .max = 1000.0, .decimals = 0})
             .Field("lakeShare", "Part des lacs (% des terres)", &ErosionComponent::lakeShare,
-                   {.speed = 0.1, .min = 0.0, .max = 100.0, .decimals = 1});
+                   {.speed = 0.1, .min = 0.0, .max = 100.0, .decimals = 1})
+            .Field("deposition", "Dépôts (fonds de vallée, cônes)", &ErosionComponent::deposition,
+                   {.speed = 0.01, .min = 0.0, .max = 4.0, .decimals = 2});
         registry.Register<ErosionTestComponent>("erosionTest", "Érosion par tuile (essai)")
             .Enum("view", "Vue", &ErosionTestComponent::view,
                   {{"raw", "Relief de départ", Planetology::TileErosionView::Raw},

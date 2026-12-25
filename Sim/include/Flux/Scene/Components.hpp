@@ -81,6 +81,10 @@ namespace Flux {
     {
         std::string model; // relatif au dossier des assets du projet, avec des « / » (models/Personnage.glb)
         Math::LinearColor tint{1.0f, 1.0f, 1.0f}; // multiplie les couleurs du modèle (blanc : inchangées)
+        // Matériaux propres à cet objet (un Manta en cuivre, un autre en aluminium), par-dessus la liste du modèle :
+        // « matériau du glTF=Materiaux/fichier.fluxmat » par ligne (ParseObjectMaterials). Chaque combinaison est un
+        // modèle à part sur le GPU (géométrie copiée, images des couches partagées). Vide : ceux du modèle.
+        std::string materials;
         // Coché : métal et rugosité ci-dessous pour tout le modèle, à la place de ceux de ses matériaux (couleur,
         // relief et occlusion du fichier gardés).
         bool overrideMaterial = false;
@@ -100,6 +104,14 @@ namespace Flux {
         std::int32_t forcedLod = -1;
         // Décoché : pas dessiné (arme rangée) ; son squelette et ses animations suivent toujours.
         bool visible = true;
+        // Coché (vêtement, armure) : le modèle, animé, prend la pose du modèle animé de l'entité parente, os appariés
+        // par leur nom ; un os absent du parent garde sa place de repos sous son propre parent. L'entité est
+        // ramenée sur son parent (Attachments::Update) : les os des deux modèles sont alors dans le même repère.
+        bool followParent = false;
+        // Poids des formes du modèle (morph targets : visage, silhouette), « nom=poids » par ligne
+        // (ParseMorphWeights) ; une forme absente garde le poids du fichier. Un vêtement qui suit son parent prend
+        // d'abord ceux du parent (formes de même nom), puis les siens.
+        std::string morphs;
     };
 
     // Lumière de contour (« rim light ») : les bords de l'objet vus de profil s'éclairent de cette couleur, comme en
@@ -281,6 +293,19 @@ namespace Flux {
         float gullyDetail = 1.5f; // place laissée aux ravines fines sur les flancs des grandes (1 : peu, 3 : beaucoup)
         float erosion = 1.0f;
         float warp = 1.0f;
+        // Ondulations douces des plaines (pas des collines) : écart en mètres entre creux et bosses (0 : aucune), et
+        // longueur d'onde de la plus grande (les deux suivantes font sa moitié et son quart). Effacées dans les montagnes.
+        float undulationHeight = 120.0f;
+        float undulationWidth = 6000.0f;
+        // Paysages par région (hors montagnes) : plaines lisses, vallons, plateaux et buttes à falaises se succèdent.
+        // landscapes : leur force (0 : aucun, les plaines sont toutes pareilles) ; landscapeWidth : écart entre deux
+        // régions semblables ; hauteur et largeur des plateaux, puis des vallons (m).
+        float landscapes = 1.0f;
+        float landscapeWidth = 150000.0f;
+        float mesaHeight = 220.0f;
+        float mesaWidth = 18000.0f;
+        float valeHeight = 140.0f;
+        float valeWidth = 4500.0f;
         std::int32_t seed = 1;
         // Sol, choisi au pixel (shaders/Mesh.slang, fragmentPlanet) : roche dans les pentes (color, roughness), plage
         // de sable jusqu'à beachHeight mètres au-dessus du niveau de la mer (elle suit la mer), neige au-dessus de
@@ -316,9 +341,36 @@ namespace Flux {
         float strata = 1.0f;
         float strataThickness = 2.5f;
         float strataFolds = 60.0f;
+        // Roche à nu : sur les pentes à partir de rockSlope (°, pour une terre moyenne : plus tôt sur les crêtes, plus
+        // tard au fond des vallons) ; au-dessus de rockLine (% du relief, comme snowLevel), l'étage rocheux : roche dès
+        // 10° et éboulis, ni herbe ni arbres. Les arbres ne poussent pas non plus sur la roche des pentes.
+        float rockSlope = 28.0f;
+        float rockLine = 45.0f;
+        // Textures du sol à plusieurs échelles (pour que la descente ne montre aucun saut) : chaque image est plaquée
+        // à 4 tailles, groundScale puis x4, x16 et x64 (m, puissance de 2 de 1 à 8) ; la plus petite jusqu'à
+        // groundScaleDistance (m), chaque suivante à une distance 4 fois plus grande, en fondu. Au-delà de
+        // groundAverageDistance (m), la couleur moyenne de chaque matière (moins de lectures). groundMacroTint : force
+        // des variations de teinte sur des centaines de mètres et des kilomètres (0 : clarté seule), les mêmes à
+        // toute altitude, pour un sol varié vu de haut.
+        float groundScale = 4.0f;
+        float groundScaleDistance = 40.0f;
+        float groundAverageDistance = 8000.0f;
+        float groundMacroTint = 1.0f;
+        // Litière (feuilles et brindilles) sous les forêts, à la place de l'herbe, et terre sèche craquelée sur le plat
+        // des régions sèches, entre le désert et la prairie : 0 aucune, 1 normale, jusqu'à 2 (plus étendue). Avec les
+        // textures du sol (litiere, sec) ; sans elles, une teinte de la terre.
+        float litter = 1.0f;
+        float dryGround = 1.0f;
         float temperature = 20.0f;      // °C à l'équateur, au niveau zéro
         float poleTemperature = -30.0f; // °C aux pôles
         float humidity = 0.5f;          // 0 : planète désertique, 1 : très humide
+        // Climat sec (Mars) : pas de ceintures de pluie selon la latitude (équateur humide, forêts tempérées), rien ne
+        // pousse (ni herbe, ni arbres, ni forêts au loin) ; le sable couvre le plus sec même quand il gèle, la terre nue
+        // le reste. Sur Terre, le sable ne vient qu'au chaud et la neige dès qu'il gèle.
+        bool dryClimate = false;
+        // °C sous lesquels le sol se couvre de neige (entièrement 6 °C plus bas) : -2 comme sur Terre ; bien plus bas
+        // pour une planète froide et sèche, dont seuls les pôles portent une calotte (Mars : -100 environ).
+        float frostTemperature = -2.0f;
         float beachHeight = 10.0f; // m au-dessus du niveau de la mer (seaLevel)
         float snowLevel = 65.0f;
         // Océan : une surface lisse au niveau de la mer (seaLevel, en % du relief comme le sable), au-dessus du fond qui
@@ -326,6 +378,14 @@ namespace Flux {
         bool ocean = true;
         float seaLevel = 0.0f;
         Math::LinearColor waterColor{0.01f, 0.045f, 0.07f};
+        // Dégradé de l'eau : shallowWaterColor près du bord, waterColor au large ; à shallowWaterDepth m de fond, l'eau
+        // a fait les deux tiers du chemin vers waterColor.
+        Math::LinearColor shallowWaterColor{0.03f, 0.16f, 0.16f};
+        float shallowWaterDepth = 12.0f;
+        // Vue sous la mer : distance où l'on ne voit presque plus rien (m) et teinte de la lumière qui porte le plus loin
+        // (le reste s'éteint plus vite : le rouge d'abord dans l'eau de mer).
+        float waterClarity = 30.0f;
+        Math::LinearColor waterTint{0.25f, 0.8f, 1.0f};
         // Vagues (Flux/Planetology/OceanWaves.hpp) : une mer levée par un vent de waveWind (m/s) soufflant vers
         // waveDirection (degrés depuis l'est, vers le nord) sur waveFetch (km, la distance sur laquelle il souffle :
         // plus elle est longue, plus la houle est haute et longue). waveChoppiness : crêtes pointues (0 : vagues rondes) ;
@@ -340,6 +400,23 @@ namespace Flux {
         float atmosphere = 1.0f;          // densité : 0 aucune, 1 comme sur Terre
         float atmosphereHeight = 30000.0f; // m au-dessus du sol, là où elle s'arrête (presque tout est dans le bas)
         Math::LinearColor skyColor{0.175f, 0.41f, 1.0f}; // ce que l'air diffuse le plus : bleu sur Terre, orangé sur Mars
+        // Poussières de l'air (diffusion de Mie : la brume blanchâtre, le halo autour du soleil). dust : quantité (1 comme
+        // sur Terre ; Mars, à l'air mince mais chargé, des dizaines de fois plus). dustColor : ce qu'elles renvoient de
+        // chaque couleur plutôt que de l'absorber (gris clair sur Terre ; ocre sur Mars : le bleu absorbé teinte le ciel
+        // de jour en caramel). dustHeight : leur hauteur (1 : le bas de l'air comme sur Terre, jusqu'à ~6,7 : mêlées à
+        // tout l'air, comme sur Mars). dustHalo : la lumière qu'elles diffusent continue droit (0 : dans tous les sens,
+        // 0,95 : un halo serré autour du soleil) ; dustBlueHalo : le bleu plus droit que le rouge (sur Mars, ~0,15 :
+        // le coucher bleu, le reste du ciel ocre).
+        float dust = 1.0f;
+        Math::LinearColor dustColor{0.909091f, 0.909091f, 0.909091f};
+        float dustHeight = 1.0f;
+        float dustHalo = 0.76f;
+        float dustBlueHalo = 0.0f;
+        // Couleur moyenne de la planète vue de l'espace (albédo), pour la lumière qu'elle renvoie sur les vaisseaux et
+        // les lunes proches (Flux/Planetology/PlanetLight.hpp) : estimée depuis le sol, la mer, les nuages et l'air, ou
+        // spaceAlbedo quand autoSpaceAlbedo est décoché (la Terre : 0,3 environ).
+        bool autoSpaceAlbedo = true;
+        Math::LinearColor spaceAlbedo{0.3f, 0.3f, 0.32f};
     };
 
     // Cratères d'une planète (modificateur du relief, sur l'entité de son PlanetComponent), pour les lunes et les
@@ -375,10 +452,12 @@ namespace Flux {
         float channelArea = 4.0f;   // mailles drainées à partir desquelles l'eau creuse (en dessous : crêtes intactes)
         float riverArea = 50.0f;    // km² drainés à partir desquels un cours d'eau a son lit (sable, berges, forêts)
         float riverWidth = 60.0f;   // m, largeur du lit des plus grands fleuves (0 : pas de lit)
+        float riverMinWidth = 20.0f; // m, largeur du lit des plus petites rivières (au plus riverWidth)
         bool lakes = true;          // eau dans les creux de la carte que l'eau remplit (couleur de l'eau de Planète)
         float lakeArea = 2.0f;      // km², surface d'un lac au moins
         float lakeDepth = 20.0f;    // m, profondeur d'un lac au moins (les creux moins profonds : la rivière les traverse)
         float lakeShare = 3.0f;     // %, part des terres sous les lacs au plus (les plus grands gardés, les autres percés)
+        float deposition = 1.0f;    // dépôts : part de la matière venue de l'amont gardée là où le courant faiblit (0 : aucun)
     };
 
     // Banc d'essai de l'érosion à la demande par tuile (Planetology/TileErosion.hpp, scène Rendu/Erosion) : une surface
@@ -586,6 +665,8 @@ namespace Flux {
         float friction = 0.5f;
         float restitution = 0.0f;   // rebond : 0 aucun, 1 parfait
         float gravityFactor = 1.0f; // 0 : flotte (dans l'espace)
+        // Pendant le jeu (non enregistré) : false, comme sans collision (roue d'un train rentré) ; réglages gardés.
+        bool enabled = true;
     };
 
     // Étape d'un personnage qui s'assoit (SeatComponent) : les animations « s'asseoir » et « se lever » se jouent
@@ -744,6 +825,10 @@ namespace Flux {
         float speed = 1.0f;      // vitesse de lecture (2 : deux fois plus vite)
         bool loop = true;        // sans graphe : sinon, s'arrête sur sa dernière image
 
+        // Pendant le jeu (non enregistré), sans graphe : de 0 (début) à 1 (fin), l'animation montre ce moment au lieu
+        // d'avancer seule (pièce menée par le jeu : train, volets). Négatif : elle avance.
+        float position = -1.0f;
+
         // Lecture en cours (non enregistrée), couche par couche.
         std::array<AnimatorLayer, MaxLayers> layers{};
         std::uint8_t layerCount = 0;
@@ -821,6 +906,20 @@ namespace Flux {
     struct InterfaceComponent
     {
         std::string file; // chemin relatif au dossier des assets, avec des « / » (interfaces/Menu.fluxui)
+    };
+
+    // Écran posé dans la scène (tableau de bord d'un cockpit, borne) : rectangle de width x height m centré sur l'entité,
+    // face visible vers +z (l'avant d'un vaisseau est vers -z : un écran devant le pilote le regarde sans rotation).
+    // L'interface `file` y est dessinée à chaque image où il est vu, dans une texture de `resolution` lignes (colonnes
+    // selon ses proportions), lue comme sa lumière propre : lisible quelle que soit l'exposition, comme un vrai écran.
+    struct WorldScreenComponent
+    {
+        std::string file; // interface (.fluxui), relative au dossier des assets
+        float width = 0.4f;
+        float height = 0.3f;
+        std::int32_t resolution = 512;
+        float luminance = 250.0f; // cd/m² du blanc (un écran de bureau : 250 ; en plein soleil : 1000)
+        float roughness = 0.15f;  // vitre de l'écran : 0 miroir, 1 mate
     };
 
     // Étiquette flottante : un texte accroché à un point de la scène (le nom d'un matériau au-dessus de sa sphère),

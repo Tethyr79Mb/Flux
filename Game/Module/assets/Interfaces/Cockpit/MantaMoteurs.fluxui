@@ -1,0 +1,549 @@
+{
+  "format": "flux.ui",
+  "version": 1,
+  "nextId": 18,
+  "elements": [
+    {
+      "id": 1,
+      "type": "frame",
+      "name": "Fond",
+      "anchor": "stretch",
+      "position": [
+        0,
+        0
+      ],
+      "size": [
+        0,
+        0
+      ],
+      "background": [
+        0.01,
+        0.025,
+        0.04,
+        1.0
+      ],
+      "border": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "borderWidth": 0.0,
+      "radius": 0.0,
+      "children": [
+        {
+          "id": 2,
+          "type": "text",
+          "name": "Titre",
+          "anchor": "center",
+          "position": [
+            0,
+            -480
+          ],
+          "size": [
+            880,
+            73
+          ],
+          "text": "SYSTÈMES",
+          "fontSize": 56,
+          "textColor": [
+            0.55,
+            0.85,
+            1.0,
+            1.0
+          ],
+          "align": "center",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0
+        },
+        {
+          "id": 3,
+          "type": "frame",
+          "name": "Ligne",
+          "anchor": "center",
+          "position": [
+            0,
+            -430
+          ],
+          "size": [
+            880,
+            4
+          ],
+          "background": [
+            0.55,
+            0.85,
+            1.0,
+            0.35
+          ],
+          "border": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "borderWidth": 0.0,
+          "radius": 0.0
+        },
+        {
+          "id": 4,
+          "type": "text",
+          "name": "Poussée : nom",
+          "anchor": "center",
+          "position": [
+            -220,
+            -330
+          ],
+          "size": [
+            440,
+            73
+          ],
+          "text": "POUSSÉE",
+          "fontSize": 56,
+          "textColor": [
+            0.55,
+            0.85,
+            1.0,
+            0.6
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0
+        },
+        {
+          "id": 5,
+          "type": "text",
+          "name": "Poussée",
+          "anchor": "center",
+          "position": [
+            220,
+            -330
+          ],
+          "size": [
+            440,
+            99
+          ],
+          "text": "{}",
+          "fontSize": 76,
+          "textColor": [
+            0.9,
+            0.97,
+            1.0,
+            1.0
+          ],
+          "align": "right",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": "Vol : poussée"
+        },
+        {
+          "id": 6,
+          "type": "progressBar",
+          "name": "Poussée : barre",
+          "anchor": "center",
+          "position": [
+            0,
+            -255
+          ],
+          "size": [
+            880,
+            34
+          ],
+          "background": [
+            1.0,
+            1.0,
+            1.0,
+            0.12
+          ],
+          "accent": [
+            1.0,
+            0.6,
+            0.15,
+            1.0
+          ],
+          "border": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "borderWidth": 0.0,
+          "radius": 5.0,
+          "binding": "Vol : poussée (0 à 1)",
+          "value": 0.0,
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        {
+          "id": 7,
+          "type": "text",
+          "name": "Voyage : nom",
+          "anchor": "center",
+          "position": [
+            -220,
+            -140
+          ],
+          "size": [
+            440,
+            73
+          ],
+          "text": "VOYAGE",
+          "fontSize": 56,
+          "textColor": [
+            0.55,
+            0.85,
+            1.0,
+            0.6
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0
+        },
+        {
+          "id": 8,
+          "type": "progressBar",
+          "name": "Voyage : barre",
+          "anchor": "center",
+          "position": [
+            0,
+            -65
+          ],
+          "size": [
+            880,
+            34
+          ],
+          "background": [
+            1.0,
+            1.0,
+            1.0,
+            0.12
+          ],
+          "accent": [
+            0.55,
+            0.85,
+            1.0,
+            1.0
+          ],
+          "border": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "borderWidth": 0.0,
+          "radius": 5.0,
+          "binding": "Vol : voyage (0 à 1)",
+          "value": 0.0,
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        {
+          "id": 9,
+          "type": "text",
+          "name": "Air : nom",
+          "anchor": "center",
+          "position": [
+            -220,
+            50
+          ],
+          "size": [
+            440,
+            73
+          ],
+          "text": "AIR",
+          "fontSize": 56,
+          "textColor": [
+            0.55,
+            0.85,
+            1.0,
+            0.6
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0
+        },
+        {
+          "id": 10,
+          "type": "text",
+          "name": "Air",
+          "anchor": "center",
+          "position": [
+            220,
+            50
+          ],
+          "size": [
+            440,
+            99
+          ],
+          "text": "{}",
+          "fontSize": 76,
+          "textColor": [
+            0.9,
+            0.97,
+            1.0,
+            1.0
+          ],
+          "align": "right",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": "Vol : air"
+        },
+        {
+          "id": 11,
+          "type": "progressBar",
+          "name": "Air : barre",
+          "anchor": "center",
+          "position": [
+            0,
+            125
+          ],
+          "size": [
+            880,
+            34
+          ],
+          "background": [
+            1.0,
+            1.0,
+            1.0,
+            0.12
+          ],
+          "accent": [
+            0.55,
+            0.85,
+            1.0,
+            1.0
+          ],
+          "border": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "borderWidth": 0.0,
+          "radius": 5.0,
+          "binding": "Vol : air (0 à 1)",
+          "value": 0.0,
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        {
+          "id": 12,
+          "type": "text",
+          "name": "Coque : nom",
+          "anchor": "center",
+          "position": [
+            -220,
+            240
+          ],
+          "size": [
+            440,
+            73
+          ],
+          "text": "COQUE",
+          "fontSize": 56,
+          "textColor": [
+            0.55,
+            0.85,
+            1.0,
+            0.6
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0
+        },
+        {
+          "id": 13,
+          "type": "text",
+          "name": "Coque",
+          "anchor": "center",
+          "position": [
+            220,
+            240
+          ],
+          "size": [
+            440,
+            99
+          ],
+          "text": "{}",
+          "fontSize": 76,
+          "textColor": [
+            0.9,
+            0.97,
+            1.0,
+            1.0
+          ],
+          "align": "right",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": "Vol : coque"
+        },
+        {
+          "id": 14,
+          "type": "progressBar",
+          "name": "Coque : barre",
+          "anchor": "center",
+          "position": [
+            0,
+            315
+          ],
+          "size": [
+            880,
+            34
+          ],
+          "background": [
+            1.0,
+            1.0,
+            1.0,
+            0.12
+          ],
+          "accent": [
+            0.55,
+            0.85,
+            1.0,
+            1.0
+          ],
+          "border": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "borderWidth": 0.0,
+          "radius": 5.0,
+          "binding": "Vol : coque (0 à 1)",
+          "value": 0.0,
+          "minimum": 0.0,
+          "maximum": 1.0
+        },
+        {
+          "id": 15,
+          "type": "frame",
+          "name": "Ligne du bas",
+          "anchor": "center",
+          "position": [
+            0,
+            420
+          ],
+          "size": [
+            880,
+            4
+          ],
+          "background": [
+            0.55,
+            0.85,
+            1.0,
+            0.35
+          ],
+          "border": [
+            0,
+            0,
+            0,
+            0
+          ],
+          "borderWidth": 0.0,
+          "radius": 0.0
+        },
+        {
+          "id": 16,
+          "type": "text",
+          "name": "Train : nom",
+          "anchor": "center",
+          "position": [
+            -220,
+            480
+          ],
+          "size": [
+            440,
+            68
+          ],
+          "text": "TRAIN",
+          "fontSize": 52,
+          "textColor": [
+            0.55,
+            0.85,
+            1.0,
+            0.6
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0
+        },
+        {
+          "id": 17,
+          "type": "text",
+          "name": "Train",
+          "anchor": "center",
+          "position": [
+            220,
+            480
+          ],
+          "size": [
+            440,
+            78
+          ],
+          "text": "{}",
+          "fontSize": 60,
+          "textColor": [
+            0.9,
+            0.97,
+            1.0,
+            1.0
+          ],
+          "align": "right",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": "Vol : train"
+        }
+      ]
+    }
+  ]
+}

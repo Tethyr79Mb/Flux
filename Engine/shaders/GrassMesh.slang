@@ -42,7 +42,7 @@ struct GrassPayload
     // Par carré retenu : x, carré + segments x 256 ; y, son premier groupe ; z, brins gardés ; w, brins à pleine
     // densité (bits d'un float).
     uint4 patches[GrassPatchCount];
-    float3 climates[GrassPatchCount]; // GrassClimate au centre du carré
+    float4 climates[GrassPatchCount]; // GrassClimate au centre du carré (w : part de la forêt)
 };
 
 groupshared GrassPayload grass;
@@ -89,7 +89,7 @@ void taskGrass(uint thread : SV_GroupIndex, uint3 group : SV_GroupID)
     const bool inQuarter = quarter == 0 || (uint(origin.x >= half) + 2 * uint(origin.y >= half) == quarter - 1);
     bool kept = inQuarter && keep > 0.0 && InView(center, radius)
              && !Occluded(center + frame[0].cameraDelta.xyz, radius + length(frame[0].cameraDelta.xyz));
-    float3 climate = float3(0.0);
+    float4 climate = float4(0.0);
     if (kept) {
         climate = GrassClimate(drawIndex, firstVertex, (origin.y + GrassPatchQuads / 2) * GrassTileSide + origin.x + GrassPatchQuads / 2, local);
         // De l'herbe aux coins ou au centre (ses taches font des dizaines de mètres : un carré en a peu ou prou).
@@ -105,7 +105,7 @@ void taskGrass(uint thread : SV_GroupIndex, uint3 group : SV_GroupID)
         kept = share > 0.02;
     }
     if (kept) {
-        const float area = GrassArea(firstVertex, origin, GrassPatchQuads);
+        const float area = GrassArea(drawIndex, firstVertex, origin, GrassPatchQuads);
         const float total = area <= GrassMaxPatchArea ? ceil(area * GrassDensity()) : 0.0; // faux si NaN
         const uint blades = uint(min(ceil(total * GrassKept(keep)), float(GrassMaxPatchBlades)));
         const float range = GrassRange();

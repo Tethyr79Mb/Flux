@@ -159,6 +159,17 @@ namespace {
 }
 
 bool RunVegetationGpuTests() {
+    // Liste des imposteurs trop petite : la part gardée la remplit à KeepMargin, d'un coup ; elle tient compte de la
+    // part déjà appliquée aux arbres comptés et ne remonte que doucement quand il y a de nouveau la place.
+    {
+        constexpr float margin = VegetationRenderer::KeepMargin;
+        CHECK(VegetationRenderer::NextKeep(1.0f, 1.0f, 1000, 2000) == 1.0f);
+        CHECK(std::abs(VegetationRenderer::NextKeep(1.0f, 1.0f, 4000, 2000) - 0.5f * margin) < 1.0e-6f);
+        CHECK(std::abs(VegetationRenderer::NextKeep(0.45f, 0.5f, 2000, 2000) - 0.5f * margin) < 1.0e-6f);
+        CHECK(std::abs(VegetationRenderer::NextKeep(0.5f, 0.5f, 100, 2000) - (0.5f + VegetationRenderer::KeepRecovery)) < 1.0e-6f);
+        CHECK(VegetationRenderer::NextKeep(0.0f, 0.0f, 0, 2000) == VegetationRenderer::KeepRecovery);
+    }
+
     auto device = RHI::Device::CreateHeadless();
     if (!device) {
         return GpuMissing("GPU", device.error().c_str());
@@ -176,9 +187,12 @@ bool RunVegetationGpuTests() {
     planet.humidity = 1.0f;
     planet.seaLevel = -200.0f;
     planet.snowLevel = 1000.0f;
+    planet.rockLine = 1000.0f; // ni étage rocheux
+    planet.rockSlope = 90.0f;  // ni roche des pentes
     VegetationSet everywhere;
     everywhere.species = {Species(0.7f, 1.3f, 90.0f)};
-    AddBiome(everywhere, {1.0f, 1.0f, 1.0f}, 1.0f, 1.0f, {{0, 1.0f}});
+    // Couverture au-dessus de 1 : forêt partout, même sur les croupes sèches des vallons (ReliefForest les éclaircit).
+    AddBiome(everywhere, {1.0f, 1.0f, 1.0f}, 1.5f, 1.0f, {{0, 1.0f}});
     const Planetology::Terrain terrain(planet);
     const std::uint32_t level = VegetationRenderer::GetPlainLevel(terrain);
     CHECK(level > 0 && level < terrain.GetMaxLevel());
@@ -489,9 +503,9 @@ bool RunVegetationGpuTests() {
         }
         CHECK(second[k].size() > 1000);
         // La zone change peu sur une plaine (quelques centaines de mètres) : sa valeur au point cherché suffit.
-        const double part = static_cast<double>(mountain) / static_cast<double>(second[k].size());
-        if (std::abs(part - expected[k]) > 0.1) {
-            std::printf("ÉCHEC plaine %zu : %.2f d'arbres des montagnes, %.2f attendus\n", k, part, expected[k]);
+        const double share = static_cast<double>(mountain) / static_cast<double>(second[k].size());
+        if (std::abs(share - expected[k]) > 0.1) {
+            std::printf("ÉCHEC plaine %zu : %.2f d'arbres des montagnes, %.2f attendus\n", k, share, expected[k]);
             return false;
         }
     }

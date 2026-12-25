@@ -104,6 +104,9 @@ set(DEBUG_RENDERER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
 set(PROFILER_IN_DEBUG_AND_RELEASE OFF CACHE BOOL "" FORCE)
 set(ENABLE_OBJECT_STREAM OFF CACHE BOOL "" FORCE)
 set(ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+# Places des corps en double : sur un serveur, des joueurs sont à des milliers de km les uns des autres dans le même monde
+# (en float, 6 cm d'erreur à 1 000 km de son origine). Les calculs de contact restent en float.
+set(DOUBLE_PRECISION ON CACHE BOOL "" FORCE)
 set(JPH_USE_DX12 OFF CACHE BOOL "" FORCE)
 set(JPH_USE_VK OFF CACHE BOOL "" FORCE)
 set(JPH_USE_MTL OFF CACHE BOOL "" FORCE)
@@ -312,20 +315,24 @@ target_link_libraries(volk PUBLIC Vulkan::Headers)
 # Bibliothèques statiques liées dans FluxEngine.dll.
 set_target_properties(volk vk-bootstrap PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
-# Mise à l'échelle FSR 3.1 d'AMD (FidelityFX SDK 1.1.4, licence MIT) : la DLL Vulkan signée qu'AMD publie déjà compilée,
-# et les quatre en-têtes C de son API. Compiler le SDK nous-mêmes demanderait son compilateur de shaders, des Go de
-# sources et un long temps de compilation, pour la même DLL. Téléchargés une fois dans le dossier des dépendances
-# (empreintes vérifiées : un fichier déjà là et intact n'est pas retéléchargé) ; la DLL est copiée à côté des exe et
-# chargée au démarrage (Renderer/RHI/Vulkan/VulkanUpscaler.cpp). Sans elle, le jeu tourne en Natif.
-set(FLUX_FIDELITYFX_DIR ${FETCHCONTENT_BASE_DIR}/fidelityfx-1.1.4)
-set(FLUX_FIDELITYFX_URL https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/v1.1.4)
+# Mise à l'échelle FSR d'AMD (FSR SDK 2.4.0 : FSR 4.1 et son repli FSR 3.1) : les DLL Vulkan signées qu'AMD publie
+# déjà compilées, et les en-têtes C de son API (MIT ; les DLL sous la licence binaire d'AMD, redistribution permise avec
+# sa notice, docs/license.md). Compiler le SDK nous-mêmes demanderait son compilateur de shaders, des Go de sources et
+# un long temps de compilation, pour les mêmes DLL. Deux DLL depuis le SDK 2.0 : la petite chargeuse (l'API ffx, que
+# l'on charge) et celle des agrandisseurs (FSR 4, 3.1, 2), qu'elle cherche à côté d'elle. Téléchargées une fois dans le
+# dossier des dépendances (empreintes vérifiées : un fichier déjà là et intact n'est pas retéléchargé), copiées à côté
+# des exe et chargées au démarrage (Renderer/RHI/Vulkan/VulkanUpscaler.cpp). Sans elles, le jeu tourne en Natif.
+set(FLUX_FIDELITYFX_DIR ${FETCHCONTENT_BASE_DIR}/fidelityfx-2.4.0)
+set(FLUX_FIDELITYFX_URL https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK/v2.4.0/Kits/FidelityFX)
 set(FLUX_FIDELITYFX_FILES
-        "PrebuiltSignedDLL/amd_fidelityfx_vk.dll|amd_fidelityfx_vk.dll|a1624cc4238fef046f30c4d80ce3f47be63fc5f5373f49e3ee9edb9960f54c78"
-        "LICENSE.txt|LICENSE.txt|82cf74fc23885107c7f69249ac3f1dac55898ff68320eb2c753984cae6b2d78a"
-        "ffx-api/include/ffx_api/ffx_api.h|include/ffx_api/ffx_api.h|408b4203545e8299ed188fbb1d9ddfe0932b73ea6e8b14fe10edcf1f45771561"
-        "ffx-api/include/ffx_api/ffx_api_types.h|include/ffx_api/ffx_api_types.h|dee2782813d22047c068e0fb27d1347324f8ce79d280a4672848b3b294cb12fe"
-        "ffx-api/include/ffx_api/ffx_upscale.h|include/ffx_api/ffx_upscale.h|1155bcdcea9c10e6a95507bc9422ca062a853ac84250f0b09a637a66836b3ac1"
-        "ffx-api/include/ffx_api/vk/ffx_api_vk.h|include/ffx_api/vk/ffx_api_vk.h|a50a8d5ff5689a10a6ce378f2df5569fd880c89ec46e8356aaf35eb40512edd9")
+        "signedbin/amd_fidelityfx_loader_vk.dll|amd_fidelityfx_loader_vk.dll|38a56a01fb3565c0757d9f5c1e4e69de4b65e5f2e5769b323b200dc1f142bab9"
+        "signedbin/amd_fidelityfx_upscaler_vk.dll|amd_fidelityfx_upscaler_vk.dll|4a7e895af6e0b615d40a84d59eb8c2b1054ad91cdd0c739567940270d51bdab7"
+        "docs/license.md|license.md|32357259b965d6a8001e9e508ba60eda6034027c5923a7d226ffbaff813c2bfb"
+        # Chemins du SDK gardés : ffx_upscale.h inclut ../../api/include/ffx_api.h.
+        "api/include/ffx_api.h|api/include/ffx_api.h|4d9dcf243ef5efbf03340a02f16b51a22053243a22e8a9a0b3ce91c26982b4bf"
+        "api/include/ffx_api_types.h|api/include/ffx_api_types.h|53f07c113a9ba493f297656e4481b6539aed0afc9f3cc8da682aa477d270c46c"
+        "api/include/vk/ffx_api_vk.h|api/include/vk/ffx_api_vk.h|09ac1855bc4c2f711243d6982909385072ca3f8d30db44d1a82ee5bd637832ad"
+        "upscalers/include/ffx_upscale.h|upscalers/include/ffx_upscale.h|13091e7fe5fd9c82b1fb7c044b9f08f664d9653f599d2ea500738709236fca4d")
 foreach(entry IN LISTS FLUX_FIDELITYFX_FILES)
     string(REPLACE "|" ";" entry "${entry}")
     list(GET entry 0 source)
@@ -335,6 +342,8 @@ foreach(entry IN LISTS FLUX_FIDELITYFX_FILES)
             EXPECTED_HASH SHA256=${hash}
             TLS_VERIFY ON)
 endforeach()
-file(COPY ${FLUX_FIDELITYFX_DIR}/amd_fidelityfx_vk.dll DESTINATION ${FLUX_OUTPUT_DIRECTORY})
+file(COPY ${FLUX_FIDELITYFX_DIR}/amd_fidelityfx_loader_vk.dll ${FLUX_FIDELITYFX_DIR}/amd_fidelityfx_upscaler_vk.dll
+        DESTINATION ${FLUX_OUTPUT_DIRECTORY})
 add_library(fidelityfx_api INTERFACE)
-target_include_directories(fidelityfx_api SYSTEM INTERFACE ${FLUX_FIDELITYFX_DIR}/include)
+target_include_directories(fidelityfx_api SYSTEM INTERFACE ${FLUX_FIDELITYFX_DIR}/api/include
+        ${FLUX_FIDELITYFX_DIR}/upscalers/include)

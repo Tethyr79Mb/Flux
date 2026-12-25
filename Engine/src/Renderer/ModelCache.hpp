@@ -23,6 +23,10 @@
 #include <vector>
 
 namespace Flux {
+    // Rugosité au-dessous de laquelle le transparent d'un modèle sans Transmission (alphaMode BLEND) est un verre ; plus
+    // rugueux, il diffuse (fumée, plastique dépoli).
+    inline constexpr float GlassRoughness = 0.2f;
+
     // Ce que le GPU sait d'un matériau est dans la table des matériaux (MaterialData dans shaders/Mesh.slang, case
     // `index`) ; le CPU garde de quoi choisir le pipeline et la passe.
     struct GpuMaterial
@@ -36,6 +40,7 @@ namespace Flux {
         float alphaCutoff = 0.0f;
         bool doubleSided = false;
         bool blend = false; // transparent : dessiné dans la passe triée
+        bool glass = false; // verre : sa lumière transmise teinte le fond (Mesh.slang, fragmentGlass)
         std::uint32_t index = 0; // dans la table des matériaux (0 : blanc, sans image)
     };
 
@@ -102,6 +107,13 @@ namespace Flux {
         std::vector<Math::Box3f> clusters;            // ModelData::clusters ; vide : un seul bloc
         Math::Box3f bounds;
         bool animated = false; // page de modèles animés : os et poids (ModelSkinVertex) à côté des sommets
+        // Formes (morph targets, ModelData::morphs) d'un modèle animé : noms et poids par défaut gardés sur le CPU, les
+        // écarts sur le GPU (mots de 32 bits : offsets, puis les ModelMorphDelta à partir de morphDeltaWord), lus par
+        // MorphTargets (shaders/Morph.slang). Sans forme : vides, pas de buffer.
+        std::vector<std::string> morphNames;
+        std::vector<float> morphDefaults;
+        std::unique_ptr<RHI::Buffer> morphs;
+        std::uint32_t morphDeltaWord = 0;
         // Ray tracing (RHI::Device::HasRayTracing), modèles fixes : structure de ses triangles qui portent une ombre,
         // construite par RayTracingScene à la première image où le modèle est dans la scène (bottomLevelBuilt).
         std::unique_ptr<RHI::AccelerationStructure> bottomLevel;
@@ -215,19 +227,22 @@ namespace Flux {
         // tant qu'il n'est pas arrivé, ou s'il est illisible (message dans la console).
         const GpuModel* Find(const std::filesystem::path& path);
         // Même chose par chemin relatif au dossier des assets, sans allocation une fois le modèle connu : appelée pour
-        // chaque objet à chaque image.
-        const GpuModel* Find(const std::filesystem::path& assetsDirectory, std::string_view relativePath);
+        // chaque objet à chaque image. materials : ceux de l'objet (ModelComponent::materials) ; non vide, une variante
+        // du modèle, lue et envoyée à part (géométrie copiée, images des couches partagées).
+        const GpuModel* Find(const std::filesystem::path& assetsDirectory, std::string_view relativePath,
+                             std::string_view materials = {});
 
         private:
         friend class GpuModelResources;
         explicit ModelCache(RHI::Device& device)
             : m_device(device), m_loader(device, [this](std::string_view key) { return IsImageShared(key); }) {}
-        // staging, imageOffsets, imageLevels : pixels des images (et mips du feuillage) déjà dans une mémoire d'envoi
-        // (ModelLoader::Result), sinon lus dans data.images.
+        // staging, imageOffsets, imageLevels, imageCompressed : pixels des images (et mips du feuillage, ou blocs BC7)
+        // déjà dans une mémoire d'envoi (ModelLoader::Result), sinon lus dans data.images.
         std::expected<GpuModel, std::string> Upload(const ModelData& data, std::string_view name,
                                                     const RHI::StagingBuffer* staging = nullptr,
                                                     std::span<const std::uint64_t> imageOffsets = {},
-                                                    std::span<const std::uint32_t> imageLevels = {});
+                                                    std::span<const std::uint32_t> imageLevels = {},
+                                                    std::span<const std::uint8_t> imageCompressed = {});
         // Détruit le modèle quand le GPU ne s'en sert plus (rend ses places aux tables à ce moment-là).
         void Retire(GpuModel model);
         bool PlaceGeometry(const ModelData& data, GpuModelResources& resources);
@@ -240,18 +255,27 @@ namespace Flux {
         bool IsImageShared(std::string_view key) const;
         void ReleaseUnusedImages();
         void Install(ModelLoader::Result& result);
-        const GpuModel* Refresh(const std::string& key, const std::filesystem::path& path, GpuModel& model, bool created);
+        const GpuModel* Refresh(const std::string& key, const std::filesystem::path& path, GpuModel& model, bool created,
+                                std::string_view materials = {});
 
         struct StringHash
         {
             using is_transparent = void;
             std::size_t operator()(std::string_view text) const { return std::hash<std::string_view>{}(text); }
         };
+        // Variante d'un modèle aux matériaux d'un objet ; clé dans m_models : chemin, « ? », materials.
+        struct KnownVariant
+        {
+            std::string materials;
+            const std::string* key;
+            GpuModel* model;
+        };
         struct KnownPath
         {
             std::filesystem::path path; // complet, pour relire le fichier
             const std::string* key;     // et le modèle, dans m_models (les éléments d'un unordered_map ne bougent pas)
             GpuModel* model;
+            std::vector<KnownVariant> variants; // peu nombreuses : parcourues sans table
         };
 
         RHI::Device& m_device;

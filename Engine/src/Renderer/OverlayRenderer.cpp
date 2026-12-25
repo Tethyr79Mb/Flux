@@ -1,5 +1,7 @@
 #include "Renderer/OverlayRenderer.hpp"
 
+#include "Renderer/WorldScreenRenderer.hpp"
+
 #include "Flux/Assets/Image.hpp"
 #include "Flux/Core/Log.hpp"
 #include "Flux/Platform/Filesystem.hpp"
@@ -29,10 +31,23 @@ namespace Flux {
     }
 
     std::expected<std::unique_ptr<OverlayRenderer>, std::string> OverlayRenderer::Create(RHI::Device& device, RHI::Format colorFormat,
-                                                                                         RHI::Format depthFormat) {
+                                                                                         RHI::Format depthFormat,
+                                                                                         const std::filesystem::path& fontPath) {
         std::unique_ptr<OverlayRenderer> overlay(new OverlayRenderer(device));
-        const std::filesystem::path fontPath = Platform::GetExecutableDirectory() / "assets" / "fonts" / "Arimo.ttf";
-        auto font = UI::Font::Load(fontPath);
+        // Police choisie par le programme, sinon (absente ou abîmée) Arimo : une police manquante ne bloque jamais.
+        // Pictogrammes de l'éditeur dans le même atlas : rien de plus à envoyer ni à dessiner.
+        const std::filesystem::path fonts = Platform::GetExecutableDirectory() / "assets" / "fonts";
+        const UI::FontAtlasSettings settings{.icons = fonts / "Icons.ttf"};
+        std::expected<std::unique_ptr<UI::Font>, std::string> font = std::unexpected(std::string());
+        if (!fontPath.empty()) {
+            font = UI::Font::Load(fontPath, settings);
+            if (!font) {
+                Log::Warning("police de l'interface illisible ({}) : Arimo à la place", font.error());
+            }
+        }
+        if (!font) {
+            font = UI::Font::Load(fonts / "Arimo.ttf", settings);
+        }
         if (!font) {
             return std::unexpected(font.error());
         }
@@ -96,6 +111,14 @@ namespace Flux {
             return std::unexpected(pipeline.error());
         }
         overlay->m_pipeline = std::move(*pipeline);
+        // Écrans de la scène : même shader, vers leur texture sRGB (le GPU encode, comme pour la fenêtre).
+        desc.colorFormat = WorldScreenRenderer::Format;
+        desc.depthFormat = RHI::Format::Undefined;
+        auto screenPipeline = device.CreatePipeline(desc);
+        if (!screenPipeline) {
+            return std::unexpected(screenPipeline.error());
+        }
+        overlay->m_screenPipeline = std::move(*screenPipeline);
         return overlay;
     }
 
@@ -136,6 +159,18 @@ namespace Flux {
         texture.image = std::move(*image);
         texture.size = pixels.size;
         m_groups[texture.id]->SetTexture(0, *texture.image, *m_sampler);
+    }
+
+    std::optional<UI::TextureId> OverlayRenderer::AddTarget() {
+        UI::TextureId id = UI::FontTexture;
+        if (!AddGroup(id, {}, "image d'une vue")) {
+            return std::nullopt;
+        }
+        return id;
+    }
+
+    void OverlayRenderer::BindTarget(UI::TextureId id, const RHI::Texture& texture) {
+        m_groups[id]->SetTexture(0, texture, *m_sampler);
     }
 
     RHI::BindGroup* OverlayRenderer::AddGroup(UI::TextureId& id, const GroupParams& params, std::string_view name) {
@@ -214,6 +249,19 @@ namespace Flux {
         return UI::TextureInfo{texture.id, texture.size};
     }
 
+    bool OverlayRenderer::UpdateTexture(UI::TextureId id, const ImageData& image) {
+        if (id == UI::FontTexture || image.size.x <= 0 || image.size.y <= 0
+            || image.rgba.size() != static_cast<std::size_t>(image.size.x) * static_cast<std::size_t>(image.size.y) * 4) {
+            return false;
+        }
+        const auto found = std::ranges::find_if(m_created, [&](const std::unique_ptr<Texture>& texture) { return texture->id == id; });
+        if (found == m_created.end()) {
+            return false;
+        }
+        Store(image, **found, "en mémoire"); // id déjà pris : attend le GPU, puis remplace l'image du groupe
+        return true;
+    }
+
     std::optional<UI::TextureInfo> OverlayRenderer::LoadTexture(const std::filesystem::path& path) {
         const auto now = std::chrono::steady_clock::now();
         auto [found, created] = m_textures.try_emplace(Platform::ToGenericUtf8(path.lexically_normal()));
@@ -259,18 +307,28 @@ namespace Flux {
         if (m_vertexCount == 0) {
             return;
         }
+        DrawCommands(commands, *m_pipeline, *m_buffers[frameIndex], 0, *m_drawList, extent);
+    }
+
+    void OverlayRenderer::DrawScreen(RHI::CommandList& commands, const RHI::Buffer& vertices, std::uint32_t firstVertex,
+                                     const UI::DrawList& list, RHI::Extent extent) const {
+        DrawCommands(commands, *m_screenPipeline, vertices, firstVertex, list, extent);
+    }
+
+    void OverlayRenderer::DrawCommands(RHI::CommandList& commands, const RHI::Pipeline& pipeline, const RHI::Buffer& vertices,
+                                       std::uint32_t firstVertex, const UI::DrawList& list, RHI::Extent extent) const {
         OverlayParams params{{static_cast<float>(extent.width), static_cast<float>(extent.height)}, {0.0f, 0.0f}, 0.0f, 0.0f};
 
-        // L'interface couvre toute la fenêtre, la scène seulement sa zone.
+        // L'interface couvre toute la cible (fenêtre ou écran), la scène seulement sa zone.
         commands.SetViewport({0.0f, 0.0f, static_cast<float>(extent.width), static_cast<float>(extent.height)});
         commands.SetScissor({0, 0, extent.width, extent.height});
-        commands.BindPipeline(*m_pipeline);
-        const RHI::Buffer* vertexBuffer = m_buffers[frameIndex].get();
+        commands.BindPipeline(pipeline);
+        const RHI::Buffer* vertexBuffer = &vertices;
         commands.BindVertexBuffers(0, {&vertexBuffer, 1});
         // Un appel par suite de sommets de même texture, dans l'ordre de la liste (le dernier par-dessus).
         UI::TextureId bound = 0;
         bool anyBound = false;
-        for (const UI::DrawCommand& command : m_drawList->GetCommands()) {
+        for (const UI::DrawCommand& command : list.GetCommands()) {
             if (command.texture >= m_groups.size()) {
                 continue; // identifiant inconnu (liste remplie à la main) : ignoré plutôt qu'un plantage GPU
             }
@@ -285,7 +343,7 @@ namespace Flux {
                 commands.SetBindGroup(0, *m_groups[bound]);
                 commands.PushConstants(&params, sizeof(params));
             }
-            commands.Draw(command.vertexCount, command.firstVertex);
+            commands.Draw(command.vertexCount, firstVertex + command.firstVertex);
         }
     }
 }

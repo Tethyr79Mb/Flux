@@ -10,6 +10,14 @@
 
 namespace Flux::Attachments {
     void Update(Scene& scene, AnimationLibrary& library, PoseEvaluator& evaluator) {
+        // Vêtements : sur leur parent, pour que leurs os et les siens soient dans le même repère (le rendu les pose).
+        for (const auto [entity, model, transform] : scene.GetRegistry().view<const ModelComponent, TransformComponent>().each()) {
+            if (model.followParent && scene.GetParent(entity) != NullEntity) {
+                transform.position = {};
+                transform.rotation = Math::Quaternionf::Identity();
+                transform.scale = {1.0f, 1.0f, 1.0f};
+            }
+        }
         Entity posed = NullEntity; // parent dont evaluator tient la pose
         for (const auto [entity, attachment, transform] : scene.GetRegistry().view<const BoneAttachmentComponent, TransformComponent>().each()) {
             const Entity parent = scene.GetParent(entity);

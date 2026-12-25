@@ -18,9 +18,11 @@ namespace Flux {
         constexpr std::uint32_t MaxMaterials = 4096;
         constexpr std::uint32_t MaxLayers = 4096;
         // Modèles fixes dans le ray tracing, et leurs pièces (géométries de la structure et primitives) : 16 par modèle
-        // en moyenne. Au-delà, un modèle reste dans les ombres mais ses reflets sont gris.
-        constexpr std::uint32_t MaxRayModels = 4096;
-        constexpr std::uint32_t MaxRayParts = 65536;
+        // en moyenne. Au-delà, un modèle reste dans les ombres mais ses reflets sont gris. 65 536 pièces ne suffisaient
+        // plus à la station (message « tables des reflets en rayons pleines ») : 4 Mo pour les pièces, 0,5 Mo pour les
+        // modèles, sans coût par image.
+        constexpr std::uint32_t MaxRayModels = 16384;
+        constexpr std::uint32_t MaxRayParts = 262144;
 
         // Doivent correspondre à RayModelData et RayPart dans shaders/Mesh.slang.
         struct RayModelData
@@ -33,8 +35,8 @@ namespace Flux {
             std::uint32_t unused;
         };
         static_assert(sizeof(RayModelData) == 32);
-        // Géométrie : x, premier indice dans la page. Primitive : x, premier indice ; y, nombre d'indices ; z, case
-        // du matériau.
+        // Géométrie : x, premier indice dans la page ; y, 1 si ses matériaux n'ont qu'une face. Primitive : x, premier
+        // indice ; y, nombre d'indices ; z, case du matériau.
         using RayPart = std::array<std::uint32_t, 4>;
         // Pages de géométrie : de quoi tenir la station et quelques vaisseaux dans une seule (32 + 16 Mo) ; les
         // modèles animés à part (os et poids à côté de chaque sommet). Un modèle plus grand a sa propre page.
@@ -108,9 +110,24 @@ namespace Flux {
             std::uint32_t layerCount;
             std::uint32_t maskImage;
             float parallaxDepth; // 0 : pas de relief creusé (hauteur dans l'alpha de la carte de normales)
-            std::array<std::uint32_t, 2> padding;
+            // Verre (GpuMaterial::glass) : part transmise (0 : verre d'un ancien modèle, son alpha la donne) et indice de
+            // réfraction ; absorption : rgb, coefficient par mètre (loi de Beer), a, épaisseur de face (m).
+            float transmission;
+            float ior;
+            std::array<float, 4> absorption;
         };
-        static_assert(sizeof(MaterialData) == 96);
+        static_assert(sizeof(MaterialData) == 112);
+
+        // Coefficient d'absorption par mètre (rgb) d'où sort attenuationColor après attenuationDistance, et épaisseur.
+        std::array<float, 4> GlassAbsorption(const ModelMaterial& m) {
+            std::array<float, 4> absorption{0.0f, 0.0f, 0.0f, m.thickness};
+            if (m.attenuationDistance > 0.0f) {
+                const auto coefficient = [&](float color) { return -std::log(std::max(color, 1.0e-4f)) / m.attenuationDistance; };
+                absorption = {coefficient(m.attenuationColor.r), coefficient(m.attenuationColor.g),
+                              coefficient(m.attenuationColor.b), m.thickness};
+            }
+            return absorption;
+        }
 
         // Doit correspondre à MaterialLayerData dans shaders/Mesh.slang : une couche d'un matériau multicouche
         // (ModelMaterialLayer).
@@ -127,7 +144,8 @@ namespace Flux {
             std::uint32_t dataImage;
             std::uint32_t maskChannel; // 0 à 3 ; 4 : partout
             float rotation;            // radians, 0 : image répétée telle quelle
-            std::array<std::uint32_t, 2> padding;
+            std::uint32_t detail; // 1 : nuance ce qui est dessous ; 0 : le remplace
+            std::uint32_t padding;
         };
         static_assert(sizeof(MaterialLayerData) == 64);
 
@@ -344,8 +362,11 @@ namespace Flux {
         }
         cache->m_sampler = std::move(*sampler);
 
+        // Lues aussi en compute : le sol touché par les rayons des reflets (RayGroundSurface dans Lighting.slang) prend
+        // la couleur moyenne de ses matières. Sans le calcul dans la liaison, le pilote AMD plantait à la création du
+        // pipeline d'éclairage en rayons.
         constexpr auto binding = [](std::uint32_t slot) {
-            return RHI::Binding{slot, RHI::BindingType::Texture, RHI::ShaderStage::Fragment};
+            return RHI::Binding{slot, RHI::BindingType::Texture, RHI::ShaderStage::Fragment | RHI::ShaderStage::Compute};
         };
         // Groupe blanc, et ceux des textures du sol (GroundTextures, l'ancien vit le temps d'en faire un nouveau).
         constexpr std::array groundBindings{binding(GroundColorSlot), binding(GroundNormalSlot)};
@@ -390,7 +411,8 @@ namespace Flux {
         }
 
         // Tables : l'image blanche et le matériau blanc en case 0, toujours remplies.
-        const MaterialData whiteMaterial{{1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 1.0f}, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, {}, 0, 0, 0, {}};
+        const MaterialData whiteMaterial{{1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 1.0f}, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, {}, 0, 0, 0, 0.0f,
+                                         0.0f, 1.5f, {}};
         std::vector<MaterialData> materials(MaxMaterials, whiteMaterial);
         auto table = device.CreateBuffer({MaxMaterials * sizeof(MaterialData), RHI::BufferUsage::Storage}, materials.data());
         if (!table) {
@@ -554,7 +576,8 @@ namespace Flux {
     std::expected<GpuModel, std::string> ModelCache::Upload(const ModelData& data, std::string_view name,
                                                             const RHI::StagingBuffer* staging,
                                                             std::span<const std::uint64_t> imageOffsets,
-                                                            std::span<const std::uint32_t> imageLevels) {
+                                                            std::span<const std::uint32_t> imageLevels,
+                                                            std::span<const std::uint8_t> imageCompressed) {
         GpuModel model;
         model.resources = GpuModelResources(*this);
         GpuModelResources& resources = model.resources;
@@ -569,6 +592,25 @@ namespace Flux {
         model.animated = data.IsAnimated();
         if (model.animated) {
             model.skeleton = data.skeleton;
+        }
+        if (model.animated && !data.morphs.IsEmpty()) {
+            const ModelMorphs& morphs = data.morphs;
+            static_assert(sizeof(ModelMorphDelta) == 32, "ModelMorphDelta doit correspondre à shaders/Morph.slang");
+            const std::uint64_t offsetBytes = morphs.offsets.size() * sizeof(std::uint32_t);
+            const std::uint64_t deltaBytes = morphs.deltas.size() * sizeof(ModelMorphDelta);
+            auto buffer = m_device.CreateBuffer({offsetBytes + std::max<std::uint64_t>(deltaBytes, sizeof(ModelMorphDelta)),
+                                                 RHI::BufferUsage::Storage});
+            if (!buffer) {
+                return fail("formes du modèle : " + buffer.error());
+            }
+            model.morphs = std::move(*buffer);
+            model.morphNames = morphs.names;
+            model.morphDefaults = morphs.defaults;
+            model.morphDeltaWord = static_cast<std::uint32_t>(morphs.offsets.size());
+            if (!m_device.WriteBuffer(*model.morphs, 0, morphs.offsets.data(), offsetBytes, false)
+                || (deltaBytes > 0 && !m_device.WriteBuffer(*model.morphs, offsetBytes, morphs.deltas.data(), deltaBytes, false))) {
+                return fail("envoi des formes au GPU");
+            }
         }
 
         // Couleurs (couleur de base, émissive) en sRGB, ramenées en linéaire à la lecture ; données (métal-rugosité,
@@ -624,7 +666,13 @@ namespace Flux {
             // reste seul), calculés par le fil de lecture ou, sans mémoire d'envoi, ici.
             const bool masked = format == RHI::Format::RGBA8Srgb && maskedCutoffs[i] > 0.0f;
             std::expected<std::unique_ptr<RHI::Texture>, std::string> image;
-            if (staging && offset != ModelLoader::NoImage) {
+            if (staging && offset != ModelLoader::NoImage && i < imageCompressed.size() && imageCompressed[i]) {
+                // Blocs BC7 ou BC5 et tous leurs mips : 4 fois moins de mémoire vidéo et de lectures qu'en RGBA8.
+                const RHI::Format compressed = imageCompressed[i] == ModelLoader::CompressedBC5 ? RHI::Format::BC5Unorm
+                                             : format == RHI::Format::RGBA8Srgb               ? RHI::Format::BC7Srgb
+                                                                                              : RHI::Format::BC7Unorm;
+                image = m_device.CreateTextureLevels(compressed, extent, imageLevels[i], *staging, offset);
+            } else if (staging && offset != ModelLoader::NoImage) {
                 const std::uint32_t levels = masked && i < imageLevels.size() ? imageLevels[i] : 1;
                 image = levels > 1 ? m_device.CreateTextureLevels(format, extent, levels, *staging, offset)
                                    : m_device.CreateTexture(format, extent, *staging, offset, true);
@@ -744,6 +792,8 @@ namespace Flux {
             material.alphaCutoff = source.alphaCutoff;
             material.doubleSided = source.doubleSided;
             material.blend = source.blend;
+            // Verre : un matériau qui transmet, ou le transparent lisse d'un ancien modèle (sans Transmission).
+            material.glass = source.transmission > 0.0f || (source.blend && source.roughness <= GlassRoughness);
             const std::array<std::uint32_t, 5> images{
                 slotFor(colorSlots, source.baseColorImage), slotFor(colorSlots, source.emissiveImage),
                 slotFor(dataSlots, source.metallicRoughnessImage), slotFor(dataSlots, source.normalImage),
@@ -766,7 +816,8 @@ namespace Flux {
                                       dataImage,
                                       layer.maskChannel >= 0 && layer.maskChannel < 4 ? static_cast<std::uint32_t>(layer.maskChannel) : 4u,
                                       layer.rotation * 0.0174532925f,
-                                      {}});
+                                      layer.detail ? 1u : 0u,
+                                      0u});
                 }
             }
             const auto layerCount = static_cast<std::uint32_t>(layers.size()) - layerStart;
@@ -775,7 +826,8 @@ namespace Flux {
                 table.push_back({material.baseColor, material.emissive, material.metallic, material.roughness, material.normalScale,
                                  material.occlusionStrength, material.alphaCutoff, images, resources.firstLayer + layerStart,
                                  layerCount, slotFor(dataSlots, source.layerMaskImage),
-                                 images[NormalImage] != 0 ? source.parallaxDepth : 0.0f, {}});
+                                 images[NormalImage] != 0 ? source.parallaxDepth : 0.0f, source.transmission, source.ior,
+                                 GlassAbsorption(source)});
             }
             model.materials.push_back(material);
         }
@@ -860,7 +912,9 @@ namespace Flux {
         std::vector<RayPart> parts;
         for (const ModelPrimitive& primitive : model.shadowPrimitives) {
             if (primitive.indexCount > 0) {
-                parts.push_back({primitive.firstIndex, 0, 0, 0});
+                // Une géométrie ne mêle pas les matériaux à une et à deux faces (ShadowKind, Model.cpp) : le premier suffit.
+                const bool singleSided = primitive.material < model.materials.size() && !model.materials[primitive.material].doubleSided;
+                parts.push_back({primitive.firstIndex, singleSided ? 1u : 0u, 0, 0});
             }
         }
         const auto geometryCount = static_cast<std::uint32_t>(parts.size());
@@ -937,7 +991,8 @@ namespace Flux {
             return;
         }
         GpuModel& model = found->second;
-        const std::string name = Platform::ToUtf8(Platform::PathFromUtf8(result.key).filename());
+        // Variante (matériaux d'un objet) : « chemin?matériaux », le nom reste celui du fichier.
+        const std::string name = Platform::ToUtf8(Platform::PathFromUtf8(std::string_view(result.key).substr(0, result.key.find('?'))).filename());
         model.dependencies = std::move(result.dependencies);
         if (!result.data) {
             model.loading = false;
@@ -949,7 +1004,8 @@ namespace Flux {
         }
         // Places neuves (aucune image en vol ne les lit) : rien à attendre, même pour un rechargement.
         m_device.BeginAsyncUploads();
-        auto uploaded = Upload(*result.data, name, result.staging.get(), result.imageOffsets, result.imageLevels);
+        auto uploaded = Upload(*result.data, name, result.staging.get(), result.imageOffsets, result.imageLevels,
+                               result.imageCompressed);
         const std::uint64_t ticket = m_device.EndAsyncUploads();
         m_device.ReleaseStaging(std::move(result.staging));
         if (!uploaded) {
@@ -1003,21 +1059,39 @@ namespace Flux {
         }
     }
 
-    const GpuModel* ModelCache::Find(const std::filesystem::path& assetsDirectory, std::string_view relativePath) {
+    const GpuModel* ModelCache::Find(const std::filesystem::path& assetsDirectory, std::string_view relativePath,
+                                     std::string_view materials) {
         SetAssetsDirectory(assetsDirectory);
-        if (const auto known = m_known.find(relativePath); known != m_known.end()) {
-            return Refresh(*known->second.key, known->second.path, *known->second.model, false);
+        auto known = m_known.find(relativePath);
+        bool created = false;
+        if (known == m_known.end()) {
+            std::filesystem::path path = assetsDirectory / Platform::PathFromUtf8(relativePath);
+            const auto [found, added] = m_models.try_emplace(Platform::ToGenericUtf8(path.lexically_normal()));
+            created = added;
+            known = m_known.emplace(std::string(relativePath), KnownPath{std::move(path), &found->first, &found->second, {}}).first;
         }
-        std::filesystem::path path = assetsDirectory / Platform::PathFromUtf8(relativePath);
-        auto [found, created] = m_models.try_emplace(Platform::ToGenericUtf8(path.lexically_normal()));
-        GpuModel& model = found->second;
-        const auto known = m_known.emplace(std::string(relativePath), KnownPath{std::move(path), &found->first, &model}).first;
-        return Refresh(found->first, known->second.path, model, created);
+        KnownPath& entry = known->second;
+        if (materials.empty()) {
+            return Refresh(*entry.key, entry.path, *entry.model, created);
+        }
+        // Le modèle de base n'est pas demandé pour une variante : il ne l'est que si un objet le montre tel quel.
+        // Variante pas encore arrivée : le modèle tel quel s'il est là (un matériau changé dans l'inspecteur ne fait
+        // pas disparaître l'objet le temps de la lecture).
+        const auto orBase = [&](const GpuModel* variant) { return variant ? variant : entry.model->loaded ? entry.model : nullptr; };
+        for (const KnownVariant& variant : entry.variants) {
+            if (variant.materials == materials) {
+                return orBase(Refresh(*variant.key, entry.path, *variant.model, false, variant.materials));
+            }
+        }
+        const auto [found, added] = m_models.try_emplace(*entry.key + '?' + std::string(materials));
+        entry.variants.push_back({std::string(materials), &found->first, &found->second});
+        return orBase(Refresh(found->first, entry.path, found->second, added, entry.variants.back().materials));
     }
 
     // Demande le modèle à sa création, puis le redemande si le fichier a changé (vérifié au plus une fois par
     // CheckInterval, et pas pendant une lecture : le changement est vu à la vérification suivante).
-    const GpuModel* ModelCache::Refresh(const std::string& key, const std::filesystem::path& path, GpuModel& model, bool created) {
+    const GpuModel* ModelCache::Refresh(const std::string& key, const std::filesystem::path& path, GpuModel& model, bool created,
+                                        std::string_view materials) {
         const auto now = std::chrono::steady_clock::now();
         if (created || (!model.loading && now - model.checked >= CheckInterval)) {
             model.checked = now;
@@ -1027,7 +1101,7 @@ namespace Flux {
             if (created || (!error && writeTime != model.writeTime)) {
                 model.writeTime = error ? std::filesystem::file_time_type{} : writeTime;
                 model.loading = true;
-                m_loader.Request(key, path, m_knownDirectory, m_previews);
+                m_loader.Request(key, path, m_knownDirectory, m_previews, ParseObjectMaterials(materials));
             }
         }
         return model.loaded ? &model : nullptr;

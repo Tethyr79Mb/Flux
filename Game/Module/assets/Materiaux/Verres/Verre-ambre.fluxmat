@@ -1,0 +1,17 @@
+{
+  "format": "flux.material",
+  "version": 1,
+  "surface": "glass",
+  "glass": {
+    "transmission": 1.0,
+    "color": [
+      1.0,
+      0.62,
+      0.25
+    ],
+    "roughness": 0.03,
+    "ior": 1.5,
+    "thickness": 0.015
+  },
+  "layers": []
+}

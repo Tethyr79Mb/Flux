@@ -72,6 +72,8 @@ namespace FluxEditor {
                 case FieldType::Color: return "couleur linéaire [r,g,b,a]";
                 case FieldType::String: return "texte";
                 case FieldType::Enum: return "enum";
+                case FieldType::EntityRef:
+                case FieldType::Byte: break; // état du jeu, jamais dans ComponentInfo::fields
             }
             return "?";
         }
@@ -398,6 +400,9 @@ namespace FluxEditor {
                 text = std::format("{} : {}\n", info->key, info->label);
                 for (const FieldInfo& field : info->fields) {
                     text += std::format("- {} ({}) : {}", field.key, FieldTypeName(field.type), field.label);
+                    if (!field.options.unit.empty()) {
+                        text += std::format(" ({})", field.options.unit);
+                    }
                     if (field.options.min != std::numeric_limits<double>::lowest() || field.options.max != std::numeric_limits<double>::max()) {
                         text += std::format(" [{:g} à {:g}]", field.options.min, field.options.max);
                     }

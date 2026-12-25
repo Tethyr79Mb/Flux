@@ -2,6 +2,7 @@
 
 #include "GameSim.hpp"
 #include "MissionGiver.hpp"
+#include "Wallet.hpp"
 
 #include <Flux/Core/Engine.hpp>
 #include <Flux/Platform/Window.hpp>
@@ -86,6 +87,9 @@ namespace Game {
                     const int count = std::clamp(mission.enemyCount, 1, 50);
                     ui.Text(std::format("Cible : {} ennemi{}, à {} de la station", count, count > 1 ? "s" : "",
                                         FormatDistance(mission.distance)));
+                    if (mission.reward > 0) {
+                        ui.Text("Récompense : " + Wallet::Format(mission.reward));
+                    }
                     if (ui.Button("Accepter")) {
                         // Un échec est annoncé en haut de l'écran.
                         (void)Missions::Accept(engine.GetSimulation(), player, giver);
@@ -164,14 +168,31 @@ namespace Game {
             }
         }
 
-        // Missions du joueur de cet écran.
+        // Solde du portefeuille, en haut à droite, dès qu'il en a un (première récompense).
+        void DrawCredits(Engine& engine, Entity player, const HudView& view) {
+            const auto* wallet = engine.GetScene().IsValid(player) ? engine.GetScene().TryGet<WalletComponent>(player) : nullptr;
+            if (!wallet) {
+                return;
+            }
+            UI::DrawList& list = engine.GetRenderer().GetOverlay();
+            constexpr float Size = 18.0f;
+            const std::string text = Wallet::Format(wallet->credits);
+            const Math::Vector2f extent = list.MeasureText(text, Size);
+            const Math::Vector2f topLeft{view.max.x - extent.x - 34.0f, view.min.y + 20.0f};
+            list.AddRoundedRect(topLeft - Math::Vector2f{14.0f, 8.0f}, topLeft + extent + Math::Vector2f{14.0f, 8.0f},
+                                {0.0f, 0.0f, 0.0f, 0.45f}, 8.0f);
+            list.AddText(topLeft, text, Size, {1.0f, 0.85f, 0.4f, 1.0f});
+        }
+
+        // Missions et crédits du joueur de cet écran.
         void DrawHud(Engine& engine, double deltaSeconds) {
             const Entity player = engine.GetPlayer();
+            const HudView view = engine.GetHudView();
+            DrawCredits(engine, player, view);
             PlayerStateComponent* state = FindPlayerState(engine.GetScene(), player);
             if (!state) {
                 return;
             }
-            const HudView view = engine.GetHudView();
             DrawInfo(engine, state->missions, player, view, deltaSeconds);
             DrawWindow(engine, state->missions, player, view);
         }

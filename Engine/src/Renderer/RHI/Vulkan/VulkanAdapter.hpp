@@ -30,7 +30,7 @@ namespace Flux::Vk {
 
         // samplerAnisotropy activé : SamplerDesc::anisotropy permis.
         bool HasAnisotropy() const { return m_anisotropy; }
-        // textureCompressionBC activé : formats BC7 (sol des planètes).
+        // textureCompressionBC activé : formats BC7 et BC5 (sol des planètes, images des modèles).
         bool HasTextureCompressionBC() const { return m_textureCompressionBC; }
         // VK_EXT_mesh_shader activée (étapes de tâche et de maillage) : sol des planètes en mesh shaders.
         bool HasMeshShaders() const { return m_meshShaders; }
@@ -43,6 +43,9 @@ namespace Flux::Vk {
         std::uint32_t GetScratchAlignment() const { return m_scratchAlignment; }
         // maintenance5 activée (cœur de 1.4 ou extension VK_KHR_maintenance5 en 1.3) : pipelines créés depuis le SPIR-V, sans VkShaderModule.
         bool HasInlineShaders() const { return m_inlineShaders; }
+        // Push descriptors activés (cœur de 1.4 ou extension VK_KHR_push_descriptor en 1.3) : CommandList::PushResources
+        // sans descriptor set.
+        bool HasPushDescriptors() const { return m_pushDescriptors; }
         // VK_AMD_buffer_marker activé : le GPU peut noter où il en est (RhiCommandList::BeginStep).
         bool HasBufferMarkers() const { return m_bufferMarkers; }
         // VK_EXT_device_fault activée : le pilote décrit la panne après la perte du device.
@@ -61,5 +64,6 @@ namespace Flux::Vk {
         bool m_bufferMarkers = false;
         bool m_deviceFault = false;
         bool m_inlineShaders = false;
+        bool m_pushDescriptors = false;
     };
 }

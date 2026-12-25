@@ -1,5 +1,8 @@
 #include "FlightInfo.hpp"
 
+#include "LandingGear.hpp"
+#include "Weapons.hpp"
+
 #include <Flux/Core/Engine.hpp>
 #include <Flux/Graphics/Camera.hpp>
 #include <Flux/Input/InputActions.hpp>
@@ -16,6 +19,8 @@
 #include <cmath>
 #include <format>
 #include <numbers>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace Game {
@@ -42,6 +47,22 @@ namespace Game {
         std::vector<Extra> g_extras;
         std::string g_text; // texte affiché, gardé d'une image à l'autre
 
+        // Lues par les interfaces (écrans du cockpit) : valeurs liées « Vol : … ».
+        FlightInfo::Readout g_readout;
+        constexpr const char* SpeedValue = "Vol : vitesse";
+        constexpr const char* AltitudeValue = "Vol : altitude";
+        constexpr const char* VerticalValue = "Vol : vitesse verticale";
+        constexpr const char* AirValue = "Vol : air";
+        constexpr const char* ModeValue = "Vol : mode";
+        constexpr const char* TravelValue = "Vol : voyage (0 à 1)";
+        constexpr const char* HeadingValue = "Vol : cap";
+        constexpr const char* ThrottleText = "Vol : poussée";
+        constexpr const char* ThrottleValue = "Vol : poussée (0 à 1)";
+        constexpr const char* AirLevelValue = "Vol : air (0 à 1)";
+        constexpr const char* HullText = "Vol : coque";
+        constexpr const char* GearText = "Vol : train";
+        constexpr const char* HullValue = "Vol : coque (0 à 1)";
+
         // Nombre à la française, en m ou km selon sa taille.
         void AppendDistance(std::string& text, double meters, std::string_view unit) {
             const std::size_t start = text.size();
@@ -56,10 +77,13 @@ namespace Game {
         // Anneau du HUD autour du réticule (proposition C choisie par Bruno le 2026-12-07) : vitesse sur l'arc de
         // gauche, altitude (ou mode voyage dans l'espace) sur celui de droite, cap au-dessus ; horizon, vecteur vitesse
         // et aide d'atterrissage posés dans le monde. Tailles en part de la hauteur de la vue.
-        constexpr float RingRadius = 0.22f;
-        constexpr float ArcWidth = 0.007f;
-        constexpr float ValueSize = 0.03f;
-        constexpr float LabelSize = 0.016f;
+        // Tailles en fraction de la hauteur de la vue, à Taille du HUD 100 % (HudView::scale). Bruno (2026-12-10) :
+        // l'anneau de 0,22 prenait trop de place au centre.
+        constexpr float RingRadius = 0.15f;
+        constexpr float ArcWidth = 0.005f;
+        constexpr float ValueSize = 0.024f;
+        constexpr float LabelSize = 0.014f;
+        constexpr float StickReach = 0.12f; // bord du cercle du manche, à fond
         constexpr Math::LinearColor HudColor{0.75f, 0.91f, 1.0f, 0.95f};
         constexpr Math::LinearColor TrackColor{0.75f, 0.91f, 1.0f, 0.18f};
         constexpr Math::LinearColor WarningColor{1.0f, 0.71f, 0.28f, 1.0f};
@@ -116,13 +140,13 @@ namespace Game {
 
         void DrawRing(Engine& engine, Scene& scene, Entity ship, const ShipComponent& component, const FlightState& flight) {
             const HudView view = engine.GetHudView();
-            const float height = view.GetSize().y;
+            const float height = view.GetSize().y * view.scale;
             const Math::Vector2f center = view.GetCenter();
             const float radius = RingRadius * height;
             const float width = std::max(2.0f, ArcWidth * height);
             const float valueSize = ValueSize * height;
             const float labelSize = LabelSize * height;
-            const float margin = 0.03f * height;
+            const float margin = 0.025f * height;
             UI::DrawList& list = engine.GetRenderer().GetOverlay();
             const Camera& camera = engine.GetCamera();
             const ScreenProjection projection(camera, view.min, view.max);
@@ -225,16 +249,13 @@ namespace Game {
             // Cap au-dessus de l'anneau : direction du nez du vaisseau, comptée depuis le nord vers l'est.
             const Math::Quaternionf rotation = scene.GetWorldRotation(ship);
             const Math::Vector3d nose(rotation.Rotate(Math::Vector3f{0.0f, 0.0f, -1.0f}));
-            const Math::Vector3d east = Math::Cross(flight.north, flight.up);
-            const double northward = Math::Dot(nose, flight.north);
-            const double eastward = Math::Dot(nose, east);
-            if (Math::Length(flight.north) > 0.0 && northward * northward + eastward * eastward > 1.0e-4) {
-                const int heading = (static_cast<int>(std::lround(std::atan2(eastward, northward) * Degrees)) + 360) % 360;
+            if (g_readout.heading >= 0) {
                 g_label.clear();
-                std::format_to(std::back_inserter(g_label), "{:03d}°", heading);
+                std::format_to(std::back_inserter(g_label), "{:03d}°", g_readout.heading);
                 const float top = center.y - radius - width;
-                list.AddTriangle({center.x - 5.0f, top - 9.0f}, {center.x + 5.0f, top - 9.0f}, {center.x, top - 1.0f}, HudColor);
-                AddHudText(list, {center.x, top - 11.0f - labelSize * 1.2f}, g_label, labelSize * 1.15f, HudColor, 0.5f);
+                const float mark = labelSize * 0.45f;
+                list.AddTriangle({center.x - mark * 0.55f, top - mark}, {center.x + mark * 0.55f, top - mark}, {center.x, top - 1.0f}, HudColor);
+                AddHudText(list, {center.x, top - mark * 1.2f - labelSize * 1.2f}, g_label, labelSize * 1.15f, HudColor, 0.5f);
             }
 
             // Aide à l'atterrissage : pente du sol en clair sous l'altitude, et des coins posés sur le sol sous le vaisseau.
@@ -268,6 +289,21 @@ namespace Game {
             }
         }
 
+        // Assiette, roulis et cap du vaisseau par rapport au lieu, près d'une planète.
+        void MeasureAttitude(FlightInfo::Readout& readout, const Math::Quaternionf& rotation, const FlightState& flight) {
+            const Math::Vector3d nose(rotation.Rotate(Math::Vector3f{0.0f, 0.0f, -1.0f}));
+            const Math::Vector3d right(rotation.Rotate(Math::Vector3f{1.0f, 0.0f, 0.0f}));
+            const Math::Vector3d top(rotation.Rotate(Math::Vector3f{0.0f, 1.0f, 0.0f}));
+            readout.pitch = static_cast<float>(std::asin(std::clamp(Math::Dot(nose, flight.up), -1.0, 1.0)));
+            readout.roll = static_cast<float>(std::atan2(-Math::Dot(right, flight.up), Math::Dot(top, flight.up)));
+            const Math::Vector3d east = Math::Cross(flight.north, flight.up);
+            const double northward = Math::Dot(nose, flight.north);
+            const double eastward = Math::Dot(nose, east);
+            if (Math::Length(flight.north) > 0.0 && northward * northward + eastward * eastward > 1.0e-4) {
+                readout.heading = (static_cast<int>(std::lround(std::atan2(eastward, northward) * Degrees)) + 360) % 360;
+            }
+        }
+
         void Draw(Engine& engine, double deltaSeconds) {
             if (engine.WasActionPressed(HideHudAction)) {
                 g_hidden = !g_hidden;
@@ -277,6 +313,7 @@ namespace Game {
             const Entity ship = seat != NullEntity ? scene.GetShip(seat) : NullEntity;
             if (ship == NullEntity) {
                 g_ship = NullEntity; // remesurée en reprenant les commandes
+                g_readout = {};
                 return;
             }
             const ShipComponent& component = scene.Get<ShipComponent>(ship);
@@ -291,8 +328,21 @@ namespace Game {
                 g_velocity = g_velocity + (measured - g_velocity) * std::min(1.0, deltaSeconds / 0.25);
             }
             g_position = position;
+            const FlightState flight = engine.GetFlightState(ship);
+            g_readout = {.piloting = true, .nearPlanet = flight.nearPlanet, .speed = Math::Length(g_velocity),
+                         .altitude = flight.altitude, .vertical = flight.nearPlanet ? Math::Dot(g_velocity, flight.up) : 0.0,
+                         .air = flight.air, .travel = component.travelLevel, .throttle = component.throttle, .ship = ship};
+            if (const auto* health = scene.TryGet<HealthComponent>(ship); health && GetMaxHealth(*health) > 0.0f) {
+                g_readout.hull = std::clamp(health->health / GetMaxHealth(*health), 0.0f, 1.0f);
+            }
+            if (const LandingGearComponent* gear = LandingGear::Find(scene, ship)) {
+                g_readout.gear = std::max(gear->progress, 0.0f);
+            }
+            if (flight.nearPlanet) {
+                MeasureAttitude(g_readout, scene.GetWorldRotation(ship), flight);
+            }
             if (!g_hidden) {
-                DrawRing(engine, scene, ship, component, engine.GetFlightState(ship));
+                DrawRing(engine, scene, ship, component, flight);
             }
 
             // En bas : les messages brefs et les lignes des autres systèmes du jeu (mission, armes...).
@@ -325,7 +375,7 @@ namespace Game {
             // pointeur est loin, plus le vaisseau tourne vite ; ramené au centre, il cesse de tourner. Gardé HUD masqué :
             // il faut le voir pour piloter.
             const Math::Vector2f center = view.GetCenter();
-            const float reach = 0.18f * screen.y; // bord du cercle du manche, à fond
+            const float reach = StickReach * screen.y * view.scale;
             constexpr Math::LinearColor StickColor{0.85f, 0.95f, 1.0f, 0.55f};
             list.AddCircleOutline(center, 0.06f * reach, StickColor, 1.5f);
             const Math::Vector2f pointer = engine.GetSteerPointer();
@@ -336,11 +386,75 @@ namespace Game {
             }
         }
 
+        // Texte d'une mesure, ou un tiret quand personne ne pilote (ou loin d'une planète pour l'altitude).
+        std::string Distance(double meters, std::string_view unit, bool shown) {
+            std::string text;
+            if (shown) {
+                AppendDistance(text, meters, unit);
+            } else {
+                text = "-";
+            }
+            return text;
+        }
+
+        void BindReadouts(Engine& engine) {
+            engine.BindInterfaceText(SpeedValue, [] { return Distance(g_readout.speed, "m/s", g_readout.piloting); });
+            engine.BindInterfaceText(AltitudeValue, [] {
+                return Distance(g_readout.altitude, "m", g_readout.piloting && g_readout.nearPlanet);
+            });
+            engine.BindInterfaceText(VerticalValue, [] {
+                std::string text = Distance(g_readout.vertical, "m/s", g_readout.piloting && g_readout.nearPlanet);
+                if (g_readout.piloting && g_readout.nearPlanet && g_readout.vertical >= 0.5) {
+                    text.insert(0, "+");
+                }
+                return text;
+            });
+            engine.BindInterfaceText(AirValue, [] {
+                return g_readout.piloting ? std::format("{:.0f} %", g_readout.air * 100.0f) : std::string("-");
+            });
+            engine.BindInterfaceText(ModeValue, [] {
+                if (!g_readout.piloting) {
+                    return std::string("Aux commandes : personne");
+                }
+                if (g_readout.travel > 0.0f) {
+                    return std::format("Voyage {:.0f} %", g_readout.travel * 100.0f);
+                }
+                if (g_readout.air > 0.001f) {
+                    return std::string("Vol atmosphérique");
+                }
+                return std::string(g_readout.nearPlanet ? "Orbite basse" : "Espace");
+            });
+            engine.BindInterfaceValue(TravelValue, [] { return static_cast<double>(g_readout.travel); });
+            engine.BindInterfaceText(HeadingValue, [] {
+                return g_readout.heading >= 0 ? std::format("{:03d}°", g_readout.heading) : std::string("-");
+            });
+            engine.BindInterfaceText(ThrottleText, [] {
+                return g_readout.piloting ? std::format("{:.0f} %", g_readout.throttle * 100.0f) : std::string("-");
+            });
+            engine.BindInterfaceValue(ThrottleValue, [] { return static_cast<double>(g_readout.throttle); });
+            engine.BindInterfaceValue(AirLevelValue, [] { return static_cast<double>(g_readout.air); });
+            engine.BindInterfaceText(HullText, [] {
+                return g_readout.piloting ? std::format("{:.0f} %", g_readout.hull * 100.0f) : std::string("-");
+            });
+            engine.BindInterfaceText(GearText, [] {
+                return std::string(!g_readout.piloting || g_readout.gear < 0.0f ? "-"
+                                   : g_readout.gear == 0.0f                     ? "Sorti"
+                                   : g_readout.gear == 1.0f                     ? "Rentré"
+                                                                                : "En mouvement");
+            });
+            engine.BindInterfaceValue(HullValue, [] { return static_cast<double>(g_readout.hull); });
+        }
+
         void Reset(Engine&, double) {
+            g_readout = {};
             g_ship = NullEntity;
             g_messageSeconds = 0.0;
             g_extras.clear();
         }
+    }
+
+    const FlightInfo::Readout& FlightInfo::GetReadout() {
+        return g_readout;
     }
 
     void FlightInfo::SetExtra(std::string_view source, std::string_view text) {
@@ -361,12 +475,17 @@ namespace Game {
         engine.GetInputActions().Add(HideHudAction, "Vaisseau", Key::K);
         engine.AddGameSystem(Engine::GameStage::Hud, HudSystem, Draw);
         engine.AddGameSystem(Engine::GameStage::Reset, ResetSystem, Reset);
+        BindReadouts(engine);
     }
 
     void UnregisterFlightInfo(Engine& engine) {
         engine.RemoveGameSystem(HudSystem);
         engine.RemoveGameSystem(ResetSystem);
         engine.GetInputActions().Remove(HideHudAction);
+        for (const char* name : {SpeedValue, AltitudeValue, VerticalValue, AirValue, ModeValue, TravelValue, HeadingValue, ThrottleText,
+                                 ThrottleValue, AirLevelValue, HullText, HullValue, GearText}) {
+            engine.UnbindInterfaceValue(name);
+        }
         Reset(engine, 0.0);
     }
 }

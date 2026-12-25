@@ -2,9 +2,13 @@
 
 #include "Flux/Animation/Animator.hpp"
 #include "Flux/Audio/AudioSystem.hpp"
+#include "Flux/Core/GameSaves.hpp"
 #include "Flux/Core/JobSystem.hpp"
 #include "Flux/Core/Log.hpp"
+#include "Flux/Core/Notice.hpp"
+#include "Flux/Core/PlayerCamera.hpp"
 #include "Flux/Core/Version.hpp"
+#include "Flux/Graphics/DebugDraw.hpp"
 #include "Flux/Input/InputActions.hpp"
 #include "Flux/Interface/Interface.hpp"
 #include "Flux/Physics/PhysicsContext.hpp"
@@ -29,13 +33,10 @@
 #include "Flux/UI/Context.hpp"
 #include "Flux/UI/DrawList.hpp"
 #include "Core/EnginePanel.hpp"
-#include "Core/Notice.hpp"
 #include "Core/InterfaceBindings.hpp"
 #include "Core/LoadingScreen.hpp"
 #include "Core/LocalPlayerCommand.hpp"
 #include "Core/Measurements.hpp"
-#include "Core/PlayerCamera.hpp"
-#include "Core/QuickSave.hpp"
 #include "Core/TransformInterpolation.hpp"
 #include "Interface/InterfaceLibrary.hpp"
 
@@ -80,7 +81,8 @@ namespace Flux {
           m_playerCamera(std::make_unique<PlayerCamera>()),
           m_notice(std::make_unique<Notice>()),
           m_loadingScreen(std::make_unique<LoadingScreen>(config.loadingScreen)),
-          m_quickSave(std::make_unique<QuickSave>()),
+          m_gameSaves(std::make_unique<GameSaves>()),
+          m_debugDraw(std::make_unique<DebugDraw>()),
           m_frameStats(std::make_unique<FrameStats>()),
           m_injected(std::make_unique<InjectedCommand>()),
           m_stepInput(std::make_unique<Input>()),
@@ -92,7 +94,7 @@ namespace Flux {
             return;
         }
 
-        auto renderer = Renderer::Create(*m_window);
+        auto renderer = Renderer::Create(*m_window, Platform::GetExecutableDirectory() / "assets" / "fonts" / config.uiFont);
         if (!renderer) {
             Log::Error("{}", renderer.error());
             m_quitRequested = true;
@@ -107,6 +109,7 @@ namespace Flux {
         m_renderer->SetUpscaling(config.upscaling);
         m_renderer->SetSharpness(config.sharpness);
         SetFieldOfView(config.fieldOfView);
+        SetHudScale(config.hudScale);
         m_renderer->SetGroundDetail(config.groundDetail);
         m_renderer->SetCloudQuality(config.cloudQuality);
         m_renderer->SetVegetationDistance(config.vegetationDistance);
@@ -160,6 +163,9 @@ namespace Flux {
         m_interfaceBindings->SetEngineValue("Champ de vision", "Graphismes", {.get = [this] { return static_cast<double>(m_fieldOfView); },
                                              .set = [this](double value) { SetFieldOfView(static_cast<float>(value)); },
                                              .getText = [this] { return std::format("{:.0f}°", m_fieldOfView); }});
+        m_interfaceBindings->SetEngineValue("Taille du HUD", "Graphismes", {.get = [this] { return static_cast<double>(m_hudScale); },
+                                             .set = [this](double value) { SetHudScale(static_cast<float>(value)); },
+                                             .getText = [this] { return std::format("{:.0f} %", m_hudScale * 100.0f); }});
         // Numéro dans GroundDetailLabels (0 Bas à 3 Ultra).
         m_interfaceBindings->SetEngineValue("Détail du sol", "Graphismes",
                                             {.get = [this] { return static_cast<double>(m_renderer->GetGroundDetail()); },
@@ -226,7 +232,55 @@ namespace Flux {
                                                  m_audio->SetMasterVolume(static_cast<float>(std::clamp(value, 0.0, 1.0)));
                                              },
                                              .getText = [this] { return std::format("{:.0f} %", m_audio->GetMasterVolume() * 100.0f); }});
+        // Manette (onglet Manette des options) : enregistrée avec les touches (Touches.json).
+        const auto gamepadValue = [this](float GamepadSettings::* field, float scale) {
+            return InterfaceBindings::Value{
+                .get = [this, field] { return static_cast<double>(m_inputActions->GetGamepadSettings().*field); },
+                .set = [this, field](double value) {
+                    GamepadSettings settings = m_inputActions->GetGamepadSettings();
+                    settings.*field = static_cast<float>(value);
+                    SetGamepadSettings(settings);
+                },
+                .getText = [this, field, scale] {
+                    return std::format("{:.0f} %", m_inputActions->GetGamepadSettings().*field * scale);
+                }};
+        };
+        m_interfaceBindings->SetEngineValue("Zone morte du stick gauche", "Manette", gamepadValue(&GamepadSettings::leftDeadZone, 100.0f));
+        m_interfaceBindings->SetEngineValue("Zone morte du stick droit", "Manette", gamepadValue(&GamepadSettings::rightDeadZone, 100.0f));
+        m_interfaceBindings->SetEngineValue("Sensibilité du stick droit", "Manette",
+                                            gamepadValue(&GamepadSettings::rightSensitivity, 100.0f));
+        // Numéro dans GamepadCurveLabels (0 Linéaire à 2 Très douce) : la courbe la plus proche de l'exposant.
+        m_interfaceBindings->SetEngineValue(
+            "Courbe du stick droit", "Manette",
+            {.get = [this] {
+                 const float exponent = m_inputActions->GetGamepadSettings().rightExponent;
+                 std::size_t nearest = 0;
+                 for (std::size_t i = 1; i < GamepadCurves.size(); ++i) {
+                     if (std::abs(GamepadCurves[i] - exponent) < std::abs(GamepadCurves[nearest] - exponent)) {
+                         nearest = i;
+                     }
+                 }
+                 return static_cast<double>(nearest);
+             },
+             .set = [this](double value) {
+                 GamepadSettings settings = m_inputActions->GetGamepadSettings();
+                 settings.rightExponent = GamepadCurves[static_cast<std::size_t>(
+                     std::clamp(std::lround(value), 0l, static_cast<long>(GamepadCurves.size()) - 1))];
+                 SetGamepadSettings(settings);
+             },
+             .getText = {},
+             .options = {GamepadCurveLabels.begin(), GamepadCurveLabels.end()}});
+        m_interfaceBindings->SetEngineValue("Inverser l'axe vertical", "Manette",
+                                            {.get = [this] { return m_inputActions->GetGamepadSettings().invertVertical ? 1.0 : 0.0; },
+                                             .set = [this](double value) {
+                                                 GamepadSettings settings = m_inputActions->GetGamepadSettings();
+                                                 settings.invertVertical = value >= 0.5;
+                                                 SetGamepadSettings(settings);
+                                             }});
         m_interfaceBindings->SetEngineValue("Images par seconde", "Informations", {.get = [this] { return std::round(m_fps); }});
+        // Barre de l'écran de chargement du jeu (Project::loadingInterface), de 0 à 1.
+        m_interfaceBindings->SetEngineValue("Avancement du chargement", "Informations",
+                                            {.get = [this] { return m_loadingScreen->GetProgress(m_renderer->GetTimings()); }});
 
         // Actions du moteur (personnage, vaisseau), puis les touches choisies par le joueur. ZQSD en AZERTY : les
         // touches sont des positions sur le clavier (Key::W est la touche Z en AZERTY).
@@ -236,11 +290,12 @@ namespace Flux {
         m_actions.back = actions.Add(std::string(CharacterActions::Back), "Déplacement", Key::S, Key::Down);
         m_actions.left = actions.Add(std::string(CharacterActions::Left), "Déplacement", Key::A, Key::Left);
         m_actions.right = actions.Add(std::string(CharacterActions::Right), "Déplacement", Key::D, Key::Right);
-        actions.Add(std::string(CharacterActions::Run), "Déplacement", Key::LeftShift);
-        actions.Add(std::string(CharacterActions::Jump), "Déplacement", Key::Space);
-        actions.Add(std::string(CharacterActions::Interact), "Déplacement", Key::F);
+        actions.Add(std::string(CharacterActions::Run), "Déplacement", Key::LeftShift, Key::Unknown, Key::GamepadLeftThumb);
+        actions.Add(std::string(CharacterActions::Jump), "Déplacement", Key::Space, Key::Unknown, Key::GamepadA);
+        // Manette : Affichage, qu'aucune commande de vol n'utilise (on ne se lève pas en plein vol par erreur).
+        actions.Add(std::string(CharacterActions::Interact), "Déplacement", Key::F, Key::Unknown, Key::GamepadBack);
         // Vue du cockpit ou de dehors : la caméra est au moteur ; les commandes du vaisseau sont au jeu (Simulation::SetPilotInput).
-        m_actions.changeView = actions.Add("Changer de vue", "Vaisseau", Key::V);
+        m_actions.changeView = actions.Add("Changer de vue", "Vaisseau", Key::V, Key::Unknown, Key::GamepadRightThumb);
         // F5 / F6 servent déjà à l'éditeur (jouer, pause).
         m_actions.quickSave = actions.Add("Sauvegarde rapide", "Partie", Key::F8);
         m_actions.quickLoad = actions.Add("Chargement rapide", "Partie", Key::F9);
@@ -253,6 +308,7 @@ namespace Flux {
                 Log::Warning("Touches.json : {}", loaded.error());
             }
         }
+        m_window->SetGamepadSettings(actions.GetGamepadSettings());
 
         // Un peu en arrière et au-dessus de la grille de test, légèrement vers le bas.
         m_camera.position.offset = {0.0, 6.0, 30.0};
@@ -281,6 +337,13 @@ namespace Flux {
         m_fieldOfView = std::clamp(degrees, MinFieldOfView, MaxFieldOfView);
         m_baseVerticalFov = VerticalFovFromFieldOfView(m_fieldOfView);
         m_camera.verticalFov = m_baseVerticalFov; // en vol, PlayerCamera y ajoute l'élargissement dès l'image suivante
+    }
+
+    void Engine::SetHudScale(float scale) {
+        m_hudScale = std::clamp(scale, MinHudScale, MaxHudScale);
+        if (m_hudView) {
+            m_hudView->scale = m_hudScale;
+        }
     }
 
     void Engine::SampleLocalCommand() {
@@ -328,9 +391,10 @@ namespace Flux {
         return m_inStep ? *m_stepInput : m_window->GetInput();
     }
 
-    void Engine::StartKeyRebinding(std::string action) {
+    void Engine::StartKeyRebinding(std::string action, bool gamepad) {
         if (m_inputActions->Find(action)) {
             m_rebindingAction = std::move(action);
+            m_rebindingGamepad = gamepad;
         } else {
             Log::Warning("changer une touche : aucune action « {} »", action);
         }
@@ -342,13 +406,29 @@ namespace Flux {
         SaveInputActions();
     }
 
+    void Engine::ResetGamepad() {
+        m_rebindingAction.clear();
+        m_inputActions->ResetGamepadToDefaults();
+        m_window->SetGamepadSettings(m_inputActions->GetGamepadSettings());
+        SaveInputActions();
+    }
+
+    void Engine::SetGamepadSettings(const GamepadSettings& settings) {
+        m_inputActions->SetGamepadSettings(settings);
+        m_window->SetGamepadSettings(m_inputActions->GetGamepadSettings());
+        m_inputActionsDirty = true; // écrit une fois le curseur lâché, pas à chaque image où il glisse
+    }
+
     void Engine::CaptureKeyRebinding() {
-        const Key key = m_window->GetInput().GetFirstPressedKey();
+        const Input& input = m_window->GetInput();
+        // Échap annule ; à la manette, Menu aussi (sans clavier sous la main).
+        const bool cancel = input.WasKeyPressed(Key::Escape) || (m_rebindingGamepad && input.WasKeyPressed(Key::GamepadStart));
+        const Key key = cancel ? Key::Escape : input.GetFirstPressedKey(m_rebindingGamepad);
         if (key == Key::Unknown) {
             return;
         }
-        if (key != Key::Escape) { // Échap annule
-            m_inputActions->SetKey(m_rebindingAction, 0, key);
+        if (!cancel) {
+            m_inputActions->SetKey(m_rebindingAction, m_rebindingGamepad ? GamepadKeySlot : 0, key);
             SaveInputActions();
         }
         m_rebindingAction.clear();
@@ -377,6 +457,7 @@ namespace Flux {
         // Temps du CPU de l'image précédente pour le relevé (négatif : pas mesuré, jeu arrêté).
         double updateMilliseconds = -1.0;
         double gameMilliseconds = -1.0;
+        int gameSteps = -1;
         // FLUX_MESURES=secondes : un relevé dès la fin du chargement (essais automatiques, sans clic).
         double automaticMeasure = 0.0;
         if (const std::optional<std::string> seconds = Platform::ReadEnvironment("FLUX_MESURES")) {
@@ -427,9 +508,9 @@ namespace Flux {
             }
             if (measures.Add(frameMilliseconds,
                              {updateMilliseconds, gameMilliseconds, render.prepare, render.prepareSky, render.prepareEntities,
-                              render.prepareGround, render.prepareTrees, render.prepareUploads, render.record,
+                              render.prepareGround, render.prepareGroundVisit, render.prepareGroundTiles, render.prepareTrees, render.prepareUploads, render.record,
                               render.waitGpu, render.waitImage + render.present},
-                             render)) {
+                             render, gameSteps)) {
                 const Math::Vector2i view = m_window->GetSize();
                 const MeasureRecorder::Context context{
                     .device = m_renderer->GetDeviceName(),
@@ -452,6 +533,7 @@ namespace Flux {
                     .contactShadows = m_renderer->GetContactShadows(),
                     .occlusionCulling = m_renderer->IsOcclusionCullingEnabled(),
                     .groundGeometryOnly = m_renderer->IsGroundGeometryOnly(),
+                    .lightShadowGround = m_renderer->IsLightShadowGround(),
                     .groundMeshThreads = render.groundMeshThreads,
                     .modelMeshShaders = render.modelMeshShaders,
                     .rayTracing = render.rayTracing};
@@ -463,6 +545,7 @@ namespace Flux {
                 }
             }
             gameMilliseconds = -1.0;
+            gameSteps = -1;
 
             // Interfaces du jeu : la souris qu'elles ont retenue à l'image précédente n'ira pas au jeu dans celle-ci.
             ++m_frame;
@@ -475,17 +558,25 @@ namespace Flux {
             if (!m_rebindingAction.empty()) {
                 CaptureKeyRebinding();
             }
+            if (m_inputActionsDirty && !m_window->GetInput().IsMouseButtonDown(MouseButton::Left)) {
+                m_inputActionsDirty = false;
+                SaveInputActions();
+            }
             m_interfaces->ForgetInstancesBefore(m_frame - 1);
             // Souris ignorée par l'UI pendant le vol libre : le curseur est caché et immobile.
             m_ui->BeginFrame(m_window->GetInput(), {static_cast<float>(size.x), static_cast<float>(size.y)}, deltaSeconds,
                              !m_window->IsCursorLocked());
             // Pendant le jeu, la caméra suit le personnage du joueur s'il y en a un ; sinon, vol libre (éditeur seulement).
             if (GetFollowedPlayer() != NullEntity) {
-                m_playerCamera->HandleInput(*this, GetFollowedPlayer());
+                m_playerCamera->HandleInput(*this, GetFollowedPlayer(), deltaSeconds);
+                m_cameraFollowedPlayer = true;
             } else {
                 m_playerCamera->StopRotating();
                 if (m_freeCamera) {
-                    m_camera.roll = 0.0f; // vol libre : l'horizon reste droit, même après la vue cockpit
+                    // Vol libre : l'horizon redevient droit en quittant la vue cockpit ; ensuite A / E le penchent.
+                    if (std::exchange(m_cameraFollowedPlayer, false)) {
+                        m_camera.roll = 0.0f;
+                    }
                     m_cameraController.Update(m_camera, *m_window, deltaSeconds,
                                               m_cameraInputEnabled && !m_ui->WantsMouse() && !m_interfaceWantsMouse,
                                               m_cameraInputEnabled && !m_ui->WantsKeyboard());
@@ -521,6 +612,7 @@ namespace Flux {
                 }
                 m_interpolation->Apply(GetScene(), m_simulation.GetClock().GetAlpha());
                 stats.AddSteps(steps);
+                gameSteps = steps;
                 if (!running) {
                     m_stepInput->ClearEdges(); // une touche de la pause ne part pas à la reprise
                 }
@@ -534,6 +626,9 @@ namespace Flux {
                 m_playerCamera->Place(*this, player, deltaSeconds);
             } else {
                 m_playerCamera->Reset();
+            }
+            if (m_gameState != GameState::Stopped && !m_loadingScreen->IsActive()) {
+                RunFrameSystems(GameStage::Frame, m_gameState == GameState::Running && !m_interfacePaused ? deltaSeconds : 0.0);
             }
             // Sons des entités, à la caméra de cette image (qui suit le joueur ou vole librement).
             m_audio->SetAssetsDirectory(GetProject() ? GetProject()->assetsDirectory : std::filesystem::path{});
@@ -553,13 +648,14 @@ namespace Flux {
             if (const Entity player = GetFollowedPlayer();
                 player != NullEntity && (m_drawScreenUi || m_hudView) && !m_interfaceCovered) {
                 // Aussi en pause (infos de vol, destinations), avec le temps du jeu : arrêté, les messages attendent.
-                RunHudSystems(m_gameState == GameState::Running && !m_interfacePaused ? deltaSeconds : 0.0);
+                RunFrameSystems(GameStage::Hud, m_gameState == GameState::Running && !m_interfacePaused ? deltaSeconds : 0.0);
             }
             m_hudView.reset();
             if (m_drawScreenUi) {
                 ScreenUi::Draw(GetScene(), m_renderer->GetOverlay(), {}, {static_cast<float>(size.x), static_cast<float>(size.y)},
                                GetScreenUiOptions());
             }
+            DrawWorldScreens(); // dans le jeu et dans l'éditeur : ce sont des objets de la scène
             if (m_drawScreenUi) {
                 // Version dans le coin bas droit : dit quelle compilation tourne sur une capture d'écran.
                 UI::DrawList& list = m_renderer->GetOverlay();
@@ -574,8 +670,14 @@ namespace Flux {
                                         deltaSeconds, m_loadingScreen->IsActive());
             }
             if (m_loadingScreen->IsActive()) { // par-dessus la scène
-                m_loadingScreen->Draw(m_renderer->GetOverlay(), m_renderer->GetTimings(),
-                                      {static_cast<float>(size.x), static_cast<float>(size.y)});
+                const Math::Vector2f screen{static_cast<float>(size.x), static_cast<float>(size.y)};
+                LoadingScreen::DrawBackground(m_renderer->GetOverlay(), screen);
+                if (const Project* project = GetProject(); project && !project->loadingInterface.empty()) {
+                    // L'apparence est celle du jeu ; seulement pendant le chargement, la conversion du chemin ne coûte
+                    // pas en jeu.
+                    DrawInterfaceFile(NullEntity, Platform::ToGenericUtf8(project->loadingInterface), m_renderer->GetOverlay(),
+                                      {}, screen, false, false);
+                }
             }
             if (m_showDebugOverlay) {
                 DrawEnginePanel(*m_ui, *m_renderer, stats, measures, m_camera, m_freeCamera ? &m_cameraController : nullptr);
@@ -593,18 +695,17 @@ namespace Flux {
             // Menu opaque plein écran (dessiné plus haut, à cette image) : la scène derrière ne coûte plus rien au GPU.
             m_renderer->SetSceneCovered(m_interfaceCoversNow);
             m_renderer->SetProjectiles(m_simulation.GetProjectiles(), m_impacts);
-            const bool viewScene = m_viewScene != nullptr;
-            if (!m_renderer->BeginFrame()
-                || !m_renderer->Render(viewScene ? *m_viewScene : GetScene(), viewScene ? *m_viewCamera : m_camera,
-                                       viewScene ? NullEntity : m_playerCamera->GetHiddenPlayer())
+            m_renderer->SetDebugLines(m_debugDraw->GetLines());
+            if (!m_renderer->BeginFrame() || !m_renderer->Render(GetScene(), m_camera, m_playerCamera->GetHiddenPlayer())
                 || !m_renderer->EndFrame()) {
                 return 1;
             }
+            m_debugDraw->Advance(deltaSeconds); // après le rendu : un trait d'une image a été dessiné une fois
             m_loadingScreen->Update(m_renderer->GetTimings(), deltaSeconds);
             // Avant le changement de scène : une fonction peut en demander un.
             m_interfaceBindings->RunActions(*this, m_gameQuitHandler);
             LoadRequestedScene();
-            RunQuickSave(); // après le changement de scène : F9 l'emporte sur une scène demandée à la même image
+            RunGameSaves(); // après le changement de scène : F9 l'emporte sur une scène demandée à la même image
         }
         return 0;
     }
@@ -634,10 +735,10 @@ namespace Flux {
         if (!m_loadingScreen->IsActive()) { // pendant le chargement, la scène n'est pas encore celle que voit le joueur
             const PlayerCommand& command = m_simulation.GetPlayerCommand(m_simulation.GetPlayer());
             if (command.WasPressed(m_actions.quickSave)) {
-                m_quickSave->RequestSave();
+                m_gameSaves->RequestSave(std::string(GameSaves::QuickSlot));
             }
             if (command.WasPressed(m_actions.quickLoad)) {
-                m_quickSave->RequestLoad(false);
+                m_gameSaves->RequestLoad(std::string(GameSaves::QuickSlot));
             }
             if (command.WasPressed(m_actions.deleteSave)) {
                 DeleteQuickSave();
@@ -668,7 +769,7 @@ namespace Flux {
         if (auto loaded = SceneSerializer::Load(GetScene(), GetComponents(), path, GetPrefabReader()); !loaded) {
             return loaded;
         }
-        m_quickSave->SetScene(path);
+        m_gameSaves->SetScene(path);
         m_scenePath = path;
         SceneLoaded();
         return {};
@@ -676,6 +777,7 @@ namespace Flux {
 
     void Engine::SceneLoaded() {
         m_interpolation->Clear(); // entités de l'ancienne scène
+        m_debugDraw->Clear();
         m_impacts.clear();
         m_simulation.SceneReplaced();
         if (m_gameState != GameState::Stopped) {
@@ -700,7 +802,7 @@ namespace Flux {
             m_interfaces->ClearInstances(); // cases cochées, fenêtres déplacées : le prochain jeu repart du fichier
             m_interfaceBindings->ClearActions();
             m_interfacePaused = m_interfacePausedNow = m_interfaceCovered = m_interfaceCoversNow = false;
-            m_quickSave->SetScene({}, {}); // la scène éditée reprend (SetPlayedScene au prochain lancement)
+            m_gameSaves->SetScene({}, {}); // la scène éditée reprend (SetPlayedScene au prochain lancement)
         }
     }
 
@@ -728,10 +830,10 @@ namespace Flux {
     }
 
     bool Engine::ResumeQuickSave() {
-        if (!QuickSave::Exists()) {
+        if (!GameSaves::Exists(GameSaves::QuickSlot)) {
             return false;
         }
-        m_quickSave->RequestLoad(true); // à la fin de la première image, comme F9
+        m_gameSaves->RequestResume(); // à la fin de la première image, comme F9
         return true;
     }
 
@@ -739,44 +841,48 @@ namespace Flux {
         if (path.empty()) {
             text.clear();
         }
-        m_quickSave->SetScene(std::move(path), std::move(text));
+        m_gameSaves->SetScene(std::move(path), std::move(text));
     }
 
     void Engine::DeleteQuickSave() {
-        m_notice->Show(QuickSave::Delete() ? "Sauvegarde effacée : le prochain lancement repart du début"
+        m_notice->Show(GameSaves::Delete(GameSaves::QuickSlot) ? "Sauvegarde effacée : le prochain lancement repart du début"
                                                     : "Aucune sauvegarde rapide");
     }
 
-    void Engine::RunQuickSave() {
-        const QuickSave::Requests requests = m_quickSave->TakeRequests();
+    void Engine::RunGameSaves() {
+        const GameSaves::Requests requests = m_gameSaves->TakeRequests();
         if (m_gameState == GameState::Stopped) {
             return; // jeu arrêté dans l'éditeur à la même image : la scène éditée est déjà restaurée
         }
-        if (requests.save) {
-            if (auto saved = m_quickSave->Write(*this, m_simulation.GetPlayer()); !saved) {
-                Log::Error("sauvegarde rapide : {}", saved.error());
+        if (requests.save && !GameSaves::IsValidSlot(*requests.save)) {
+            Log::Error("sauvegarde : nom « {} » refusé (lettres, chiffres, espace, - et _)", *requests.save);
+            m_notice->Show("Sauvegarde impossible : nom refusé");
+        } else if (requests.save) {
+            if (auto saved = m_gameSaves->Write(*requests.save, *this, m_simulation.GetPlayer()); !saved) {
+                Log::Error("sauvegarde {} : {}", *requests.save, saved.error());
                 m_notice->Show("Sauvegarde impossible : " + saved.error());
             } else {
-                Log::Info("partie sauvegardée dans {}", Platform::ToGenericUtf8(QuickSave::GetSceneFile()));
+                Log::Info("partie sauvegardée dans {}", Platform::ToGenericUtf8(GameSaves::GetSceneFile(*requests.save)));
                 m_notice->Show("Partie sauvegardée");
             }
         }
         if (requests.load) {
-            QuickLoad(requests.resumes);
+            LoadGameSave(*requests.load, requests.resumes);
         }
     }
 
-    void Engine::QuickLoad(bool resumes) {
-        if (!QuickSave::Exists()) {
-            m_notice->Show("Aucune sauvegarde rapide");
+    void Engine::LoadGameSave(const std::string& slot, bool resumes) {
+        const bool quick = slot == GameSaves::QuickSlot;
+        if (!GameSaves::Exists(slot)) {
+            m_notice->Show(quick ? "Aucune sauvegarde rapide" : "Aucune sauvegarde « " + slot + " »");
             return;
         }
         // Scène modifiée dans l'éditeur depuis la sauvegarde (puis recopiée à côté du jeu par la génération) : la
         // scène actuelle, avec ce que la partie avait changé. La sauvegarde seule cacherait la modification.
-        const std::optional<QuickSave::Source> source = QuickSave::ReadSource(GetProject());
+        const std::optional<GameSaves::Source> source = GameSaves::ReadSource(slot, GetProject());
         const bool merges = source && source->changed;
-        if (auto loaded = merges ? LoadMergedQuickSave(source->path) : LoadScene(QuickSave::GetSceneFile()); !loaded) {
-            Log::Error("chargement rapide : {}", loaded.error());
+        if (auto loaded = merges ? LoadMergedSave(slot, source->path) : LoadScene(GameSaves::GetSceneFile(slot)); !loaded) {
+            Log::Error("chargement de la sauvegarde {} : {}", slot, loaded.error());
             // Sauvegarde d'une version du moteur qui ne la lit plus, par exemple : la partie continue sur la scène
             // en cours (rien n'a été touché).
             m_notice->Show("Sauvegarde non chargée : " + loaded.error());
@@ -784,33 +890,34 @@ namespace Flux {
         }
         // Une prochaine sauvegarde part de la même scène que celle-ci (pas du fichier de la sauvegarde).
         if (merges) {
-            m_quickSave->SetScene(source->path);
+            m_gameSaves->SetScene(source->path);
         } else if (source) {
-            m_quickSave->SetScene(source->path, source->text);
+            m_gameSaves->SetScene(source->path, source->text);
         } else {
-            m_quickSave->SetScene({}, {});
+            m_gameSaves->SetScene({}, {});
         }
         m_audio->StopAll();
         m_playerCamera->Snap();
-        m_quickSave->Restore(*this, m_simulation.GetPlayer());
+        m_gameSaves->Restore(slot, *this, m_simulation.GetPlayer());
         // Sauvegarde sans sa scène de départ (faite avant la fusion, ou dans une scène jamais enregistrée) : les
-        // modifications de l'éditeur ne peuvent pas y entrer ; le dire, sinon elles semblent ignorées.
-        m_notice->Show(merges    ? "Partie reprise dans la scène modifiée (F7 : effacer la sauvegarde)"
-                                : !source ? "Partie reprise telle que sauvegardée, sans les modifications de l'éditeur "
-                                            "(F7 : effacer la sauvegarde)"
-                                : resumes ? "Partie reprise (F7 : effacer la sauvegarde)"
-                                          : "Partie chargée");
+        // modifications de l'éditeur ne peuvent pas y entrer ; le dire, sinon elles semblent ignorées. F7 n'efface
+        // que la sauvegarde rapide : les autres messages ne le proposent pas.
+        const std::string_view erase = quick ? " (F7 : effacer la sauvegarde)" : "";
+        m_notice->Show(merges    ? std::format("Partie reprise dans la scène modifiée{}", erase)
+                       : !source ? std::format("Partie reprise telle que sauvegardée, sans les modifications de l'éditeur{}", erase)
+                       : resumes ? std::format("Partie reprise{}", erase)
+                                 : std::string("Partie chargée"));
         if (!source) {
-            Log::Warning("sauvegarde rapide sans scène de départ : les modifications faites dans l'éditeur n'y sont pas "
-                         "reprises (F7 l'efface)");
+            Log::Warning("sauvegarde {} sans scène de départ : les modifications faites dans l'éditeur n'y sont pas "
+                         "reprises", slot);
         }
     }
 
-    std::expected<void, std::string> Engine::LoadMergedQuickSave(const std::filesystem::path& scenePath) {
+    std::expected<void, std::string> Engine::LoadMergedSave(std::string_view slot, const std::filesystem::path& scenePath) {
         // Toutes lues avant la fusion : une erreur laisse la scène en cours intacte.
         Scene base;
         Scene saved;
-        for (auto [scene, path] : {std::pair{&base, QuickSave::GetBaseSceneFile()}, std::pair{&saved, QuickSave::GetSceneFile()},
+        for (auto [scene, path] : {std::pair{&base, GameSaves::GetBaseSceneFile(slot)}, std::pair{&saved, GameSaves::GetSceneFile(slot)},
                                    std::pair{&GetScene(), scenePath}}) {
             if (auto loaded = SceneSerializer::Load(*scene, GetComponents(), path, GetPrefabReader()); !loaded) {
                 return std::unexpected(std::format("{} : {}", Platform::ToGenericUtf8(path.filename()), loaded.error()));
@@ -850,6 +957,10 @@ namespace Flux {
                                        {.get = std::move(get), .set = std::move(set), .getText = {}, .options = std::move(options)});
     }
 
+    void Engine::BindInterfaceDrawing(std::string name, InterfaceDrawing draw) {
+        m_interfaceBindings->BindValue(std::move(name), {.draw = std::move(draw)});
+    }
+
     void Engine::UnbindInterfaceValue(std::string_view name) {
         m_interfaceBindings->UnbindValue(name);
     }
@@ -872,8 +983,8 @@ namespace Flux {
 
     void Engine::AddGameSystem(GameStage stage, std::string name, UpdateFunction function) {
         RemoveGameSystem(name);
-        if (stage == GameStage::Hud) {
-            m_hudSystems.push_back({stage, std::move(name), std::move(function)});
+        if (stage == GameStage::Hud || stage == GameStage::Frame) {
+            m_frameSystems.push_back({stage, std::move(name), std::move(function)});
             return;
         }
         // Les étapes d'un pas tournent dans la simulation ; le jeu reçoit encore le moteur.
@@ -891,29 +1002,30 @@ namespace Flux {
     }
 
     void Engine::RemoveGameSystem(std::string_view name) {
-        std::erase_if(m_hudSystems, [&](const GameSystem& system) { return system.name == name; });
+        std::erase_if(m_frameSystems, [&](const GameSystem& system) { return system.name == name; });
         m_simulation.RemoveSystem(name);
     }
 
     void Engine::ClearGameSystems() {
-        m_hudSystems.clear();
+        m_frameSystems.clear();
         m_simulation.ClearSystems();
-        m_quickSave->ClearData();
+        m_gameSaves->ClearData();
+        m_debugDraw->Clear();
     }
 
     void Engine::AddGameSaveData(std::string name, SaveFunction save, LoadFunction load) {
-        m_quickSave->AddData(std::move(name), std::move(save), std::move(load));
+        m_gameSaves->AddData(std::move(name), std::move(save), std::move(load));
     }
 
     void Engine::RemoveGameSaveData(std::string_view name) {
-        m_quickSave->RemoveData(name);
+        m_gameSaves->RemoveData(name);
     }
 
-    void Engine::RunHudSystems(double deltaSeconds) {
+    void Engine::RunFrameSystems(GameStage stage, double deltaSeconds) {
         // Par indice : un système peut en ajouter ou en retirer un autre.
-        for (std::size_t i = 0; i < m_hudSystems.size(); ++i) {
-            if (m_hudSystems[i].function) {
-                const UpdateFunction function = m_hudSystems[i].function;
+        for (std::size_t i = 0; i < m_frameSystems.size(); ++i) {
+            if (m_frameSystems[i].stage == stage && m_frameSystems[i].function) {
+                const UpdateFunction function = m_frameSystems[i].function;
                 function(*this, deltaSeconds);
             }
         }
@@ -925,7 +1037,7 @@ namespace Flux {
             return *m_hudView;
         }
         const Math::Vector2i size = m_window->GetSize();
-        return {{}, {static_cast<float>(size.x), static_cast<float>(size.y)}};
+        return {{}, {static_cast<float>(size.x), static_cast<float>(size.y)}, m_hudScale};
     }
 
     Math::Vector2f Engine::GetSteerPointer() const {
@@ -984,6 +1096,18 @@ namespace Flux {
                 .camera = &m_camera};
     }
 
+    void Engine::DrawWorldScreens() {
+        const auto screens = GetScene().GetRegistry().view<const WorldScreenComponent>();
+        for (const auto [entity, screen] : screens.each()) {
+            if (const std::optional<Renderer::WorldScreenCanvas> canvas = m_renderer->BeginWorldScreen(entity, screen)) {
+                DrawInterfaceFile(entity, screen.file, canvas->list, {}, canvas->size, false, false, true);
+            } else if (m_gameState != GameState::Stopped && GetProject() && !screen.file.empty()) {
+                // Hors du champ : rien à dessiner, mais l'interface garde son état (fenêtres ouvertes) pour son retour.
+                m_interfaces->GetInstance(GetProject()->assetsDirectory, entity, screen.file, m_frame);
+            }
+        }
+    }
+
     std::optional<std::pair<Math::Vector2f, Math::Vector2f>> Engine::DrawInterface(const ScreenUi::InterfaceRequest& request) {
         return DrawInterfaceFile(request.entity, request.component.file, request.list, request.viewMin, request.viewMax,
                                  request.placeholders, request.needsRect);
@@ -992,10 +1116,12 @@ namespace Flux {
     std::optional<std::pair<Math::Vector2f, Math::Vector2f>> Engine::DrawInterfaceFile(Entity owner, const std::string& file,
                                                                                         UI::DrawList& list, Math::Vector2f viewMin,
                                                                                         Math::Vector2f viewMax, bool placeholders,
-                                                                                        bool needsRect) {
+                                                                                        bool needsRect, bool inScene) {
         const Interface::Document* document = nullptr;
         Interface::DrawOptions options{.textures = [this](std::string_view path) { return LoadAssetTexture(path); },
-                                       .placeholders = placeholders};
+                                       .placeholders = placeholders,
+                                       .drawings = [this](std::string_view name, UI::DrawList& target, const Interface::Rect& rect,
+                                                          float scale) { m_interfaceBindings->Paint(name, target, rect, scale); }};
         if (m_gameState != GameState::Stopped && GetProject() && !file.empty()) {
             // En jeu : la copie de l'entité (NullEntity : celle du menu du projet), que la souris modifie.
             if (InterfaceLibrary::Instance* instance =
@@ -1003,22 +1129,31 @@ namespace Flux {
                 Interface::ToggleWindowsByAction(
                     instance->document, [this](std::string_view action) { return WasActionPressed(action); }, !m_interfacePaused);
                 const Input& input = m_window->GetInput();
-                const Interface::Pointer pointer{.position = input.GetMousePosition(),
-                                                 .down = input.IsMouseButtonDown(MouseButton::Left),
-                                                 .pressed = input.WasMouseButtonPressed(MouseButton::Left),
-                                                 .released = input.WasMouseButtonReleased(MouseButton::Left),
-                                                 .enabled = !m_ui->WantsMouse() && !m_window->IsCursorLocked(),
-                                                 // Une seule interface par Échap : la première dessinée qui s'en sert.
-                                                 .escape = input.WasKeyPressed(Key::Escape) && !m_ui->WantsKeyboard()
-                                                        && !m_escapeUsed,
-                                                 .wheel = input.GetWheelDelta(),
-                                                 .typed = m_ui->WantsKeyboard() ? std::string_view{} : input.GetTextInput(),
-                                                 .backspace = input.WasKeyTyped(Key::Backspace) && !m_ui->WantsKeyboard(),
-                                                 .enter = (input.WasKeyPressed(Key::Enter) || input.WasKeyPressed(Key::NumpadEnter))
-                                                       && !m_ui->WantsKeyboard()};
+                // Écran de la scène : ni souris ni clavier tant qu'on ne vise pas les écrans (étape suivante).
+                Interface::Pointer pointer{.enabled = false};
+                if (!inScene) {
+                    pointer = {.position = input.GetMousePosition(),
+                               .down = input.IsMouseButtonDown(MouseButton::Left),
+                               .pressed = input.WasMouseButtonPressed(MouseButton::Left),
+                               .released = input.WasMouseButtonReleased(MouseButton::Left),
+                               .enabled = !m_ui->WantsMouse() && !m_window->IsCursorLocked(),
+                               // Une seule interface par Échap : la première dessinée qui s'en sert.
+                               .escape = input.WasKeyPressed(Key::Escape) && !m_ui->WantsKeyboard() && !m_escapeUsed,
+                               .wheel = input.GetWheelDelta(),
+                               .typed = m_ui->WantsKeyboard() ? std::string_view{} : input.GetTextInput(),
+                               .backspace = input.WasKeyTyped(Key::Backspace) && !m_ui->WantsKeyboard(),
+                               .enter = (input.WasKeyPressed(Key::Enter) || input.WasKeyPressed(Key::NumpadEnter))
+                                     && !m_ui->WantsKeyboard()};
+                }
                 Interface::Interaction& interaction = instance->interaction;
                 Interface::Update(instance->document, interaction, viewMin, viewMax, pointer);
-                m_interfaceBindings->Sync(instance->document.roots, interaction.changed, *m_inputActions, m_rebindingAction);
+                m_interfaceBindings->Sync(instance->document.roots, interaction.changed, *m_inputActions, m_rebindingAction,
+                                          m_rebindingGamepad);
+                if (inScene) {
+                    options.interaction = &instance->interaction;
+                    Interface::Draw(instance->document, list, viewMin, viewMax, options);
+                    return std::nullopt;
+                }
                 m_interfaceMouseNow = m_interfaceMouseNow || interaction.wantsMouse;
                 m_interfaceKeyboardNow = m_interfaceKeyboardNow || interaction.wantsKeyboard;
                 m_interfacePausedNow = m_interfacePausedNow || interaction.pausesGame;
@@ -1078,6 +1213,14 @@ namespace Flux {
         return m_renderer->GetMaterialNames(GetProject()->assetsDirectory / Platform::PathFromUtf8(model->model));
     }
 
+    std::vector<std::string> Engine::GetMorphNames(Entity entity) {
+        const auto* model = GetScene().TryGet<ModelComponent>(entity);
+        if (!GetProject() || !model || model->model.empty() || !m_renderer) {
+            return {};
+        }
+        return m_renderer->GetMorphNames(GetProject()->assetsDirectory / Platform::PathFromUtf8(model->model));
+    }
+
     void Engine::PreviewMaterial(const std::filesystem::path& file, std::string text) {
         if (m_renderer) {
             m_renderer->PreviewMaterial(file, std::move(text));
@@ -1095,6 +1238,11 @@ namespace Flux {
     std::optional<Math::Box3f> Engine::GetMeshBounds(Entity entity) {
         if (GetScene().TryGet<MeshRendererComponent>(entity)) {
             return Math::Box3f{};
+        }
+        if (const auto* screen = GetScene().TryGet<WorldScreenComponent>(entity)) {
+            // Un peu d'épaisseur : un rectangle plat ne se sélectionnerait pas de profil.
+            const Math::Vector3f half{0.5f * screen->width, 0.5f * screen->height, 0.005f};
+            return Math::Box3f{half * -1.0f, half};
         }
         if (const auto* model = GetScene().TryGet<ModelComponent>(entity)) {
             if (GetProject() && !model->model.empty()) {

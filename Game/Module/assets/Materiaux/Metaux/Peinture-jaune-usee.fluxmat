@@ -1,0 +1,28 @@
+{
+  "format": "flux.material",
+  "version": 1,
+  "surface": "metal",
+  "layers": [
+    {
+      "name": "Peinture jaune usée",
+      "colorImage": "Materiaux/Couches/Peinture-jaune/couleur.jpg",
+      "normalImage": "Materiaux/Couches/Peinture-jaune/normales.jpg",
+      "roughnessImage": "Materiaux/Couches/Peinture-jaune/rugosite.jpg",
+      "metallicImage": "Materiaux/Couches/Peinture-jaune/metal.jpg",
+      "heightImage": "Materiaux/Couches/Peinture-jaune/hauteur.jpg",
+      "mask": "none",
+      "tint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 1,
+      "roughness": 1,
+      "tiling": 15,
+      "normalScale": 1,
+      "opacity": 1,
+      "sharpness": 4,
+      "heightInfluence": 0.5
+    }
+  ]
+}

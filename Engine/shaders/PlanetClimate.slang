@@ -59,8 +59,10 @@ float LatitudeHumidity(float degrees)
 // Température (°C) et humidité (0 à 1 environ) au point `local` (repère de la planète, centre à l'origine).
 // climate : température à l'équateur, aux pôles, humidité de la planète ; waterRadius : rayon de la surface de
 // l'océan (0 : aucun). Les ceintures de latitude (LatitudeHumidity) décident d'abord, des taches de quelques centaines
-// de km et de 30 km les déforment, les côtes sont plus humides.
-float2 ClimateAt(float radius, float relief, float3 climate, float waterRadius, float3 local)
+// de km et de 30 km les déforment, les côtes sont plus humides. dry : 1 pour un climat sec (PlanetComponent::dryClimate),
+// sans ceintures de pluie ; le semis des arbres l'ignore (rien ne pousse sur un climat sec, GetSowSettings), sa copie
+// C++ (TreeSowing.cpp) aussi.
+float2 ClimateAt(float radius, float relief, float3 climate, float waterRadius, float3 local, float dry = 0.0)
 {
     relief = max(relief, 1.0);
     const float distance = length(local);
@@ -71,7 +73,7 @@ float2 ClimateAt(float radius, float relief, float3 climate, float waterRadius, 
     const float coast = waterRadius > 0.0 ? smoothstep(0.02 * relief, 0.0, distance - waterRadius) : 0.0;
     // Ceintures ondulées de ±8° (les déserts ne font pas le tour de la planète en ligne droite).
     const float wave = (ClimateNoise(local * (1.5 / radius) + 31.0) - 0.5) * 16.0;
-    const float humidity = climate.z + LatitudeHumidity(abs(asin(saturate(latitude)) * 57.29578 + wave))
+    const float humidity = climate.z + LatitudeHumidity(abs(asin(saturate(latitude)) * 57.29578 + wave)) * (1.0 - dry)
                          + (ClimateNoise(local * (2.0 / radius) + 17.0) - 0.5) * 0.5
                          + (ClimateNoise(local * (1.0 / 30000.0) + 5.0) - 0.5) * 0.3 + coast * 0.3;
     return float2(temperature, humidity);
@@ -104,16 +106,18 @@ static const float RiverForest = 0.3;
 
 // Les sommets des tuiles portent dans uv.x les zones du relief (Terrain::Zones : collines, montagnes, 0 à 1) sur
 // 10 bits chacune, en un entier exact dans un float, et dans uv.y le sol (PackGround).
-float PackZones(float2 zones)
+// z : la zone des plateaux, sur 4 bits au-dessus (moins de 2^24 : toujours exact).
+float PackZones(float3 zones)
 {
-    const float2 q = round(saturate(zones) * 1023.0);
-    return q.x * 1024.0 + q.y;
+    const float3 q = round(saturate(zones) * float3(1023.0, 1023.0, 15.0));
+    return (q.z * 1024.0 + q.x) * 1024.0 + q.y;
 }
 
-float2 UnpackZones(float packed)
+float3 UnpackZones(float packed)
 {
-    const float hills = floor(packed * (1.0 / 1024.0));
-    return float2(hills, packed - hills * 1024.0) * (1.0 / 1023.0);
+    const float high = floor(packed * (1.0 / 1024.0));
+    const float mesas = floor(high * (1.0 / 1024.0));
+    return float3(float2(high - mesas * 1024.0, packed - high * 1024.0) * (1.0 / 1023.0), mesas * (1.0 / 15.0));
 }
 
 // uv.y : humidité du relief (-1 à 1), part du lit et des berges des rivières (0 à 1), sur 8 bits chacune, en un entier
@@ -137,10 +141,10 @@ float3 UnpackGround(float packed)
 // --- Roche-mère (géologie, étape 2) ---
 
 // Roche sous le sol, par régions de 20 à 80 km aux bords fondus sur quelques km (flatPoint : point sur la sphère du
-// rayon de la planète, m ; mountains : zone des montagnes, Terrain::Zones). x : granit, surtout dans les chaînes ;
-// y : calcaire et z : grès, dans les plaines et les bassins ; basalte (1 - x - y - z) par taches. Une formule, rien de
+// rayon de la planète, m ; mountains, mesas : zones des montagnes et des plateaux, Terrain::Zones). x : granit, surtout
+// dans les chaînes ; y : calcaire et z : grès, dans les plaines et les bassins ; basalte (1 - x - y - z) par taches. Une formule, rien de
 // stocké, sans effet sur la collision : seulement la couleur du sol et la profondeur de sa terre.
-float3 Lithology(float3 flatPoint, float mountains)
+float3 Lithology(float3 flatPoint, float mountains, float mesas)
 {
     const float3 p = flatPoint * (1.0 / 45000.0);
     // Bords ondulés : le point lu est déplacé par un bruit plus fin (les régions ne sont pas des taches rondes).
@@ -148,9 +152,10 @@ float3 Lithology(float3 flatPoint, float mountains)
     const float a = ClimateNoise(p + warp * 0.6 + 101.0);
     const float b = ClimateNoise(p * 1.7 + warp * 0.8 + 211.0);
     const float basalt = smoothstep(0.66, 0.72, b);
-    const float granite = smoothstep(0.55, 0.62, a + 0.3 * mountains) * (1.0 - basalt);
+    const float granite = smoothstep(0.55, 0.62, a + 0.3 * mountains) * (1.0 - basalt) * (1.0 - mesas);
     const float sediment = 1.0 - basalt - granite;
-    const float sandstone = smoothstep(0.42, 0.5, b + (a - 0.5) * 0.3);
+    // Les plateaux à falaises sont de grès, comme leurs modèles sur Terre (ou de basalte, là où il y en a).
+    const float sandstone = smoothstep(0.42, 0.5, b + (a - 0.5) * 0.3 + 0.5 * mesas);
     return float3(granite, sediment * (1.0 - sandstone), sediment * sandstone);
 }
 
@@ -161,6 +166,17 @@ float SoilDepth(float wet, float3 lithology)
     const float basalt = saturate(1.0 - lithology.x - lithology.y - lithology.z);
     return saturate(0.55 + 0.45 * wet - 0.2 * lithology.y - 0.1 * lithology.z + 0.1 * basalt);
 }
+
+// Cosinus de la pente où la roche commence (PlanetComponent::rockSlope, en cosinus : rockCosine, pour une terre moyenne
+// de 0,55) : plus tôt sous une terre mince (crêtes, calcaire), plus tard sous une terre épaisse (elle tient sur les
+// pentes). Avec rockSlope = 28° : 20° sur les crêtes, 34° au fond des vallons. RockStart dans TreeSowing.cpp, pareil.
+float RockStart(float soil, float rockCosine)
+{
+    return rockCosine + (0.55 - saturate(soil)) * 0.12;
+}
+
+// La roche couvre tout RockWidth de cosinus plus loin que RockStart ; les arbres s'arrêtent à mi-chemin (Plant).
+static const float RockWidth = 0.08;
 
 // --- Biomes (Planetology::VegetationLibrary) ---
 

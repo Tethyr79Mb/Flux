@@ -5,8 +5,8 @@
 #include "Renderer/RHI/Vulkan/Vulkan.hpp"
 #include "Renderer/RHI/Vulkan/VulkanRHI.hpp"
 
-#include <ffx_api/ffx_upscale.h>
-#include <ffx_api/vk/ffx_api_vk.h>
+#include <ffx_upscale.h>
+#include <vk/ffx_api_vk.h>
 
 #include <cfloat>
 #include <format>
@@ -15,7 +15,8 @@
 
 namespace Flux::Vk {
     namespace {
-        constexpr const char* LibraryName = "amd_fidelityfx_vk.dll";
+        // La chargeuse de l'API ffx : elle charge à son tour amd_fidelityfx_upscaler_vk.dll, posée à côté d'elle.
+        constexpr const char* LibraryName = "amd_fidelityfx_loader_vk.dll";
 
         // Messages de la bibliothèque (paramètres refusés, ressources mal décrites) vers le journal.
         void OnMessage(uint32_t type, const wchar_t* message) {
@@ -97,12 +98,19 @@ namespace Flux::Vk {
             bool Init(const Device& device) {
                 ffxCreateBackendVKDesc backend{};
                 backend.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_BACKEND_VK;
-                backend.vkDevice = device.GetHandle();
-                backend.vkPhysicalDevice = device.GetPhysicalDevice();
-                backend.vkDeviceProcAddr = GetDeviceProcAddr;
+                backend.deviceContext.vkDevice = device.GetHandle();
+                backend.deviceContext.vkPhysicalDevice = device.GetPhysicalDevice();
+                backend.deviceContext.vkDeviceProcAddr = GetDeviceProcAddr;
+                // Version des en-têtes avec laquelle on compile (exigée depuis le SDK 2.1, compatibilité des structures).
+                ffxCreateContextDescUpscaleVersion version{};
+                version.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE_VERSION;
+                version.header.pNext = &backend.header;
+                version.version = FFX_UPSCALER_VERSION;
+                // Pas de version imposée : la DLL prend la meilleure que ce GPU accepte (FSR 4.1 sur Radeon RX 6000
+                // et plus récentes, en INT8 avant les RX 9000 ; sinon FSR 3.1). Celle retenue est demandée après.
                 ffxCreateContextDescUpscale create{};
                 create.header.type = FFX_API_CREATE_CONTEXT_DESC_TYPE_UPSCALE;
-                create.header.pNext = &backend.header;
+                create.header.pNext = &version.header;
                 // Scène HDR linéaire (exposition appliquée après, par la courbe de tons : FSR la mesure lui-même),
                 // profondeur reverse-Z infinie.
                 create.flags = FFX_UPSCALE_ENABLE_HIGH_DYNAMIC_RANGE | FFX_UPSCALE_ENABLE_DEPTH_INVERTED
@@ -110,8 +118,20 @@ namespace Flux::Vk {
                 create.maxRenderSize = {m_outputSize.width, m_outputSize.height}; // jusqu'à FSR Natif AA
                 create.maxUpscaleSize = {m_outputSize.width, m_outputSize.height};
                 create.fpMessage = OnMessage;
-                return m_functions.createContext(&m_context, &create.header, nullptr) == FFX_API_RETURN_OK;
+                if (m_functions.createContext(&m_context, &create.header, nullptr) != FFX_API_RETURN_OK) {
+                    return false;
+                }
+                ffxQueryGetProviderVersion provider{};
+                provider.header.type = FFX_API_QUERY_DESC_TYPE_GET_PROVIDER_VERSION;
+                // Nom copié : la DLL peut réécrire sa chaîne lors d'une requête suivante.
+                if (m_functions.query(&m_context, &provider.header) == FFX_API_RETURN_OK && provider.versionName) {
+                    m_name = std::format("FSR {}", provider.versionName);
+                }
+                Log::Info("Mise à l'échelle : {}", m_name);
+                return true;
             }
+
+            const std::string& GetName() const override { return m_name; }
 
             std::uint32_t GetJitterPhaseCount(std::uint32_t renderWidth) const override {
                 int32_t count = 8;
@@ -164,6 +184,7 @@ namespace Flux::Vk {
             FfxFunctions m_functions;
             RHI::Extent m_outputSize;
             ffxContext m_context = nullptr;
+            std::string m_name = "FSR"; // version retenue par la DLL (« FSR 4.1.2 »)
             bool m_reported = false; // une erreur de dispatch dite une fois, pas à chaque image
         };
     }

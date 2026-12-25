@@ -159,10 +159,22 @@ namespace Flux::UI {
         }
         const std::string text = FormatNumber(value, decimals);
         const float textWidth = MeasureText(text).x;
+        // Unité en grisé après la valeur, si elle tient : la valeur passe avant.
+        const float unitWidth = rowUnit.empty() ? 0.0f : MeasureText(rowUnit).x + style.fontSize * 0.3f;
+        const bool withUnit = unitWidth > 0.0f && textWidth + unitWidth <= max.x - min.x - 2.0f * style.framePadding.x;
+        const float totalWidth = textWidth + (withUnit ? unitWidth : 0.0f);
         // Centré ; aligné à gauche quand il déborde, pour garder le signe et les premiers chiffres visibles.
-        const float x = std::max(min.x + style.framePadding.x, (min.x + max.x - textWidth) * 0.5f);
+        const float x = std::max(min.x + style.framePadding.x, std::round((min.x + max.x - totalWidth) * 0.5f));
         ClippedText({x, min.y + style.framePadding.y}, max.x - 2.0f, text, style.text);
+        if (withUnit) {
+            ClippedText({x + totalWidth - unitWidth + style.fontSize * 0.3f, min.y + style.framePadding.y}, max.x - 2.0f,
+                        rowUnit, style.textDisabled);
+        }
         return changed;
+    }
+
+    void Context::SetNextUnit(std::string_view unit) {
+        m_impl->nextUnit = unit;
     }
 
     bool Context::DragDouble(std::string_view label, double& value, double speed, double min, double max, int decimals) {
@@ -302,7 +314,7 @@ namespace Flux::UI {
         const bool stillEditing = ui.editingId == id;
         ui.FrameRect(min, max, stillEditing ? style.frameActive : hovered ? style.frameHovered : style.frame);
         DrawIcon(ui.panel->content, Icon::Search, {min.x + style.framePadding.x * 0.5f, std::round(0.5f * (min.y + max.y - iconSize))},
-                 iconSize);
+                 iconSize, style.text);
         if (stillEditing) {
             ui.DrawTextEdit(textMin, textMax);
         } else {

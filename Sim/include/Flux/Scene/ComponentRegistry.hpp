@@ -33,6 +33,9 @@ namespace Flux {
         Color,      // LinearColor, affichée en sRGB 0-255
         String,
         Enum,       // sauvegardé par nom, voir ComponentBuilder::Enum
+        // Seulement dans ComponentInfo::liveFields (ComponentBuilder::Live), jamais dans un fichier ni l'inspecteur.
+        EntityRef, // autre entité de la scène, envoyée par son identifiant (Uuid)
+        Byte,      // énumération d'un octet
     };
 
     // Fichier du projet désigné par un champ texte : l'inspecteur propose alors de le choisir dans l'explorateur.
@@ -61,7 +64,31 @@ namespace Flux {
         double max = std::numeric_limits<double>::max();
         int decimals = 3;
         bool alpha = true; // couleur : opacité réglable (4e valeur) ; false pour une lumière
+        bool hidden = false; // enregistré mais pas montré tel quel : l'inspecteur a son propre réglage pour lui
+        // Unité affichée en grisé dans le champ (« m », « °/s »). Vide : tirée de la fin du libellé quand elle y est
+        // entre parenthèses (« Taille (m) » devient « Taille », unité « m »), pour les unités connues (SplitUnit).
+        std::string unit;
     };
+
+    // « Taille (m) » -> libellé « Taille », unité « m », si l'unité est connue ; sinon rien ne change (« Seuil (0 à 1) »).
+    inline void SplitUnit(std::string& label, std::string& unit) {
+        static constexpr std::string_view Known[] = {
+            "m", "km", "km²", "°", "°C", "m/s", "km/s", "m/s²", "°/s", "°/s²", "rad/s", "1/s", "s", "cd/m²", "lux",
+            "lumens", "stops", "EV100", "tirs/s", "coups/s", "x",
+        };
+        if (!unit.empty() || !label.ends_with(')')) {
+            return;
+        }
+        const std::size_t open = label.rfind(" (");
+        if (open == std::string::npos) {
+            return;
+        }
+        const std::string_view inside = std::string_view(label).substr(open + 2, label.size() - open - 3);
+        if (std::ranges::contains(Known, inside)) {
+            unit = inside;
+            label.resize(open);
+        }
+    }
 
     struct EnumOption
     {
@@ -98,6 +125,8 @@ namespace Flux {
         // ajouter ensemble. Il suffit de le déclarer d'un côté.
         std::vector<std::string> excludes;
         std::vector<FieldInfo> fields;
+        // État du jeu envoyé aux clients mais ni enregistré ni affiché (ComponentBuilder::Live) : siège occupé, gaz.
+        std::vector<FieldInfo> liveFields;
         // Groupes de champs (ComponentBuilder::Group) : l'inspecteur montre chacun dans son onglet. Sans groupe, le
         // composant a un seul onglet.
         struct FieldGroup
@@ -206,6 +235,9 @@ namespace Flux {
             field.label = std::move(label);
             field.type = Detail::FieldTypeOf<T>::Value;
             field.options = options;
+            if (field.type != FieldType::Bool && field.type != FieldType::String) {
+                SplitUnit(field.label, field.options.unit);
+            }
             field.access = [member](void* instance) -> void* { return &(static_cast<C*>(instance)->*member); };
             field.group = m_group;
             m_info->fields.push_back(std::move(field));
@@ -256,6 +288,27 @@ namespace Flux {
             FieldInfo& field = m_info->fields.back();
             assert(field.type != FieldType::String && field.type != FieldType::Enum && "champ répliqué de taille fixe");
             field.replicated = true;
+            return *this;
+        }
+
+        // Membre qui ne vit que pendant le jeu, envoyé aux clients comme un champ Replicated, mais ni enregistré dans
+        // les scènes ni montré dans l'inspecteur. Entité (référence vers une autre) et énumération d'un octet acceptées.
+        template <typename T>
+            requires(!std::is_same_v<T, std::string>)
+        ComponentBuilder& Live(std::string key, T C::* member) {
+            FieldInfo field;
+            field.key = std::move(key);
+            if constexpr (std::is_same_v<T, Entity>) { // avant les énumérations : entt::entity en est une
+                field.type = FieldType::EntityRef;
+            } else if constexpr (std::is_enum_v<T>) {
+                static_assert(sizeof(T) == 1, "énumération d'un octet (std::uint8_t)");
+                field.type = FieldType::Byte;
+            } else {
+                field.type = Detail::FieldTypeOf<T>::Value;
+            }
+            field.replicated = true;
+            field.access = [member](void* instance) -> void* { return &(static_cast<C*>(instance)->*member); };
+            m_info->liveFields.push_back(std::move(field));
             return *this;
         }
 

@@ -28,14 +28,16 @@ namespace FluxEditor {
     namespace {
         constexpr std::array<float, 8> ScaleSteps{0.8f, 0.9f, 1.0f, 1.1f, 1.25f, 1.5f, 1.75f, 2.0f};
         constexpr std::array<std::string_view, 8> ScaleNames{"80 %", "90 %", "100 %", "110 %", "125 %", "150 %", "175 %", "200 %"};
+        constexpr std::array<std::string_view, 2> DensityNames{"Compacte", "Confortable"};
         constexpr float MinScale = ScaleSteps.front();
         constexpr float MaxScale = ScaleSteps.back();
     }
 
     void SettingsWindow::Load(Engine& engine) {
+        ApplyStyle(engine); // premier lancement ou fichier abîmé : apparence par défaut (densité compacte, titre sombre)
         std::ifstream file(FilePath(), std::ios::binary);
         if (!file.is_open()) {
-            return; // premier lancement : thème par défaut
+            return;
         }
         const Json json = Json::parse(file, nullptr, false);
         if (json.is_discarded() || !json.is_object()) {
@@ -49,6 +51,9 @@ namespace FluxEditor {
         }
         if (const auto scale = json.find("uiScale"); scale != json.end() && scale->is_number()) {
             m_uiScale = std::clamp(scale->get<float>(), MinScale, MaxScale);
+        }
+        if (const auto compact = json.find("compact"); compact != json.end() && compact->is_boolean()) {
+            m_compact = compact->get<bool>();
         }
         ApplyStyle(engine);
         if (const auto volume = json.find("volume"); volume != json.end() && volume->is_number()) {
@@ -75,6 +80,9 @@ namespace FluxEditor {
         }
         if (const auto fov = json.find("fieldOfView"); fov != json.end() && fov->is_number()) {
             m_fieldOfView = std::clamp(fov->get<float>(), MinFieldOfView, MaxFieldOfView);
+        }
+        if (const auto hud = json.find("hudScale"); hud != json.end() && hud->is_number()) {
+            m_hudScale = std::clamp(hud->get<float>(), MinHudScale, MaxHudScale);
         }
         if (const auto detail = json.find("groundDetail"); detail != json.end() && detail->is_string()) {
             const auto found = std::ranges::find(GroundDetailKeys, detail->get<std::string>());
@@ -120,6 +128,7 @@ namespace FluxEditor {
                         {"version", 1},
                         {"theme", UI::GetThemeNames()[static_cast<std::size_t>(m_theme)]},
                         {"uiScale", m_uiScale},
+                        {"compact", m_compact},
                         {"volume", m_volume},
                         {"bloomEnabled", m_bloomEnabled},
                         {"bloom", m_bloom},
@@ -127,6 +136,7 @@ namespace FluxEditor {
                         {"upscaling", UpscalingKeys[static_cast<std::size_t>(m_upscaling)]},
                         {"sharpness", m_sharpness},
                         {"fieldOfView", m_fieldOfView},
+                        {"hudScale", m_hudScale},
                         {"groundDetail", GroundDetailKeys[static_cast<std::size_t>(m_groundDetail)]},
                         {"cloudQuality", CloudQualityKeys[static_cast<std::size_t>(m_cloudQuality)]},
                         {"vegetationDistance", VegetationDistanceKeys[static_cast<std::size_t>(m_vegetationDistance)]},
@@ -147,6 +157,7 @@ namespace FluxEditor {
         renderer.SetUpscaling(m_upscaling);
         renderer.SetSharpness(m_sharpness);
         engine.SetFieldOfView(m_fieldOfView);
+        engine.SetHudScale(m_hudScale);
         renderer.SetGroundDetail(m_groundDetail);
         renderer.SetCloudQuality(m_cloudQuality);
         renderer.SetVegetationDistance(m_vegetationDistance);
@@ -156,7 +167,9 @@ namespace FluxEditor {
     }
 
     void SettingsWindow::ApplyStyle(Engine& engine) const {
-        engine.GetUi().SetStyle(UI::Style::FromTheme(m_theme).Scaled(m_uiScale)); // visible dès la frame suivante
+        const UI::Style theme = UI::Style::FromTheme(m_theme);
+        engine.GetUi().SetStyle((m_compact ? theme.Compact() : theme).Scaled(m_uiScale)); // visible dès la frame suivante
+        engine.GetWindow().SetDarkTitleBar(m_theme != UI::Theme::Light);
     }
 
     std::filesystem::path SettingsWindow::FilePath() {
@@ -298,6 +311,17 @@ namespace FluxEditor {
             Save();
         }
         ui.HelpText("Angle horizontal pour un écran 16:9 ; plus large en ultra-large. La caméra du jeu et celle de l'éditeur.");
+        float hudPercent = m_hudScale * 100.0f;
+        if (ui.DragFloat("Taille du HUD (%)", hudPercent, 0.5f, MinHudScale * 100.0f, MaxHudScale * 100.0f, 0)) {
+            m_hudScale = hudPercent / 100.0f;
+            engine.SetHudScale(m_hudScale);
+            m_hudScaleChanged = true;
+        }
+        if (m_hudScaleChanged && !ui.IsItemActive()) {
+            m_hudScaleChanged = false;
+            Save();
+        }
+        ui.HelpText("Anneau de vol, manche et textes autour du réticule, en mode Jouer et dans le jeu.");
         int upscaling = static_cast<int>(m_upscaling);
         if (ui.Choice("Mise à l'échelle", upscaling, UpscalingLabels)) {
             m_upscaling = static_cast<Upscaling>(upscaling);
@@ -309,6 +333,8 @@ namespace FluxEditor {
         if (IsFsr(m_upscaling)) {
             if (!renderer.IsUpscalingAvailable()) {
                 ui.LabelText("FSR", "indisponible (voir la console) : rendu en Natif");
+            } else if (const std::string_view active = renderer.GetActiveUpscaler(); !active.empty()) {
+                ui.LabelText("Version active", active); // 4.1 ou son repli 3.1, selon le GPU
             }
             float percent = m_sharpness * 100.0f;
             if (ui.DragFloat("Netteté FSR (%)", percent, 0.5f, 0.0, 100.0, 0)) {
@@ -480,7 +506,7 @@ namespace FluxEditor {
                 ui.SectionTitle(category);
             }
             ui.PushId(row);
-            const bool waiting = engine.GetKeyRebinding() == action.name;
+            const bool waiting = engine.GetKeyRebinding() == action.name && !engine.IsGamepadRebinding();
             if (ui.LabelButton(action.name, waiting ? std::string("Appuyez sur une touche...") : actions.GetKeysText(action.name),
                                waiting)) {
                 engine.StartKeyRebinding(action.name);
@@ -516,11 +542,19 @@ namespace FluxEditor {
             Save();
         }
         ui.HelpText("Texte, marges et boutons. La largeur des panneaux se règle à la souris.");
+        int density = m_compact ? 0 : 1;
+        if (ui.Choice("Densité", density, DensityNames)) {
+            m_compact = density == 0;
+            ApplyStyle(engine);
+            Save();
+        }
+        ui.HelpText("Compacte : texte plus petit et marges serrées, plus de réglages visibles à la fois.");
 
         ui.SectionTitle("");
         if (ui.Button("Rétablir l'interface par défaut", UI::Icon::Undo)) {
             m_theme = UI::Theme::Dark;
             m_uiScale = 1.0f;
+            m_compact = true;
             ApplyStyle(engine);
             Save();
         }

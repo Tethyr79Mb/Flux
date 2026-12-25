@@ -22,9 +22,9 @@
 namespace Flux::Planetology {
     namespace {
         constexpr std::array<std::string_view, static_cast<std::size_t>(GroundLayer::Count)> LayerNames{
-            "roche", "herbe", "terre", "sable", "neige", "lune"};
-        // Plus grand côté gardé : au-delà, l'image est réduite de moitié jusqu'à tenir (5 couches x 3 tableaux de
-        // 2048² avec leurs mips : 335 Mo sans compression).
+            "roche", "herbe", "terre", "sable", "neige", "lune", "eboulis", "litiere", "sec", "falaise"};
+        // Plus grand côté gardé : au-delà, l'image est réduite de moitié jusqu'à tenir (10 couches x 2 tableaux de
+        // 2048² avec leurs mips : 400 Mo sans compression, 100 Mo en BC7).
         constexpr int MaxSize = 2048;
         constexpr auto CheckInterval = std::chrono::seconds(2);
         constexpr std::string_view SettingsFile = "matieres.json";
@@ -89,7 +89,7 @@ namespace Flux::Planetology {
         }
 
         // Une image à lire : sa matière (couche des tableaux) et ce qu'elle remplit.
-        enum class Channel : std::uint8_t { Color, Normal, Roughness, Occlusion };
+        enum class Channel : std::uint8_t { Color, Normal, Roughness, Occlusion, Height };
         struct Job
         {
             std::filesystem::path path;
@@ -99,7 +99,8 @@ namespace Flux::Planetology {
 
         // Copie l'image décodée à sa place, dans la couche de sa matière : la couleur dans rouge-vert-bleu du tableau
         // de la couleur et la rugosité dans son alpha ; les normales dans rouge-vert du tableau des normales (le
-        // shader refait z) et l'occlusion dans son bleu. Deux lectures par point au lieu de trois. Chaque image écrit
+        // shader refait z), l'occlusion dans son bleu et la hauteur dans son alpha. Deux lectures par point au lieu de
+        // quatre. Chaque image écrit
         // des octets différents : plusieurs fils à la fois sans verrou.
         void Place(const ImageData& image, const Job& job, GroundTextures::Decoded& decoded) {
             const std::size_t count = static_cast<std::size_t>(decoded.size) * decoded.size;
@@ -118,6 +119,7 @@ namespace Flux::Planetology {
                 case Channel::Roughness: copy(0, 3, 1); break; // niveaux de gris : le rouge suffit
                 case Channel::Normal: copy(1, 0, 2); break;
                 case Channel::Occlusion: copy(1, 2, 1); break;
+                case Channel::Height: copy(1, 3, 1); break;
             }
         }
 
@@ -133,7 +135,7 @@ namespace Flux::Planetology {
         }
 
         // Remplace les deux tableaux RGBA8 (niveau 0) par leur version BC7 avec tous les mips. Une couche d'un tableau
-        // par tâche (10 en tout) ; chaque tâche écrit ses propres blocs.
+        // par tâche (20 en tout) ; chaque tâche écrit ses propres blocs.
         void Compress(GroundTextures::Decoded& decoded, const std::atomic<bool>& cancel) {
             const std::uint32_t size = static_cast<std::uint32_t>(decoded.size);
             const std::uint32_t levels = MipLevelCount(size);
@@ -154,7 +156,7 @@ namespace Flux::Planetology {
                     const std::size_t texture = job / layers;
                     const std::uint32_t layer = static_cast<std::uint32_t>(job % layers);
                     const std::span<const std::uint8_t> source(decoded.pixels[texture].data() + layer * layerBytes, layerBytes);
-                    const std::vector<std::uint8_t> mips = BuildMips(source, size, texture == 0);
+                    const std::vector<std::uint8_t> mips = BuildMips(source, size, size, texture == 0);
                     std::size_t at = 0;
                     for (std::uint32_t level = 0; level < levels; ++level) {
                         const std::uint32_t s = std::max(size >> level, 1u);
@@ -172,7 +174,7 @@ namespace Flux::Planetology {
         // Cache des textures compressées (bin/Cache/sol-bc7.bin) : la compression prend plusieurs secondes, elle n'est
         // refaite que si une image change. Clé : chemin, taille et date de chaque image, et ce qui change le résultat.
         constexpr std::uint64_t CacheMagic = 0x3743424C4F535846; // « FXSOLBC7 »
-        constexpr std::uint32_t CacheVersion = 1; // à changer avec la compression, les mips ou la disposition
+        constexpr std::uint32_t CacheVersion = 2; // à changer avec la compression, les mips ou la disposition
 
         struct CacheHeader
         {
@@ -262,12 +264,17 @@ namespace Flux::Planetology {
                 for (const auto& [suffix, channel, required] : {std::tuple{"couleur", Channel::Color, true},
                                                                std::tuple{"normales", Channel::Normal, true},
                                                                std::tuple{"rugosite", Channel::Roughness, true},
-                                                               std::tuple{"occlusion", Channel::Occlusion, false}}) {
+                                                               std::tuple{"occlusion", Channel::Occlusion, false},
+                                                               std::tuple{"hauteur", Channel::Height, false}}) {
                     std::filesystem::path path = FindImage(directory, LayerNames[layer], suffix);
-                    // Sans image de lune : celle de la roche (la couleur décide pour toute la matière).
-                    if (layer == static_cast<std::uint32_t>(GroundLayer::Moon)
-                        && FindImage(directory, LayerNames[layer], "couleur").empty()) {
-                        path = FindImage(directory, LayerNames[static_cast<std::size_t>(GroundLayer::Rock)], suffix);
+                    // Sans image de lune, d'éboulis ni de falaise : celle de la roche ; sans litière ni terre sèche : celle de la terre
+                    // (la couleur décide pour toute la matière).
+                    const auto stand = static_cast<GroundLayer>(layer);
+                    const bool rocky = stand == GroundLayer::Moon || stand == GroundLayer::Scree || stand == GroundLayer::Cliff;
+                    const bool earthy = stand == GroundLayer::Litter || stand == GroundLayer::Dry;
+                    if ((rocky || earthy) && FindImage(directory, LayerNames[layer], "couleur").empty()) {
+                        const GroundLayer substitute = rocky ? GroundLayer::Rock : GroundLayer::Soil;
+                        path = FindImage(directory, LayerNames[static_cast<std::size_t>(substitute)], suffix);
                     }
                     if (!path.empty()) {
                         jobs.push_back({std::move(path), layer, channel});
@@ -291,11 +298,12 @@ namespace Flux::Planetology {
             decoded.size = first->size.x;
             const std::size_t bytes = static_cast<std::size_t>(decoded.size) * decoded.size * 4 * LayerNames.size();
             decoded.pixels[0].resize(bytes);
-            // Sans image d'occlusion : 255 (aucune).
+            // Sans image d'occlusion : 255 (aucune) ; sans image de hauteur : 128 (à mi-hauteur, neutre dans le mélange
+            // des matières, voir GroundHeightBlend dans Mesh.slang).
             decoded.pixels[1].resize(bytes);
             for (std::size_t i = 0; i < bytes; i += 4) {
                 decoded.pixels[1][i + 2] = 255;
-                decoded.pixels[1][i + 3] = 255;
+                decoded.pixels[1][i + 3] = 128;
             }
             Place(*first, jobs.front(), decoded);
             first->rgba = {};
@@ -445,7 +453,7 @@ namespace Flux::Planetology {
     std::filesystem::file_time_type GroundTextures::NewestWriteTime() const {
         std::filesystem::file_time_type newest = std::filesystem::file_time_type::min();
         for (const std::string_view name : LayerNames) {
-            for (const std::string_view suffix : {"couleur", "normales", "rugosite", "occlusion"}) {
+            for (const std::string_view suffix : {"couleur", "normales", "rugosite", "occlusion", "hauteur"}) {
                 if (const std::filesystem::path path = FindImage(m_directory, name, suffix); !path.empty()) {
                     std::error_code error;
                     const auto time = std::filesystem::last_write_time(path, error);

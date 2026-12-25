@@ -5,9 +5,11 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <format>
 #include <fstream>
 #include <iterator>
 #include <limits>
@@ -201,6 +203,14 @@ namespace Flux {
             std::vector<int> nodeSlots{};             // nœud du fichier -> indice dans model.skeleton.nodes
             std::vector<std::int64_t> skinBases{};    // peau du fichier -> son premier os ; -1 : trop d'os, ignorée
             std::vector<int> rigidSlots{};            // nœud du fichier -> son os de pièce rigide (-1 : pas encore créé)
+            // Écarts des formes lus maillage par maillage, rangés par sommet à la fin (FinishMorphs).
+            struct MorphEntry
+            {
+                std::uint32_t vertex = 0;
+                ModelMorphDelta delta;
+            };
+            std::vector<MorphEntry> morphEntries{};
+            bool ignoredMorphs = false; // formes d'un modèle statique : pas gérées
 
             int LoadImage(const cgltf_image* image) {
                 const std::size_t index = static_cast<std::size_t>(image - gltf.images);
@@ -318,6 +328,25 @@ namespace Flux {
                         material.alphaCutoff = std::max(source.alpha_cutoff, 1.0e-4f);
                     } else if (source.alpha_mode == cgltf_alpha_mode_blend) {
                         material.blend = true;
+                    }
+                    // Verre : Transmission du Principled BSDF de Blender (son image n'est pas lue : le facteur seul).
+                    if (source.has_transmission && source.transmission.transmission_factor > 0.0f) {
+                        material.transmission = std::clamp(source.transmission.transmission_factor, 0.0f, 1.0f);
+                        material.blend = true;
+                        material.alphaCutoff = 0.0f;
+                        if (source.has_ior) {
+                            material.ior = std::clamp(source.ior.ior, 1.0f, 3.0f);
+                        }
+                        if (source.has_volume) {
+                            const cgltf_volume& volume = source.volume;
+                            material.thickness = std::max(volume.thickness_factor, 0.0f);
+                            // Distance infinie (valeur par défaut de cgltf) : pas d'absorption.
+                            if (volume.attenuation_distance > 0.0f && volume.attenuation_distance < 1.0e30f) {
+                                material.attenuationDistance = volume.attenuation_distance;
+                                material.attenuationColor = {volume.attenuation_color[0], volume.attenuation_color[1],
+                                                             volume.attenuation_color[2], 1.0f};
+                            }
+                        }
                     }
                     material.doubleSided = source.double_sided;
                     model.materials.push_back(std::move(material));
@@ -555,6 +584,16 @@ namespace Flux {
                     }
                 }
 
+                if (primitive.targets_count > 0) {
+                    if (!animated) {
+                        ignoredMorphs = true;
+                    } else if (!normals) {
+                        model.warnings.push_back("maillage « " + meshName + " » : formes ignorées (pas de normales)");
+                    } else {
+                        AddMorphs(primitive, *node.mesh, base, count, meshName);
+                    }
+                }
+
                 ModelPrimitive result;
                 result.firstIndex = static_cast<std::uint32_t>(model.indices.size());
                 result.indexCount = static_cast<std::uint32_t>(triangles.size());
@@ -564,6 +603,89 @@ namespace Flux {
                     model.indices.push_back(base + index);
                 }
                 model.primitives.push_back(result);
+            }
+
+            // Forme de ce nom (une seule par nom dans le modèle), créée au besoin.
+            std::uint32_t MorphSlot(const std::string& name, float defaultWeight) {
+                ModelMorphs& morphs = model.morphs;
+                const auto found = std::ranges::find(morphs.names, name);
+                if (found != morphs.names.end()) {
+                    return static_cast<std::uint32_t>(found - morphs.names.begin());
+                }
+                morphs.names.push_back(name);
+                morphs.defaults.push_back(defaultWeight);
+                return static_cast<std::uint32_t>(morphs.names.size() - 1);
+            }
+
+            // Écarts non nuls des formes d'une primitive, dont les sommets commencent à `base` dans le modèle.
+            void AddMorphs(const cgltf_primitive& primitive, const cgltf_mesh& mesh, std::uint32_t base, std::size_t count,
+                           const std::string& meshName) {
+                for (std::size_t t = 0; t < primitive.targets_count; ++t) {
+                    const cgltf_morph_target& target = primitive.targets[t];
+                    const cgltf_accessor* positions = nullptr;
+                    const cgltf_accessor* normals = nullptr;
+                    for (std::size_t a = 0; a < target.attributes_count; ++a) {
+                        const cgltf_attribute& attribute = target.attributes[a];
+                        if (attribute.type == cgltf_attribute_type_position) {
+                            positions = attribute.data;
+                        } else if (attribute.type == cgltf_attribute_type_normal) {
+                            normals = attribute.data;
+                        }
+                    }
+                    if ((positions && positions->count != count) || (normals && normals->count != count)) {
+                        model.warnings.push_back("maillage « " + meshName + " » : forme de taille fausse ignorée");
+                        continue;
+                    }
+                    if (!positions && !normals) {
+                        continue;
+                    }
+                    const std::string name = t < mesh.target_names_count && mesh.target_names[t] && *mesh.target_names[t]
+                                                 ? std::string(mesh.target_names[t])
+                                                 : "forme " + std::to_string(t);
+                    const float defaultWeight = t < mesh.weights_count ? mesh.weights[t] : 0.0f;
+                    const std::uint32_t slot = MorphSlot(name, defaultWeight);
+                    for (std::size_t v = 0; v < count; ++v) {
+                        float p[3] = {};
+                        float n[3] = {};
+                        if (positions) {
+                            cgltf_accessor_read_float(positions, v, p, 3);
+                        }
+                        if (normals) {
+                            cgltf_accessor_read_float(normals, v, n, 3);
+                        }
+                        // Sous le centième de millimètre : bruit d'export, pas une déformation (un sommet de moins à lire).
+                        constexpr float Negligible = 1.0e-5f;
+                        const bool moves = std::abs(p[0]) > Negligible || std::abs(p[1]) > Negligible || std::abs(p[2]) > Negligible;
+                        const bool turns = std::abs(n[0]) > Negligible || std::abs(n[1]) > Negligible || std::abs(n[2]) > Negligible;
+                        if (moves || turns) {
+                            morphEntries.push_back({base + static_cast<std::uint32_t>(v),
+                                                    {{p[0], p[1], p[2]}, slot, {n[0], n[1], n[2]}, 0.0f}});
+                        }
+                    }
+                }
+            }
+
+            // Écarts rangés par sommet (ModelMorphs::offsets).
+            void FinishMorphs() {
+                if (ignoredMorphs) {
+                    model.warnings.push_back("formes (morph targets) ignorées : modèle sans squelette");
+                }
+                ModelMorphs& morphs = model.morphs;
+                if (morphs.names.empty() || !model.IsAnimated()) {
+                    morphs = {};
+                    return;
+                }
+                std::ranges::stable_sort(morphEntries, {}, &MorphEntry::vertex);
+                morphs.offsets.assign(model.vertices.size() + 1, 0);
+                morphs.deltas.reserve(morphEntries.size());
+                for (const MorphEntry& entry : morphEntries) {
+                    ++morphs.offsets[entry.vertex + 1];
+                    morphs.deltas.push_back(entry.delta);
+                }
+                for (std::size_t v = 1; v < morphs.offsets.size(); ++v) {
+                    morphs.offsets[v] += morphs.offsets[v - 1];
+                }
+                morphEntries = {};
             }
 
             void AddNode(const cgltf_node& node, int depth) {
@@ -719,6 +841,7 @@ namespace Flux {
                         model.skeleton = {};
                     }
                 }
+                FinishMorphs();
                 // Boîte de la pose de repos ; un modèle animé est d'abord mis dans cette pose.
                 if (model.vertices.empty()) {
                     return;
@@ -843,6 +966,8 @@ namespace Flux {
             // Extensions sans effet sur ce qu'on lit, ou lues directement par cgltf (entiers normalisés).
             if (extension != "KHR_mesh_quantization" && extension != "KHR_texture_transform"
                 && extension != "KHR_materials_unlit" && extension != "KHR_materials_emissive_strength"
+                && extension != "KHR_materials_transmission" && extension != "KHR_materials_ior"
+                && extension != "KHR_materials_volume"
                 && extension != "EXT_meshopt_compression") {
                 return std::unexpected("« " + fileName + " » : extension " + std::string(extension)
                                        + " non gérée (réexporter sans elle)");
@@ -883,7 +1008,8 @@ namespace Flux {
         auto MaterialKey(const ModelMaterial& m) {
             return std::tie(m.baseColor, m.baseColorImage, m.emissive, m.emissiveImage, m.metallic, m.roughness,
                             m.metallicRoughnessImage, m.normalImage, m.normalScale, m.parallaxDepth, m.occlusionImage, m.occlusionStrength,
-                            m.alphaCutoff, m.doubleSided, m.blend, m.layers, m.layerMaskImage);
+                            m.alphaCutoff, m.doubleSided, m.blend, m.transmission, m.ior, m.attenuationColor,
+                            m.attenuationDistance, m.thickness, m.layers, m.layerMaskImage);
         }
 
         // Ordre des triangles dans un bloc : opaques à une face, opaques à deux faces (ces deux sortes font chacune une
@@ -1182,5 +1308,44 @@ namespace Flux {
             add(gltf->images[i].uri);
         }
         return files;
+    }
+
+    MorphWeights ParseMorphWeights(std::string_view text) {
+        MorphWeights weights;
+        while (!text.empty()) {
+            const std::size_t end = text.find('\n');
+            std::string_view line = text.substr(0, end);
+            text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
+            if (!line.empty() && line.back() == '\r') {
+                line.remove_suffix(1);
+            }
+            // Le nom de la forme peut contenir « = » : le poids est après le dernier. from_chars : point décimal quelle
+            // que soit la langue du système.
+            const std::size_t equal = line.rfind('=');
+            if (equal == std::string_view::npos || equal == 0) {
+                continue;
+            }
+            const std::string_view number = line.substr(equal + 1);
+            float weight = 0.0f;
+            const auto [last, error] = std::from_chars(number.data(), number.data() + number.size(), weight);
+            if (error == std::errc{} && std::isfinite(weight)) {
+                weights.emplace_back(std::string(line.substr(0, equal)), weight);
+            }
+        }
+        return weights;
+    }
+
+    std::string SerializeMorphWeights(const MorphWeights& weights) {
+        std::string text;
+        for (const auto& [name, weight] : weights) {
+            if (name.empty() || !std::isfinite(weight)) {
+                continue;
+            }
+            if (!text.empty()) {
+                text += '\n';
+            }
+            text += std::format("{}={}", name, weight); // le plus court qui relit la même valeur
+        }
+        return text;
     }
 }

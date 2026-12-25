@@ -80,6 +80,9 @@ namespace Flux::UI {
         static Style Graphite();   // gris neutres, accents orange
         static Style ArsSolaris(); // bleu nuit, accents cyan
         static Style FromTheme(Theme theme);
+        // Mêmes couleurs, tailles d'un éditeur dense (texte 13 px, marges et espacements réduits) : deux fois plus de
+        // réglages visibles. À appliquer avant Scaled.
+        Style Compact() const;
         // Mêmes couleurs, tailles (texte, marges, arrondis, ombre) multipliées par scale : interface plus grande ou
         // plus petite. Les largeurs données par l'appelant (panneaux, vignettes) ne suivent pas.
         Style Scaled(float scale) const;
@@ -159,6 +162,9 @@ namespace Flux::UI {
         bool LabelButton(std::string_view label, std::string_view text, bool highlighted = false);
         // Titre de page (fenêtre Paramètres) : plus grand que le texte, pictogramme devant.
         void Heading(std::string_view text, Icon icon = Icon::None);
+        // Ligne de titre d'un objet (haut de l'inspecteur) : pictogramme, titre, et detail en grisé aligné à droite (son
+        // genre) ; le titre est coupé avant le détail s'il est trop long.
+        void TitleLine(std::string_view title, Icon icon, std::string_view detail = {});
         // Titre d'un groupe de réglages : couleur d'accent, trait fin dessous, de l'air au-dessus.
         void SectionTitle(std::string_view text);
         // Aide sous un réglage : plus petite, grisée, renvoyée à la ligne à la largeur de la zone, collée au widget
@@ -200,6 +206,8 @@ namespace Flux::UI {
         // Champs numériques : glisser horizontalement pour changer la valeur (Maj : x10, Ctrl : /10),
         // ou cliquer pour la taper (Entrée valide, Échap annule ; la virgule est acceptée).
         // speed : variation par pixel ; decimals : chiffres affichés. Retournent true quand la valeur change.
+        // SetNextUnit : unité affichée en grisé après la valeur dans le prochain champ (« m », « °/s »), si elle tient.
+        void SetNextUnit(std::string_view unit);
         static constexpr double NoMin = std::numeric_limits<double>::lowest();
         static constexpr double NoMax = std::numeric_limits<double>::max();
         bool DragFloat(std::string_view label, float& value, float speed = 0.01f, double min = NoMin, double max = NoMax,
@@ -243,8 +251,11 @@ namespace Flux::UI {
 
         // Titre de section repliable (un composant dans l'inspecteur). Retourne true si la section est dépliée ;
         // pas de TreePop. defaultOpen ne sert qu'à la première apparition. icon : pictogramme devant le titre.
-        // remove : une croix au bout du titre, qui le met à true (retirer le composant).
-        bool CollapsingHeader(std::string_view label, bool defaultOpen = true, Icon icon = Icon::None, bool* remove = nullptr);
+        // remove : une croix au bout du titre, qui le met à true (retirer le composant). menu : trois points au bout du
+        // titre, qui le mettent à true ; OpenPopupMenu, appelé juste après (avant d'autres widgets), ouvre alors le menu
+        // sous le titre.
+        bool CollapsingHeader(std::string_view label, bool defaultOpen = true, Icon icon = Icon::None, bool* remove = nullptr,
+                              bool* menu = nullptr);
 
         // Barre de menus en haut de l'écran, au-dessus de tous les panneaux (qui ne peuvent plus passer dessous) :
         //     if (ui.BeginMainMenuBar()) {
@@ -346,6 +357,7 @@ namespace Flux::UI {
             bool open = false;
             bool clicked = false;
             bool doubleClicked = false;
+            bool buttonClicked = false; // bouton du bout de la ligne (SetNextTreeNodeExtras)
         };
         // defaultOpen ne sert qu'à la première apparition du nœud.
         // icon : pictogramme devant le nom (type de l'objet...).
@@ -354,6 +366,10 @@ namespace Flux::UI {
         void TreePop();
         // Force l'état déplié du prochain TreeNode (pour montrer une sélection faite ailleurs, par exemple).
         void SetNextTreeNodeOpen(bool open);
+        // Pictogrammes au bout de la prochaine ligne d'arbre, contre le bord droit : button, cliquable (l'œil de
+        // visibilité ; buttonDim : grisé, comme un objet caché), puis badge à sa gauche, une simple marque (prefab).
+        // Icon::None : rien à cette place.
+        void SetNextTreeNodeExtras(Icon button, bool buttonDim, Icon badge = Icon::None);
 
         // Vignette d'une grille (explorateur de fichiers) : une icône, une bande de couleur portant badge (court texte
         // du type : « 3D », « Image » ; pas de bande s'il est vide), le nom dessous (raccourci s'il déborde).
@@ -366,6 +382,21 @@ namespace Flux::UI {
         };
         TileResult Tile(std::string_view label, Icon icon, std::string_view badge, Math::LinearColor badgeColor, bool selected,
                         float width, const TextureInfo* image = nullptr);
+        // Liste en colonnes (explorateur en mode liste) : ListHeader puis une ListRow par élément. Le nom prend la place
+        // qui reste à gauche ; les colonnes suivent, chacune de sa largeur. Celles qui ne tiennent pas (le nom réduit à
+        // moins de huit fois la taille du texte) sont cachées en partant de la dernière, dans l'en-tête comme dans les
+        // lignes. Clic et double-clic comme Tile ; image : remplace le pictogramme, comme pour Tile.
+        struct ListColumn
+        {
+            std::string_view text;
+            float width = 0.0f;
+        };
+        void ListHeader(std::string_view name, std::span<const ListColumn> columns);
+        TileResult ListRow(std::string_view label, Icon icon, std::span<const ListColumn> columns, bool selected,
+                           const TextureInfo* image = nullptr);
+        // Molette de la souris pas encore prise par une zone qui défile, retirée : la suite de la frame ne la voit plus
+        // (Ctrl + molette pour la taille des vignettes, par exemple). 0 si rien.
+        float TakeWheel();
 
         // Zone de taille donnée dans le panneau, avec son propre défilement (molette au-dessus d'elle) : deux
         // colonnes qui défilent chacune de leur côté, par exemple. width ou height <= 0 : tout ce qui reste de la

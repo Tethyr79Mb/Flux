@@ -1,5 +1,6 @@
 #pragma once
 
+#include <Flux/Core/HudScale.hpp>
 #include <Flux/Graphics/Camera.hpp>
 #include <Flux/Renderer/Renderer.hpp>
 #include <Flux/UI/Context.hpp>
@@ -41,6 +42,7 @@ namespace FluxEditor {
         std::string m_keySearch; // filtre des actions de l'onglet Touches
         Flux::UI::Theme m_theme = Flux::UI::Theme::Dark;
         float m_uiScale = 1.0f; // taille de l'interface, x celle d'origine
+        bool m_compact = true; // densité compacte (Style::Compact) ou confortable (tailles d'origine)
         float m_volume = 1.0f; // volume général, 0 à 1
         bool m_volumeChanged = false; // pas encore enregistré (curseur tenu)
         bool m_bloomEnabled = true;
@@ -51,6 +53,8 @@ namespace FluxEditor {
         float m_sharpness = Flux::DefaultSharpness;
         float m_fieldOfView = Flux::DefaultFieldOfView;
         bool m_fieldOfViewChanged = false;
+        float m_hudScale = Flux::DefaultHudScale;
+        bool m_hudScaleChanged = false; // pas encore enregistré (curseur tenu)
         bool m_sharpnessChanged = false; // pas encore enregistré (curseur tenu)
         Flux::GroundDetail m_groundDetail = Flux::DefaultGroundDetail;
         Flux::CloudQuality m_cloudQuality = Flux::DefaultCloudQuality;

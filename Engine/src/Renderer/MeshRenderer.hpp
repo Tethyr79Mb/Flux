@@ -8,7 +8,9 @@
 #include "Planetology/GroundTextures.hpp"
 #include "Planetology/OceanWavesGpu.hpp"
 #include "Renderer/ModelCache.hpp"
+#include "Renderer/MorphTargets.hpp"
 #include "Renderer/OcclusionCulling.hpp"
+#include "Renderer/RayGround.hpp"
 #include "Renderer/RayTracingScene.hpp"
 #include "Renderer/ReflectionProbes.hpp"
 #include "Planetology/PlanetRenderer.hpp"
@@ -38,6 +40,7 @@ namespace Flux {
     class ViewCone;
     class JobSystem;
     class AnimationLibrary;
+    class WorldScreenRenderer;
 
     // Maillages de la scène (cubes et modèles glTF, animés ou non) : préparés sur le CPU pour chaque image
     // (matrices relatives à la caméra, poses des squelettes, cascades d'ombres), dessinés d'abord vus du soleil dans
@@ -50,9 +53,10 @@ namespace Flux {
         public:
         // `motionFormat` : seconde cible de la passe de la scène, où les opaques écrivent leur mouvement propre
         // (PostRenderer::GetMotionTarget). `environment` préfiltre aussi les sondes de reflets ; il doit vivre plus longtemps.
+        // `models` : le cache des modèles, partagé par les vues de rendu (Renderer) ; il doit vivre plus longtemps.
         static std::expected<std::unique_ptr<MeshRenderer>, std::string> Create(RHI::Device& device, EnvironmentRenderer& environment,
-                                                                                 RHI::Format colorFormat, RHI::Format motionFormat,
-                                                                                 RHI::Format depthFormat);
+                                                                                 ModelCache& models, RHI::Format colorFormat,
+                                                                                 RHI::Format motionFormat, RHI::Format depthFormat);
 
         ModelCache& GetModels() { return *m_models; }
 
@@ -72,6 +76,9 @@ namespace Flux {
             // Dessinés dans chaque carte du relief à cette image (0 : gardée).
             std::array<std::uint32_t, TerrainShadowCascadeCount> terrainShadowTiles{};
             std::array<std::uint32_t, TerrainShadowCascadeCount> terrainShadowTriangles{};
+            // Dessinés dans chaque cascade proche à cette image (0 : gardée).
+            std::array<std::uint32_t, ShadowCascadeCount> shadowTiles{};
+            std::array<std::uint32_t, ShadowCascadeCount> shadowTriangles{};
         };
         PlanetTileStats GetPlanetTileStats() const;
         Planetology::VegetationRenderer::Stats GetVegetationStats() const { return m_vegetation->GetStats(); }
@@ -83,11 +90,16 @@ namespace Flux {
         std::span<const DecalDraw> GetDecals() const { return m_decals; }
         // Voir Renderer::SetThrusterPreview.
         void SetThrusterPreview(bool preview) { m_thrusterPreview = preview; }
+        bool IsThrusterPreview() const { return m_thrusterPreview; }
         // Voir Renderer::SetAnimations.
         void SetAnimations(const AnimationLibrary* animations) { m_animations = animations; }
+        const AnimationLibrary* GetAnimations() const { return m_animations; }
 
         // Fils qui calculent les entités pendant Prepare (positions, champ, matrices) ; nul : tout sur le fil appelant.
         void SetJobSystem(JobSystem* jobs) { m_jobs = jobs; }
+        // Fils pour les pics de travail (données des tuiles de planète), même quand SetJobSystem n'en donne pas : la
+        // V-Sync cache le travail régulier d'un fil, pas une image qui prépare 64 tuiles d'un coup.
+        void SetBurstJobSystem(JobSystem* jobs) { m_burstJobs = jobs; }
         void Prepare(const Scene& scene, const Camera& camera, float aspect, Entity hidden, const SkyLighting& sky,
                      const TemporalView& temporal, const std::filesystem::path& assetsDirectory, std::uint32_t frameIndex);
         // Calculs sur le GPU préparés par Prepare, avant toute passe et dans cet ordre : tuiles des planètes, arbres
@@ -96,10 +108,14 @@ namespace Flux {
         void SowTrees(RHI::CommandList& commands, std::uint32_t frameIndex);
         void CullTrees(RHI::CommandList& commands, std::uint32_t frameIndex);
         void CullHidden(RHI::CommandList& commands, std::uint32_t frameIndex);
+        // Formes des modèles animés dont les poids ont changé (MorphTargets), avant les dessins.
+        void MorphModels(RHI::CommandList& commands, std::uint32_t frameIndex);
         // Vagues de la mer la plus proche de la caméra (OceanWavesGpu), avant la passe principale ; rien à faire à cette
         // image si HasOceanWaves est faux : aucun océan dans la scène, ou aucune eau de cette mer dans le champ assez
         // près pour que les shaders lisent les vagues (caméra trop haute, regard loin de la mer).
         bool HasOceanWaves() const { return m_wavePlanetIndex >= 0 && m_wavesSeen; }
+        // SimulateOcean a encore à faire : vagues à calculer, ou textures à rendre lisibles une première fois.
+        bool NeedsOceanStep() const { return HasOceanWaves() || !m_waves->IsReady(); }
         void SimulateOcean(RHI::CommandList& commands);
         // Après la passe principale (sa profondeur lisible), de taille `size` : de quoi écarter à l'image suivante ce
         // qui sera caché (OcclusionCulling).
@@ -120,6 +136,10 @@ namespace Flux {
         // Mesure : le sol des planètes sans le calcul de ses pixels (voir fragmentPlanetGeometry).
         void SetGroundGeometryOnly(bool enabled) { m_groundGeometryOnly = enabled; }
         bool IsGroundGeometryOnly() const { return m_groundGeometryOnly; }
+        // Sol des cascades proches dessiné avec un sommet sur 2 à 16 quand ses triangles sont plus fins que la carte
+        // (par défaut) ; sinon en pleine finesse, pour comparer.
+        void SetLightShadowGround(bool enabled) { m_lightShadowGround = enabled; }
+        bool IsLightShadowGround() const { return m_lightShadowGround; }
         void SetShowShadowCascades(bool enabled) { m_showShadowCascades = enabled; }
         bool IsShowingShadowCascades() const { return m_showShadowCascades; }
         // Ombres des modèles fixes en rayons (avec ray tracing, par défaut) ; sinon dans les cascades, pour comparer.
@@ -134,6 +154,8 @@ namespace Flux {
         // À cette image, les modèles fixes opaques sont dans la structure haute et plus dans les cascades : leur ombre
         // est à ajouter par RayShadowRenderer après la passe de la scène.
         bool AreRayShadowsActive() const { return m_rayShadowsActive; }
+        // Reflets en rayons à cette image (structure haute construite et voulus) : FrameData::shadowOptions.w.
+        bool AreRayReflectionsActive() const { return m_rayReflectionsActive; }
         const RHI::AccelerationStructure* GetSceneStructure(std::uint32_t frameIndex) const {
             return m_rayTracing ? m_rayTracing->GetTopLevel(frameIndex) : nullptr;
         }
@@ -158,6 +180,9 @@ namespace Flux {
         ModelDetail GetModelDetail() const { return m_modelDetail; }
         // Hauteur de l'image affichée (pixels, après FSR), pour l'écart à l'écran des niveaux de détail ; avant Prepare.
         void SetViewHeight(float pixels) { m_viewHeight = pixels; }
+        // Écrans de la scène (WorldScreenComponent), dessinés comme des modèles ; nul : pas dessinés. Doit vivre
+        // jusqu'au dernier Prepare.
+        void SetWorldScreens(WorldScreenRenderer* screens) { m_worldScreens = screens; }
         // Passe de la carte d'ombres, hors de la passe principale et avant elle ; à chaque image, GetShadowMap déjà
         // cible (le graphe de rendu la rend ensuite lisible pour la scène). Une étape par cascade, chacune
         // enregistrable dans sa liste : elle pose son viewport et ses liaisons.
@@ -167,6 +192,8 @@ namespace Flux {
         {
             double entities = 0.0; // positions, champ, matrices, lumières (sans les planètes)
             double ground = 0.0;   // planètes : parcours des tuiles, tuiles demandées
+            double groundVisit = 0.0; // dont parcours des tuiles (et des plaines d'arbres)
+            double groundTiles = 0.0; // dont données des tuiles demandées (érosion, rivières, lacs)
             double trees = 0.0;    // plaines d'arbres
             double uploads = 0.0;  // envois au GPU, lots, tri des transparents
         };
@@ -215,7 +242,10 @@ namespace Flux {
         void DrawGround(RHI::CommandList& commands, std::uint32_t frameIndex) const;
         void DrawOcean(RHI::CommandList& commands, std::uint32_t frameIndex) const;
         // Une planète de l'image a des nuages (dessinés par Planetology::CloudRenderer).
-        bool HasClouds() const { return m_hasClouds; }
+        // Sous la mer, les nuages ne se voient pas : la surface, qui n'écrit pas la profondeur, ne les cacherait pas.
+        bool HasClouds() const { return m_hasClouds && !m_underwater; }
+        // Caméra sous la mer : ce que le fond du ciel en reprend (SkyRenderer::SetUnderwater), FrameData::waterUp et suivants.
+        const std::array<std::array<float, 4>, 3>& GetUnderwater() const { return m_underwaterFrame; }
         // Hauteur de la caméra au-dessus du haut de la couche de nuages la plus proche (m), négative dedans ou dessous ;
         // très grande sans nuages (Planetology::CloudRenderer::SetCameraHeight).
         float GetCloudHeight() const { return m_cloudHeight; }
@@ -227,6 +257,7 @@ namespace Flux {
 
         private:
         void PrepareWaves();
+        void PrepareUnderwater(float ambient);
         // Une entité à dessiner : son modèle et ses matrices, calculées pour l'image.
         struct MeshDraw
         {
@@ -302,7 +333,9 @@ namespace Flux {
             // de teintes différentes.
             std::array<float, 4> tint;     // multiplie la couleur du matériau
             std::array<float, 4> emissive; // ajouté à celui du matériau ; w : 1 si surface remplace métal et rugosité
-            std::array<float, 4> surface;  // x : métal, y : rugosité (multiplient ceux du matériau, ou les remplacent)
+            // x : métal, y : rugosité (multiplient ceux du matériau, ou les remplacent) ; z : fondu entre deux niveaux
+            // de détail ; w : 1 si la caméra est dans la boîte du modèle (InsideAmount).
+            std::array<float, 4> surface;
         };
         // Une entité qui a un modèle, pendant Prepare : ce qu'en a lu le fil appelant, puis ce qu'en calcule un fil de
         // travail (ComputeEntity).
@@ -320,6 +353,16 @@ namespace Flux {
             float metallic = 1.0f;
             float roughness = 1.0f;
             bool materialOverride = false;
+            bool worldScreen = false; // WorldScreenComponent : dit au WorldScreenRenderer s'il est dans le champ
+            // Vêtement (ModelComponent::followParent) : le modèle animé du parent, dont il prend la pose.
+            const GpuModel* poseModel = nullptr;
+            Entity poseEntity = NullEntity;
+            std::uint32_t firstJoint = 0; // modèle animé : ses os dans m_jointMatrices
+            // Formes (ModelComponent::morphs) : poids de l'entité et ceux de son parent suivi ; sa case dans m_morphs.
+            std::string_view morphs;
+            std::string_view poseMorphs;
+            static constexpr std::uint32_t NoMorph = 0xFFFFFFFFu;
+            std::uint32_t morphSlot = NoMorph;
             // Calculé :
             bool kept = false; // en vue ou dans une ombre
             bool inView = false;
@@ -348,6 +391,12 @@ namespace Flux {
         static constexpr float LodHysteresis = 0.75f;
         // Objets hors du champ gardés dans la structure du ray tracing pour les reflets, jusqu'à cette distance (m).
         static constexpr float RayReflectionRange = 500.0f;
+        // Tuiles du sol dans les rayons des reflets (RayGround) jusqu'à cette distance (bord de leur sphère, m) : le
+        // relief d'en face dans une coque ou une vitre. Plus loin, le rayon manqué prend le ciel.
+        static constexpr float RayGroundRange = 2000.0f;
+        // Bit de l'indice d'une instance du sol dans les rayons (le reste : ses données dans l'image), comme dans
+        // Lighting.slang.
+        static constexpr std::uint32_t RayGroundFlag = 0x800000u;
         // Au-delà de cet écart (en multiples de l'écart toléré), le niveau trop grossier est remplacé sans fondu.
         static constexpr float LodSnapPixels = 3.0f;
         // Période (m) des coordonnées des textures du sol : multiple de leurs tailles (GroundScale dans Mesh.slang).
@@ -485,6 +534,8 @@ namespace Flux {
             std::unique_ptr<RHI::Pipeline> maskedDoubleSided;  // seuil d'alpha, faces arrière gardées
             std::unique_ptr<RHI::Pipeline> transparent;        // mélange alpha, profondeur lue mais pas écrite
             std::unique_ptr<RHI::Pipeline> transparentBack;    // idem, faces arrière seules (double face : avant les faces avant)
+            std::unique_ptr<RHI::Pipeline> glass;              // verre (GpuMaterial::glass) : fond filtré par sa transmittance
+            std::unique_ptr<RHI::Pipeline> glassBack;          // idem, faces arrière seules
             std::unique_ptr<RHI::Pipeline> geometryOnly;       // sol des planètes : pixel presque vide, pour la mesure
             // Arbres : pré-passe de profondeur du seuil d'alpha (masked n'éclaire ensuite que la même profondeur).
             std::unique_ptr<RHI::Pipeline> depthMasked;        // faces arrière éliminées
@@ -513,6 +564,7 @@ namespace Flux {
                        const ErosionComponent* erosion, const RimLightComponent* rim,
                        const CloudsComponent* clouds, const VegetationComponent* vegetation, const ViewCone& view,
                        const std::filesystem::path& assetsDirectory, std::uint32_t frameIndex);
+        void PrepareRayTracing(std::uint32_t frameIndex);
         void PrepareVegetation(const Camera& camera, float aspect, const std::filesystem::path& assetsDirectory,
                                std::uint32_t frameIndex);
         // Les nuages d'une planète (ses PlanetGpu::cloud*), dans FrameData.
@@ -523,6 +575,13 @@ namespace Flux {
         void ClearDraws();
         bool BuildTileCommands(std::uint32_t frameIndex);
         void Pose(const GpuModel& model, const Scene& scene, Entity entity);
+        // Matrices des nœuds d'un corps à cette image, pour ses vêtements : celles gardées par PoseModels, sinon
+        // calculées ici (corps hors du champ). Valables jusqu'à la pose suivante.
+        std::span<const Math::Matrix4f> BodyPose(const GpuModel& body, const Scene& scene, Entity entity);
+        void KeepBodyPose(const GpuModel& body, Entity entity);
+        const std::vector<NodeMatch>& MatchedNodes(const GpuModel& garment, const GpuModel& body);
+        // Pose des modèles animés gardés, corps d'abord puis vêtements, et leurs os dans m_jointMatrices.
+        void PoseModels(const Scene& scene);
         void Upload(const Camera& camera, float aspect, const SkyLighting& sky, const TemporalView& temporal, std::uint32_t frameIndex);
         static bool IsTransparent(const MeshDraw& draw, const GpuMaterial& material);
         // Choisit les cascades à redessiner ; les autres gardent leur carte de l'image d'avant, recalée sur la caméra.
@@ -571,15 +630,19 @@ namespace Flux {
                        Planetology::VegetationRenderer::List list, std::uint32_t cascade, bool depthOnly = false) const;
 
         RHI::Device& m_device;
-        // Avant les modèles : détruite après eux, donc après l'attente du GPU (~ModelCache).
+        // Détruite après l'attente du GPU (~Renderer), avant le cache des modèles.
         std::unique_ptr<RayTracingScene> m_rayTracing; // nul sans ray tracing
-        std::unique_ptr<ModelCache> m_models;
+        std::unique_ptr<RayGround> m_rayGround;        // de même : le sol proche dans les rayons
+        std::uint64_t m_rayFrame = 0;                  // images préparées (RayGround::Begin)
+        std::vector<std::uint32_t> m_rayTiles;         // tuiles à mettre dans les rayons, gardé pour ne pas allouer
+        ModelCache* m_models = nullptr; // à Renderer, détruit après les vues
         std::unique_ptr<Planetology::PlanetRenderer> m_planets;
         // Eau des rivières de la première planète qui en a (ruban, dessiné avec l'eau des tuiles) ; sa case dans
         // m_tileData (NoRiverData : rien à dessiner).
         static constexpr std::uint32_t NoRiverData = ~0u;
         std::unique_ptr<Planetology::RiverRenderer> m_rivers;
         std::unique_ptr<Planetology::ErosionTestRenderer> m_erosionTests; // après m_models : détruit avant (lui rend ses places)
+        WorldScreenRenderer* m_worldScreens = nullptr;
         std::uint32_t m_riverData = NoRiverData;
         std::unique_ptr<Planetology::VegetationRenderer> m_vegetation;
         std::unique_ptr<TreeImpostors> m_impostors; // avant m_models dans la destruction : il lui rend ses cases
@@ -595,6 +658,7 @@ namespace Flux {
         Planetology::VegetationLibrary m_vegetationLibrary; // biomes des planètes
         std::vector<Planetology::VegetationRenderer::Models> m_treeModels; // de chaque espèce, à cette image
         std::unique_ptr<OcclusionCulling> m_occlusion;
+        std::unique_ptr<MorphTargets> m_morphs;
         bool m_occlusionActive = false; // les entités de la passe principale de l'image sont testées
         Pipelines m_static;
         // Modèles animés : un second flux de sommets (os et poids), lus avec les matrices des os.
@@ -602,6 +666,7 @@ namespace Flux {
         // Tuiles de planète : un second flux (forme de la tuile parente), pour glisser d'un niveau de détail à l'autre.
         Pipelines m_planet;
         bool m_groundGeometryOnly = false;
+        bool m_lightShadowGround = true;
         bool m_showShadowCascades = false; // vue de débogage : une teinte par carte d'ombre
         bool m_rayTracedShadows = true;    // choix de SetRayTracedShadows
         // À cette image : la structure haute est construite et les modèles fixes opaques qui y sont (MeshDraw::traced)
@@ -676,6 +741,8 @@ namespace Flux {
             double sea = 0.0;      // rayon de la mer (m)
             int index = -1;        // dans m_planetData
             Planetology::OceanWaveSettings settings;
+            float clarity = 0.0f;           // m (PlanetComponent::waterClarity)
+            Math::LinearColor tint, color;  // waterTint, waterColor
             bool seen = false;     // une tuile de sa mer est dans le champ à moins de WaveNormalRange
         };
         WaveCandidate m_waveCandidate;
@@ -684,6 +751,8 @@ namespace Flux {
         float m_waveMargin = 0.0f;                // m : ce que les vagues soulèvent au plus (sphères des tuiles d'eau)
         double m_waveTime = -1.0;                 // s, à la dernière simulation
         std::array<std::array<float, 4>, 5> m_waveFrame{}; // FrameData::waveOrigin à waveOffsets
+        std::array<std::array<float, 4>, 3> m_underwaterFrame{}; // FrameData::waterUp à waterColor
+        bool m_underwater = false; // la caméra est sous la mer retenue (m_waveCandidate)
         bool m_hasClouds = false; // une planète de l'image a des nuages
         float m_cloudHeight = std::numeric_limits<float>::max();
         std::chrono::steady_clock::time_point m_start = std::chrono::steady_clock::now(); // vagues
@@ -746,11 +815,14 @@ namespace Flux {
         std::uint64_t m_computedTiles = 0;
         std::array<std::uint32_t, TerrainShadowCascadeCount> m_terrainShadowTiles{};     // PlanetTileStats
         std::array<std::uint32_t, TerrainShadowCascadeCount> m_terrainShadowTriangles{};
+        std::array<std::uint32_t, ShadowCascadeCount> m_shadowTiles{};
+        std::array<std::uint32_t, ShadowCascadeCount> m_shadowTriangles{};
 
         // Préparés sur le CPU avant l'enregistrement des commandes, réutilisés d'une image à l'autre.
         std::vector<RelativeTransform> m_relativeTransforms;
         std::vector<EntityDraw> m_entityDraws;
         JobSystem* m_jobs = nullptr;
+        JobSystem* m_burstJobs = nullptr;
         std::vector<MeshDraw> m_draws;
         std::vector<DrawData> m_drawData; // une par entité de m_draws, envoyées au GPU
         // Par indice d'entité : sa matrice world de la dernière image où elle a été préparée, et le numéro de cette
@@ -766,6 +838,28 @@ namespace Flux {
         std::vector<ClusterDraw> m_clusters;
         std::vector<TransparentDraw> m_transparent; // triés du plus loin au plus proche
         std::vector<Math::Matrix4f> m_jointMatrices;
+        // Corps posés à cette image (matrices de leurs nœuds dans m_bodyNodes), pour leurs vêtements. Peu de
+        // personnages à la fois : cherchés un à un.
+        struct PosedBody
+        {
+            Entity entity = NullEntity;
+            const GpuModel* model = nullptr;
+            std::uint32_t firstNode = 0;
+            std::uint32_t nodeCount = 0;
+        };
+        std::vector<PosedBody> m_posedBodies;
+        std::vector<Math::Matrix4f> m_bodyNodes;
+        // Nœuds d'un vêtement appariés à ceux d'un corps (MatchNodes), gardés d'une image à l'autre ; refaits quand
+        // l'un des deux fichiers est relu (writeTime).
+        struct NodeMatches
+        {
+            const GpuModel* garment = nullptr;
+            const GpuModel* body = nullptr;
+            std::filesystem::file_time_type garmentTime{};
+            std::filesystem::file_time_type bodyTime{};
+            std::vector<NodeMatch> matches;
+        };
+        std::vector<NodeMatches> m_nodeMatches;
         std::vector<PreparedLight> m_lights;
         std::vector<LightData> m_lightData; // les retenues, envoyées au GPU
         std::vector<PreparedInterior> m_interiors;

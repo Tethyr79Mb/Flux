@@ -58,9 +58,25 @@ namespace Flux {
     // Identifiant inconnu : nullopt.
     FLUX_SIM_API std::optional<SurfaceKind> FindSurfaceKind(std::string_view id);
 
+    // Verre posé par un .fluxmat (partie « glass ») à la place des réglages du glTF : verrière, hublot, vitre.
+    struct MaterialGlass
+    {
+        float transmission = 1.0f; // part de la lumière qui traverse (0 à 1)
+        Math::LinearColor color{1.0f, 1.0f, 1.0f, 1.0f}; // teinte de la lumière qui traverse (couleur de base)
+        float roughness = 0.05f;
+        float ior = 1.5f;
+        float thickness = 0.01f; // m
+        // Couleur après absorptionDistance mètres de verre ; distance 0 : pas d'absorption.
+        Math::LinearColor absorptionColor{1.0f, 1.0f, 1.0f, 1.0f};
+        float absorptionDistance = 0.0f;
+
+        bool operator==(const MaterialGlass&) const = default;
+    };
+
     struct LayeredMaterial
     {
         SurfaceKind surface = SurfaceKind::Unspecified;
+        std::optional<MaterialGlass> glass; // aucun : le matériau du glTF reste ce qu'il est (verre ou non)
         std::string maskImage; // rouge, vert, bleu, alpha : un masque par couche, dans les UV du modèle
         std::vector<LayeredMaterialLayer> layers;
     };
@@ -74,6 +90,10 @@ namespace Flux {
     using MaterialList = std::vector<std::pair<std::string, std::string>>;
     FLUX_SIM_API std::expected<MaterialList, std::string> ParseMaterialList(std::string_view text);
     FLUX_SIM_API std::string SerializeMaterialList(const MaterialList& list);
+    // Matériaux propres à un objet (ModelComponent::materials), par-dessus la liste du modèle : une ligne
+    // « matériau du glTF=Materiaux/fichier.fluxmat » par partie. Lignes illisibles ignorées.
+    FLUX_SIM_API MaterialList ParseObjectMaterials(std::string_view text);
+    FLUX_SIM_API std::string SerializeObjectMaterials(const MaterialList& list);
 
     // Textes lus à la place des fichiers (aperçu de l'éditeur, pas encore enregistré), par chemin complet
     // (MaterialPreviewKey).
@@ -89,12 +109,13 @@ namespace Flux {
     // n'a qu'une texture pour tous les modèles), couches et masque dans ModelMaterial. Fichier absent ou illisible : message dans la console, matériau laissé
     // tel quel. `dependencies` reçoit les fichiers lus (et la liste, même absente) : le moteur relit le modèle quand
     // l'un d'eux change. Lent (décodage d'images) : sur le fil de lecture des modèles. previews : liste ou
-    // .fluxmat montrés tels que l'éditeur les règle (nullptr : aucun). isShared : vide, tout est lu.
+    // .fluxmat montrés tels que l'éditeur les règle (nullptr : aucun). isShared : vide, tout est lu. overrides : matériaux de l'objet
+    // (ParseObjectMaterials), posés à la place de ceux de la liste pour les mêmes parties.
     FLUX_SIM_API void ApplyLayeredMaterials(ModelData& data, const std::filesystem::path& modelPath,
                                             const std::filesystem::path& assetsDirectory,
                                             std::vector<std::filesystem::path>& dependencies,
                                             const MaterialPreviews* previews = nullptr,
-                                            const SharedImageQuery& isShared = {});
+                                            const SharedImageQuery& isShared = {}, const MaterialList& overrides = {});
     // Même chose pour un matériau décrit dans le code (banc d'essai de l'érosion), posé sur data.materials[materialIndex]
     // avec un masque déjà calculé (dans les UV du modèle) à la place de son image de masque.
     FLUX_SIM_API void ApplyLayeredMaterial(ModelData& data, std::size_t materialIndex, const LayeredMaterial& material,

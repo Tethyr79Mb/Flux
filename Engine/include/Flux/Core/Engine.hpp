@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Flux/Core/EditorExtensions.hpp"
+#include "Flux/Core/HudScale.hpp"
 #include "Flux/Core/Project.hpp"
 #include "Flux/Core/Simulation.hpp"
 #include "Flux/Core/SimulationClock.hpp"
@@ -40,8 +41,10 @@
 
 namespace Flux {
     class AudioSystem;
+    class DebugDraw;
     class Notice;
     class InputActions;
+    struct GamepadSettings;
     class InterfaceBindings;
     class InterfaceLibrary;
     class JobSystem;
@@ -51,7 +54,7 @@ namespace Flux {
     class Input;
     class PlayerCamera;
     struct InjectedCommand;
-    class QuickSave;
+    class GameSaves;
     class Renderer;
     class TransformInterpolation;
     class Window;
@@ -80,12 +83,15 @@ namespace Flux {
         // Caméra vol libre (ZQSD + clic droit) quand aucun personnage n'est dirigé par le joueur : l'éditeur seulement.
         // Le jeu arrive directement sur le personnage ; sans personnage (écran titre), la caméra ne bouge pas.
         bool freeCamera = true;
+        // Police de l'interface, dans assets/fonts : FluxUI et textes à l'écran sans police choisie (Arimo si absente).
+        std::string uiFont = "Arimo.ttf";
         bool vsync = true;
         std::uint32_t swapchainImages = 3; // Renderer::SetSwapchainImages
         bool temporalAA = true; // anticrénelage temporel (TAA), en Natif
         Upscaling upscaling = DefaultUpscaling;
         float sharpness = DefaultSharpness;
         float fieldOfView = DefaultFieldOfView; // degrés, voir Engine::SetFieldOfView
+        float hudScale = DefaultHudScale; // voir Engine::SetHudScale
         GroundDetail groundDetail = DefaultGroundDetail;
         CloudQuality cloudQuality = DefaultCloudQuality;
         VegetationDistance vegetationDistance = DefaultVegetationDistance;
@@ -107,6 +113,7 @@ namespace Flux {
     struct HudView {
         Math::Vector2f min;
         Math::Vector2f max;
+        float scale = DefaultHudScale; // Engine::SetHudScale : à multiplier aux tailles des affichages
         Math::Vector2f GetSize() const { return max - min; }
         Math::Vector2f GetCenter() const { return (min + max) * 0.5f; }
     };
@@ -144,6 +151,9 @@ namespace Flux {
         // le prend tout de suite, et le pilote l'élargit un peu en accélérant (PlayerCamera).
         void SetFieldOfView(float degrees);
         float GetFieldOfView() const { return m_fieldOfView; }
+        // Taille du HUD (x la taille d'origine), donnée aux affichages du jeu par HudView::scale.
+        void SetHudScale(float scale);
+        float GetHudScale() const { return m_hudScale; }
         // Le même en angle vertical (radians), celui de Camera::verticalFov hors accélération.
         float GetBaseVerticalFov() const { return m_baseVerticalFov; }
         FlyCameraController& GetCameraController() { return m_cameraController; }
@@ -210,6 +220,12 @@ namespace Flux {
         //                                [](double v) { g_niveau = static_cast<int>(v); });
         void BindInterfaceChoice(std::string name, std::vector<std::string> options, std::function<double()> get,
                                  std::function<void(double)> set);
+        // Dessin du jeu dans un cadre d'une interface (champ « Liaison » du cadre) : ce que les éléments ne savent pas
+        // faire (horizon artificiel, carte, cadran). Appelé à chaque image où le cadre est visible, sous ses enfants ;
+        // min et max : le cadre, en pixels ; scale : pixels par pixel de référence. Retiré comme une valeur.
+        //     engine.BindInterfaceDrawing("Radar", [](UI::DrawList& list, Math::Vector2f min, Math::Vector2f max, float scale) { ... });
+        using InterfaceDrawing = std::function<void(UI::DrawList& list, Math::Vector2f min, Math::Vector2f max, float scale)>;
+        void BindInterfaceDrawing(std::string name, InterfaceDrawing draw);
         void UnbindInterfaceValue(std::string_view name);
         // Valeur liable, pour l'éditeur : son nom, sa catégorie (« Graphismes », « Son », « Informations », « Jeu »
         // pour celles du jeu, « Touches » pour les touches des actions) et ses choix (valeur à choix seulement).
@@ -237,6 +253,9 @@ namespace Flux {
         // Noms des matériaux du modèle 3D de l'entité (ModelComponent), dans l'ordre du fichier ; vide sans modèle ou
         // tant qu'il n'est pas chargé.
         std::vector<std::string> GetMaterialNames(Entity entity);
+        // Noms des formes (morph targets) du modèle 3D de l'entité, dans l'ordre du fichier ; vide sans forme ou tant
+        // que le modèle n'est pas chargé.
+        std::vector<std::string> GetMorphNames(Entity entity);
         // Aperçu d'un matériau multicouche (.fluxmat) ou de la liste des matériaux d'un modèle, réglés dans l'éditeur
         // sans être enregistrés : `text` remplace le fichier pour le rendu ; vide : le fichier de nouveau.
         void PreviewMaterial(const std::filesystem::path& file, std::string text);
@@ -256,6 +275,8 @@ namespace Flux {
         // avec ce que la partie y avait changé (vaisseaux, joueur ; voir SceneMerge). Effacée par DeleteQuickSave (F7).
         bool ResumeQuickSave();
         void DeleteQuickSave();
+        // Parties sauvegardées par emplacement nommé (la sauvegarde rapide en est un) : voir GameSaves.
+        GameSaves& GetGameSaves() { return *m_gameSaves; }
         // Mode Jouer de l'éditeur, après SetGameState : fichier de la scène éditée et son texte au lancement (format
         // d'un fichier de scène). Une sauvegarde rapide faite pendant ce jeu, reprise plus tard par le jeu, prend alors
         // les modifications faites depuis dans l'éditeur. Chemin vide (scène jamais enregistrée) : pas de fusion.
@@ -266,6 +287,14 @@ namespace Flux {
         PhysicsWorld* GetPhysics() { return m_simulation.GetPhysics(); }
         // Son : volume général, sons lancés par le jeu. Voir AudioSystem.
         AudioSystem& GetAudio() { return *m_audio; }
+        // Caméra du joueur pendant le jeu (suivi du personnage, cockpit, vue extérieure, manche du pilote) : le
+        // moteur l'appelle à chaque image (HandleInput, Place), le jeu peut la lire et la régler. Voir PlayerCamera.
+        PlayerCamera& GetPlayerCamera() { return *m_playerCamera; }
+        // Message court en haut de l'écran (« Partie sauvegardée »), quelques secondes. Voir Notice.
+        Notice& GetNotice() { return *m_notice; }
+        // Traits de débogage dans la scène (lignes, flèches, boîtes, sphères), pour cette image ou quelques secondes ;
+        // vidés au changement de scène et au déchargement du jeu. Voir DebugDraw.
+        DebugDraw& GetDebugDraw() { return *m_debugDraw; }
 
         // Actions d'entrée (« Avancer », « Sauter »...) : le moteur déclare les siennes, le jeu ajoute les siennes
         // (et les retire au déchargement). Les touches choisies par le joueur sont gardées dans Touches.json, à côté
@@ -277,10 +306,15 @@ namespace Flux {
         bool IsActionDown(std::string_view name) const;
         bool WasActionPressed(std::string_view name) const;
         // Réassignation de la touche principale d'une action (bouton d'interface « Changer une touche ») : la
-        // prochaine touche enfoncée la remplace, Échap annule.
-        void StartKeyRebinding(std::string action);
+        // prochaine touche enfoncée la remplace, Échap annule. gamepad : son bouton de manette (« Changer un bouton de
+        // manette »), seuls les boutons de la manette comptent, Échap ou Menu annulent.
+        void StartKeyRebinding(std::string action, bool gamepad = false);
         const std::string& GetKeyRebinding() const { return m_rebindingAction; }
+        bool IsGamepadRebinding() const { return m_rebindingGamepad; }
+        // Clavier et souris par défaut ; la manette garde les siens.
         void ResetInputActions();
+        // Boutons et réglages de la manette par défaut.
+        void ResetGamepad();
 
         // Mise à jour du jeu, à chaque pas de simulation (deltaSeconds = SimulationClock::StepSeconds, jamais en
         // pause) ; un module de jeu doit la retirer (nullptr) avant d'être déchargé.
@@ -296,13 +330,17 @@ namespace Flux {
             Hud,         // indications à l'écran, après la scène et les infos de vol (jeu en cours, joueur présent)
             Reset,       // scène chargée ou jeu arrêté : oublier ce qui tenait à l'ancienne scène (deltaSeconds = 0)
             Replication, // monde répliqué (Simulation::SetReplicated) : seule étape d'un pas, l'état du serveur arrive
+            // À chaque image pendant le jeu (deltaSeconds = durée de l'image, 0 en pause), après les pas et la caméra du
+            // joueur, avant le son et le rendu : ce qui suit l'affichage et non la simulation (caméra réglée par le jeu,
+            // effets, traits de débogage). Avec ou sans personnage du joueur, pas pendant l'écran de chargement.
+            Frame,
         };
         // Remplace le système du même nom.
         void AddGameSystem(GameStage stage, std::string name, UpdateFunction function);
         void RemoveGameSystem(std::string_view name);
         // Retire aussi les données de sauvegarde (AddGameSaveData).
         void ClearGameSystems();
-        // Sauvegarde rapide : l'état propre d'un système du jeu (mission en cours...), que la scène ne garde pas. save
+        // Sauvegardes (GameSaves) : l'état propre d'un système du jeu (mission en cours...), que la scène ne garde pas. save
         // le donne en texte (son format ; vide : rien à garder), load le reçoit au chargement, après la scène et
         // l'étape Reset (ses entités sont là, retrouvées par Scene::FindById). Remplace celles du même nom.
         using SaveFunction = std::function<std::string(Engine& engine)>;
@@ -334,14 +372,7 @@ namespace Flux {
         // la scène dans l'éditeur.
         HudView GetHudView() const;
         // Éditeur, à chaque image du mode Jouer : sa vue de la scène. Le HUD du jeu s'y dessine alors, comme dans le jeu.
-        void SetHudView(Math::Vector2f viewMin, Math::Vector2f viewMax) { m_hudView = HudView{viewMin, viewMax}; }
-        // Éditeur (visualiseur de modèles) : scène et caméra dessinées à la place de la scène ouverte, qui continue
-        // d'exister sans être dessinée ; nullptr : la scène ouverte. Les deux doivent vivre jusqu'au prochain appel.
-        // Une seule scène est dessinée par image : changer de scène vide les tuiles des planètes de l'autre.
-        void SetViewScene(const Scene* scene, const Camera* camera) {
-            m_viewScene = scene && camera ? scene : nullptr;
-            m_viewCamera = camera;
-        }
+        void SetHudView(Math::Vector2f viewMin, Math::Vector2f viewMax) { m_hudView = HudView{viewMin, viewMax, m_hudScale}; }
         // Planète la plus proche du vaisseau, altitude, air (aide au pilotage, infos de vol du jeu). Recrée le relief
         // seulement quand la planète change.
         FlightState GetFlightState(Entity ship);
@@ -374,33 +405,35 @@ namespace Flux {
             std::string name;
             UpdateFunction function;
         };
-        std::vector<GameSystem> m_hudSystems; // étape Hud ; les autres tournent dans la simulation
+        std::vector<GameSystem> m_frameSystems; // étapes Hud et Frame ; les autres tournent dans la simulation
         GameState m_gameState = GameState::Running;
         UpdateFunction m_editorUpdate;
         CloseFunction m_closeRequestHandler;
         // Provisoire : la caméra et son pilotage iront dans le viewport de l'éditeur.
         Camera m_camera;
         float m_fieldOfView = DefaultFieldOfView;
+        float m_hudScale = DefaultHudScale;
         float m_baseVerticalFov = VerticalFovFromFieldOfView(DefaultFieldOfView);
         FlyCameraController m_cameraController;
         bool m_quitRequested = false;
         bool m_showDebugOverlay = true;
         bool m_drawScreenUi = true;
         std::optional<HudView> m_hudView; // donnée par l'éditeur pour cette image
-        const Scene* m_viewScene = nullptr; // SetViewScene
-        const Camera* m_viewCamera = nullptr;
         bool m_freeCamera = true;
+        bool m_cameraFollowedPlayer = false; // la caméra suivait le joueur à l'image d'avant (roulis remis à 0 en vol libre)
         std::optional<std::string> m_requestedScene;
         std::filesystem::path m_scenePath;
         std::unique_ptr<AudioSystem> m_audio;
         std::unique_ptr<InterfaceLibrary> m_interfaces;
         std::unique_ptr<InputActions> m_inputActions;
-        // Services privés du moteur (src/Core) : leur détail ne recompile ni l'éditeur ni le jeu.
+        // Services du moteur, publics (PlayerCamera, Notice, GameSaves) ou privés (src/Core) : derrière un pointeur,
+        // leur détail ne recompile pas tout ce qui inclut Engine.hpp.
         std::unique_ptr<InterfaceBindings> m_interfaceBindings; // valeurs, fonctions et actions des interfaces
         std::unique_ptr<PlayerCamera> m_playerCamera;           // caméra qui suit le joueur, cockpit, vue extérieure
         std::unique_ptr<Notice> m_notice;                       // message court en haut de l'écran
         std::unique_ptr<LoadingScreen> m_loadingScreen;
-        std::unique_ptr<QuickSave> m_quickSave;                 // F7 / F8 / F9
+        std::unique_ptr<GameSaves> m_gameSaves;                 // F7 / F8 / F9 et parties nommées
+        std::unique_ptr<DebugDraw> m_debugDraw;                 // traits de débogage
         std::unique_ptr<FrameStats> m_frameStats;               // temps moyens du panneau Moteur
         std::unique_ptr<InjectedCommand> m_injected; // commande ajoutée par l'éditeur (InjectCommand)
         std::unique_ptr<Input> m_stepInput; // touches retenues pour le prochain pas (Input::Accumulate)
@@ -424,9 +457,13 @@ namespace Flux {
         bool m_escapeUsed = false;         // Échap a déjà servi à une interface dans cette image
         double m_fps = 0.0; // moyenne de la dernière seconde (« Images par seconde »)
         std::string m_rebindingAction; // action dont on attend la nouvelle touche
+        bool m_rebindingGamepad = false; // ... ou le nouveau bouton de manette
+        bool m_inputActionsDirty = false; // réglage de la manette changé : Touches.json à écrire, curseur lâché
         bool m_keyCaptured = false;    // une touche a servi à la réassignation à cette image : le jeu ne la voit pas
         void CaptureKeyRebinding();
         void SaveInputActions() const;
+        // Réglages de la manette (onglet Manette des options) : enregistrés avec les touches, donnés à la fenêtre.
+        void SetGamepadSettings(const GamepadSettings& settings);
         InterfaceFunction m_gameQuitHandler;
         std::vector<Impact> m_impacts; // éclats des projectiles arrivés (GetProjectileHits), à dessiner
 
@@ -438,23 +475,27 @@ namespace Flux {
         // Avant chaque pas : commande du joueur de cet écran d'après les touches retenues, la souris et la caméra.
         void SampleLocalCommand();
         void LoadRequestedScene();
-        // Sauvegarde et chargement rapides demandés pendant l'image (F8 / F9), faits à la fin.
-        void RunQuickSave();
-        // Recharge la sauvegarde rapide, joueur remis sur son siège s'il y était.
-        void QuickLoad(bool resumes);
+        // Sauvegarde et chargement demandés pendant l'image (F8 / F9, GameSaves), faits à la fin.
+        void RunGameSaves();
+        // Recharge une sauvegarde, joueur remis sur son siège s'il y était.
+        void LoadGameSave(const std::string& slot, bool resumes);
         // Scène modifiée depuis la sauvegarde : sa version actuelle fusionnée avec la partie (scène en cours intacte
         // en cas d'erreur).
-        std::expected<void, std::string> LoadMergedQuickSave(const std::filesystem::path& scenePath);
+        std::expected<void, std::string> LoadMergedSave(std::string_view slot, const std::filesystem::path& scenePath);
         // Nouvelle scène en place : ancien monde physique, projectiles et état du jeu oubliés, nouveau monde préparé.
         void SceneLoaded();
         // Personnage suivi par la caméra (celui du joueur), NullEntity sans jeu en cours ou sans personnage.
         Entity GetFollowedPlayer() const;
-        void RunHudSystems(double deltaSeconds);
+        void RunFrameSystems(GameStage stage, double deltaSeconds);
         std::optional<std::pair<Math::Vector2f, Math::Vector2f>> DrawInterface(const ScreenUi::InterfaceRequest& request);
-        // owner : l'entité dont c'est l'interface, ou NullEntity pour le menu du projet (sa copie en jeu).
+        // owner : l'entité dont c'est l'interface, ou NullEntity pour le menu du projet (sa copie en jeu). inScene :
+        // sur un écran de la scène (WorldScreenComponent), ni souris ni clavier, et sans effet sur la vue (pause, menu
+        // couvrant).
         std::optional<std::pair<Math::Vector2f, Math::Vector2f>> DrawInterfaceFile(Entity owner, const std::string& file,
                                                                                     UI::DrawList& list, Math::Vector2f viewMin,
                                                                                     Math::Vector2f viewMax, bool placeholders,
-                                                                                    bool needsRect);
+                                                                                    bool needsRect, bool inScene = false);
+        // Interfaces des écrans de la scène dans leurs textures (Renderer::BeginWorldScreen).
+        void DrawWorldScreens();
     };
 }

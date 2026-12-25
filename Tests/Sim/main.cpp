@@ -2,8 +2,12 @@
 #include "Check.hpp"
 
 #include <chrono>
+#include <string_view>
 
-int main() {
+int main(int argc, char** argv) {
+    if (argc == 4 && std::string_view(argv[1]) == "--planter") {
+        return CrashOnPurpose(argv[2], argv[3]);
+    }
     struct Group {
         const char* name;
         bool (*run)();
@@ -23,6 +27,7 @@ int main() {
         {"fils de travail (JobSystem)", RunJobSystemTests},
         {"espèces et biomes des arbres", RunVegetationTests},
         {"cratères des planètes", RunCraterTests},
+        {"lumière renvoyée par les planètes", RunPlanetLightTests},
         {"carte d'érosion des planètes", RunErosionTests},
         {"érosion à la demande par tuile", RunTileErosionTests},
         {"spectre des vagues de l'océan", RunOceanWavesTests},
@@ -30,6 +35,7 @@ int main() {
         {"jeu simulé (GameSim)", RunGameSimTests},
         {"réseau (FluxNet)", RunNetTests},
         {"réplication", RunReplicationTests},
+        {"journal et rapports de plantage", RunDiagnosticsTests},
     };
 
     int failures = 0;

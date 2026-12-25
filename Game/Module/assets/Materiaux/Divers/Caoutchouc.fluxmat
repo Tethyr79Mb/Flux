@@ -1,0 +1,27 @@
+{
+  "format": "flux.material",
+  "version": 1,
+  "surface": "rubber",
+  "layers": [
+    {
+      "name": "Caoutchouc",
+      "colorImage": "Materiaux/Couches/Caoutchouc/couleur.jpg",
+      "normalImage": "Materiaux/Couches/Caoutchouc/normales.jpg",
+      "roughnessImage": "Materiaux/Couches/Caoutchouc/rugosite.jpg",
+      "heightImage": "Materiaux/Couches/Caoutchouc/hauteur.jpg",
+      "mask": "none",
+      "tint": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "metallic": 0,
+      "roughness": 1,
+      "tiling": 20,
+      "normalScale": 1,
+      "opacity": 1,
+      "sharpness": 4,
+      "heightInfluence": 0.5
+    }
+  ]
+}

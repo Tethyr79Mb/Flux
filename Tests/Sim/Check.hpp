@@ -27,6 +27,7 @@ bool RunPhysicsTests();
 bool RunAnimationTests();
 bool RunVegetationTests();
 bool RunCraterTests();
+bool RunPlanetLightTests();
 bool RunErosionTests();
 bool RunTileErosionTests();
 bool RunOceanWavesTests();
@@ -34,3 +35,6 @@ bool RunSimulationTests();
 bool RunGameSimTests();
 bool RunNetTests();
 bool RunReplicationTests();
+bool RunDiagnosticsTests();
+// Copie du programme lancée par RunDiagnosticsTests : plante exprès (« acces », « exception », « fil », « pile »).
+int CrashOnPurpose(const char* kind, const char* directory);

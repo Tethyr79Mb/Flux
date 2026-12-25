@@ -1,20 +1,25 @@
 #include "Planetology/PlanetTileCompute.hpp"
 
+#include "Flux/Core/JobSystem.hpp"
 #include "Flux/Platform/Filesystem.hpp"
 
 namespace Flux::Planetology {
     namespace {
-        constexpr std::uint64_t VertexSize = TileVertexCount * sizeof(ModelVertex);
-        constexpr std::uint64_t MorphSize = TileVertexCount * sizeof(MorphVertex);
+        // Buffers lus aussi par adresse quand le GPU a le ray tracing (AccelerationInput leur en donne une).
+        RHI::BufferUsage RayUsage(const RHI::Device& device) {
+            return device.HasRayTracing() ? RHI::BufferUsage::AccelerationInput : RHI::BufferUsage{};
+        }
+    }
+
+    namespace {
+        constexpr std::uint64_t VertexSize = TileVertexCount * sizeof(PackedTileVertex);
         constexpr std::uint64_t MeshletSize = TileMeshletCount * sizeof(PlanetTileCompute::Meshlet);
-        static_assert(sizeof(ModelVertex) == 8 * sizeof(float) && sizeof(MorphVertex) == 7 * sizeof(float),
-                      "ModelVertex et MorphVertex doivent correspondre à Write dans shaders/PlanetTile.slang");
 
         // Doit correspondre à Constants dans shaders/PlanetTile.slang.
         struct Constants
         {
             std::uint32_t job;
-            std::uint32_t firstVertex; // de la case dans sa page
+            std::uint32_t tile; // case
         };
     }
 
@@ -41,6 +46,11 @@ namespace Flux::Planetology {
             return std::unexpected(pipeline.error());
         }
         compute->m_pipeline = std::move(*pipeline);
+        auto boxes = device.CreateBuffer({MaxPages * TilesPerPage * sizeof(TileBox), RHI::BufferUsage::Storage | RayUsage(device), memory});
+        if (!boxes) {
+            return std::unexpected(boxes.error());
+        }
+        compute->m_boxes = std::move(*boxes);
 
         for (Frame& frame : compute->m_frames) {
             auto inputs = device.CreateBuffer({MaxTilesPerFrame * sizeof(TileGpuInputs), RHI::BufferUsage::Storage, RHI::MemoryType::Upload});
@@ -54,6 +64,7 @@ namespace Flux::Planetology {
             frame.group->SetBuffer(0, *frame.inputs);
             frame.group->SetBuffer(1, *frame.stats);
             frame.tiles.reserve(MaxTilesPerFrame);
+            frame.jobs.reserve(MaxTilesPerFrame);
         }
         return compute;
     }
@@ -70,30 +81,41 @@ namespace Flux::Planetology {
             if (m_pages.size() >= MaxPages) {
                 return std::unexpected("trop de tuiles de planète");
             }
-            const RHI::BufferUsage usage = RHI::BufferUsage::Vertex | RHI::BufferUsage::Storage;
+            // Avec le ray tracing, lus aussi par adresse (RayGround recopie les sommets proches pour leurs structures).
+            const RHI::BufferUsage usage = RHI::BufferUsage::Vertex | RHI::BufferUsage::Storage | RayUsage(m_device);
             auto vertices = m_device.CreateBuffer({TilesPerPage * VertexSize, usage, m_memory});
-            auto morph = m_device.CreateBuffer({TilesPerPage * MorphSize, usage, m_memory});
             auto meshlets = m_device.CreateBuffer({TilesPerPage * MeshletSize, RHI::BufferUsage::Storage, m_memory});
-            if (!vertices || !morph || !meshlets) {
-                return std::unexpected(!vertices ? vertices.error() : !morph ? morph.error() : meshlets.error());
+            if (!vertices || !meshlets) {
+                return std::unexpected(!vertices ? vertices.error() : meshlets.error());
             }
-            Page page{std::move(*vertices), std::move(*morph), std::move(*meshlets), m_device.CreateBindGroup(*m_pageLayout)};
+            Page page{std::move(*vertices), std::move(*meshlets), m_device.CreateBindGroup(*m_pageLayout)};
             if (!page.group) {
                 return std::unexpected("trop de pages de tuiles de planète");
             }
             page.group->SetBuffer(0, *page.vertices);
-            page.group->SetBuffer(1, *page.morph);
+            page.group->SetBuffer(1, *m_boxes);
             page.group->SetBuffer(2, *page.meshlets);
             m_pages.push_back(std::move(page));
         }
+        m_generations.push_back(0);
         return m_tileCount++;
     }
 
     void PlanetTileCompute::ReadTile(std::uint32_t tile, ModelVertex* vertices, MorphVertex* morph) const {
         const Page& page = m_pages[GetPage(tile)];
         const std::uint64_t slot = tile % TilesPerPage;
-        page.vertices->Read(vertices, VertexSize, slot * VertexSize);
-        page.morph->Read(morph, MorphSize, slot * MorphSize);
+        std::vector<PackedTileVertex> packed(TileVertexCount);
+        page.vertices->Read(packed.data(), VertexSize, slot * VertexSize);
+        const TileBox box = ReadBox(tile);
+        for (std::uint32_t v = 0; v < TileVertexCount; ++v) {
+            UnpackTileVertex(box, packed[v], vertices[v], morph[v]);
+        }
+    }
+
+    TileBox PlanetTileCompute::ReadBox(std::uint32_t tile) const {
+        TileBox box;
+        m_boxes->Read(&box, sizeof(box), tile * sizeof(TileBox));
+        return box;
     }
 
     void PlanetTileCompute::ReadMeshlets(std::uint32_t tile, Meshlet* meshlets) const {
@@ -115,13 +137,35 @@ namespace Flux::Planetology {
         if (frame.tiles.size() >= MaxTilesPerFrame) {
             return false;
         }
-        PrepareTileGpu(terrain, key, m_inputs);
-        frame.inputs->Write(&m_inputs, sizeof(m_inputs), frame.tiles.size() * sizeof(m_inputs));
+        frame.jobs.push_back({&terrain, key});
         frame.tiles.push_back(tile);
+        ++m_generations[tile];
         return true;
     }
 
+    void PlanetTileCompute::WriteInputs(std::uint32_t frameIndex, JobSystem* jobs) {
+        Frame& frame = m_frames[frameIndex];
+        // Les tuiles déjà écrites sont en tête de frame.tiles (Add après un WriteInputs de la même image).
+        const auto first = static_cast<std::uint32_t>(frame.tiles.size() - frame.jobs.size());
+        const auto write = [&frame, first](std::uint32_t begin, std::uint32_t end) {
+            thread_local TileGpuInputs inputs; // 15 Ko : pas sur la pile
+            for (std::uint32_t i = begin; i < end; ++i) {
+                PrepareTileGpu(*frame.jobs[i].terrain, frame.jobs[i].key, inputs);
+                frame.inputs->Write(&inputs, sizeof(inputs), (first + i) * sizeof(inputs));
+            }
+        };
+        const auto count = static_cast<std::uint32_t>(frame.jobs.size());
+        if (jobs) {
+            // Par deux : 64 tuiles au plus, assez de tranches pour occuper tous les fils.
+            jobs->ParallelFor(count, 2, write);
+        } else if (count > 0) {
+            write(0, count);
+        }
+        frame.jobs.clear();
+    }
+
     void PlanetTileCompute::Record(RHI::CommandList& commands, std::uint32_t frameIndex) {
+        WriteInputs(frameIndex, nullptr); // ajoutées sans WriteInputs (tests)
         Frame& frame = m_frames[frameIndex];
         frame.computed = static_cast<std::uint32_t>(frame.tiles.size());
         if (frame.tiles.empty()) {
@@ -136,7 +180,7 @@ namespace Flux::Planetology {
                 boundPage = GetPage(tile);
                 commands.SetBindGroup(1, *m_pages[boundPage].group);
             }
-            const Constants constants{job, GetFirstVertex(tile)};
+            const Constants constants{job, tile};
             commands.PushConstants(&constants, sizeof(constants));
             commands.Dispatch(1);
         }

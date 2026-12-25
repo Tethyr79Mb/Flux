@@ -7,7 +7,7 @@ namespace Game {
     // Version du protocole réseau du jeu (messages entre Ars Solaris et ArsSolarisServer), vérifiée par FluxNet à la
     // connexion : un client d'une autre version est refusé. Incrémenter à chaque changement d'un message du jeu ou de
     // ce qu'il transporte (composants répliqués, à partir de l'étape 6).
-    inline constexpr std::uint32_t GameProtocolVersion = 3;
+    inline constexpr std::uint32_t GameProtocolVersion = 9;
 
     // Premier octet de chaque message du jeu (FluxNet réserve 0). Les nombres sont en petit-boutiste (ByteStream.hpp).
     enum class MessageType : std::uint8_t {

@@ -604,6 +604,25 @@
       }
     },
     {
+      "id": "433689fa569917a9",
+      "name": "Volets des tuyères",
+      "parent": "b473ca33ba205098",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "Modeles/Raie/Raie-tuyeres.glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0
+      }
+    },
+    {
       "id": "d7f109059307f8dc",
       "name": "Roue avant",
       "parent": "b473ca33ba205098",
@@ -705,7 +724,7 @@
       },
       "seat": {
         "pilot": true,
-        "eye": [0.0, 1.15, 0.2],
+        "eye": [0.0, 1.21, -0.15],
         "exit": [-1.0, -1.66, -4.5],
         "reach": 10.0
       }
@@ -736,14 +755,14 @@
       "name": "Réacteur gauche",
       "parent": "b473ca33ba205098",
       "transform": {
-        "position": [-0.82, 0.033, 10.81],
+        "position": [-0.92, 0.04, 11.21],
         "rotation": [0.0, 0.0, 0.0, 1.0],
         "scale": [1.0, 1.0, 1.0]
       },
       "thruster": {
         "color": [0.25, 0.5, 1.0, 1.0],
-        "width": 0.82,
-        "height": 0.25,
+        "width": 0.8,
+        "height": 0.8,
         "length": 3.0,
         "intensity": 1.0,
         "idle": 0.15,
@@ -755,14 +774,14 @@
       "name": "Réacteur droit",
       "parent": "b473ca33ba205098",
       "transform": {
-        "position": [0.82, 0.033, 10.81],
+        "position": [0.92, 0.04, 11.21],
         "rotation": [0.0, 0.0, 0.0, 1.0],
         "scale": [1.0, 1.0, 1.0]
       },
       "thruster": {
         "color": [0.25, 0.5, 1.0, 1.0],
-        "width": 0.82,
-        "height": 0.25,
+        "width": 0.8,
+        "height": 0.8,
         "length": 3.0,
         "intensity": 1.0,
         "idle": 0.15,

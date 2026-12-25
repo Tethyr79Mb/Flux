@@ -32,6 +32,12 @@ namespace Flux::Planetology {
         std::array<float, 4> beach{};   // altitude du niveau de la mer, hauteur de la plage au-dessus (m) ; z : 1 sans zones (roche partout)
         std::array<float, 4> rim{};     // couleur x intensité de la lumière de contour ; w : finesse (0 : aucune)
         std::array<float, 4> strata{};  // strates de la roche : force (0 : aucune), épaisseur d'un banc, hauteur des plis (m)
+        // Roche : altitude de l'étage rocheux (m), cosinus de la pente où elle commence (RockStart dans PlanetClimate.slang) ;
+        // z, w : part de la litière des forêts et de la terre sèche (PlanetComponent::litter, dryGround ; 0 : aucune).
+        std::array<float, 4> rocks{1.0e30f, 0.0f, 0.0f, 0.0f};
+        // Textures du sol (SampleGroundScales) : plus petite échelle (m), distance où elle passe à la suivante (m), début
+        // de la couleur moyenne (m), force des variations de teinte.
+        std::array<float, 4> ground{};
         // Nuages (CloudsComponent) : centre de la planète relatif à la caméra et rayon de leur couche (w, 0 : aucun) ;
         // rotation de la planète (quaternion) ; couverture, opacité, 1 / taille des formations, angle de dérive ; couleur et
         // épaisseur de la couche (w, m).
@@ -43,8 +49,17 @@ namespace Flux::Planetology {
         // où leur couleur commence sur le sol ; les biomes (VegetationLibrary).
         std::array<float, 4> forest{};
         std::array<BiomeGpu, VegetationSet::MaxBiomes> biomes{};
+        // Lumière renvoyée (Flux/Planetology/PlanetLight.hpp) : centre de la planète relatif à la caméra et rayon de
+        // son sol le plus bas (w, qui cache le soleil) ; albédo vu de l'espace et hauteur de l'air (w, m, 0 : sans air)
+        // sur laquelle le rebond du sol d'avant passe à cet albédo.
+        std::array<float, 4> body{};
+        std::array<float, 4> light{};
+        // Eau près du bord (PlanetComponent::shallowWaterColor) ; w : profondeur du dégradé vers water (m).
+        std::array<float, 4> shallowWater{};
+        // Climat (PlanetComponent::dryClimate, frostTemperature) : 1 si sec ; température sous laquelle il neige (°C).
+        std::array<float, 4> dry{0.0f, -2.0f, 0.0f, 0.0f};
     };
-    static_assert(sizeof(PlanetGpu) == 256 + 96 * VegetationSet::MaxBiomes);
+    static_assert(sizeof(PlanetGpu) == 352 + 96 * VegetationSet::MaxBiomes);
 
     // Tuiles des planètes (PlanetComponent) : pour chaque image, parcourt l'arbre de tuiles de chaque face et retient
     // celles à dessiner, plus fines près de la caméra (Flux/Planetology/Planet.hpp). Les tuiles manquantes sont calculées
@@ -79,6 +94,8 @@ namespace Flux::Planetology {
             TileKey key; // la tuile, ou l'enfant dont elle tient la place (un quart)
             // Hors du champ : gardée seulement pour l'ombre qu'elle porte dans le champ (Collect, castsShadow).
             bool shadowOnly = false;
+            // Profondeur de ses jupes (TileBounds::skirt) : l'eau les remonte à la surface (vertexOcean).
+            float skirt = 0.0f;
         };
         // Une tuile du niveau des plaines semées d'arbres (VegetationRenderer), en vue, qu'elle soit dessinée ou coupée
         // en plus fines ; ou, avec ahead, autour de la caméra et de son trajet (AddPlainsAround).
@@ -124,9 +141,11 @@ namespace Flux::Planetology {
             const auto state = m_planets.find(entity);
             return state != m_planets.end() ? state->second.terrain.get() : nullptr;
         }
-        // Fin de la préparation : choisit les tuiles demandées à calculer, oublie les planètes disparues et les
-        // tuiles inutilisées en trop.
-        void EndFrame(std::uint32_t frameIndex);
+        // Fin de la préparation : choisit les tuiles demandées à calculer (leurs données préparées sur les fils de
+        // `jobs`, nullptr : sur ce fil), oublie les planètes disparues et les tuiles inutilisées en trop.
+        void EndFrame(std::uint32_t frameIndex, JobSystem* jobs = nullptr);
+        // Durée (ms) de la préparation des données des tuiles au dernier EndFrame.
+        double GetWriteMilliseconds() const { return m_writeMilliseconds; }
         // Calcule les tuiles choisies par EndFrame, hors d'une passe et avant les dessins.
         void Compute(RHI::CommandList& commands, std::uint32_t frameIndex) { m_compute->Record(commands, frameIndex); }
 
@@ -153,6 +172,8 @@ namespace Flux::Planetology {
         // Tuiles demandées à la dernière image et pas encore prêtes (0 : le sol est au détail voulu partout où on le
         // voit). Sert à l'écran de chargement.
         std::uint32_t GetPendingTileCount() const { return m_pendingTiles; }
+        // Une tuile demandée n'a pas trouvé de case, aucune ne devant se libérer (« trop de tuiles de planète »).
+        bool HasRunOutOfTiles() const { return m_poolExhausted; }
         // Tuiles confiées au GPU à la dernière image (au plus PlanetTileCompute::MaxTilesPerFrame), pour le panneau Moteur.
         std::uint32_t GetScheduledTileCount() const { return m_scheduledTiles; }
 
@@ -179,6 +200,8 @@ namespace Flux::Planetology {
             double lowest = 0.0;   // au plus bas possible tant que le GPU n'a pas rendu le sien
             double highest = 0.0;  // plus grande distance d'un sommet au centre de la planète, une fois mesurée
             float lake = 0.0f;     // PlanetTileCompute::Stats::lake, une fois mesurée
+            float error = 0.0f;    // PlanetTileCompute::Stats::error, une fois mesurée
+            float parentFactor = 1.0f; // ReliefFactor de la parente : sa distance de coupe règle le glissement de celle-ci
             std::uint64_t lastUsed = 0;
             bool measured = false; // lowest, highest et bounds viennent des hauteurs mesurées par le GPU
             // bounds tirée de ses hauteurs mesurées ou de celles de sa parente ; sinon de tout le relief de la planète
@@ -234,6 +257,9 @@ namespace Flux::Planetology {
         // Dans le champ de la caméra (pas seulement pour son ombre) ; à appeler sur une tuile que IsCulled garde.
         bool IsBehindHorizon(const Visit& visit, const TileBounds& bounds) const;
         bool InView(const Visit& visit, const TileBounds& bounds) const;
+        // Facteur de la distance de coupe d'un nœud selon son relief (GetSplitDistance x ce facteur) : voir le .cpp.
+        static double ReliefFactor(std::uint32_t level, const Node& node);
+        double GetNodeSplit(const Terrain& terrain, TileKey key, const Node& node) const;
         void VisitNode(Visit& visit, TileKey key, Node& node);
         void Prefetch(Visit& visit, TileKey key, Node& node, bool around);
         void PrefetchAround(Visit& visit, TileKey key, Node& node);
@@ -255,6 +281,7 @@ namespace Flux::Planetology {
         GroundDetail m_groundDetail = DefaultGroundDetail;
         double m_splitFactor = GetSplitFactor(DefaultGroundDetail);
         bool m_poolFullLogged = false; // « trop de tuiles » signalé une seule fois
+        bool m_poolExhausted = false;  // une tuile n'a pas eu de case, sans case rendue à attendre
         std::uint32_t m_pendingTiles = 0;
         std::uint32_t m_scheduledTiles = 0;
         // Cases libérées, réutilisables quand le GPU ne les lit plus (image `frame` + FramesInFlight).
@@ -279,5 +306,6 @@ namespace Flux::Planetology {
         };
         std::array<std::vector<Computed>, RHI::FramesInFlight> m_computed;
         std::uint64_t m_nextOwner = 1;
+        double m_writeMilliseconds = 0.0;
     };
 }

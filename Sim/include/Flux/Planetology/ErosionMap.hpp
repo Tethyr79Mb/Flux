@@ -40,6 +40,10 @@ namespace Flux::Planetology {
         // km² drainés à partir desquels un cours d'eau a un lit (RiverSettings::minFlow) : le niveau de leur eau est relevé
         // finement le long de leur tracé (GetWaterLevel). 0 : pas de lit.
         double riverArea = 0.0;
+        // Dépôts (Yuan et al. 2019, coefficient G) : part de la matière venue de l'amont que chaque maille garde, rapportée
+        // à sa surface drainée. Là où le courant faiblit (pied des montagnes, fond des vallées), la matière arrachée plus
+        // haut se pose : fonds plats, cônes de déjection. 0 : l'eau ne fait que creuser.
+        double deposition = 0.0;
         std::uint32_t iterations = 24;
         // Mer : les points sous seaHeight (m au-dessus du rayon) reçoivent l'eau et ne changent pas.
         bool sea = false;
@@ -56,6 +60,7 @@ namespace Flux::Planetology {
         double minFlow = 0.0;  // débit (mailles drainées, pluie comprise) à partir duquel un cours d'eau a un lit
         double fullFlow = 0.0; // débit où le lit atteint width (sa largeur suit la racine du débit)
         double width = 0.0;    // m, largeur des plus grands fleuves ; 0 : pas de lit
+        double minWidth = 0.0; // m, largeur des plus petites rivières (au plus width)
 
         bool operator==(const RiverSettings&) const = default;
     };
@@ -137,6 +142,11 @@ namespace Flux::Planetology {
         x = std::clamp(x, 0.0, 1.0);
         return x * x * (3.0 - 2.0 * x);
     }
+    // Part du sol lissé sur un dépôt d'épaisseur fill (m) : le détail fin du relief s'efface sur DepositSmoothing m de
+    // dépôt (un fond de vallée comblé est plat, ses bosses sont sous la matière).
+    constexpr double DepositSmoothing = 10.0;
+    inline double DepositWeight(double fill) { return LakeStep(fill / DepositSmoothing); }
+
     inline double ApplyLake(double h, const LakePoint& lake) {
         if (lake.weight <= 0.0) {
             return h;
@@ -149,8 +159,9 @@ namespace Flux::Planetology {
         const double change = lake.ground - h;
         return h + (std::min(change, 0.0) * LakeStep(depth) + std::max(change, 0.0) * (1.0 - LakeStep(depth * 0.5))) * weight;
     }
-    // Un lac a de l'eau en ce point (dans le lac ou sur sa rive, où le sol remonté la cache).
-    inline bool HasLakeWater(const LakePoint& lake) { return lake.level > -1.0e38 && lake.weight >= 0.5; }
+    // Un lac a de l'eau en ce point (dans le lac ou sur sa rive, où le sol remonté la cache). La part vaut 0,5 tout
+    // juste sur un point de rive : la marge garde la même réponse lue depuis l'une ou l'autre face d'une arête du cube.
+    inline bool HasLakeWater(const LakePoint& lake) { return lake.level > -1.0e38 && lake.weight >= 0.5 - 1.0e-6; }
     // Le plancher d'une rivière (RiverPoint::bound), sauf dans l'eau d'un lac : il y ferait une digue.
     inline double RiverBound(const RiverPoint& river, const LakePoint& lake) {
         return HasLakeWater(lake) ? NoRiverBound : river.bound;
@@ -220,8 +231,9 @@ namespace Flux::Planetology {
         std::uint32_t GetResolution() const { return m_resolution; }
         std::uint32_t GetSide() const { return m_resolution + 1; }
         std::uint64_t GetKey() const { return m_key; }
-        // Creusement le plus profond possible (m, positif).
+        // Creusement le plus profond possible (m, positif) ; dépôt le plus haut au-dessus du départ (m, positif ou nul).
         double GetDepth() const { return m_depth; }
+        double GetRise() const { return m_rise; }
         std::uint32_t GetNodeCount() const { return static_cast<std::uint32_t>(m_carve.size()); }
 
         // Points : index = (face.(n + 1) + j).(n + 1) + i, en s = -1 + 2i/n (de même pour t et j), comme les sommets
@@ -234,9 +246,11 @@ namespace Flux::Planetology {
         Math::Vector3d GetNodeDirection(std::uint32_t node) const;
         // Les voisins d'un point représentant (8 au plus, NoNode pour les places vides), de toutes ses faces.
         void GetNeighbors(std::uint32_t node, std::uint32_t (&neighbors)[8]) const;
-        // Creusement (m, de -GetDepth() à 0), débit (mailles drainées, pluie comprise, au moins rain) et voisin où part
-        // l'eau (index de GetNeighbors du représentant, ou Outlet) ; les copies d'un point ont les mêmes valeurs.
+        // Creusement (m, de -GetDepth() à GetRise() : positif là où les dépôts dépassent le départ), débit (mailles
+        // drainées, pluie comprise, au moins rain) et voisin où part l'eau (index de GetNeighbors du représentant, ou
+        // Outlet) ; les copies d'un point ont les mêmes valeurs. Épaisseur des dépôts (m, 0 hors des dépôts).
         float GetCarve(std::uint32_t node) const { return m_carve[node]; }
+        float GetFill(std::uint32_t node) const { return m_fill[node]; }
         float GetFlow(std::uint32_t node) const { return m_flow[node]; }
         std::uint8_t GetFlowDirection(std::uint32_t node) const { return m_direction[node]; }
         std::uint32_t GetReceiver(std::uint32_t node) const;
@@ -257,7 +271,7 @@ namespace Flux::Planetology {
 
         // Creusement en un point de la face, u et v de 0 à n (unités de mailles) : Catmull-Rom (lisse, passe par les
         // points), mêlé au bilinéaire sur les deux mailles du bord de la face, où il ne dépend que des points de
-        // l'arête (communs aux deux faces). Borné à [-GetDepth(), 0]. Le GPU reçoit ses valeurs aux sommets de chaque
+        // l'arête (communs aux deux faces). Borné à [-GetDepth(), GetRise()]. Le GPU reçoit ses valeurs aux sommets de chaque
         // tuile (TileGpuInputs::carve).
         double SampleFace(std::uint32_t face, double u, double v) const;
         // SampleFace sur une grille de la face (u[i], v[j]) dans out[j.u.size() + i], plus vite (Catmull-Rom séparé) ;
@@ -280,6 +294,11 @@ namespace Flux::Planetology {
         // SampleLake, ground et weight bilinéaires.
         LakePoint SampleLakePoint(std::uint32_t face, double u, double v) const;
         LakePoint GetLakePoint(const Math::Vector3d& direction) const;
+        // Part du sol lissé par les dépôts (DepositWeight de leur épaisseur, puis bilinéaire) en un point de la face, ou
+        // par sa direction : Terrain::GetShapedHeight y efface le détail fin du relief.
+        double SampleDeposit(std::uint32_t face, double u, double v) const;
+        double GetDeposit(const Math::Vector3d& direction) const;
+        bool HasDeposits() const { return m_rise > 0.0 || m_hasFill; }
 
         // Lit des rivières dans une direction (unitaire). Le tracé passe par les points de la carte dont le débit
         // dépasse settings.minFlow (Catmull-Rom de point en point, un méandre doux tiré par point) ; à une maille au
@@ -307,8 +326,11 @@ namespace Flux::Planetology {
         std::uint32_t m_resolution = 0;
         std::uint64_t m_key = 0;
         double m_depth = 0.0;
+        double m_rise = 0.0;
+        bool m_hasFill = false; // un dépôt au moins (refait après Build et Load)
         std::vector<double> m_tangents; // tan(s.π/4) des points, i = 0 à n
         std::vector<float> m_carve;
+        std::vector<float> m_fill;
         std::vector<float> m_flow;
         std::vector<std::uint8_t> m_direction;
         std::vector<std::uint16_t> m_lake; // 0 : pas de lac
@@ -343,12 +365,12 @@ namespace Flux::Planetology {
         // Tracé du pas d'un cours d'eau de node à son receveur : RiverPieces + 1 points (unités du rayon, pas unitaires).
         void GetRiverPoints(std::uint32_t node, Math::Vector3d* points) const;
         // Tracés des cours d'eau qui peuvent toucher la maille (i0, j0) de la face : RiverPieces + 1 points (unités
-        // du rayon), largeurs au départ et à l'arrivée (m), niveaux de l'eau (GetWaterLevel) aux RiverPieces + 1 points.
+        // du rayon), largeurs et profondeurs du lit (m), niveaux de l'eau (GetWaterLevel) aux RiverPieces + 1 points.
         void BuildRiverCurves(std::uint32_t face, std::uint32_t i0, std::uint32_t j0, const RiverSettings& settings,
-                              const std::function<void(const Math::Vector3d*, double, double, const double*)>& add) const;
+                              const std::function<void(const Math::Vector3d*, const double*, const double*, const double*)>& add) const;
         // Le tracé du pas de node à son receveur, comme BuildRiverCurves le donne.
         void AddRiverCurve(std::uint32_t node, const RiverSettings& settings,
-                           const std::function<void(const Math::Vector3d*, double, double, const double*)>& add) const;
+                           const std::function<void(const Math::Vector3d*, const double*, const double*, const double*)>& add) const;
         // Face et place (u, v de 0 à n) d'une direction.
         void Locate(const Math::Vector3d& direction, std::uint32_t& face, double& u, double& v) const;
         std::uint32_t BorderSlot(std::uint32_t face, std::uint32_t i, std::uint32_t j) const;

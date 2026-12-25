@@ -5,7 +5,6 @@
 #include "Flux/UI/DrawList.hpp"
 
 #include <algorithm>
-#include <string_view>
 
 namespace Flux {
     namespace {
@@ -49,22 +48,17 @@ namespace Flux {
         Log::Info("Scène prête en {:.1f} s", m_seconds);
     }
 
-    void LoadingScreen::Draw(UI::DrawList& list, const RenderTimings& render, Math::Vector2f screen) const {
-        list.AddRect({0.0f, 0.0f}, screen, {0.012f, 0.014f, 0.02f, 1.0f});
-        constexpr float TextSize = 28.0f;
-        const std::string_view text = "Chargement..."; // police en Latin-1 : pas de « … »
-        const Math::Vector2f extent = list.MeasureText(text, TextSize);
-        const Math::Vector2f center = screen * 0.5f;
-        list.AddText({center.x - extent.x * 0.5f, center.y - extent.y - 16.0f}, text, TextSize, {0.85f, 0.88f, 0.95f, 1.0f});
-        // Avancement : la part des attentes déjà levées, puis les dernières images de vérification.
+    float LoadingScreen::GetProgress(const RenderTimings& render) const {
+        if (!m_active) {
+            return 1.0f;
+        }
+        // La part des attentes déjà levées, puis les dernières images de vérification.
         const std::uint32_t pending = CountPending(render);
         const float done = m_mostPending > 0 ? 1.0f - static_cast<float>(pending) / static_cast<float>(m_mostPending) : 1.0f;
-        const float progress = std::clamp(0.9f * done + 0.1f * static_cast<float>(m_quietFrames) / static_cast<float>(QuietFrames),
-                                          0.0f, 1.0f);
-        constexpr float BarWidth = 320.0f;
-        constexpr float BarHeight = 4.0f;
-        const Math::Vector2f barMin{center.x - BarWidth * 0.5f, center.y + 8.0f};
-        list.AddRect(barMin, {barMin.x + BarWidth, barMin.y + BarHeight}, {1.0f, 1.0f, 1.0f, 0.12f});
-        list.AddRect(barMin, {barMin.x + BarWidth * progress, barMin.y + BarHeight}, {0.55f, 0.75f, 1.0f, 1.0f});
+        return std::clamp(0.9f * done + 0.1f * static_cast<float>(m_quietFrames) / static_cast<float>(QuietFrames), 0.0f, 1.0f);
+    }
+
+    void LoadingScreen::DrawBackground(UI::DrawList& list, Math::Vector2f screen) {
+        list.AddRect({0.0f, 0.0f}, screen, {0.012f, 0.014f, 0.02f, 1.0f});
     }
 }

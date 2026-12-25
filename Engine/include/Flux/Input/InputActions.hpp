@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Flux/Export.hpp"
+#include "Flux/Input/Gamepad.hpp"
 #include "Flux/Platform/Input.hpp"
 #include "Flux/Scene/PlayerCommand.hpp"
 
@@ -8,15 +9,18 @@
 #include <expected>
 #include <functional>
 #include <map>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
 // Actions d'entrée : le jeu demande « Sauter » plutôt que la touche Espace, et le joueur choisit ses touches.
-// Chaque action a deux touches (principale et secondaire), et des touches par défaut. Les touches choisies par le
+// Chaque action a deux touches du clavier ou de la souris (principale et secondaire), un bouton de la manette, et des
+// touches par défaut. Les touches choisies par le
 // joueur sont gardées par nom d'action, même pour une action pas encore déclarée (module de jeu rechargé).
 namespace Flux {
-    inline constexpr std::size_t InputActionKeyCount = 2;
+    inline constexpr std::size_t InputActionKeyCount = 3;
+    inline constexpr std::size_t GamepadKeySlot = 2; // le bouton de la manette ; 0 et 1 : clavier et souris
     using InputActionKeys = std::array<Key, InputActionKeyCount>;
 
     struct InputAction
@@ -37,7 +41,8 @@ namespace Flux {
 
         // Déclare une action, ou change ses touches par défaut si elle existe (les touches du joueur restent). Rend son
         // identifiant, le même à chaque déclaration du même nom (NoInputAction au-delà de MaxInputActions noms).
-        InputActionId Add(std::string name, std::string category, Key primary, Key secondary = Key::Unknown);
+        InputActionId Add(std::string name, std::string category, Key primary, Key secondary = Key::Unknown,
+                          Key gamepad = Key::Unknown);
         void Remove(std::string_view name);
         const InputAction* Find(std::string_view name) const;
         InputActionId GetId(std::string_view name) const;
@@ -51,13 +56,23 @@ namespace Flux {
         // Bits des actions tenues et enfoncées (PlayerCommand::held, pressed), pour toutes les actions déclarées.
         void ReadKeys(const Input& input, PlayerCommand& command) const;
 
-        // Touche choisie par le joueur (slot 0 : principale, 1 : secondaire ; Key::Unknown l'efface).
+        // Touche choisie par le joueur (slot 0 : principale, 1 : secondaire, GamepadKeySlot : manette ; Key::Unknown
+        // l'efface).
         bool SetKey(std::string_view name, std::size_t slot, Key key);
+        // Clavier et souris par défaut ; la manette (boutons et réglages) garde ce que le joueur a choisi.
         void ResetToDefaults();
-        // Touches de l'action, lisibles : « Z / Haut » ; « (aucune) » sans touche.
+        void ResetGamepadToDefaults();
+        // Touches du clavier et de la souris de l'action, lisibles : « Z / Haut » ; « (aucune) » sans touche.
         std::string GetKeysText(std::string_view name) const;
+        // Bouton de la manette : « Manette A » ; « (aucun) » sans bouton.
+        std::string GetGamepadText(std::string_view name) const;
 
-        // Fichier des touches choisies par le joueur (JSON « flux.input »), seulement celles qui diffèrent des défauts.
+        // Réglages de la manette, enregistrés avec les touches.
+        const GamepadSettings& GetGamepadSettings() const { return m_gamepad; }
+        void SetGamepadSettings(const GamepadSettings& settings);
+
+        // Fichier des touches choisies par le joueur (JSON « flux.input »), seulement celles qui diffèrent des défauts, et
+        // des réglages de la manette.
         std::string SaveToString() const;
         std::expected<void, std::string> LoadFromString(std::string_view text);
 
@@ -69,6 +84,9 @@ namespace Flux {
 
         std::vector<InputAction> m_actions; // dans l'ordre de déclaration
         std::map<std::string, InputActionKeys, std::less<>> m_chosen; // touches du joueur, par nom d'action
+        // Touches choisies avant la manette (fichier de version 1) : leur bouton de manette reste celui par défaut.
+        std::set<std::string, std::less<>> m_gamepadDefault;
+        GamepadSettings m_gamepad;
         std::map<std::string, InputActionId, std::less<>> m_ids;      // jamais retirés : un nom garde son bit
         const CommandActions* m_simulated = nullptr;
         std::size_t m_localCount = 0; // bits du haut déjà donnés aux actions du client seul

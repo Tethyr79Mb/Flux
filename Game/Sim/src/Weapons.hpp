@@ -11,6 +11,7 @@
 
 namespace Flux {
     class ComponentRegistry;
+    class PhysicsWorld;
     class Scene;
 }
 
@@ -61,13 +62,20 @@ namespace Game {
     };
 
     // Points de vie d'une cible (vaisseau, décor) : les projectiles qui touchent ses corps de collision, ou ceux de
-    // ses enfants, les retirent ; à 0, elle est détruite avec ses enfants (sauf si elle porte le joueur : elle reste
-    // à 0, la fin de partie viendra plus tard). Pendant le jeu, sur la copie de la scène : le fichier garde la valeur
-    // de départ.
+    // ses enfants, les retirent ; à 0, elle est détruite avec ses enfants (sauf si elle porte le joueur : elle est
+    // remorquée à la station, voir Rescue). Pendant le jeu, sur la copie de la scène : le fichier garde la valeur
+    // de départ. maxHealth sert aux barres de vie et aux réparations ; 0 : les points de vie du début, retenus au
+    // premier coup (les scènes d'avant ce champ restent justes).
     struct HealthComponent
     {
         float health = 100.0f;
+        float maxHealth = 0.0f;
     };
+
+    // Points de vie quand la cible est intacte.
+    inline float GetMaxHealth(const HealthComponent& health) {
+        return health.maxHealth > 0.0f ? health.maxHealth : health.health;
+    }
 
     // Commandes du pilote pour les armes de son vaisseau.
     struct WeaponInput
@@ -81,6 +89,8 @@ namespace Game {
         Flux::Entity target = Flux::NullEntity; // cible verrouillée (FindLockTarget) : visée en avance, poursuivie par les missiles
         // Erreur de visée ajoutée au point visé sur la cible verrouillée (m, monde) : l'imprécision d'un pilote PNJ.
         Flux::Math::Vector3f aimOffset{};
+        // Collisions du vaisseau : une tourelle (Turrets.hpp) ne tire pas à travers lui. nullptr : non vérifié.
+        const Flux::PhysicsWorld* physics = nullptr;
         bool missiles = true; // faux : les lance-missiles attendent (un PNJ espace ses tirs de missiles)
     };
 
@@ -114,10 +124,11 @@ namespace Game {
         // Cible d'un corps touché : l'entité elle-même ou son ancêtre le plus proche qui a des points de vie.
         Flux::Entity FindTarget(const Flux::Scene& scene, Flux::Entity entity);
         // Retire les dégâts des impacts aux cibles. Celles qui tombent à 0 sont détruites avec leurs enfants, sauf
-        // si elles portent une des `protectedEntities` (les joueurs) ; leurs noms sont ajoutés à `destroyed` s'il est
-        // donné.
+        // si elles portent une des `protectedEntities` (les joueurs) : celles-là restent à 0 et vont dans `wrecked`
+        // (s'il est donné), une fois. Les noms des détruites sont ajoutés à `destroyed` s'il est donné.
         void ApplyHits(Flux::Scene& scene, std::span<const Flux::ProjectileHit> hits,
-                       std::span<const Flux::Entity> protectedEntities, std::vector<std::string>* destroyed = nullptr);
+                       std::span<const Flux::Entity> protectedEntities, std::vector<std::string>* destroyed = nullptr,
+                       std::vector<Flux::Entity>* wrecked = nullptr);
     }
 
     // Emports, armes et points de vie dans l'inspecteur et les scènes (mêmes clés JSON qu'au temps du moteur).
