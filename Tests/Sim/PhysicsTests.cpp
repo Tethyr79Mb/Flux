@@ -1209,7 +1209,9 @@ namespace {
         const Math::Vector3d center{3.2e8, 1.0e7, 1.1e8};
         const Entity planet = scene.CreateEntity("Planète");
         scene.Get<TransformComponent>(planet).position = center;
-        const PlanetComponent& planetComponent = scene.Add<PlanetComponent>(planet);
+        PlanetComponent& planetComponent = scene.Add<PlanetComponent>(planet);
+        // Sinon le personnage naît sur une falaise de plateau (40°), où sa capsule repose 20 cm au-dessus du point visé.
+        planetComponent.landscapes = 0.0f;
         const Planetology::Terrain terrain(planetComponent);
         const std::uint32_t octaves = terrain.GetOctaves(terrain.GetMaxLevel());
         const auto ground = [&](const Math::Vector3d& direction) {
@@ -1240,7 +1242,8 @@ namespace {
     bool RunPlanetRampTests() {
         Scene scene;
         const Entity planet = scene.CreateEntity("Planète");
-        const PlanetComponent& planetComponent = scene.Add<PlanetComponent>(planet);
+        PlanetComponent& planetComponent = scene.Add<PlanetComponent>(planet);
+        planetComponent.landscapes = 0.0f; // de même : le vaisseau serait posé sur la falaise
         const Planetology::Terrain terrain(planetComponent);
         const std::uint32_t octaves = terrain.GetOctaves(terrain.GetMaxLevel());
         const auto ground = [&](const Math::Vector3d& direction) {

@@ -1667,8 +1667,8 @@ namespace Flux {
         }
 
         const CharacterInput* FindInput(Entity entity) const {
-            for (const auto& [player, input] : pendingInputs) {
-                if (player == entity) {
+            for (const auto& [owner, input] : pendingInputs) {
+                if (owner == entity) {
                     return &input;
                 }
             }
