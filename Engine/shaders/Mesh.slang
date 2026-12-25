@@ -146,6 +146,8 @@ struct FrameData
     // Sol dans les rayons des reflets (RayGround) : xy, adresse de ses sommets copiés (RayGroundVertex) ; zw, des
     // indices communs des tuiles.
     uint4 rayGround;
+    // x : multiplie les dérivées des UV des textures lues pour l'image (TemporalView::mipScale) ; 1 : mip habituel.
+    float4 textureOptions;
 };
 
 // Doit correspondre à LightData dans MeshRenderer.cpp : une lumière de la scène.
@@ -347,17 +349,32 @@ static const uint RayGroundFlag = 0x800000u;
 [[vk::binding(3, 2)]] StructuredBuffer<RayModelData> rayModels;
 [[vk::binding(4, 2)]] StructuredBuffer<uint4> rayParts;
 
-// Un même appel dessine des matériaux différents : l'indice peut changer d'un pixel voisin à l'autre.
+// Un même appel dessine des matériaux différents : l'indice peut changer d'un pixel voisin à l'autre. Mip habituel :
+// cartes d'ombres et captures (imposteurs), que FSR n'agrandit pas ; pour l'image, SampleMaterialView.
 float4 SampleMaterial(uint image, float2 uv)
 {
     return materialImages[NonUniformResourceIndex(image)].Sample(uv);
+}
+
+// Ce qui multiplie les dérivées des UV d'une texture vue dans l'image (textureOptions). Une sonde de reflets n'est pas
+// agrandie : mip habituel.
+float MipScale()
+{
+    return probeCapture ? 1.0 : frame[0].textureOptions.x;
 }
 
 // Avec les dérivées données : celles des UV du sommet quand les UV lues sont décalées par pixel (ParallaxUv), sans
 // quoi les sauts du décalage choisiraient de petits niveaux de mip au bord des fissures.
 float4 SampleMaterialGrad(uint image, float2 uv, float2 dx, float2 dy)
 {
-    return materialImages[NonUniformResourceIndex(image)].SampleGrad(uv, dx, dy);
+    const float scale = MipScale();
+    return materialImages[NonUniformResourceIndex(image)].SampleGrad(uv, dx * scale, dy * scale);
+}
+
+// Texture d'une surface vue dans l'image : le mip choisi pour la taille affichée, pas celle, plus petite, du rendu.
+float4 SampleMaterialView(uint image, float2 uv)
+{
+    return SampleMaterialGrad(image, uv, ddx(uv), ddy(uv));
 }
 
 // Normale du repère tangent lue dans une carte de normales. En BC5 (ModelLoader), seuls le rouge et le vert sont gardés
@@ -1826,9 +1843,9 @@ struct LayeredSurface
 // rien lire, ce qu'un Sample ordinaire interdit (dérivées indéfinies dans une branche qui diverge).
 LayeredSurface ApplyMaterialLayers(MaterialData material, float2 uv, LayeredSurface s)
 {
-    const float4 mask = SampleMaterial(material.maskImage, uv);
-    const float2 dx = ddx(uv);
-    const float2 dy = ddy(uv);
+    const float4 mask = SampleMaterialView(material.maskImage, uv);
+    const float2 dx = ddx(uv) * MipScale();
+    const float2 dy = ddy(uv) * MipScale();
     for (uint i = 0; i < material.layerCount; ++i) {
         const MaterialLayerData layer = materialLayers[material.firstLayer + i];
         const bool masked = layer.maskChannel < 4u;
@@ -2286,8 +2303,8 @@ void SampleGroundVariant(out float3 color, out float3 tangentNormal, out float2 
         shift.y = 0.0; // les bancs se suivent d'une zone du pavage à l'autre
     }
     const float3 at = float3(mul(rotation, uv) + shift, float(layer));
-    const float2 rgx = mul(rotation, gx);
-    const float2 rgy = mul(rotation, gy);
+    const float2 rgx = mul(rotation, gx) * MipScale();
+    const float2 rgy = mul(rotation, gy) * MipScale();
     const float4 colorRoughness = groundColorTexture.SampleGrad(at, rgx, rgy);
     const float4 normalOcclusion = groundNormalTexture.SampleGrad(at, rgx, rgy);
     color = colorRoughness.rgb;
@@ -3790,7 +3807,7 @@ float3 MeshUnlit(VertexOutput input, float3 normal, float3 toEye, float inside)
     float3 unlit = float3(0.0);
     const float3 emissive = material.emissive.rgb + draw.emissive.rgb;
     if (any(emissive > 0.0)) { // le même pour toute l'entité : pas d'image lue sans émissif
-        unlit += emissive * SampleMaterial(material.emissiveImage, input.uv).rgb;
+        unlit += emissive * SampleMaterialView(material.emissiveImage, input.uv).rgb;
     }
     const float4 rim = draw.rim;
     if (rim.w > 0.0 && inside < 1.0) {
@@ -4000,7 +4017,7 @@ void fragmentShadow(ShadowOutput input)
 void fragmentTreeDepth(ShadowOutput input)
 {
     const MaterialData material = materials[input.material];
-    const float alpha = SampleMaterial(material.baseColorImage, input.uv).a * material.color.a;
+    const float alpha = SampleMaterialView(material.baseColorImage, input.uv).a * material.color.a;
     if (CoverageHidden(AlphaCoverage(alpha, material.alphaCutoff), input.position.xy, 1.0 / 64.0)) {
         discard;
     }

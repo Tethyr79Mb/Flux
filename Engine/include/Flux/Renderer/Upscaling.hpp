@@ -39,4 +39,11 @@ namespace Flux {
         }
         return 1.0f;
     }
+
+    // Ce qui multiplie les dérivées des UV des textures. Le GPU choisit leur niveau de détail pour la petite image
+    // dessinée : agrandie, elle serait floue. Biais de mip conseillé par AMD pour FSR, log2(rendu / vue) - 1, soit la
+    // moitié du rapport sur les dérivées ; le -1 parce que FSR réunit plusieurs images décalées, plus fines qu'une seule.
+    constexpr float GetMipScale(Upscaling upscaling) {
+        return IsFsr(upscaling) ? 0.5f * GetRenderScale(upscaling) : 1.0f;
+    }
 }

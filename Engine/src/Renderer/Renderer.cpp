@@ -411,6 +411,7 @@ namespace Flux {
         void PrepareTemporal(const Camera& camera, float aspect, const Math::Matrix4f& viewProjection) {
             TemporalView& temporal = frame.temporal;
             temporal = {};
+            temporal.mipScale = frame.fsr ? GetMipScale(upscaling) : 1.0f;
             frame.reprojection = Math::Matrix4f::Identity();
             if (sceneVisible) {
                 const Math::Vector3d moved = Math::Delta(previousPosition, camera.position);
