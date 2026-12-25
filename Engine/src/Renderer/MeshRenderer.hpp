@@ -333,7 +333,9 @@ namespace Flux {
             // de teintes différentes.
             std::array<float, 4> tint;     // multiplie la couleur du matériau
             std::array<float, 4> emissive; // ajouté à celui du matériau ; w : 1 si surface remplace métal et rugosité
-            std::array<float, 4> surface;  // x : métal, y : rugosité (multiplient ceux du matériau, ou les remplacent)
+            // x : métal, y : rugosité (multiplient ceux du matériau, ou les remplacent) ; z : fondu entre deux niveaux
+            // de détail ; w : 1 si la caméra est dans la boîte du modèle (InsideAmount).
+            std::array<float, 4> surface;
         };
         // Une entité qui a un modèle, pendant Prepare : ce qu'en a lu le fil appelant, puis ce qu'en calcule un fil de
         // travail (ComputeEntity).

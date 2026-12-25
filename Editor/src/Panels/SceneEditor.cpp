@@ -911,6 +911,8 @@ namespace FluxEditor {
                 field.setEnum(value, field.enumOptions[static_cast<std::size_t>(index)].value);
                 return true;
             }
+            case FieldType::EntityRef:
+            case FieldType::Byte: break; // état du jeu, jamais dans ComponentInfo::fields
         }
         return false;
     }
