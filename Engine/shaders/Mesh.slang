@@ -2522,7 +2522,30 @@ struct GroundCover
     float scree;       // éboulis : cailloux au pied des parois (déjà retirés de rock)
     float litter;      // litière sous les forêts, à la place de l'herbe
     float dry;         // terre sèche craquelée, sur le plat des régions sèches
+    float3 meadow;     // teinte de l'herbe selon l'endroit (MeadowTint), à multiplier par la sienne
 };
+
+static const float3 LitterTint = float3(0.8, 0.72, 0.6); // image de litière assombrie, vers la feuille morte
+static const float3 StrawTint = float3(2.5, 1.15, 1.5); // d'une herbe verte à la paille, à multiplier par l'herbe
+
+// Teinte des prairies : grasse et sombre dans les creux humides, paille sur les hauteurs et les régions sèches, rousse
+// (bruyère, fougères) par landes, en grandes plages fondues de 400 m à 3 km. Du sec à l'humide, elle suit l'humidité du
+// sol (donc le relief). PlanetData::ground.w règle sa force, comme GroundMacroTint ; sur le sol et sur les brins.
+float3 MeadowTint(PlanetData planet, float3 local, float humidity, float macro, float distance)
+{
+    if (planet.ground.w <= 0.0) {
+        return float3(1.0);
+    }
+    const float region = (PlanetNoise(local * (1.0 / 2203.0) + 61.0) - 0.5) * saturate(2.0 - distance / 40000.0);
+    const float heath = PlanetNoise(local * (1.0 / 907.0) + 83.0) * saturate(2.0 - distance / 20000.0);
+    const float dryness = region * 1.6 + macro * 0.7 + (0.55 - humidity) * 1.5; // sous 0 : humide
+    const float3 lush = float3(0.75, 0.86, 1.05);
+    const float3 rust = float3(2.1, 0.8, 1.3);
+    float3 tint = lerp(float3(1.0), lush, smoothstep(0.0, -0.4, dryness));
+    tint = lerp(tint, StrawTint, smoothstep(0.0, 0.7, dryness) * 0.8);
+    tint = lerp(tint, rust, smoothstep(0.55, 0.85, heath + macro * 0.3) * 0.6);
+    return max(lerp(float3(1.0), tint, planet.ground.w), 0.0);
+}
 
 // forest : part de la forêt au point (PlanetForest), pour la litière.
 GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, float altitude, float3 climate, float riverBed,
@@ -2549,8 +2572,11 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
     // Limite déchiquetée de 1 à 12 m : la pente vient des normales des sommets, interpolées sur chaque triangle ; seules,
     // les limites suivaient le maillage en lignes droites, nettes de près. Le bruit fin déplace le seuil de plus que la
     // largeur du fondu (langues de roche dans la terre et de terre dans la roche) ; il s'efface avant de scintiller.
-    const float ragged = ((PlanetNoise(local * (1.0 / 11.0) + 41.0) - 0.5) * 0.12 + (PlanetNoise(local * (1.0 / 2.7) + 53.0) - 0.5) * 0.06)
-                       * saturate(2.0 - distance / 400.0);
+    const float middle = PlanetNoise(local * (1.0 / 11.0) + 41.0) - 0.5;
+    const float small = PlanetNoise(local * (1.0 / 2.7) + 53.0) - 0.5;
+    const float ragged = (middle * 0.12 + small * 0.06) * saturate(2.0 - distance / 400.0);
+    // Le même bruit fin effrange les taches de matières, gardé plus loin : elles couvrent plus de pixels.
+    const float fringe = middle * 0.45 * saturate(2.0 - distance / 1500.0) + small * 0.3 * saturate(2.0 - distance / 400.0);
     const float slope = flatness + macro * 0.08 + ragged;
     cover.rock = max(smoothstep(rockStart, rockStart - RockWidth, slope), outcrops);
     // Plage : jusqu'à beach.y mètres au-dessus de la mer (qu'il y ait un océan ou non), limite fondue sur un
@@ -2562,15 +2588,26 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
 
     // Climat des grandes échelles (par sommet), déplacé par les taches.
     cover.temperature = climate.x + macro * 4.0;
-    const float humidity = climate.y + macro * 0.3;
+    // Le bruit fin effrange les limites, larges : de l'une à l'autre, les matières se mêlent.
+    const float humidity = climate.y + macro * 0.2 + fringe * 0.2;
+    cover.meadow = MeadowTint(planet, local, climate.y, macro, distance);
 
     // Biomes : terre nue entre désert et prairie ; sable là où il fait chaud et sec ; herbe là où c'est humide, avec
     // des taches de terre ; l'herbe jaunit dans le froid (toundra) ; neige quand il gèle, comme au-dessus de snowLevel.
     // Climat sec (PlanetData::dry.x) : ni herbe, et le sable sans condition de chaleur.
-    cover.grassy = smoothstep(0.38, 0.55, humidity) * (1.0 - cover.alpine) * (1.0 - planet.dry.x);
+    cover.grassy = smoothstep(0.3, 0.55, humidity) * (1.0 - cover.alpine) * (1.0 - planet.dry.x);
     cover.desert = smoothstep(0.3, 0.15, humidity) * max(smoothstep(8.0, 18.0, cover.temperature), planet.dry.x);
-    cover.patches = smoothstep(0.55, 0.68, PlanetNoise(local * (1.0 / 31.0) + 3.0) + macro * 0.3) * 0.85
-                  * saturate(2.0 - distance / 4000.0);
+    // Terre nue dans l'herbe : là où elle a une cause (terre mince, début de pente, sol sec), presque pas dans une plaine
+    // humide. Déchiquetée par trois tailles de bruit et fondue, dans une herbe qui sèche en s'en approchant : une seule
+    // taille et un seuil étroit donnaient des taches rondes toutes pareilles, comme un camouflage. Au loin, la part
+    // moyenne (les taches s'effacent avant de scintiller).
+    const float worn = saturate(0.3 * smoothstep(0.6, 0.15, soil) + 0.35 * smoothstep(0.99, 0.94, flatness)
+                                + 0.5 * saturate(0.55 - climate.y) + macro * 0.3 - 0.02);
+    const float bare = ((PlanetNoise(local * (1.0 / 31.0) + 3.0) - 0.5) * 0.8 + fringe + 0.1) * 1.8 + worn - 0.5;
+    const float bareNear = saturate(2.0 - distance / 4000.0);
+    cover.patches = 0.85 * lerp(smoothstep(0.0, 1.0, worn), smoothstep(-0.3, 0.3, bare), bareNear);
+    const float parched = 0.55 * lerp(smoothstep(0.0, 0.8, worn), smoothstep(-0.7, 0.0, bare), bareNear);
+    cover.meadow = lerp(cover.meadow, StrawTint * 0.9, parched * saturate(planet.ground.w));
     // Talus : la terre nue entre l'herbe et la roche, d'autant plus large que la terre est épaisse (de 0,05 à 0,14 de
     // cosinus de pente, 8 à 15°). L'herbe s'arrête à son bord haut ; on y lit les horizons du sol en descendant la pente.
     const float bankStart = rockStart + lerp(0.05, 0.14, soil);
@@ -2590,7 +2627,7 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
     // haut des talus contre la roche, et sur presque tout l'étage rocheux hors roche. Pas sur les affleurements ni les
     // plages ; au loin, une part moyenne (les taches s'effacent avant de scintiller).
     const float conesNear = saturate(2.0 - distance / 6000.0);
-    const float cones = lerp(0.5, smoothstep(0.42, 0.62, PlanetNoise(local * (1.0 / 53.0) + 71.0) + macro * 0.4), conesNear);
+    const float cones = lerp(0.5, smoothstep(0.3, 0.74, PlanetNoise(local * (1.0 / 53.0) + 71.0) + macro * 0.4 + fringe), conesNear);
     const float cliff = smoothstep(0.8, 0.74, slope); // pente de plus de 37 à 42° : paroi
     const float onRock = max(cover.rock - outcrops * (1.0 - cover.alpine), 0.0) * (1.0 - cliff) * cones;
     const float onBank = cover.foot * smoothstep(0.55, 0.9, cover.horizon) * cones;
@@ -2601,14 +2638,14 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
     // Litière : feuilles, brindilles et aiguilles là où poussent les arbres (même part de forêt que leur semis), à la
     // place de l'herbe et de la terre du plat ; mêlée à l'herbe aux lisières et dans les clairières (les taches
     // déplacent le seuil). Ni sur la roche, les éboulis, les plages ni l'étage rocheux ; les talus la recouvrent.
-    cover.litter = smoothstep(0.2, 0.55, forest * planet.rocks.z + macro * 0.3)
+    cover.litter = smoothstep(0.1, 0.7, forest * planet.rocks.z + macro * 0.2 + fringe * 0.5)
                  * (1.0 - cover.alpine) * (1.0 - cover.rock) * (1.0 - cover.scree) * (1.0 - cover.beach);
     // Terre sèche craquelée : sur le plat des régions sèches sans être désertiques (humidité de 0,15 à 0,45, entre le
     // sable et la prairie, là où la terre est nue), par plaques de ~100 m mêlées à la terre. Pas dans le froid (sol
     // gelé), ni dans le lit des rivières ; au loin, une part moyenne (les plaques s'effacent avant de scintiller).
     const float dryBand = smoothstep(0.1, 0.2, humidity) * smoothstep(0.48, 0.36, humidity);
     const float platesNear = saturate(2.0 - distance / 6000.0);
-    const float plates = lerp(0.45, smoothstep(0.4, 0.6, PlanetNoise(local * (1.0 / 113.0) + 89.0) + macro * 0.4), platesNear);
+    const float plates = lerp(0.45, smoothstep(0.3, 0.7, PlanetNoise(local * (1.0 / 113.0) + 89.0) + macro * 0.4 + fringe * 0.6), platesNear);
     cover.dry = saturate(dryBand * plates * planet.rocks.w) * smoothstep(0.9, 0.96, flatness)
               * smoothstep(2.0, 8.0, cover.temperature) * (1.0 - riverBed) * (1.0 - cover.rock);
     const float frozen = smoothstep(planet.dry.y, planet.dry.y - 6.0, cover.temperature);
@@ -2629,6 +2666,7 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
         cover.scree = 0.0;
         cover.litter = 0.0;
         cover.dry = 0.0;
+        cover.meadow = float3(1.0);
     }
     return cover;
 }
@@ -2655,11 +2693,12 @@ float3 SoilHorizonTint(GroundCover cover, float humidity)
     return lerp(lerp(humus, earth, smoothstep(0.1, 0.45, h)), weathered, smoothstep(0.7, 0.95, h));
 }
 
-// Teinte de l'herbe (couche du sol et brins de Grass.slang) : jaunie dans le froid, par taches sèches, et de `dry` en plus.
-float3 GrassDryTint(float temperature, float macro, float dry)
+// Teinte de l'herbe (couche du sol et brins de Grass.slang) : celle de l'endroit (MeadowTint), jaunie dans le froid, par
+// taches sèches, et de `dry` en plus.
+float3 GrassDryTint(GroundCover cover, float dry)
 {
-    const float cold = smoothstep(6.0, -4.0, temperature) * 0.7;
-    return lerp(float3(1.0), float3(1.5, 1.2, 0.6), max(max(cold, saturate(macro * 1.6) * 0.4), dry));
+    const float cold = smoothstep(6.0, -4.0, cover.temperature) * 0.7;
+    return cover.meadow * lerp(float3(1.0), float3(1.5, 1.2, 0.6), max(max(cold, saturate(cover.macro * 1.6) * 0.4), dry));
 }
 
 // Couleur de l'herbe sans teinte : la moyenne de son image (textures du sol) ou la couleur de la planète.
@@ -2768,9 +2807,13 @@ GroundSample ShadeGroundLayer(PlanetData planet, uint layer, float3 p, float3 dp
         // Le fond des fissures est bas : la neige, l'herbe ou la terre voisines s'y logent (GroundHeightBlend).
         sample.height *= 1.0 - fractures.crack;
     }
+    if (layer == GroundLitter) {
+        // Sous-bois plus sombre que son image (claire et rosée) : vu d'en haut, il se découpait en plaques pâles.
+        sample.color *= LitterTint;
+    }
     if (layer == GroundGrass) {
         // L'herbe jaunit et roussit dans le froid (toundra) et par taches sèches.
-        sample.color *= GrassDryTint(cover.temperature, cover.macro, 0.0);
+        sample.color *= GrassDryTint(cover, 0.0);
     }
     return sample;
 }
@@ -2821,6 +2864,7 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
     surface.toEye = normalize(-v.worldPosition);
     surface.f0 = float3(0.04);
     float occlusion = 1.0;
+    float3 grassPattern = float3(-1.0); // couleur de l'image d'herbe en ce point (négative : pas lue)
     if (planet.climate.w > 0.0) {
         float weights[GroundLayers] = { 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
         CoverGround(weights, GroundGrass, grassy * (1.0 - patches));
@@ -2879,9 +2923,15 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
         const bool readSecond = secondShare > GroundMinimumWeight;
         GroundSample firstSample = ShadeGroundLayer(planet, first, p, dpdx, dpdy, localNormal, blend, distance, input.geology.xyz,
                                                     cover, input.climate.y, strata, fractures);
+        if (first == GroundGrass) {
+            grassPattern = firstSample.color;
+        }
         if (readSecond) {
             const GroundSample secondSample = ShadeGroundLayer(planet, second, p, dpdx, dpdy, localNormal, blend, distance,
                                                                input.geology.xyz, cover, input.climate.y, strata, fractures);
+            if (second == GroundGrass) {
+                grassPattern = secondSample.color;
+            }
             const float t = GroundHeightBlend(secondShare / (firstShare + secondShare), secondSample.height - firstSample.height);
             firstSample = LerpGround(firstSample, secondSample, t);
         }
@@ -2913,19 +2963,19 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
         // Face au soleil, on voit les brins par leur côté à l'ombre : le pré est plus sombre que de dos. Au loin, on ne voit
         // plus que leurs pointes claires : il s'éclaircit.
         const float againstSun = saturate(dot(surface.toEye, -frame[0].toSun.xyz));
-        const float3 meadow = GrassBaseColor(planet) * GrassDryTint(temperature, macro, 0.0) * (0.9 + macro * 0.4)
+        const float3 meadow = GrassBaseColor(planet) * GrassDryTint(cover, 0.0) * (0.9 + macro * 0.4)
                             * GrassMeadowShade * lerp(1.0, 0.6, againstSun) * lerp(1.0, 1.3, smoothstep(20.0, 150.0, distance))
                             * (planet.climate.w > 0.0 ? params.color.rgb : float3(1.0));
         const float meadowShare = saturate(GrassShare(cover) * 1.5);
         float3 underGrass = meadow;
-        if (planet.climate.w > 0.0) {
+        if (grassPattern.x >= 0.0) {
             // La couleur du pré à toute distance, avec le motif de l'image d'herbe (sa clarté rapportée à sa moyenne).
             // De près, une terre brune (image de terre) sous les brins faisait un anneau marron autour de la caméra,
             // vert au-delà de 20 à 50 m : il suivait la caméra et disparaissait en prenant de l'altitude.
-            const float3 grassAverage = GrassBaseColor(planet) * GrassDryTint(temperature, macro, 0.0) * (0.9 + macro * 0.4)
-                                      * params.color.rgb;
+            // Le motif de l'herbe seule, pas du sol déjà mêlé : la terre, plus sombre, cernait chaque tache d'un trait noir.
+            const float3 grassAverage = GrassBaseColor(planet) * GrassDryTint(cover, 0.0);
             const float3 luma = float3(0.2126, 0.7152, 0.0722);
-            underGrass *= clamp(dot(surface.diffuse, luma) / max(dot(grassAverage, luma), 1.0e-4), 0.25, 2.5);
+            underGrass *= clamp(dot(grassPattern, luma) / max(dot(grassAverage, luma), 1.0e-4), 0.25, 2.5);
         }
         surface.diffuse = lerp(surface.diffuse, underGrass, meadowShare);
         // Ni reflet ni lustre : à contre-jour, le reflet rasant du sol faisait une bande claire entre les brins
