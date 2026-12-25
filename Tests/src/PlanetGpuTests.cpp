@@ -492,7 +492,7 @@ bool RunPlanetGpuTests() {
             // 4 bits des plateaux.
             const float hills = std::fmod(std::floor(vertices[v].uv.x / 1024.0f), 1024.0f);
             CHECK(std::abs(hills / 1023.0f - mesh.vertices[v].uv.x) < 3.0e-3f);
-            CHECK(std::abs((vertices[v].uv.x - hills * 1024.0f) / 1023.0f - mesh.vertices[v].uv.y) < 3.0e-3f);
+            CHECK(std::abs(std::fmod(vertices[v].uv.x, 1024.0f) / 1023.0f - mesh.vertices[v].uv.y) < 3.0e-3f);
             // Sol dans uv.y (PackGround : humidité du relief, lit et berges, 8 bits chacun) : la grille d'humidité du
             // CPU, en double, et ses rivières (les jupes prennent celles de leur bord).
             if (v < Planetology::TileSide * Planetology::TileSide) {
