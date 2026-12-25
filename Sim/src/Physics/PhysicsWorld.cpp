@@ -267,6 +267,7 @@ namespace Flux {
         // décor ; nullptr : rien de solide, il passe partout.
         std::unordered_map<Entity, JPH::RefConst<JPH::Shape>> shipShapes;
         std::unordered_set<Entity> disabledColliders; // ColliderComponent::enabled à false, déjà sans corps
+        std::vector<Entity> pilotedShips; // MoveShips : ceux des joueurs aux commandes (pas d'allocation par image)
         std::vector<Entity> leavingShips; // LeaveCarriers, gardé d'une image à l'autre : pas d'allocation
         // Sol et gravité des planètes, dans le monde de la scène.
         Planetology::PlanetGround planetGround{Layers::NonMoving};
@@ -753,7 +754,13 @@ namespace Flux {
                     worldGrid = grid.get();
                 }
             }
-            const Entity piloted = player != NullEntity && scene.IsValid(player) ? Ships::GetPilotedShip(scene, player) : NullEntity;
+            // Vaisseaux aux commandes d'un joueur, quel qu'il soit : ils ne tombent pas (quelques-uns, cherchés un par un).
+            pilotedShips.clear();
+            for (const auto [entity, character] : scene.GetRegistry().view<const CharacterComponent>().each()) {
+                if (const Entity ship = character.player ? Ships::GetPilotedShip(scene, entity) : NullEntity; ship != NullEntity) {
+                    pilotedShips.push_back(ship);
+                }
+            }
             // Lu dans la scène, pas dans planetGround : au premier pas, il ne connaît pas encore les planètes.
             const auto planets = scene.GetRegistry().view<const PlanetComponent>();
             const bool hasPlanets = planets.begin() != planets.end();
@@ -761,6 +768,7 @@ namespace Flux {
                 TransformComponent& transform = scene.Get<TransformComponent>(entity);
                 const Entity parent = scene.GetParent(entity);
                 const bool root = parent == NullEntity;
+                const bool piloted = std::ranges::contains(pilotedShips, entity);
                 // Garé dans le hangar d'une station (son enfant), il bute sur le décor de celle-ci, dans le monde
                 // physique de la station : posé sur le pont, il ne tourne plus quand on s'assoit aux commandes (il
                 // tournait sur place, et vu du cockpit la station semblait s'incliner). Sauf mené par le pilote
@@ -773,14 +781,14 @@ namespace Flux {
                 // En warp, il file sans collision (des milliers de km par image : le warp du jeu le tient loin des planètes).
                 const JPH::Shape* shape = grid && !ship.passThrough ? GetShipShape(scene, entity) : nullptr;
                 // Sans forme de collision, rien ne l'arrêterait : il ne tombe pas. Le pilote automatique le tient.
-                const bool falls = shape && ship.fallsWithoutPilot && entity != piloted && !ship.autopilot;
+                const bool falls = shape && ship.fallsWithoutPilot && !piloted && !ship.autopilot;
                 // Immobile, sans pilote ni chute : rien à tester, il garde son état (posé ou non). Une station ne
                 // cherche plus son sol à chaque image : son enveloppe englobe le hangar, et un chasseur racine garé
                 // dedans lui faisait tester ses 19 000 triangles un par un (26 ms par image et par chasseur).
-                const bool resting = !falls && entity != piloted && !ship.autopilot;
+                const bool resting = !falls && !piloted && !ship.autopilot;
                 // Posé à bord d'une station (sur le pont, ou amarré : Docking le dit posé), sans pilote : le décor du
                 // hangar ne bouge pas, rien à retester. Amarré à son quai, il ne tombe pas non plus sur le pont.
-                const bool parkedAboard = !root && ship.grounded && entity != piloted && !ship.autopilot;
+                const bool parkedAboard = !root && ship.grounded && !piloted && !ship.autopilot;
                 if ((!shape || resting || parkedAboard) && ship.velocity == Math::Vector3f{} && ship.angularVelocity == Math::Vector3f{}) {
                     continue;
                 }

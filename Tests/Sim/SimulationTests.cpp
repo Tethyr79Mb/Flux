@@ -5,7 +5,12 @@
 #include "Flux/Core/Simulation.hpp"
 #include "Flux/Physics/PhysicsWorld.hpp"
 #include "Flux/Scene/Components.hpp"
+#include "Flux/Scene/Replication.hpp"
+#include "Flux/Scene/SceneSerializer.hpp"
+#include "Flux/Scene/Seats.hpp"
+#include "Flux/Scene/Ships.hpp"
 
+#include <array>
 #include <cmath>
 #include <string>
 #include <utility>
@@ -119,6 +124,112 @@ namespace {
         // Une commande ne vaut que pour son pas : sans nouvelle commande, il n'appuie plus.
         simulation.Step(SimulationClock::StepSeconds);
         CHECK(!secondInteracts && simulation.GetPlayerCommand(second).move.x == 0.0f);
+        return true;
+    }
+
+    // Deux joueurs aux commandes de deux vaisseaux, en l'air sous la gravité : aucun ne tombe, chacun ne mène que le
+    // sien. Un client les voit assis à leur poste, avec la vitesse de leur vaisseau.
+    bool TwoPilots() {
+        Simulation server;
+        Scene& scene = server.GetScene();
+        std::array<Entity, 2> ships{};
+        std::array<Entity, 2> seats{};
+        std::array<Entity, 2> pilots{};
+        for (std::size_t i = 0; i < 2; ++i) {
+            ships[i] = scene.CreateEntity("Vaisseau");
+            scene.Get<TransformComponent>(ships[i]).position = {static_cast<double>(i) * 200.0, 500.0, 0.0};
+            scene.Add<ShipComponent>(ships[i]);
+            const Entity hull = scene.CreateEntity("Coque", ships[i]);
+            scene.Add<ColliderComponent>(hull).size = {6.0f, 1.6f, 8.0f};
+            seats[i] = scene.CreateEntity("Poste", ships[i]);
+            scene.Get<TransformComponent>(seats[i]).position = {0.0, 1.0, 0.0};
+            scene.Add<SeatComponent>(seats[i]).pilot = true;
+            pilots[i] = scene.CreateEntity("Pilote", ships[i]);
+            scene.Get<TransformComponent>(pilots[i]).position = {0.0, 1.0, 0.5};
+            scene.Add<CharacterComponent>(pilots[i]);
+        }
+        // Le client a la même scène, personnages debout.
+        Simulation client;
+        client.SetReplicated(true);
+        Scene& seen = client.GetScene();
+        for (const Entity ship : ships) {
+            CHECK(SceneSerializer::RestoreEntity(seen, client.GetComponents(),
+                                                 SceneSerializer::SaveEntity(scene, server.GetComponents(), ship, true)));
+        }
+        const auto inClient = [&](Entity entity) { return seen.FindById(scene.GetId(entity)); };
+
+        // Seul le second pousse ses moteurs.
+        server.AddSystem(Simulation::Stage::Interaction, "gaz", [&](Simulation& s, double) {
+            ShipInput input;
+            input.thrust = 1.0f;
+            s.SetPilotInput(pilots[1], input);
+        });
+        const InputActionId interact = server.GetActions().GetId(CharacterActions::Interact);
+        const auto step = [&](std::array<bool, 2> pressed) {
+            for (std::size_t i = 0; i < 2; ++i) {
+                PlayerCommand command;
+                command.pressed[interact] = pressed[i];
+                server.SetPlayerCommand(pilots[i], command);
+            }
+            server.Step(SimulationClock::StepSeconds);
+        };
+        Replication::Schema schema;
+        schema.Build(server.GetComponents());
+        Replication::Capturer capturer;
+        Replication::SnapshotHistory history;
+        Replication::SnapshotReceiver receiver;
+        const auto show = [&]() -> bool { // un instantané, en différences depuis le précédent, affiché tel quel
+            const Replication::WorldState* baseline = history.GetLatest();
+            Replication::WorldState& state = history.Next(server.GetClock().GetStep());
+            capturer.Capture(scene, schema, state);
+            ByteWriter writer;
+            Replication::Encode(schema, state, baseline, writer);
+            ByteReader reader(writer.GetBytes());
+            const auto received = receiver.Receive(schema, reader);
+            CHECK(received && *received == state.sequence);
+            Replication::Apply(seen, schema, *receiver.GetLatest(), *receiver.GetLatest(), 1.0f);
+            return true;
+        };
+
+        server.Start();
+        CHECK(show() && Ships::GetPilotedShip(seen, inClient(pilots[0])) == NullEntity);
+        step({true, true});
+        const double height = scene.Get<TransformComponent>(ships[0]).position.y;
+        for (int i = 0; i < 120; ++i) {
+            step({false, false});
+        }
+        for (std::size_t i = 0; i < 2; ++i) {
+            CHECK(Ships::GetPilotedShip(scene, pilots[i]) == ships[i]);
+            CHECK(std::abs(scene.Get<TransformComponent>(ships[i]).position.y - height) < 0.01);
+        }
+        CHECK(std::abs(scene.Get<TransformComponent>(ships[0]).position.z) < 0.01);
+        CHECK(scene.Get<TransformComponent>(ships[1]).position.z < -5.0);
+
+        CHECK(show());
+        for (std::size_t i = 0; i < 2; ++i) {
+            CHECK(Seats::GetPilotSeat(seen, inClient(pilots[i])) == inClient(seats[i]));
+            CHECK(Ships::GetPilotedShip(seen, inClient(pilots[i])) == inClient(ships[i]));
+        }
+        const ShipComponent& flown = seen.Get<ShipComponent>(inClient(ships[1]));
+        CHECK(flown.velocity.z < -5.0f && flown.throttle > 0.0f);
+        const ShipComponent& served = scene.Get<ShipComponent>(ships[1]);
+        CHECK(flown.velocity == served.velocity && flown.throttle == served.throttle);
+
+        // Le premier se lève : son vaisseau tombe, pas l'autre ; le client le voit debout.
+        step({true, false});
+        for (int i = 0; i < 60; ++i) {
+            step({false, false});
+        }
+        CHECK(scene.Get<TransformComponent>(ships[0]).position.y < height - 1.0);
+        CHECK(std::abs(scene.Get<TransformComponent>(ships[1]).position.y - height) < 0.01);
+        CHECK(show());
+        const CharacterComponent& standing = seen.Get<CharacterComponent>(inClient(pilots[0]));
+        CHECK(standing.seat == NullEntity && standing.seatState == SeatState::Standing);
+        CHECK(Ships::GetPilotedShip(seen, inClient(pilots[1])) == inClient(ships[1]));
+
+        // Siège que le client n'a pas (vaisseau pas encore reçu) : debout en attendant, sans planter.
+        seen.DestroyEntity(inClient(seats[1]));
+        CHECK(show() && Ships::GetPilotedShip(seen, inClient(pilots[1])) == NullEntity);
         return true;
     }
 
@@ -279,5 +390,5 @@ namespace {
 
 bool RunSimulationTests() {
     return FlightStateNorthAndGround() && StagesInOrder() && ProjectilesMoveAndAreForgotten() && InteractionTakenOnce() && TwoPlayers()
-        && CommandBytes() && ReplicatedCharactersAnimate() && ActionsKeepTheirBits();
+        && TwoPilots() && CommandBytes() && ReplicatedCharactersAnimate() && ActionsKeepTheirBits();
 }

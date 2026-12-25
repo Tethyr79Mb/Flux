@@ -72,6 +72,8 @@ namespace FluxEditor {
                 case FieldType::Color: return "couleur linéaire [r,g,b,a]";
                 case FieldType::String: return "texte";
                 case FieldType::Enum: return "enum";
+                case FieldType::EntityRef:
+                case FieldType::Byte: break; // état du jeu, jamais dans ComponentInfo::fields
             }
             return "?";
         }
