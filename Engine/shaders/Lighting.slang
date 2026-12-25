@@ -326,13 +326,16 @@ Surface RayGroundSurface(PlanetVertexOutput input, float3 toEye)
     surface.toEye = toEye;
     surface.f0 = float3(0.04);
     if (planet.climate.w > 0.0) {
-        float weights[GroundLayers] = { 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+        float weights[GroundLayers] = { 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
         CoverGround(weights, GroundGrass, cover.grassy * (1.0 - cover.patches));
         CoverGround(weights, GroundDry, cover.dry);
         CoverGround(weights, GroundSand, max(cover.desert, cover.beach));
         CoverGround(weights, GroundLitter, cover.litter);
         CoverGround(weights, GroundSoil, cover.foot);
         CoverGround(weights, planet.beach.z > 0.0 ? GroundMoon : GroundRock, cover.rock);
+        const float cliff = CliffShare(input.geology.xyz, flatness);
+        weights[GroundCliff] = weights[GroundRock] * cliff;
+        weights[GroundRock] *= 1.0 - cliff;
         CoverGround(weights, GroundScree, cover.scree);
         CoverGround(weights, GroundSnow, cover.snow);
         float3 color = float3(0.0);
@@ -348,6 +351,9 @@ Surface RayGroundSurface(PlanetVertexOutput input, float3 toEye)
                 }
                 if (layer == GroundRock) {
                     layerColor *= strata.tint;
+                }
+                if (layer == GroundCliff) {
+                    layerColor *= lerp(float3(1.0), strata.tint, CliffStrata);
                 }
                 if (layer == GroundLitter) {
                     layerColor *= LitterTint;
