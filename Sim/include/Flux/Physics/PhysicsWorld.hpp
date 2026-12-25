@@ -26,15 +26,16 @@ namespace Flux {
     // Monde physique (Jolt) d'une scène : les entités avec ColliderComponent et CharacterComponent y ont
     // un corps, créé par Prepare (au chargement de la scène) ou à leur première mise à jour. Aucun type Jolt ici.
     //
-    // Échelle galaxie : la simulation se fait en float autour d'une ancre (le secteur du premier objet physique
-    // rencontré), précise au millimètre à des kilomètres de là. Chaque vaisseau ou station (ShipComponent) a son
+    // Échelle galaxie : les places sont en double, dans une ou plusieurs régions : un monde physique autour de chaque
+    // groupe de joueurs (à moins de 1 000 km les uns des autres), qui les suit. Le reste va dans la région du joueur le
+    // plus proche. En solo, une seule région. Chaque vaisseau ou station (ShipComponent) a son
     // propre monde, dans son repère, pour ses descendants : on y marche pendant qu'il vole ou tourne. Une entité
     // change de monde quand elle change de parent (sortir d'un vaisseau : la détacher de lui). Un personnage le fait
     // de lui-même : il passe à bord en montant sur le décor d'un vaisseau (rampe, pont), et en sort quand il quitte
     // ce décor au-dessus du sol du dehors ; il devient alors enfant du vaisseau, ou de ce qui l'entoure.
     //
     // Planètes (PlanetComponent) : leur sol est fait autour de ce qui peut le toucher, et elles attirent vers leur
-    // centre (les personnages se tiennent debout selon elles). Loin de l'ancre, le monde est recentré sur le joueur.
+    // centre (les personnages se tiennent debout selon elles). Une région est recentrée quand ses joueurs s'éloignent.
     class FLUX_SIM_API PhysicsWorld {
         public:
         // context : celui du moteur, partagé par tous ses mondes (voir PhysicsContext) ; vide : le monde a le sien.
@@ -99,6 +100,8 @@ namespace Flux {
                                           Entity ignored = NullEntity) const;
         // Nombre de corps (hors personnages), pour les tests et le panneau Moteur.
         int GetBodyCount() const;
+        // Régions du dehors (groupes de joueurs éloignés), pour les tests.
+        int GetRegionCount() const;
         // Tuiles du sol des planètes déjà faites, pour les tests.
         int GetGroundTileCount() const;
         // Troncs d'arbres des planètes déjà dans le monde, pour les tests.
