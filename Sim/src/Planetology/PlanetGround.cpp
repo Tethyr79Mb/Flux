@@ -36,7 +36,7 @@ namespace Flux::Planetology {
         constexpr double MaxProbeDisc = 200.0;
 
         JPH::RVec3 ToJolt(const Math::Vector3d& v) {
-            return {static_cast<float>(v.x), static_cast<float>(v.y), static_cast<float>(v.z)};
+            return {v.x, v.y, v.z};
         }
 
         // Maillage Jolt d'une tuile, sommets relatifs à `center` (repère de la planète). nullptr si Jolt le refuse.
@@ -162,9 +162,9 @@ namespace Flux::Planetology {
         std::vector<Job> running;
         std::vector<std::jthread> threads; // en dernier : arrêtés avant le reste
 
-        Worker() {
-            // Un quart des cœurs, de 1 à 4 : le reste pour Jolt et le fil principal.
-            const unsigned count = std::clamp(std::thread::hardware_concurrency() / 4, 1u, 4u);
+        explicit Worker(unsigned maxThreads) {
+            // Un quart des cœurs, de 1 à maxThreads : le reste pour Jolt et le fil principal.
+            const unsigned count = std::clamp(std::thread::hardware_concurrency() / 4, 1u, std::max(maxThreads, 1u));
             for (unsigned i = 0; i < count; ++i) {
                 threads.emplace_back([this](std::stop_token stop) { Run(stop); });
             }
@@ -218,7 +218,8 @@ namespace Flux::Planetology {
         }
     };
 
-    PlanetGround::PlanetGround(JPH::ObjectLayer layer) : m_layer(layer), m_worker(std::make_unique<Worker>()) {}
+    PlanetGround::PlanetGround(JPH::ObjectLayer layer, unsigned maxThreads)
+        : m_layer(layer), m_worker(std::make_unique<Worker>(maxThreads)) {}
 
     PlanetGround::~PlanetGround() = default;
 
@@ -512,7 +513,7 @@ namespace Flux::Planetology {
 
     void PlanetGround::Shift(JPH::PhysicsSystem& system, const Math::Vector3d& shift) {
         JPH::BodyInterface& bodies = system.GetBodyInterface();
-        const JPH::Vec3 offset(static_cast<float>(shift.x), static_cast<float>(shift.y), static_cast<float>(shift.z));
+        const JPH::RVec3 offset = ToJolt(shift);
         for (auto& [entity, state] : m_planets) {
             state.position += shift;
             for (const auto* tiles : {&state.tiles, &state.plains}) {

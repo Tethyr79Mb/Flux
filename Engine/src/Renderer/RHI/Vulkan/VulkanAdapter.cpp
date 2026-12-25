@@ -42,6 +42,8 @@ namespace Flux::Vk {
         features.independentBlend = VK_TRUE;
         // Obstacles aplatis dans les cartes d'ombres (PipelineDesc::depthClamp). Présent sur tous les GPU de bureau.
         features.depthClamp = VK_TRUE;
+        // Verre teinté (RHI::BlendMode::Transmission) : le fond multiplié par une couleur. Présent sur tous les GPU de bureau.
+        features.dualSrcBlend = VK_TRUE;
 
         vkb::PhysicalDeviceSelector selector(instance.Get());
         selector.set_minimum_version(1, 3)
@@ -93,6 +95,11 @@ namespace Flux::Vk {
         storage16.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_1_FEATURES;
         storage16.storageBuffer16BitAccess = VK_TRUE;
         adapter.m_physicalDevice.enable_extension_features_if_present(storage16);
+        // Entiers 8 bits dans les shaders : le modèle INT8 de FSR 4 les déclare (sans eux, erreur de validation 08740).
+        VkPhysicalDeviceVulkan12Features int8{};
+        int8.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES;
+        int8.shaderInt8 = VK_TRUE;
+        adapter.m_physicalDevice.enable_extension_features_if_present(int8);
         VkPhysicalDeviceVulkan13Features dotProduct{};
         dotProduct.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
         dotProduct.shaderIntegerDotProduct = VK_TRUE;
@@ -208,6 +215,19 @@ namespace Flux::Vk {
                 maintenance5.maintenance5 = VK_TRUE;
                 adapter.m_inlineShaders = adapter.m_physicalDevice.enable_extension_features_if_present(maintenance5)
                                           && adapter.m_physicalDevice.enable_extension_if_present(VK_KHR_MAINTENANCE_5_EXTENSION_NAME);
+            }
+        }
+        // Push descriptors : ressources écrites dans la liste de commandes, sans descriptor set. Cœur de Vulkan 1.4 ; en
+        // 1.3, l'extension VK_KHR_push_descriptor ; sans elle, des sets pris dans une réserve (TransientSets).
+        // FLUX_PUSH_DESCRIPTORS=0 les ignore : diagnostic d'un pilote fautif, et vérification du repli.
+        if (Platform::ReadEnvironment("FLUX_PUSH_DESCRIPTORS") != "0") {
+            if (vulkan14) {
+                VkPhysicalDeviceVulkan14Features features14{};
+                features14.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_4_FEATURES;
+                features14.pushDescriptor = VK_TRUE;
+                adapter.m_pushDescriptors = adapter.m_physicalDevice.enable_extension_features_if_present(features14);
+            } else {
+                adapter.m_pushDescriptors = adapter.m_physicalDevice.enable_extension_if_present(VK_KHR_PUSH_DESCRIPTOR_EXTENSION_NAME);
             }
         }
         // Diagnostic d'un GPU bloqué, facultatif : repères écrits par le GPU (AMD) et description de la panne.

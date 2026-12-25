@@ -34,6 +34,7 @@ namespace Flux::Vk {
         std::string_view GetName() const override { return m_device->GetName(); }
         std::string_view GetApiVersion() const override { return m_device->GetApiVersion(); }
         bool HasMeshShaders() const override { return m_device->HasMeshShaders(); }
+        bool HasPushDescriptors() const override { return m_device->GetPushDescriptorSet() != nullptr; }
         std::uint32_t GetMeshPreferredThreads() const override { return m_device->GetMeshPreferredThreads(); }
         bool HasTextureCompressionBC() const override { return m_device->HasTextureCompressionBC(); }
         bool HasRayTracing() const override { return m_device->HasRayTracing(); }
@@ -75,7 +76,7 @@ namespace Flux::Vk {
                                                                                       std::uint32_t depth, bool mipmaps) override;
         std::expected<std::unique_ptr<RHI::Texture>, std::string> CreateRenderTarget(RHI::Format format, RHI::Extent extent,
                                                                                      bool sampled, bool storage,
-                                                                                     std::uint32_t mipLevels) override;
+                                                                                     std::uint32_t mipLevels, bool copyable) override;
         std::expected<std::unique_ptr<RHI::Texture>, std::string> CreateCubeRenderTarget(RHI::Format format,
                                                                                             std::uint32_t size,
                                                                                             std::uint32_t mipLevels) override;

@@ -22,8 +22,8 @@
 namespace Flux::Planetology {
     namespace {
         constexpr std::array<std::string_view, static_cast<std::size_t>(GroundLayer::Count)> LayerNames{
-            "roche", "herbe", "terre", "sable", "neige", "lune", "eboulis", "litiere", "sec"};
-        // Plus grand côté gardé : au-delà, l'image est réduite de moitié jusqu'à tenir (9 couches x 2 tableaux de
+            "roche", "herbe", "terre", "sable", "neige", "lune", "eboulis", "litiere", "sec", "falaise"};
+        // Plus grand côté gardé : au-delà, l'image est réduite de moitié jusqu'à tenir (10 couches x 2 tableaux de
         // 2048² avec leurs mips : 400 Mo sans compression, 100 Mo en BC7).
         constexpr int MaxSize = 2048;
         constexpr auto CheckInterval = std::chrono::seconds(2);
@@ -135,7 +135,7 @@ namespace Flux::Planetology {
         }
 
         // Remplace les deux tableaux RGBA8 (niveau 0) par leur version BC7 avec tous les mips. Une couche d'un tableau
-        // par tâche (10 en tout) ; chaque tâche écrit ses propres blocs.
+        // par tâche (20 en tout) ; chaque tâche écrit ses propres blocs.
         void Compress(GroundTextures::Decoded& decoded, const std::atomic<bool>& cancel) {
             const std::uint32_t size = static_cast<std::uint32_t>(decoded.size);
             const std::uint32_t levels = MipLevelCount(size);
@@ -267,10 +267,10 @@ namespace Flux::Planetology {
                                                                std::tuple{"occlusion", Channel::Occlusion, false},
                                                                std::tuple{"hauteur", Channel::Height, false}}) {
                     std::filesystem::path path = FindImage(directory, LayerNames[layer], suffix);
-                    // Sans image de lune ni d'éboulis : celle de la roche ; sans litière ni terre sèche : celle de la terre
+                    // Sans image de lune, d'éboulis ni de falaise : celle de la roche ; sans litière ni terre sèche : celle de la terre
                     // (la couleur décide pour toute la matière).
                     const auto stand = static_cast<GroundLayer>(layer);
-                    const bool rocky = stand == GroundLayer::Moon || stand == GroundLayer::Scree;
+                    const bool rocky = stand == GroundLayer::Moon || stand == GroundLayer::Scree || stand == GroundLayer::Cliff;
                     const bool earthy = stand == GroundLayer::Litter || stand == GroundLayer::Dry;
                     if ((rocky || earthy) && FindImage(directory, LayerNames[layer], "couleur").empty()) {
                         const GroundLayer substitute = rocky ? GroundLayer::Rock : GroundLayer::Soil;

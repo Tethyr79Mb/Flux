@@ -223,10 +223,10 @@ bool RunVegetationTests() {
         std::size_t denserTrees, denserYoung;
         CHECK(count(denser, denserTrees, denserYoung));
         CHECK(denserTrees == trees && denserYoung > young * 3 / 2);
-        Planetology::VegetationSet bare = forest;
-        bare.biomes[0].soil[2] = 0.0f;
+        Planetology::VegetationSet soilless = forest;
+        soilless.biomes[0].soil[2] = 0.0f;
         std::size_t bareTrees, bareYoung;
-        CHECK(count(bare, bareTrees, bareYoung));
+        CHECK(count(soilless, bareTrees, bareYoung));
         CHECK(bareTrees == trees && bareYoung == 0);
         // Plante du sous-bois : sa taille à elle (pas understoryScale), les arbres n'en changent pas.
         Planetology::VegetationSet plants = forest;

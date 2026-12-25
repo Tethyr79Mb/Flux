@@ -569,10 +569,14 @@ namespace Flux {
             // Pendant le jeu, la caméra suit le personnage du joueur s'il y en a un ; sinon, vol libre (éditeur seulement).
             if (GetFollowedPlayer() != NullEntity) {
                 m_playerCamera->HandleInput(*this, GetFollowedPlayer(), deltaSeconds);
+                m_cameraFollowedPlayer = true;
             } else {
                 m_playerCamera->StopRotating();
                 if (m_freeCamera) {
-                    m_camera.roll = 0.0f; // vol libre : l'horizon reste droit, même après la vue cockpit
+                    // Vol libre : l'horizon redevient droit en quittant la vue cockpit ; ensuite A / E le penchent.
+                    if (std::exchange(m_cameraFollowedPlayer, false)) {
+                        m_camera.roll = 0.0f;
+                    }
                     m_cameraController.Update(m_camera, *m_window, deltaSeconds,
                                               m_cameraInputEnabled && !m_ui->WantsMouse() && !m_interfaceWantsMouse,
                                               m_cameraInputEnabled && !m_ui->WantsKeyboard());
@@ -953,6 +957,10 @@ namespace Flux {
                                        {.get = std::move(get), .set = std::move(set), .getText = {}, .options = std::move(options)});
     }
 
+    void Engine::BindInterfaceDrawing(std::string name, InterfaceDrawing draw) {
+        m_interfaceBindings->BindValue(std::move(name), {.draw = std::move(draw)});
+    }
+
     void Engine::UnbindInterfaceValue(std::string_view name) {
         m_interfaceBindings->UnbindValue(name);
     }
@@ -1111,7 +1119,9 @@ namespace Flux {
                                                                                         bool needsRect, bool inScene) {
         const Interface::Document* document = nullptr;
         Interface::DrawOptions options{.textures = [this](std::string_view path) { return LoadAssetTexture(path); },
-                                       .placeholders = placeholders};
+                                       .placeholders = placeholders,
+                                       .drawings = [this](std::string_view name, UI::DrawList& target, const Interface::Rect& rect,
+                                                          float scale) { m_interfaceBindings->Paint(name, target, rect, scale); }};
         if (m_gameState != GameState::Stopped && GetProject() && !file.empty()) {
             // En jeu : la copie de l'entité (NullEntity : celle du menu du projet), que la souris modifie.
             if (InterfaceLibrary::Instance* instance =

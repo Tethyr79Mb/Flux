@@ -56,6 +56,10 @@ namespace FluxEditor {
         const std::vector<std::filesystem::path>& GetOpenScenes() const { return m_openScenes; }
         int GetActiveScene() const;
         void ShowScene(Flux::Engine& engine, std::size_t index);
+        // Onglets de la session précédente (EditorSession), au démarrage, après le chargement de la scène affichée :
+        // seuls leurs chemins sont repris, une scène n'est lue qu'à l'ouverture de son onglet. La scène affichée garde
+        // le sien (à sa place dans la liste, sinon en tête).
+        void RestoreOpenScenes(const std::vector<std::filesystem::path>& scenes);
         // Ferme l'onglet ; celui de la scène affichée passe d'abord à sa voisine. Le dernier onglet reste.
         void CloseScene(Flux::Engine& engine, std::size_t index);
 

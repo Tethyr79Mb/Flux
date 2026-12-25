@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Flux/Assets/Image.hpp"
+#include "Flux/Export.hpp"
 #include "Flux/Graphics/Font.hpp"
 #include "Flux/UI/DrawList.hpp"
 #include "Flux/Renderer/RHI/RHI.hpp"
@@ -22,8 +23,9 @@ namespace Flux {
     // l'interface, dessinés par-dessus la scène sur toute la fenêtre.
     class OverlayRenderer {
         public:
+        // Create, CreateTexture et UpdateTexture exportés pour les tests (Tests/src/OverlayTests.cpp).
         // fontPath : police de l'interface ; vide ou illisible, Arimo (livrée avec le moteur).
-        static std::expected<std::unique_ptr<OverlayRenderer>, std::string> Create(RHI::Device& device, RHI::Format colorFormat,
+        FLUX_API static std::expected<std::unique_ptr<OverlayRenderer>, std::string> Create(RHI::Device& device, RHI::Format colorFormat,
                                                                                     RHI::Format depthFormat,
                                                                                     const std::filesystem::path& fontPath = {});
 
@@ -34,7 +36,9 @@ namespace Flux {
         // Voir Renderer::LoadTexture.
         std::optional<UI::TextureInfo> LoadTexture(const std::filesystem::path& path);
         // Voir Renderer::CreateTexture.
-        std::optional<UI::TextureInfo> CreateTexture(const ImageData& image);
+        FLUX_API std::optional<UI::TextureInfo> CreateTexture(const ImageData& image);
+        // Voir Renderer::UpdateTexture.
+        FLUX_API bool UpdateTexture(UI::TextureId id, const ImageData& image);
         // Place d'une texture dessinée par le GPU (image d'une vue de rendu), liée ensuite par BindTarget ; vide
         // au-delà de MaxTextures. La place reste prise jusqu'à la fermeture : l'appelant la réutilise.
         std::optional<UI::TextureId> AddTarget();

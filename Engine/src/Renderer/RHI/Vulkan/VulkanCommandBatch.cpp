@@ -2,6 +2,8 @@
 
 #include "Renderer/RHI/Vulkan/VulkanDevice.hpp"
 
+#include <utility>
+
 namespace Flux::Vk {
     CommandBatch::~CommandBatch() {
         for (const std::vector<Slot>* slots : {&m_slots, &m_secondarySlots}) {
@@ -31,34 +33,45 @@ namespace Flux::Vk {
                 vkDestroyCommandPool(device, slot.pool, nullptr);
                 return false;
             }
-            slots.push_back(slot);
+            if (!m_device.GetPushDescriptorSet()) {
+                slot.sets = std::make_unique<TransientSets>(device);
+            }
+            slots.push_back(std::move(slot));
         }
         return true;
     }
 
-    VkCommandBuffer CommandBatch::Open() {
-        const VkCommandBuffer buffer = m_slots[m_used++].buffer;
+    void CommandBatch::Reset(const Slot& slot) const {
+        vkResetCommandPool(m_device.GetHandle(), slot.pool, 0);
+        if (slot.sets) {
+            slot.sets->Reset();
+        }
+    }
+
+    CommandTarget CommandBatch::Open() {
+        const Slot& slot = m_slots[m_used++];
+        const VkCommandBuffer buffer = slot.buffer;
         VkCommandBufferBeginInfo beginInfo{};
         beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
         beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
         vkBeginCommandBuffer(buffer, &beginInfo);
         m_order.push_back(buffer);
-        return buffer;
+        return {buffer, slot.sets.get()};
     }
 
-    VkCommandBuffer CommandBatch::Begin() {
+    CommandTarget CommandBatch::Begin() {
         for (std::uint32_t i = 0; i < m_used; ++i) {
-            vkResetCommandPool(m_device.GetHandle(), m_slots[i].pool, 0);
+            Reset(m_slots[i]);
         }
         m_used = 0;
         m_listCount = 0;
         m_order.clear();
         for (std::uint32_t i = 0; i < m_secondaryUsed; ++i) {
-            vkResetCommandPool(m_device.GetHandle(), m_secondarySlots[i].pool, 0);
+            Reset(m_secondarySlots[i]);
         }
         m_secondaryUsed = 0;
         if (!Reserve(m_slots, 1, VK_COMMAND_BUFFER_LEVEL_PRIMARY)) {
-            return VK_NULL_HANDLE;
+            return {};
         }
         // Le plus grand lot possible, une fois : plus d'allocation ensuite.
         m_order.reserve(2 * RHI::MaxParallelCommandLists + 1);
@@ -107,7 +120,7 @@ namespace Flux::Vk {
                 m_secondaryUsed = first + count; // ceux déjà ouverts sont vidés au prochain Begin
                 return {};
             }
-            m_secondaryLists[i].BeginSecondary(m_secondarySlots[i].buffer, owner);
+            m_secondaryLists[i].BeginSecondary({m_secondarySlots[i].buffer, m_secondarySlots[i].sets.get()}, owner);
             m_secondaryPointers[i] = &m_secondaryLists[i];
         }
         m_secondaryUsed += count;

@@ -249,6 +249,19 @@ namespace Flux {
         return UI::TextureInfo{texture.id, texture.size};
     }
 
+    bool OverlayRenderer::UpdateTexture(UI::TextureId id, const ImageData& image) {
+        if (id == UI::FontTexture || image.size.x <= 0 || image.size.y <= 0
+            || image.rgba.size() != static_cast<std::size_t>(image.size.x) * static_cast<std::size_t>(image.size.y) * 4) {
+            return false;
+        }
+        const auto found = std::ranges::find_if(m_created, [&](const std::unique_ptr<Texture>& texture) { return texture->id == id; });
+        if (found == m_created.end()) {
+            return false;
+        }
+        Store(image, **found, "en mémoire"); // id déjà pris : attend le GPU, puis remplace l'image du groupe
+        return true;
+    }
+
     std::optional<UI::TextureInfo> OverlayRenderer::LoadTexture(const std::filesystem::path& path) {
         const auto now = std::chrono::steady_clock::now();
         auto [found, created] = m_textures.try_emplace(Platform::ToGenericUtf8(path.lexically_normal()));

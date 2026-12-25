@@ -89,6 +89,7 @@ namespace Flux::RHI {
         Compute = 0,
         Draw = 1 << 0, // commandes indirectes, sommets, index, shaders des dessins (tâche et maillage compris)
         Host = 1 << 1, // le CPU (MemoryType::Readback), après Device::Submit ou deux images plus tard
+        AccelerationBuild = 1 << 2, // sommets et indices lus par la construction des structures du ray tracing
     };
 
     // Opérateurs de bits pour les énumérations de drapeaux.
@@ -143,6 +144,9 @@ namespace Flux::RHI {
         // Comme Alpha, mais l'alpha de la cible reste tel quel : un décalque peint la couleur du G-buffer sans toucher
         // à la sorte de matériau qu'il y range (litière au pied des arbres).
         Decal,
+        // Mélange à deux sources : ce qui est derrière multiplié par la deuxième sortie du programme (couleur par
+        // canal), plus la première. Un verre teinté filtre le fond sans le cacher (Mesh.slang, fragmentGlass).
+        Transmission,
     };
 
     // Ce qu'une passe fait d'une texture : le graphe de rendu le déclare (RenderGraph), CommandList::UseTextures en

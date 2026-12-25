@@ -24,6 +24,7 @@ namespace FluxEditor {
     class VegetationPanel;
     class MaterialPanel;
     class ModelViewer;
+    class ThumbnailAtlas;
 
     // Panneau « Contenu » : les assets du projet (modèles, images...), comme un explorateur de fichiers : l'arbre des
     // dossiers à gauche, le contenu du dossier choisi à droite en vignettes. On y crée des dossiers et on y range
@@ -41,6 +42,18 @@ namespace FluxEditor {
         // Panneau où s'ouvrent les matériaux multicouches (.fluxmat) : double-clic, « Nouveau matériau ».
         void SetMaterialPanel(MaterialPanel* panel) { m_materials = panel; }
         void SetModelViewer(ModelViewer* viewer) { m_models = viewer; }
+        // Planche où prendre les aperçus des images (sinon, l'icône du système).
+        void SetThumbnails(ThumbnailAtlas* thumbnails) { m_thumbnails = thumbnails; }
+        // Présentation retrouvée d'un lancement à l'autre (EditorSession). Dossier vide : la racine des assets ; un
+        // dossier donné avant le chargement du projet est ouvert dès que la racine est connue.
+        struct ViewState
+        {
+            std::filesystem::path folder;
+            bool list = false;
+            float tileWidth = 72.0f;
+        };
+        ViewState GetViewState() const;
+        void SetViewState(const ViewState& state);
         // Fichiers de scène du dossier assets (sous-dossiers compris), triés par dossier puis par nom.
         const std::vector<std::filesystem::path>& GetScenes() const { return m_scenes; }
         // Prefabs (.prefab.json) du dossier assets, triés de même : le panneau « Placer » les propose.
@@ -110,6 +123,7 @@ namespace FluxEditor {
         std::filesystem::path m_root;
         Entry m_tree; // le dossier des assets, scènes comprises
         std::filesystem::path m_folder;   // dossier affiché à droite
+        std::filesystem::path m_restoreFolder; // SetViewState : à ouvrir quand la racine sera connue
         std::filesystem::path m_selected; // vignette sélectionnée
         bool m_list = false;              // mode liste (sinon vignettes)
         float m_tileWidth = 72.0f;        // largeur des vignettes : Ctrl + molette
@@ -128,6 +142,7 @@ namespace FluxEditor {
         VegetationPanel* m_vegetation = nullptr;
         MaterialPanel* m_materials = nullptr;
         ModelViewer* m_models = nullptr;
+        ThumbnailAtlas* m_thumbnails = nullptr;
         double m_sinceScan = 0.0;
         std::uint64_t m_scanCount = 0; // lectures du disque : les résultats de recherche d'avant sont périmés
         std::string m_search;

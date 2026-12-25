@@ -1,6 +1,8 @@
+#include <Flux/Core/Diagnostics.hpp>
 #include <Flux/Core/Engine.hpp>
 #include <Flux/Core/Log.hpp>
 #include <Flux/Core/Project.hpp>
+#include <Flux/Core/Version.hpp>
 #include <Flux/Platform/Console.hpp>
 #include <Flux/Platform/Dialogs.hpp>
 #include <Flux/Platform/Environment.hpp>
@@ -33,6 +35,9 @@
 #include "Panels/SceneViewport.hpp"
 #include "Panels/SettingsWindow.hpp"
 #include "Panels/TextTools.hpp"
+#include "Document/EditorSession.hpp"
+#include "Panels/ModelThumbnails.hpp"
+#include "Panels/ThumbnailAtlas.hpp"
 #include "Panels/ViewCapture.hpp"
 #include "Panels/WorldWindow.hpp"
 
@@ -179,6 +184,7 @@ namespace {
 
 int main(int argc, char** argv) {
     Flux::Platform::UseUtf8Console();
+    Flux::StartDiagnostics({.program = "FluxEditor", .version = std::string(Flux::GetFullVersion()), .showMessage = true, .directory = {}});
     // Logo pendant le démarrage (Vulkan, module du jeu, première scène), fermé avant la première image.
     FluxEditor::SplashScreen splash;
     splash.Show(Flux::Platform::GetExecutableDirectory() / "assets" / "logo" / "FluxEngine.png");
@@ -200,6 +206,8 @@ int main(int argc, char** argv) {
     FluxEditor::MaterialPanel materialPanel;
     FluxEditor::MaterialLibrary materialLibrary;
     FluxEditor::ModelViewer modelViewer;
+    FluxEditor::ThumbnailAtlas thumbnails; // aperçus de Contenu et de la bibliothèque de matériaux
+    FluxEditor::ModelThumbnails modelThumbnails; // les modèles de ces aperçus, dessinés hors écran
     FluxEditor::ViewTabs viewTabs;
     FluxEditor::ConsolePanel console;
     FluxEditor::ViewCapture capture; // F12
@@ -214,6 +222,8 @@ int main(int argc, char** argv) {
     contentBrowser.SetVegetationPanel(&vegetationPanel);
     contentBrowser.SetMaterialPanel(&materialPanel);
     contentBrowser.SetModelViewer(&modelViewer);
+    contentBrowser.SetThumbnails(&thumbnails);
+    materialLibrary.SetThumbnails(&thumbnails);
     modelViewer.SetMaterialPanel(&materialPanel);
     sceneEditor.SetMaterialPanel(&materialPanel);
     materialLibrary.SetMaterialPanel(&materialPanel);
@@ -340,6 +350,8 @@ int main(int argc, char** argv) {
         if (viewport.TakeModified()) {
             history.NoteModified("Déplacer");
         }
+        thumbnails.Update(e.GetRenderer()); // après les panneaux : les vignettes qu'ils ont demandées partent au calcul
+        modelThumbnails.Update(e, thumbnails); // après la planche : elle vient de lui passer les modèles à dessiner
         history.EndFrame(e, ui.IsInteracting() || viewport.IsDragging());
         if (history.TakeChanged()) {
             document.MarkModified();
@@ -370,14 +382,31 @@ int main(int argc, char** argv) {
     // Scène de démarrage absente ou refusée : l'éditeur démarre sur une scène vide, le projet reste ouvert. Écran de
     // démarrage fermé avant : toujours au-dessus, il cacherait le message d'erreur et l'éditeur paraîtrait bloqué.
     splash.Close();
-    if (project && !std::filesystem::exists(project->GetStartupScenePath())) {
-        Flux::Log::Warning("scène de démarrage introuvable : {}, scène vide ouverte",
-                           Flux::Platform::ToUtf8(project->GetStartupScenePath()));
-    } else if (project) {
-        document.Load(engine, project->GetStartupScenePath());
+    // Onglets, scène affichée et présentation de Contenu de la dernière fois (pour ce projet).
+    const FluxEditor::EditorSession session = project ? FluxEditor::EditorSession::Load(project->file) : FluxEditor::EditorSession{};
+    contentBrowser.SetViewState({session.contentFolder, session.contentList, session.contentTileWidth});
+    // Scène affichée en quittant ; illisible (message déjà montré) : repli sur celle de démarrage.
+    const bool restored = project && !session.activeScene.empty() && document.Load(engine, session.activeScene);
+    if (project && !restored) {
+        if (std::filesystem::exists(project->GetStartupScenePath())) {
+            document.Load(engine, project->GetStartupScenePath());
+        } else {
+            Flux::Log::Warning("scène de démarrage introuvable : {}, scène vide ouverte",
+                               Flux::Platform::ToUtf8(project->GetStartupScenePath()));
+        }
     }
+    document.RestoreOpenScenes(session.scenes);
 
     const int exitCode = engine.Run();
     layout.Save(engine);
+    if (project) {
+        const FluxEditor::ContentBrowser::ViewState content = contentBrowser.GetViewState();
+        FluxEditor::EditorSession{.scenes = document.GetOpenScenes(),
+                                  .activeScene = document.GetPath(),
+                                  .contentFolder = content.folder,
+                                  .contentList = content.list,
+                                  .contentTileWidth = content.tileWidth}
+            .Save(project->file);
+    }
     return exitCode;
 }

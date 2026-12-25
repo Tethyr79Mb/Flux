@@ -123,7 +123,7 @@ void computeTrace(uint3 id : SV_DispatchThreadID)
     ray.TMax = MaxDistance;
     // Seuil d'alpha : pas opaque dans la structure, son ombre reste dans les cascades.
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_CULL_NON_OPAQUE | RAY_FLAG_SKIP_PROCEDURAL_PRIMITIVES> query;
-    query.TraceRayInline(sceneStructure, 0, 0xFF, ray);
+    query.TraceRayInline(sceneStructure, 0, 0x01, ray); // objets seulement (RayMaskObjects de Mesh.slang) : pas le sol
     query.Proceed();
     const bool hit = query.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
     target[pixel] = hit ? float2(0.0, query.CommittedRayT()) : float2(1.0, 0.0);
