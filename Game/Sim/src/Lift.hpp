@@ -39,6 +39,12 @@ namespace Game {
         float turned = 0.0f;   // degrés déjà donnés à sa rotation : enregistrés avec elle
     };
 
+    // Câbles qui portent la plateforme : modèle d'un mètre de long vers le bas, étiré selon la descente.
+    struct LiftCableComponent
+    {
+        float length = 1.0f; // m, du modèle
+    };
+
     void RegisterLift(Flux::ComponentRegistry& registry);
 
     namespace Lifts {

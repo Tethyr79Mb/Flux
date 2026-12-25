@@ -29,6 +29,8 @@ namespace Game {
             .Replicated()
             .Field("drop", "Descente", &LiftComponent::drop, {.hidden = true})
             .Replicated();
+        registry.Register<LiftCableComponent>("liftCable", "Câbles d'ascenseur")
+            .Field("length", "Longueur du modèle (m)", &LiftCableComponent::length, {.speed = 0.01, .min = 0.01, .max = 100.0, .decimals = 2});
         registry.Register<LiftHatchComponent>("liftHatch", "Trappe d'ascenseur")
             .Field("angle", "Angle, ouverte (°)", &LiftHatchComponent::angle, {.speed = 0.5, .min = -180.0, .max = 180.0, .decimals = 0})
             .Field("duration", "Durée du mouvement (s)", &LiftHatchComponent::duration, {.speed = 0.05, .min = 0.1, .max = 60.0, .decimals = 1})
@@ -162,9 +164,14 @@ namespace Game {
                 return false;
             }
 
-            void Place(Scene& scene, Entity platform, LiftComponent& lift, float drop) {
+            void Place(Scene& scene, Entity entity, Entity platform, LiftComponent& lift, float drop) {
                 scene.Get<TransformComponent>(platform).position.y -= static_cast<double>(drop - lift.drop);
                 lift.drop = drop;
+                scene.ForEachChild(entity, [&](Entity child) {
+                    if (const auto* cable = scene.TryGet<LiftCableComponent>(child)) {
+                        scene.Get<TransformComponent>(child).scale.y = std::max(drop / std::max(cable->length, 0.01f), 0.001f);
+                    }
+                });
             }
 
             void Turn(Scene& scene, Entity entity, LiftHatchComponent& hatch, float wanted) {
@@ -260,7 +267,7 @@ namespace Game {
                                         : std::clamp(wanted, lift.velocity - change, lift.velocity + change);
                     const float step = lift.velocity * delta;
                     const bool arrives = std::abs(left) < 1.0e-3f || (step * left > 0.0f && std::abs(step) >= std::abs(left));
-                    Place(scene, platform, lift, arrives ? target : std::max(0.0f, lift.drop + step));
+                    Place(scene, entity, platform, lift, arrives ? target : std::max(0.0f, lift.drop + step));
                 }
                 if (lift.drop == target) {
                     lift.velocity = 0.0f;
@@ -273,7 +280,7 @@ namespace Game {
         void Reset(Scene& scene) {
             for (const auto [entity, lift] : scene.GetRegistry().view<LiftComponent>().each()) {
                 if (const Entity platform = FindPlatform(scene, entity); platform != NullEntity) {
-                    Place(scene, platform, lift, 0.0f);
+                    Place(scene, entity, platform, lift, 0.0f);
                 }
                 lift.lowered = false;
                 lift.arrived = false;

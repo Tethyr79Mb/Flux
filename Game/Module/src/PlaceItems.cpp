@@ -4,6 +4,7 @@
 
 #include "Docking.hpp"
 #include "LandingGear.hpp"
+#include "Lift.hpp"
 #include "MissionGiver.hpp"
 #include "Turrets.hpp"
 #include "Warp.hpp"
@@ -305,11 +306,52 @@ namespace Game {
             }
         }
 
+        // Ascenseur du sas : la seule entrée. Plateforme de 2,2 m sur quatre câbles, deux trappes sous le ventre, 5 m de
+        // course jusqu'au sol. On y entre par l'avant ou par l'arrière, entre ses garde-corps.
+        void AddBulwarkLift(Scene& scene, Entity frigate) {
+            const Entity lift = scene.CreateEntity("Ascenseur", frigate);
+            scene.Get<TransformComponent>(lift).position = {0.0, 0.0, 19.1};
+            LiftComponent& component = scene.Add<LiftComponent>(lift);
+            component.travel = static_cast<float>(FrigateFoot);
+            component.width = 2.18f;
+            component.depth = 2.18f;
+            component.thickness = 0.14f;
+            component.reach = 4.0f;
+            const Entity platform = scene.CreateEntity("Plateforme", lift);
+            scene.Add<ModelComponent>(platform).model = "Modeles/Bulwark/Bulwark-plateforme.glb";
+            ColliderComponent& deck = scene.Add<ColliderComponent>(platform);
+            deck.size = {2.18f, 0.14f, 2.18f};
+            deck.center = {0.0f, -0.07f, 0.0f};
+            deck.movable = true;
+            for (const double x : {-1.0, 1.0}) {
+                const Entity rail = scene.CreateEntity("Garde-corps", platform);
+                scene.Get<TransformComponent>(rail).position = {x, 0.52, 0.0};
+                ColliderComponent& bar = scene.Add<ColliderComponent>(rail);
+                bar.size = {0.05f, 1.04f, 1.8f};
+                bar.movable = true;
+            }
+            const Entity cables = scene.CreateEntity("Câbles", lift);
+            scene.Add<ModelComponent>(cables).model = "Modeles/Bulwark/Bulwark-cables.glb";
+            scene.Add<LiftCableComponent>(cables);
+            struct Hatch { const char* name; const char* model; double hinge; float angle; };
+            for (const Hatch& hatch : {Hatch{"Trappe gauche", "Modeles/Bulwark/Bulwark-trappe-gauche.glb", -1.1, -98.0f},
+                                       Hatch{"Trappe droite", "Modeles/Bulwark/Bulwark-trappe-droite.glb", 1.1, 98.0f}}) {
+                const Entity panel = scene.CreateEntity(hatch.name, lift);
+                scene.Get<TransformComponent>(panel).position = {hatch.hinge, -2.901, 0.0};
+                scene.Add<ModelComponent>(panel).model = hatch.model;
+                scene.Add<LiftHatchComponent>(panel).angle = hatch.angle;
+                ColliderComponent& collider = scene.Add<ColliderComponent>(panel);
+                collider.size = {1.08f, 0.1f, 2.18f};
+                collider.center = {hatch.hinge < 0.0 ? 0.55f : -0.55f, 0.0f, 0.0f};
+                collider.movable = true;
+            }
+        }
+
         // Frégate « Bulwark » (modèle du projet, dans Modeles/Bulwark ; scripts Blender dans Modeles/Bulwark/modele des
         // fichiers du projet) : 36 x 28 m, pilote et équipier côte à côte, puis atelier, cabine et sas de plain-pied.
         // Origine : le plancher du cockpit entre les deux sièges, l'avant vers -z ; les patins touchent le sol 5,17 m
-        // plus bas. Pattes sorties, tourelles et ascenseur immobiles pour l'instant : on monte par le siège du pilote
-        // (F sous le nez) et on ressort par celui de l'équipier.
+        // plus bas. Pattes sorties, immobiles pour l'instant. On monte à bord et on en descend par l'ascenseur du sas, à
+        // l'arrière (AddBulwarkLift).
         void AddBulwark(Scene& scene, Entity frigate) {
             // La coque et l'intérieur sont deux modèles : dehors, l'intérieur n'est qu'un petit supplément derrière la
             // verrière, simplifié avec la distance ; au loin, une version de 11 000 triangles remplace le tout.
@@ -364,16 +406,17 @@ namespace Game {
             scene.Get<TransformComponent>(pilot).position = {-0.95, 0.62, 0.05};
             SeatComponent& pilotSeat = scene.Add<SeatComponent>(pilot);
             pilotSeat.pilot = true;
-            pilotSeat.reach = 12.0f; // depuis le sol, 5 m plus bas, au pied du nez
+            pilotSeat.reach = 2.2f; // du cockpit seulement : on monte à bord par l'ascenseur
             pilotSeat.eye = eye;
-            pilotSeat.exit = {0.95f, -0.6f, 1.85f}; // debout derrière les sièges, face à la porte de l'atelier
+            // Debout derrière les sièges, devant la porte de l'atelier, du côté du sien : F y rassoit au même poste.
+            pilotSeat.exit = {0.6f, -0.6f, 1.85f};
             const Entity crew = scene.CreateEntity("Siège de l'équipier", frigate);
             scene.Get<TransformComponent>(crew).position = {0.95, 0.62, 0.05};
             SeatComponent& crewSeat = scene.Add<SeatComponent>(crew);
             crewSeat.reach = 2.2f;
             crewSeat.eye = eye;
-            // Provisoire, tant que l'ascenseur ne porte personne : en se relevant, au sol à gauche du nez.
-            crewSeat.exit = {-7.95f, -static_cast<float>(FrigateFoot) - 0.55f, -7.0f};
+            crewSeat.exit = {-0.6f, -0.6f, 1.85f};
+            AddBulwarkLift(scene, frigate);
 
             const Entity engines = scene.CreateEntity("Moteurs", frigate);
             scene.Get<TransformComponent>(engines).position = {0.0, 0.5, 23.0};

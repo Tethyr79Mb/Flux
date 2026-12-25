@@ -4,6 +4,7 @@
 
 #include "Docking.hpp"
 #include "LandingGear.hpp"
+#include "Lift.hpp"
 #include "MissionGiver.hpp"
 #include "Turrets.hpp"
 #include "Warp.hpp"
@@ -113,8 +114,10 @@ bool RunPlaceItemsTests() {
         int pilots = 0;
         for (const auto [entity, seat] : scene.GetRegistry().view<const SeatComponent>().each()) {
             pilots += seat.pilot ? 1 : 0;
+            CHECK(seat.reach < 3.0f); // on ne s'assoit pas à travers la coque : on monte par l'ascenseur
         }
         CHECK(pilots == 1);
+        CHECK(Count<Game::LiftComponent>(scene) == 1 && Count<Game::LiftHatchComponent>(scene) == 2);
         // Posée sur ses patins dès la première fois, avant l'arrivée de ses modèles.
         CHECK(extensions.FindPlaceItem("Frégate Bulwark")->foot > 5.0);
     }
