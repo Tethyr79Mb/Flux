@@ -144,7 +144,8 @@ namespace Flux {
             std::uint32_t dataImage;
             std::uint32_t maskChannel; // 0 à 3 ; 4 : partout
             float rotation;            // radians, 0 : image répétée telle quelle
-            std::array<std::uint32_t, 2> padding;
+            std::uint32_t detail; // 1 : nuance ce qui est dessous ; 0 : le remplace
+            std::uint32_t padding;
         };
         static_assert(sizeof(MaterialLayerData) == 64);
 
@@ -815,7 +816,8 @@ namespace Flux {
                                       dataImage,
                                       layer.maskChannel >= 0 && layer.maskChannel < 4 ? static_cast<std::uint32_t>(layer.maskChannel) : 4u,
                                       layer.rotation * 0.0174532925f,
-                                      {}});
+                                      layer.detail ? 1u : 0u,
+                                      0u});
                 }
             }
             const auto layerCount = static_cast<std::uint32_t>(layers.size()) - layerStart;

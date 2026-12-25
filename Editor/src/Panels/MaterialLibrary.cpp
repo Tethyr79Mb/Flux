@@ -30,7 +30,6 @@ namespace FluxEditor {
         constexpr std::string_view PanelTitle = "Bibliothèque de matériaux";
         constexpr std::string_view LibraryFolder = "Materiaux";
         constexpr auto ScanInterval = std::chrono::seconds(2);
-        constexpr int ThumbnailSize = 96;
         constexpr std::array<std::string_view, static_cast<std::size_t>(SurfaceKind::Count)> SurfaceLabels{
             "Non précisée", "Métal", "Roche", "Terre", "Sable", "Glace", "Verre", "Béton", "Bois", "Plastique",
             "Caoutchouc", "Herbe", "Tissu"};
@@ -67,8 +66,7 @@ namespace FluxEditor {
         m_focus = true;
     }
 
-    // Les .fluxmat de Materiaux/, relus seulement s'ils ont changé ; vignettes à refaire si le matériau ou son image
-    // est plus récent que la leur.
+    // Les .fluxmat de Materiaux/, relus seulement s'ils ont changé.
     void MaterialLibrary::Scan(Engine& engine) {
         const Project* project = engine.GetProject();
         if (!project) {
@@ -76,7 +74,6 @@ namespace FluxEditor {
             return;
         }
         const fs::path root = project->assetsDirectory / LibraryFolder;
-        const fs::path cache = project->file.parent_path() / "Cache" / "Vignettes";
         std::vector<Entry> found;
         std::error_code error;
         for (auto it = fs::recursive_directory_iterator(root, error); !error && it != fs::recursive_directory_iterator();
@@ -89,10 +86,6 @@ namespace FluxEditor {
             entry.time = WriteTime(entry.path);
             const auto known = std::ranges::find(m_entries, entry.path, &Entry::path);
             if (known != m_entries.end() && known->time == entry.time) {
-                // Image retouchée sans que le matériau change : vignette refaite aussi.
-                if (known->thumbnailReady && !known->colorImage.empty() && WriteTime(known->colorImage) > WriteTime(known->thumbnail)) {
-                    known->thumbnailReady = false;
-                }
                 found.push_back(std::move(*known));
                 continue;
             }
@@ -100,26 +93,12 @@ namespace FluxEditor {
             entry.name = Platform::ToUtf8(entry.path.stem());
             const fs::path folder = entry.path.parent_path().lexically_relative(root);
             entry.category = folder == "." ? std::string() : Platform::ToGenericUtf8(folder);
-            entry.thumbnail = cache / Platform::PathFromUtf8(entry.relative).replace_extension(".png");
             std::vector<std::uint8_t> bytes;
             if (Platform::ReadFileBytes(entry.path, bytes)) {
                 if (const auto material = ParseLayeredMaterial(std::string(bytes.begin(), bytes.end()))) {
                     entry.surface = material->surface;
-                    const auto colored = std::ranges::find_if(material->layers, [](const LayeredMaterialLayer& l) { return !l.colorImage.empty(); });
-                    const LayeredMaterialLayer* layer = colored != material->layers.end() ? &*colored
-                                                      : material->layers.empty()       ? nullptr
-                                                                                        : &material->layers.front();
-                    if (layer) {
-                        entry.tint = layer->settings.tint;
-                        if (!layer->colorImage.empty()) {
-                            entry.colorImage = project->assetsDirectory / Platform::PathFromUtf8(layer->colorImage);
-                        }
-                    }
                 }
             }
-            const fs::file_time_type thumbnailTime = WriteTime(entry.thumbnail);
-            entry.thumbnailReady = thumbnailTime != fs::file_time_type{} && thumbnailTime >= entry.time
-                                && (entry.colorImage.empty() || thumbnailTime >= WriteTime(entry.colorImage));
             found.push_back(std::move(entry));
         }
         std::ranges::sort(found, [](const Entry& a, const Entry& b) {
@@ -128,81 +107,8 @@ namespace FluxEditor {
         m_entries = std::move(found);
     }
 
-    MaterialLibrary::Thumbnail MaterialLibrary::MakeThumbnail(fs::path colorImage, Math::LinearColor tint, fs::path target) {
-        ImageData thumbnail;
-        thumbnail.size = {ThumbnailSize, ThumbnailSize};
-        thumbnail.rgba.resize(static_cast<std::size_t>(ThumbnailSize * ThumbnailSize) * 4);
-        std::optional<ImageData> source;
-        if (!colorImage.empty()) {
-            if (auto image = LoadImageFile(colorImage); image && image->size.x > 0 && image->size.y > 0) {
-                source = std::move(*image);
-            }
-        }
-        // Moyenne de chaque bloc de l'image (pas un pixel sur n : le grain d'une matière scintillerait), teinte appliquée
-        // en linéaire comme au rendu.
-        for (int y = 0; y < ThumbnailSize; ++y) {
-            for (int x = 0; x < ThumbnailSize; ++x) {
-                float color[3] = {1.0f, 1.0f, 1.0f};
-                if (source) {
-                    const int x0 = x * source->size.x / ThumbnailSize;
-                    const int x1 = std::max(x0 + 1, (x + 1) * source->size.x / ThumbnailSize);
-                    const int y0 = y * source->size.y / ThumbnailSize;
-                    const int y1 = std::max(y0 + 1, (y + 1) * source->size.y / ThumbnailSize);
-                    float sum[3] = {};
-                    for (int sy = y0; sy < y1; ++sy) {
-                        for (int sx = x0; sx < x1; ++sx) {
-                            const std::size_t i = (static_cast<std::size_t>(sy) * static_cast<std::size_t>(source->size.x) + static_cast<std::size_t>(sx)) * 4;
-                            for (int c = 0; c < 3; ++c) {
-                                sum[c] += Math::LinearColor::SrgbToLinear(source->rgba[i + static_cast<std::size_t>(c)] / 255.0f);
-                            }
-                        }
-                    }
-                    const auto count = static_cast<float>((x1 - x0) * (y1 - y0));
-                    for (int c = 0; c < 3; ++c) {
-                        color[c] = sum[c] / count;
-                    }
-                }
-                const float tinted[3] = {color[0] * tint.r, color[1] * tint.g, color[2] * tint.b};
-                const std::size_t o = (static_cast<std::size_t>(y) * ThumbnailSize + static_cast<std::size_t>(x)) * 4;
-                for (int c = 0; c < 3; ++c) {
-                    const float srgb = Math::LinearColor::LinearToSrgb(std::clamp(tinted[c], 0.0f, 1.0f));
-                    thumbnail.rgba[o + static_cast<std::size_t>(c)] = static_cast<std::uint8_t>(std::lround(srgb * 255.0f));
-                }
-                thumbnail.rgba[o + 3] = 255;
-            }
-        }
-        const std::vector<std::uint8_t> png = EncodePng(thumbnail);
-        std::error_code error;
-        fs::create_directories(target.parent_path(), error);
-        std::ofstream file(target, std::ios::binary | std::ios::trunc);
-        file.write(reinterpret_cast<const char*>(png.data()), static_cast<std::streamsize>(png.size()));
-        return {std::move(target), !png.empty() && static_cast<bool>(file)};
-    }
-
-    void MaterialLibrary::UpdateThumbnails() {
-        if (m_job.valid()) {
-            if (m_job.wait_for(std::chrono::seconds(0)) != std::future_status::ready) {
-                return;
-            }
-            const Thumbnail done = m_job.get();
-            if (const auto entry = std::ranges::find(m_entries, done.path, &Entry::thumbnail); entry != m_entries.end()) {
-                entry->thumbnailReady = true; // même raté : pas de nouvel essai avant que le matériau change
-            }
-            if (!done.written) {
-                Log::Warning("bibliothèque de matériaux : vignette {} non écrite", Platform::ToUtf8(done.path));
-            }
-        }
-        const auto next = std::ranges::find(m_entries, false, &Entry::thumbnailReady);
-        if (next != m_entries.end()) {
-            m_job = std::async(std::launch::async, &MaterialLibrary::MakeThumbnail, next->colorImage, next->tint, next->thumbnail);
-        }
-    }
-
     void MaterialLibrary::Update(Engine& engine) {
         if (!m_visible) {
-            if (m_job.valid()) {
-                UpdateThumbnails(); // laisse finir la vignette en cours
-            }
             return;
         }
         const auto now = std::chrono::steady_clock::now();
@@ -210,7 +116,6 @@ namespace FluxEditor {
             m_scanned = now;
             Scan(engine);
         }
-        UpdateThumbnails();
 
         UI::Context& ui = engine.GetUi();
         if (!m_placed) {
@@ -270,9 +175,8 @@ namespace FluxEditor {
                 if (column++ % columns != 0) {
                     ui.SameLine();
                 }
-                const UI::TextureInfo* image = entry.thumbnailReady && project && m_thumbnails
-                                                   ? m_thumbnails->GetImage(entry.thumbnail, false) // déjà petite : pas de cache
-                                                   : nullptr;
+                // Sphère qui porte le matériau, dessinée hors écran (ModelThumbnails) puis gardée sur le disque.
+                const UI::TextureInfo* image = project && m_thumbnails ? m_thumbnails->GetMaterial(entry.path) : nullptr;
                 const bool specified = entry.surface != SurfaceKind::Unspecified;
                 ui.PushId(entry.relative);
                 const UI::Context::TileResult tile =

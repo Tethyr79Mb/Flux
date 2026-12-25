@@ -2,6 +2,6 @@
   "format": "flux.materials",
   "version": 1,
   "materials": {
-    "Coque": "Materiaux/Raie-coque.fluxmat"
+    "Tourelle": "Materiaux/Tourelle.fluxmat"
   }
 }

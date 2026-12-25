@@ -37,7 +37,7 @@ bool RunLayeredMaterialTests() {
     constexpr std::string_view Text = R"({
         "format": "flux.material", "version": 1, "mask": "Modeles/Test/usure.png",
         "layers": [
-            { "name": "Peinture", "colorImage": "Couches/peinture.png", "tint": [0.5, 0.25, 1.0], "tiling": 8 },
+            { "name": "Peinture", "colorImage": "Couches/peinture.png", "tint": [0.5, 0.25, 1.0], "tiling": 8, "detail": true },
             { "name": "Métal nu", "mask": "g", "normalImage": "Couches/metal-normales.png", "metallicImage": "Couches/metal.png",
               "normalDirectX": true, "sharpness": 8, "heightInfluence": 0.75, "rotation": 90 }
         ]
@@ -50,6 +50,7 @@ bool RunLayeredMaterialTests() {
     CHECK(paint.settings.maskChannel == -1);
     CHECK(paint.settings.metallic == 0.0f);
     CHECK(paint.settings.tiling == 8.0f);
+    CHECK(paint.settings.detail && !material->layers[1].settings.detail);
     CHECK(paint.settings.tint.g == 0.25f);
     const LayeredMaterialLayer& metal = material->layers[1];
     CHECK(metal.settings.maskChannel == 1);
@@ -64,6 +65,7 @@ bool RunLayeredMaterialTests() {
     CHECK(again->layers.size() == 2);
     CHECK(again->layers[1].normalImage == metal.normalImage);
     CHECK(again->layers[1].normalDirectX);
+    CHECK(again->layers[0].settings.detail && !again->layers[1].settings.detail);
     CHECK(again->layers[1].settings.maskChannel == 1);
     CHECK(again->layers[1].settings.heightInfluence == 0.75f);
     CHECK(again->layers[1].settings.rotation == 90.0f);

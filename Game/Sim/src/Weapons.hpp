@@ -11,6 +11,7 @@
 
 namespace Flux {
     class ComponentRegistry;
+    class PhysicsWorld;
     class Scene;
 }
 
@@ -88,6 +89,8 @@ namespace Game {
         Flux::Entity target = Flux::NullEntity; // cible verrouillée (FindLockTarget) : visée en avance, poursuivie par les missiles
         // Erreur de visée ajoutée au point visé sur la cible verrouillée (m, monde) : l'imprécision d'un pilote PNJ.
         Flux::Math::Vector3f aimOffset{};
+        // Collisions du vaisseau : une tourelle (Turrets.hpp) ne tire pas à travers lui. nullptr : non vérifié.
+        const Flux::PhysicsWorld* physics = nullptr;
         bool missiles = true; // faux : les lance-missiles attendent (un PNJ espace ses tirs de missiles)
     };
 
