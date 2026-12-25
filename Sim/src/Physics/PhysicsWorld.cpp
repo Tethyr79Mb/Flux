@@ -210,7 +210,7 @@ namespace Flux {
             std::unique_ptr<JPH::PhysicsSystem> system;
             std::unordered_map<Entity, JPH::BodyID> bodies;
             std::unordered_map<Entity, Character> characters;
-            // Décors des vaisseaux posés dans ce monde (enfants immobiles d'un vaisseau qui y vit) : une copie
+            // Décors des vaisseaux posés dans ce monde (enfants d'un vaisseau qui y vit, sans les caisses) : une copie
             // cinématique qui le suit, vue du dehors. On s'y cogne, on y monte par la rampe. Clé : l'entité copiée ;
             // donnée du corps : le vaisseau, comme sa coque.
             std::unordered_map<Entity, JPH::BodyID> mirrors;
@@ -509,7 +509,7 @@ namespace Flux {
 
         // Points de l'enveloppe d'un vaisseau : ses collisions immobiles (maillages : leurs sommets ; formes simples :
         // les coins de leur boîte), dans son repère ; ni les objets simulés, ni la verrière « caméra seulement », ni
-        // les personnages, ni les vaisseaux qu'il transporte.
+        // les pièces mobiles (une plateforme descendue le soulèverait), ni les personnages, ni les vaisseaux qu'il transporte.
         void CollectShipPoints(const Scene& scene, Entity entity, const Math::Vector3f& position, const Math::Quaternionf& rotation,
                                const Math::Vector3f& scale, std::vector<Math::Vector3f>& points) {
             if (scene.TryGet<CharacterComponent>(entity)) {
@@ -519,7 +519,7 @@ namespace Flux {
                 points.push_back(position + rotation.Rotate(Math::Vector3f{local.x * scale.x, local.y * scale.y, local.z * scale.z}));
             };
             if (const auto* collider = scene.TryGet<ColliderComponent>(entity);
-                collider && collider->enabled && !collider->simulatePhysics && !collider->cameraOnly) {
+                collider && collider->enabled && !collider->simulatePhysics && !collider->cameraOnly && !collider->movable) {
                 if (collider->shape == ColliderShape::Mesh) {
                     if (const CollisionMesh* mesh = FindMesh(scene, entity, *collider); mesh && mesh->shape) {
                         // Enveloppe du maillage, calculée une fois à sa lecture (quelques centaines de points).
@@ -586,25 +586,28 @@ namespace Flux {
         // bougent) : ce sur quoi un vaisseau bute.
         // Ce qu'un vaisseau à la racine heurte : le décor immobile du monde, et les autres vaisseaux (leur coque, et les
         // copies de leur décor : murs et sol d'une station, coque d'un chasseur). Ni les siennes, ni les objets
-        // simulés (caisses), ni ce qui n'arrête que la caméra.
+        // simulés (caisses), ni ce qui n'arrête que la caméra, ni les personnages : l'enveloppe est pleine sous le
+        // ventre, et quelqu'un entre les pattes (à l'ascenseur) l'empêchait de se savoir posé.
         class ShipFilter final : public JPH::BodyFilter {
             public:
-            explicit ShipFilter(Entity self) : m_self(self) {}
+            ShipFilter(const Grid& grid, Entity self) : m_grid(grid), m_self(self) {}
             bool ShouldCollideLocked(const JPH::Body& body) const override {
                 if (body.GetObjectLayer() == Layers::CameraOnly || body.IsDynamic()) {
                     return false;
                 }
-                return body.IsStatic() || static_cast<Entity>(static_cast<entt::id_type>(body.GetUserData())) != m_self;
+                const auto entity = static_cast<Entity>(static_cast<entt::id_type>(body.GetUserData()));
+                return body.IsStatic() || (entity != m_self && !m_grid.characters.contains(entity));
             }
 
             private:
+            const Grid& m_grid;
             Entity m_self;
         };
 
         // Enfoncement le plus profond de l'enveloppe dans le décor, à cette place.
         float Penetration(const Grid& grid, Entity self, const JPH::Shape& shape, JPH::QuatArg rotation, JPH::Vec3Arg position) const {
             JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
-            const ShipFilter filter(self);
+            const ShipFilter filter(grid, self);
             grid.system->GetNarrowPhaseQuery().CollideShape(&shape, JPH::Vec3::sOne(),
                                                             JPH::RMat44::sRotationTranslation(rotation, JPH::RVec3(position)),
                                                             JPH::CollideShapeSettings{}, JPH::RVec3::sZero(), collector, {}, {},
@@ -628,7 +631,7 @@ namespace Flux {
             // s'enfonçait alors d'une image dans le sol. Le tri se fait plus bas, sur la vraie normale de la face.
             settings.mBackFaceModeConvex = JPH::EBackFaceMode::CollideWithBackFaces;
             JPH::AllHitCollisionCollector<JPH::CastShapeCollector> collector;
-            const ShipFilter filter(self);
+            const ShipFilter filter(grid, self);
             grid.system->GetNarrowPhaseQuery().CastShape(cast, settings, JPH::RVec3::sZero(), collector, {}, {}, filter);
             bool hit = false;
             fraction = 1.0f;
@@ -664,7 +667,7 @@ namespace Flux {
             const JPH::Vec3 extent = bounds.GetExtent();
             const JPH::Vec3 down = rotation * JPH::Vec3(0.0f, -1.0f, 0.0f);
             const float length = 2.0f * extent.GetY() + reach;
-            const ShipFilter filter(self);
+            const ShipFilter filter(grid, self);
             std::array<JPH::Vec3, 4> ground;
             for (int corner = 0; corner < 4; ++corner) {
                 // Un peu en retrait des coins : sous un bout d'aile, le sol ne compte pas plus qu'ailleurs.
@@ -949,7 +952,8 @@ namespace Flux {
                 grid.bodies.emplace(entity, JPH::BodyID{}); // pas de nouvel essai à chaque image
                 return;
             }
-            const JPH::EMotionType motion = hull ? JPH::EMotionType::Kinematic
+            const bool movable = collider.movable && !simulated && !collider.cameraOnly;
+            const JPH::EMotionType motion = hull || movable ? JPH::EMotionType::Kinematic
                                           : simulated ? JPH::EMotionType::Dynamic
                                                       : JPH::EMotionType::Static;
             const bool moving = motion != JPH::EMotionType::Static;
@@ -964,8 +968,8 @@ namespace Flux {
             if (simulated && collider.mass > 0.0f) {
                 settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
                 settings.mMassPropertiesOverride.mMass = collider.mass;
-            } else if (hull && mesh) {
-                // Coque en maillage : ni masse ni volume, mais Jolt en exige une pour un corps qui bouge (jamais
+            } else if ((hull || movable) && mesh) {
+                // Coque ou pièce mobile en maillage : ni masse ni volume, mais Jolt en exige une pour un corps qui bouge (jamais
                 // utilisée : rien ne pousse un corps cinématique).
                 settings.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
                 settings.mMassPropertiesOverride.mMass = 1.0f;
@@ -1084,11 +1088,13 @@ namespace Flux {
                 if (collider && !collider->enabled) {
                     return false;
                 }
-                shipShapes.erase(scene.GetShip(entity));
+                if (!collider || !collider->movable) { // une pièce mobile n'est pas dans l'enveloppe
+                    shipShapes.erase(scene.GetShip(entity));
+                }
                 return true;
             });
             for (const auto [entity, collider] : scene.GetRegistry().view<const ColliderComponent>().each()) {
-                if (!collider.enabled && disabledColliders.insert(entity).second) {
+                if (!collider.enabled && disabledColliders.insert(entity).second && !collider.movable) {
                     shipShapes.erase(scene.GetShip(entity));
                 }
             }
@@ -1155,7 +1161,14 @@ namespace Flux {
             return grid.frame == NullEntity ? nullptr : FindGrid(scene.GetShip(grid.frame));
         }
 
-        // Copies, dans le monde qui l'entoure, des décors immobiles de chaque vaisseau : sans elles, on traverserait
+        // Décor du bord, immobile ou déplacé par le jeu (ColliderComponent::movable) ; ni caisse, ni vaisseau à quai.
+        static bool IsDecor(const Scene& scene, const JPH::BodyInterface& bodies, Entity entity, JPH::BodyID id) {
+            const JPH::EMotionType motion = bodies.GetMotionType(id);
+            return motion == JPH::EMotionType::Static
+                   || (motion == JPH::EMotionType::Kinematic && !scene.TryGet<ShipComponent>(entity));
+        }
+
+        // Copies, dans le monde qui l'entoure, des décors de chaque vaisseau : sans elles, on traverserait
         // le vaisseau du dehors et on ne pourrait pas monter à bord.
         void SynchronizeMirrors(const Scene& scene) {
             for (const std::unique_ptr<Grid>& outer : grids) {
@@ -1185,8 +1198,8 @@ namespace Flux {
                 const JPH::BodyInterface& innerBodies = inner->system->GetBodyInterface();
                 for (const auto& [entity, id] : inner->bodies) {
                     if (id.IsInvalid() || outer->mirrors.contains(entity)
-                        || innerBodies.GetMotionType(id) != JPH::EMotionType::Static
-                        || innerBodies.GetObjectLayer(id) != Layers::NonMoving) {
+                        || !IsDecor(scene, innerBodies, entity, id)
+                        || innerBodies.GetObjectLayer(id) == Layers::CameraOnly) {
                         continue; // caisses (dans le vaisseau seulement), verrière (caméra seulement)
                     }
                     const RelativeTransform* transform = FindTransform(entity);
@@ -1209,13 +1222,13 @@ namespace Flux {
             }
         }
 
-        // Coques des vaisseaux : amenées là où le vaisseau est maintenant, en steps pas (vitesse comprise : ce qui
+        // Coques des vaisseaux et pièces mobiles : amenées là où elles sont maintenant dans la scène, en steps pas (vitesse comprise : ce qui
         // les touche est poussé, un personnage posé dessus est emporté).
         void MoveHulls(const Scene& scene, int steps) {
             for (const std::unique_ptr<Grid>& grid : grids) {
                 JPH::BodyInterface& bodyInterface = grid->system->GetBodyInterface();
                 for (const auto& [entity, id] : grid->bodies) {
-                    if (id.IsInvalid() || !scene.TryGet<ShipComponent>(entity)) {
+                    if (id.IsInvalid() || bodyInterface.GetMotionType(id) != JPH::EMotionType::Kinematic) {
                         continue;
                     }
                     if (const RelativeTransform* transform = FindTransform(entity)) {
