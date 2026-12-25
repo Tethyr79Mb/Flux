@@ -304,8 +304,8 @@ namespace Flux {
         float landscapeWidth = 150000.0f;
         float mesaHeight = 220.0f;
         float mesaWidth = 18000.0f;
-        float valeHeight = 160.0f;
-        float valeWidth = 9000.0f;
+        float valeHeight = 140.0f;
+        float valeWidth = 4500.0f;
         std::int32_t seed = 1;
         // Sol, choisi au pixel (shaders/Mesh.slang, fragmentPlanet) : roche dans les pentes (color, roughness), plage
         // de sable jusqu'à beachHeight mètres au-dessus du niveau de la mer (elle suit la mer), neige au-dessus de
