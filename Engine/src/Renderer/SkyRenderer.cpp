@@ -517,7 +517,9 @@ namespace Flux {
         }
         gpu.center = {static_cast<float>(chosenCenter.x), static_cast<float>(chosenCenter.y), static_cast<float>(chosenCenter.z), a.radius};
         gpu.rayleigh = ToArray(a.rayleigh, a.rayleighFalloff);
-        gpu.mie = {a.mie, a.mieFalloff, a.mieAnisotropy, a.top};
+        gpu.mie = {a.mieExtinction, a.mieFalloff, 0.0f, a.top};
+        gpu.mieScattering = ToArray(a.mie, 0.0f);
+        gpu.mieAnisotropy = ToArray(a.mieAnisotropy, 0.0f);
         // Tables de l'air seulement dans l'air : vu de l'espace, il ne couvre qu'un anneau trop fin pour elles.
         const double top = static_cast<double>(a.top);
         const double ground = static_cast<double>(a.radius);

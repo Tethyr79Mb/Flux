@@ -8,21 +8,24 @@
 #include <cstdint>
 
 namespace Flux::Vk {
-    // Le layout et son pool : ses groupes y sont pris, et y retournent un par un.
+    // Le layout et son pool : ses groupes y sont pris, et y retournent un par un. pushedCount : nombre de cases d'un
+    // layout « pushed » (BindGroupLayoutDesc::pushed), qui n'a ni groupes ni pool ; 0 pour les autres.
     class RhiBindGroupLayout final : public RHI::BindGroupLayout {
         public:
-        RhiBindGroupLayout(VkDevice device, VkDescriptorSetLayout layout, VkDescriptorPool pool)
-            : m_device(device), m_layout(layout), m_pool(pool) {}
+        RhiBindGroupLayout(VkDevice device, VkDescriptorSetLayout layout, VkDescriptorPool pool, std::uint32_t pushedCount = 0)
+            : m_device(device), m_layout(layout), m_pool(pool), m_pushedCount(pushedCount) {}
         ~RhiBindGroupLayout() override;
         RhiBindGroupLayout(const RhiBindGroupLayout&) = delete;
         RhiBindGroupLayout& operator=(const RhiBindGroupLayout&) = delete;
         VkDescriptorSetLayout GetHandle() const { return m_layout; }
         VkDescriptorPool GetPool() const { return m_pool; }
+        std::uint32_t GetPushedCount() const { return m_pushedCount; }
 
         private:
         VkDevice m_device;
         VkDescriptorSetLayout m_layout;
         VkDescriptorPool m_pool;
+        std::uint32_t m_pushedCount;
     };
 
     class RhiBindGroup final : public RHI::BindGroup {

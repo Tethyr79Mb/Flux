@@ -511,6 +511,9 @@ namespace FluxEditor {
                 GroundProbe probe;
                 const Math::Vector3d at = Math::Delta(camera.position, position);
                 if (PrepareGround(engine, entity, camera.position, transforms, at, probe)) {
+                    if (extension) {
+                        probe.extent.min.y = std::min(probe.extent.min.y, -extension->foot);
+                    }
                     if (const std::optional<double> height = FindGround(probe, at, 0.0)) {
                         position += Math::Vector3d(0.0, *height - at.y, 0.0);
                         scene.Get<TransformComponent>(entity).position = position.offset;

@@ -199,7 +199,7 @@ namespace Game::CombatAI {
         }
     }
 
-    void Fire(Scene& scene, double deltaSeconds, std::vector<Projectile>& projectiles) {
+    void Fire(Scene& scene, double deltaSeconds, std::vector<Projectile>& projectiles, const PhysicsWorld* physics) {
         if (deltaSeconds <= 0.0) {
             return;
         }
@@ -210,6 +210,7 @@ namespace Game::CombatAI {
             const bool shooting = ai.firing && IsTarget(scene, entity, target);
             // Sans tir, les tourelles reviennent vers l'avant et les canons refroidissent.
             WeaponInput input;
+            input.physics = physics;
             if (shooting) {
                 input.active = 0xFFFF;
                 input.target = target;

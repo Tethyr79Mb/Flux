@@ -23,6 +23,10 @@
 #include <vector>
 
 namespace Flux {
+    // Rugosité au-dessous de laquelle le transparent d'un modèle sans Transmission (alphaMode BLEND) est un verre ; plus
+    // rugueux, il diffuse (fumée, plastique dépoli).
+    inline constexpr float GlassRoughness = 0.2f;
+
     // Ce que le GPU sait d'un matériau est dans la table des matériaux (MaterialData dans shaders/Mesh.slang, case
     // `index`) ; le CPU garde de quoi choisir le pipeline et la passe.
     struct GpuMaterial
@@ -36,6 +40,7 @@ namespace Flux {
         float alphaCutoff = 0.0f;
         bool doubleSided = false;
         bool blend = false; // transparent : dessiné dans la passe triée
+        bool glass = false; // verre : sa lumière transmise teinte le fond (Mesh.slang, fragmentGlass)
         std::uint32_t index = 0; // dans la table des matériaux (0 : blanc, sans image)
     };
 

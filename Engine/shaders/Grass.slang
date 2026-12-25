@@ -95,14 +95,14 @@ float4 GrassClimate(uint draw, uint firstVertex, uint index, float3 local)
     const PlanetData planet = frame[0].planets[planetIndex];
     const uint4 b = pageVertices[(firstVertex + index) * 2 + 1];
     const float3 ground = UnpackGround(asfloat(b.z));
-    const float2 zones = UnpackZones(asfloat(b.y));
+    const float3 zones = UnpackZones(asfloat(b.y));
     const float3 planetPosition = d.rim.xyz + local;
-    const float3 lithology = Lithology(normalize(planetPosition) * planet.shape.x, zones.y);
+    const float3 lithology = Lithology(normalize(planetPosition) * planet.shape.x, zones.y, zones.z);
     const float2 climate = PlanetClimate(planet, planetPosition) + float2(0.0, ReliefHumidity * ground.x);
     const float4 geology = float4(lithology, SoilDepth(ground.x, lithology));
     // L'herbe est toute à moins de 300 m : distance 0 (les taches de la forêt ne s'effacent qu'au-delà de 3 km).
     float3 forestColor;
-    const float forest = PlanetForest(planetIndex, planetPosition, zones, ground, climate, geology, 0.0, forestColor);
+    const float forest = PlanetForest(planetIndex, planetPosition, zones.xy, ground, climate, geology, 0.0, forestColor);
     return float4(climate, geology.w, forest);
 }
 
@@ -395,7 +395,7 @@ GrassBlade MakeGrassBlade(uint draw, uint firstVertex, uint seed, uint index, fl
     // Par brin : quelques-uns secs (r3.x), une teinte qui hésite entre vert bleuté et vert jaune (r3.y), et les
     // plages rases un peu plus sèches.
     const float dry = max(pow(r3.x, 6.0) * 0.8, (1.0 - patch) * 0.5);
-    blade.tint = GrassDryTint(cover.temperature, cover.macro, dry) * (0.9 + cover.macro * 0.4) * lerp(0.75, 1.15, patch)
+    blade.tint = GrassDryTint(cover, dry) * (0.9 + cover.macro * 0.4) * lerp(0.75, 1.15, patch)
                * lerp(float3(0.85, 1.0, 0.95), float3(1.15, 1.05, 0.8), r3.y) * lerp(0.75, 1.2, r1.y)
                * GroundMacroTint(planet, local, cover.macro, distance); // comme le sol sous eux
     // Lumière de contour comme le sol (PlanetGBuffer) : sinon le pré s'arrête sur une bande plus claire à sa portée.

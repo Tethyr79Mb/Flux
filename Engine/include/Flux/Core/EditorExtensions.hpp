@@ -25,6 +25,9 @@ namespace Flux {
         // elle s'enfoncerait dans le sol de la scène). Seulement sur un clic : lâché dans la vue, il garde sa rotation.
         bool level = false;
         double below = 0.0;
+        // Du bas de l'objet à son origine, en mètres. Ses modèles se chargent en arrière-plan : la première fois, leur
+        // boîte est encore inconnue, et un vaisseau aux pattes basses serait posé enfoncé dans le sol.
+        double foot = 0.0;
         bool dropToGround = true; // le bouton « Poser au sol » de la vue s'applique (pas à une tour de 4 km)
         std::function<void(Scene& scene, Entity entity)> build;
     };

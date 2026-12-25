@@ -44,6 +44,7 @@ bool RunInputTests();
 bool RunSimulationClockTests();
 bool RunPlanetTests();
 bool RunComputeTests();
+bool RunPushedResourcesTests();
 bool RunRayTracingTests();
 bool RunTransferTests();
 bool RunPlanetGpuTests();

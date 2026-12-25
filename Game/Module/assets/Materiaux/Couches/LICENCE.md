@@ -8,3 +8,6 @@ Couches de matière des matériaux multicouches, CC0 (domaine public), d'ambient
 - Beton : Concrete047A (2K, normales OpenGL)
 - Roche : Rock058 (2K, normales OpenGL)
 - Caoutchouc : Rubber004 (2K, normales OpenGL)
+
+Calculé pour le projet, sans image extérieure :
+- Detail-peinture : grain et micro-rayures sur 1 m, centrés sur un gris moyen (couche « détail »)

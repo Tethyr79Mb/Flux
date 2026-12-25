@@ -4,11 +4,13 @@
 
 #include "GameSim.hpp"
 #include "HandWeapons.hpp"
+#include "LandingGear.hpp"
 #include "MissionGiver.hpp"
 #include "Missions.hpp"
 #include "Docking.hpp"
 #include "Rescue.hpp"
 #include "Weapons.hpp"
+#include "Turrets.hpp"
 #include "SpawnPoint.hpp"
 #include "Wallet.hpp"
 
@@ -18,12 +20,16 @@
 #include "Flux/Core/Simulation.hpp"
 #include "Flux/Scene/Scene.hpp"
 #include "Flux/Scene/SceneSerializer.hpp"
+#include "Flux/Scene/Seats.hpp"
+#include "Flux/Scene/Ships.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <utility>
 #include <vector>
 
 using namespace Flux;
@@ -71,6 +77,87 @@ namespace {
         CHECK(Math::Length(gap) < 1.0e-6);
 
         std::filesystem::remove_all(assets);
+        Game::UnregisterSimulation(simulation);
+        return true;
+    }
+
+    // Train rentrant : bloqué au sol, rentré en vol (roues sans collision, levier tourné), sorti seul quand le vaisseau
+    // se pose sur le ventre, qu'il soulève jusque sur ses roues.
+    bool RetractableGear() {
+        Simulation simulation;
+        const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
+        Scene& scene = simulation.GetScene();
+        const Entity floor = scene.CreateEntity("Sol");
+        scene.Get<TransformComponent>(floor).position = {0.0, -0.5, 0.0}; // dessus à y = 0
+        scene.Get<TransformComponent>(floor).scale = {200.0f, 1.0f, 200.0f};
+        scene.Add<ColliderComponent>(floor);
+        const Entity ship = scene.CreateEntity("Vaisseau");
+        scene.Get<TransformComponent>(ship).position = {0.0, 2.01, 0.0};
+        ShipComponent& flight = scene.Add<ShipComponent>(ship);
+        flight.fallsWithoutPilot = false;
+        const Entity hull = scene.CreateEntity("Coque", ship);
+        scene.Add<ColliderComponent>(hull).size = {6.0f, 1.6f, 8.0f}; // ventre à 0,8 m sous l'origine
+        const Entity gear = scene.CreateEntity("Train", ship);
+        scene.Add<Game::LandingGearComponent>(gear);
+        for (const double x : {-2.0, 0.0, 2.0}) { // bas des roues à 2 m sous l'origine
+            const Entity wheel = scene.CreateEntity("Roue", gear);
+            scene.Get<TransformComponent>(wheel).position = {x, -1.8, x == 0.0 ? -3.0 : 3.0};
+            scene.Add<ColliderComponent>(wheel).size = {0.4f, 0.4f, 0.6f};
+        }
+        const Entity lever = scene.CreateEntity("Levier", ship);
+        scene.Add<Game::LandingGearLeverComponent>(lever).angle = -40.0f;
+        const Entity seat = scene.CreateEntity("Poste", ship);
+        scene.Add<SeatComponent>(seat).pilot = true;
+        const Entity pilot = scene.CreateEntity("Pilote", ship);
+        scene.Add<CharacterComponent>(pilot).player = true;
+        CHECK(Seats::Sit(scene, pilot, seat));
+
+        const auto run = [&](double seconds, bool toggle) {
+            for (double time = 0.0; time < seconds; time += SimulationClock::StepSeconds) {
+                PlayerCommand command;
+                if (std::exchange(toggle, false)) {
+                    command.pressed.set(state->landingGear);
+                }
+                simulation.SetLocalCommand(command);
+                simulation.Step(SimulationClock::StepSeconds);
+            }
+        };
+        const auto wheelsStop = [&] {
+            bool all = true;
+            scene.ForEachChild(gear, [&](Entity wheel) { all = all && scene.Get<ColliderComponent>(wheel).enabled; });
+            return all;
+        };
+        const auto& train = scene.Get<Game::LandingGearComponent>(gear);
+        const auto height = [&] { return scene.Get<TransformComponent>(ship).position.y; };
+        run(0.2, false);
+        CHECK(Ships::GetPilotedShip(scene, pilot) == ship && scene.Get<ShipComponent>(ship).grounded && train.progress == 0.0f);
+        run(0.2, true);
+        CHECK(!train.raised && wheelsStop()); // posé : bloqué
+
+        scene.Get<TransformComponent>(ship).position.y = 20.0;
+        run(0.2, false);
+        run(1.0, true);
+        CHECK(train.raised && train.progress > 0.4f && train.progress < 0.6f && wheelsStop());
+        run(1.2, false);
+        CHECK(train.progress == 1.0f && !wheelsStop());
+        const Math::Vector3f knob = scene.Get<TransformComponent>(lever).rotation.Rotate(Math::Vector3f{0.0f, 0.0f, 1.0f});
+        CHECK(std::abs(knob.y - std::sin(40.0f * 3.14159265f / 180.0f)) < 1.0e-3f); // relevé
+
+        // Descendu jusque sur le ventre : le train sort seul et le remet sur ses roues, sans le lancer en l'air.
+        scene.Get<TransformComponent>(ship).position.y = 1.0;
+        scene.Get<ShipComponent>(ship).velocity = {0.0f, -5.0f, 0.0f};
+        run(3.0, false);
+        CHECK(!train.raised && train.progress == 0.0f && !train.lifting && wheelsStop());
+        CHECK(height() > 1.99 && height() < 2.2);
+        CHECK(std::abs(scene.Get<TransformComponent>(lever).rotation.x) < 1.0e-3f);
+
+        // Fin du jeu en vol, train rentré : roues et levier comme dans l'éditeur.
+        scene.Get<TransformComponent>(ship).position.y = 20.0;
+        run(0.2, false);
+        run(2.5, true);
+        CHECK(!wheelsStop());
+        simulation.Stop();
+        CHECK(wheelsStop() && std::abs(scene.Get<TransformComponent>(lever).rotation.x) < 1.0e-3f);
         Game::UnregisterSimulation(simulation);
         return true;
     }
@@ -320,7 +407,104 @@ namespace {
     }
 }
 
+namespace {
+    // Tourelle : vitesse fixe, canons levés par-dessus la coque, tir retenu tant qu'une partie du vaisseau est devant.
+    bool RunTurretTests() {
+        Simulation simulation;
+        const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
+        Scene& scene = simulation.GetScene();
+        const Entity ship = scene.CreateEntity("Vaisseau");
+        ShipComponent& flight = scene.Add<ShipComponent>(ship);
+        flight.fallsWithoutPilot = false;
+        const Entity hull = scene.CreateEntity("Coque", ship);
+        scene.Add<ColliderComponent>(hull).size = {8.0f, 2.0f, 20.0f}; // dessus à y = 1
+        const Entity tower = scene.CreateEntity("Tour", ship); // derrière la tourelle : de y = 1 à 9, de z = 2 à 4
+        scene.Get<TransformComponent>(tower).position = {0.0, 5.0, 3.0};
+        scene.Add<ColliderComponent>(tower).size = {4.0f, 8.0f, 2.0f};
+        const Entity mount = scene.CreateEntity("Tourelle", ship);
+        scene.Get<TransformComponent>(mount).position = {0.0, 1.0, -2.0};
+        scene.Add<Game::TurretComponent>(mount);
+        ColliderComponent& body = scene.Add<ColliderComponent>(mount); // la sienne ne la gêne pas
+        body.shape = ColliderShape::Sphere;
+        body.radius = 1.2f;
+        const Entity base = scene.CreateEntity("Socle", mount);
+        const Entity hardpoint = scene.CreateEntity("Canons", base);
+        scene.Get<TransformComponent>(hardpoint).position = {0.0, 1.0, 0.0};
+        scene.Add<Game::HardpointComponent>(hardpoint);
+        for (const double x : {-0.5, 0.5}) {
+            const Entity gun = scene.CreateEntity("Canon", hardpoint);
+            scene.Get<TransformComponent>(gun).position.x = x;
+            scene.Add<Game::WeaponComponent>(gun).muzzle = 5.0f;
+        }
+        const Entity seat = scene.CreateEntity("Poste", ship);
+        scene.Get<TransformComponent>(seat).position = {0.0, 3.0, -8.0};
+        scene.Add<SeatComponent>(seat).pilot = true;
+        const Entity pilot = scene.CreateEntity("Pilote", ship);
+        scene.Add<CharacterComponent>(pilot).player = true;
+        CHECK(Seats::Sit(scene, pilot, seat));
+        const Entity target = scene.CreateEntity("Cible");
+        scene.Add<Game::HealthComponent>(target).health = 1.0e9f;
+        simulation.Start();
+        const auto& turret = scene.Get<Game::TurretComponent>(mount);
+
+        std::size_t shots = 0;
+        float fastest = 0.0f;
+        // Cible verrouillée au premier pas (touche 1), puis suivie : le regard du pilote reste sur elle.
+        const auto run = [&](double seconds, bool fire) {
+            shots = 0;
+            for (double time = 0.0; time < seconds; time += SimulationClock::StepSeconds) {
+                PlayerCommand command;
+                command.viewPosition = scene.GetWorldPosition(seat);
+                command.viewForward = Math::Vector3f(Math::Normalize(Math::Delta(command.viewPosition, scene.GetWorldPosition(target))));
+                if (std::exchange(fire, false)) {
+                    command.pressed.set(state->weapons.groupActions[0]);
+                }
+                simulation.SetLocalCommand(command);
+                const float yaw = turret.yaw;
+                const float pitch = turret.pitch;
+                simulation.GetProjectiles().clear();
+                simulation.Step(SimulationClock::StepSeconds);
+                shots += simulation.GetProjectiles().size();
+                fastest = std::max({fastest, std::abs(std::remainder(turret.yaw - yaw, 360.0f)), std::abs(turret.pitch - pitch)});
+            }
+        };
+        // À gauche, à la hauteur des canons : 90° à 40 °/s, rien ne part avant d'être en face.
+        scene.Get<TransformComponent>(target).position = {-1000.0, 2.0, -2.0};
+        run(1.0, true);
+        CHECK(std::abs(turret.yaw - 40.0f) < 1.0f && shots == 0);
+        run(2.0, false);
+        CHECK(std::abs(turret.yaw - 90.0f) < 0.1f && turret.aligned && shots > 0);
+
+        // Derrière la tour : les canons se lèvent pour ne pas la traverser et ne tirent pas.
+        scene.Get<TransformComponent>(target).position = {0.0, 2.0, 1000.0};
+        run(4.0, false);
+        CHECK(turret.pitch > 35.0f && !turret.aligned);
+        run(1.0, false);
+        CHECK(shots == 0);
+
+        // Devant de nouveau : le tir reprend seul. Jamais plus vite que sa vitesse, sur aucun axe.
+        scene.Get<TransformComponent>(target).position = {200.0, 100.0, -1000.0};
+        run(6.0, false);
+        CHECK(turret.aligned && shots > 0);
+        CHECK(fastest <= 40.0f * static_cast<float>(SimulationClock::StepSeconds) * 1.01f);
+
+        // Tir de la tourelle vers la tour, puis vers l'avant.
+        const Entity gun = scene.GetRegistry().view<Game::WeaponComponent>().front();
+        scene.Get<TransformComponent>(mount).rotation = Math::Quaternionf::FromAxisAngle({0.0f, 1.0f, 0.0f}, 3.14159265f);
+        scene.Get<TransformComponent>(base).rotation = {};
+        scene.Get<TransformComponent>(hardpoint).rotation = {};
+        CHECK(!Game::Turrets::HasClearShot(scene, gun, hardpoint, *simulation.GetPhysics()));
+        scene.Get<TransformComponent>(mount).rotation = {};
+        CHECK(Game::Turrets::HasClearShot(scene, gun, hardpoint, *simulation.GetPhysics()));
+
+        simulation.Stop();
+        Game::UnregisterSimulation(simulation);
+        return true;
+    }
+}
+
 bool RunGameSimTests() {
+    CHECK(RunTurretTests());
     Simulation first;
     std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(first);
     // Les actions du jeu suivent celles du personnage, dans l'ordre de leur déclaration.
@@ -367,5 +551,6 @@ bool RunGameSimTests() {
     // Retirés : les systèmes ne gardent plus l'état.
     Game::UnregisterSimulation(first);
     CHECK(state.use_count() == 1);
-    return SpawnPoints() && HandWeapon() && StartupScene() && MissionReward() && TowWreck() && OtherMissions();
+    return SpawnPoints() && HandWeapon() && StartupScene() && MissionReward() && TowWreck() && RetractableGear()
+           && OtherMissions();
 }

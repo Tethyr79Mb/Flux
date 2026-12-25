@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cstdint>
+#include <initializer_list>
 #include <span>
 
 namespace Flux::RHI {
@@ -101,6 +102,9 @@ namespace Flux::RHI {
         // Pipeline lié avant : ses layouts disent où vont les groupes. Un groupe reste lié d'un pipeline à un autre
         // si les deux déclarent les mêmes layouts jusqu'à cet indice.
         virtual void SetBindGroup(std::uint32_t index, const BindGroup& group) = 0;
+        // Ressources du layout « pushed » du pipeline lié (BindGroupLayoutDesc::pushed), valables pour les dessins et
+        // calculs qui suivent. Toutes à chaque appel : une case oubliée est refusée et signalée au journal.
+        virtual void PushResources(std::initializer_list<PushedResource> resources) = 0;
         virtual void BindVertexBuffers(std::uint32_t first, std::span<const Buffer* const> buffers) = 0;
         virtual void BindIndexBuffer(const Buffer& buffer) = 0;
         virtual void PushConstants(const void* data, std::uint32_t size) = 0;

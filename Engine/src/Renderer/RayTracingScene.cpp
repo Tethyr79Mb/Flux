@@ -18,7 +18,7 @@ namespace Flux {
     void RayTracingScene::Begin() {
         m_instances.clear();
         m_toBuild.clear();
-        m_toBuildModels.clear();
+        m_toBuildFlags.clear();
         m_toBuildScratch = 0;
         m_used.clear();
         m_ready = false;
@@ -27,18 +27,21 @@ namespace Flux {
 
     bool RayTracingScene::Add(const GpuModel& model, const Math::Matrix4f& world, std::uint32_t index) {
         RHI::AccelerationStructure* bottom = model.bottomLevel.get();
-        if (!bottom) {
-            return false;
-        }
-        if (!model.bottomLevelBuilt) {
+        return bottom && AddStructure(*bottom, model.bottomLevelBuilt, world, index, RayMaskObjects);
+    }
+
+    bool RayTracingScene::AddStructure(RHI::AccelerationStructure& structure, bool& built, const Math::Matrix4f& world,
+                                       std::uint32_t index, std::uint8_t mask) {
+        RHI::AccelerationStructure* bottom = &structure;
+        if (!built) {
             const std::uint64_t scratch = bottom->GetScratchSize();
             if (!m_toBuild.empty() && m_toBuildScratch + scratch > BottomScratchBudget) {
                 ++m_stats.waiting; // une entité de plus qui attend (pas un modèle : compté par entité)
                 return false;
             }
-            model.bottomLevelBuilt = true;
+            built = true;
             m_toBuild.push_back(bottom);
-            m_toBuildModels.push_back(&model);
+            m_toBuildFlags.push_back(&built);
             m_toBuildScratch += scratch;
         }
         RHI::AccelerationInstance instance;
@@ -48,6 +51,7 @@ namespace Flux {
             }
         }
         instance.customIndex = index;
+        instance.mask = mask;
         instance.bottom = bottom;
         m_instances.push_back(instance);
         m_used.push_back(bottom);
@@ -91,11 +95,11 @@ namespace Flux {
                && (m_toBuild.empty() || Reserve(frame.bottomScratch, m_toBuildScratch));
         if (!m_ready) {
             // Rien ne sera construit : ces modèles seront redemandés à l'image suivante.
-            for (const GpuModel* model : m_toBuildModels) {
-                model->bottomLevelBuilt = false;
+            for (bool* built : m_toBuildFlags) {
+                *built = false;
             }
             m_toBuild.clear();
-            m_toBuildModels.clear();
+            m_toBuildFlags.clear();
             m_instances.clear();
         } else if (m_toBuild.empty() && frame.bottomScratch) {
             // Jusqu'à 80 Mo par image en vol qui ne servent qu'à l'arrivée de nouveaux modèles (rare) : rendus aussitôt,

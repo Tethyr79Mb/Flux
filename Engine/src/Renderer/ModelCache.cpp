@@ -35,8 +35,8 @@ namespace Flux {
             std::uint32_t unused;
         };
         static_assert(sizeof(RayModelData) == 32);
-        // Géométrie : x, premier indice dans la page. Primitive : x, premier indice ; y, nombre d'indices ; z, case
-        // du matériau.
+        // Géométrie : x, premier indice dans la page ; y, 1 si ses matériaux n'ont qu'une face. Primitive : x, premier
+        // indice ; y, nombre d'indices ; z, case du matériau.
         using RayPart = std::array<std::uint32_t, 4>;
         // Pages de géométrie : de quoi tenir la station et quelques vaisseaux dans une seule (32 + 16 Mo) ; les
         // modèles animés à part (os et poids à côté de chaque sommet). Un modèle plus grand a sa propre page.
@@ -110,9 +110,24 @@ namespace Flux {
             std::uint32_t layerCount;
             std::uint32_t maskImage;
             float parallaxDepth; // 0 : pas de relief creusé (hauteur dans l'alpha de la carte de normales)
-            std::array<std::uint32_t, 2> padding;
+            // Verre (GpuMaterial::glass) : part transmise (0 : verre d'un ancien modèle, son alpha la donne) et indice de
+            // réfraction ; absorption : rgb, coefficient par mètre (loi de Beer), a, épaisseur de face (m).
+            float transmission;
+            float ior;
+            std::array<float, 4> absorption;
         };
-        static_assert(sizeof(MaterialData) == 96);
+        static_assert(sizeof(MaterialData) == 112);
+
+        // Coefficient d'absorption par mètre (rgb) d'où sort attenuationColor après attenuationDistance, et épaisseur.
+        std::array<float, 4> GlassAbsorption(const ModelMaterial& m) {
+            std::array<float, 4> absorption{0.0f, 0.0f, 0.0f, m.thickness};
+            if (m.attenuationDistance > 0.0f) {
+                const auto coefficient = [&](float color) { return -std::log(std::max(color, 1.0e-4f)) / m.attenuationDistance; };
+                absorption = {coefficient(m.attenuationColor.r), coefficient(m.attenuationColor.g),
+                              coefficient(m.attenuationColor.b), m.thickness};
+            }
+            return absorption;
+        }
 
         // Doit correspondre à MaterialLayerData dans shaders/Mesh.slang : une couche d'un matériau multicouche
         // (ModelMaterialLayer).
@@ -129,7 +144,8 @@ namespace Flux {
             std::uint32_t dataImage;
             std::uint32_t maskChannel; // 0 à 3 ; 4 : partout
             float rotation;            // radians, 0 : image répétée telle quelle
-            std::array<std::uint32_t, 2> padding;
+            std::uint32_t detail; // 1 : nuance ce qui est dessous ; 0 : le remplace
+            std::uint32_t padding;
         };
         static_assert(sizeof(MaterialLayerData) == 64);
 
@@ -346,8 +362,11 @@ namespace Flux {
         }
         cache->m_sampler = std::move(*sampler);
 
+        // Lues aussi en compute : le sol touché par les rayons des reflets (RayGroundSurface dans Lighting.slang) prend
+        // la couleur moyenne de ses matières. Sans le calcul dans la liaison, le pilote AMD plantait à la création du
+        // pipeline d'éclairage en rayons.
         constexpr auto binding = [](std::uint32_t slot) {
-            return RHI::Binding{slot, RHI::BindingType::Texture, RHI::ShaderStage::Fragment};
+            return RHI::Binding{slot, RHI::BindingType::Texture, RHI::ShaderStage::Fragment | RHI::ShaderStage::Compute};
         };
         // Groupe blanc, et ceux des textures du sol (GroundTextures, l'ancien vit le temps d'en faire un nouveau).
         constexpr std::array groundBindings{binding(GroundColorSlot), binding(GroundNormalSlot)};
@@ -392,7 +411,8 @@ namespace Flux {
         }
 
         // Tables : l'image blanche et le matériau blanc en case 0, toujours remplies.
-        const MaterialData whiteMaterial{{1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 1.0f}, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, {}, 0, 0, 0, {}};
+        const MaterialData whiteMaterial{{1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 1.0f}, 1.0f, 1.0f, 0.0f, 0.0f, 0.0f, {}, 0, 0, 0, 0.0f,
+                                         0.0f, 1.5f, {}};
         std::vector<MaterialData> materials(MaxMaterials, whiteMaterial);
         auto table = device.CreateBuffer({MaxMaterials * sizeof(MaterialData), RHI::BufferUsage::Storage}, materials.data());
         if (!table) {
@@ -772,6 +792,8 @@ namespace Flux {
             material.alphaCutoff = source.alphaCutoff;
             material.doubleSided = source.doubleSided;
             material.blend = source.blend;
+            // Verre : un matériau qui transmet, ou le transparent lisse d'un ancien modèle (sans Transmission).
+            material.glass = source.transmission > 0.0f || (source.blend && source.roughness <= GlassRoughness);
             const std::array<std::uint32_t, 5> images{
                 slotFor(colorSlots, source.baseColorImage), slotFor(colorSlots, source.emissiveImage),
                 slotFor(dataSlots, source.metallicRoughnessImage), slotFor(dataSlots, source.normalImage),
@@ -794,7 +816,8 @@ namespace Flux {
                                       dataImage,
                                       layer.maskChannel >= 0 && layer.maskChannel < 4 ? static_cast<std::uint32_t>(layer.maskChannel) : 4u,
                                       layer.rotation * 0.0174532925f,
-                                      {}});
+                                      layer.detail ? 1u : 0u,
+                                      0u});
                 }
             }
             const auto layerCount = static_cast<std::uint32_t>(layers.size()) - layerStart;
@@ -803,7 +826,8 @@ namespace Flux {
                 table.push_back({material.baseColor, material.emissive, material.metallic, material.roughness, material.normalScale,
                                  material.occlusionStrength, material.alphaCutoff, images, resources.firstLayer + layerStart,
                                  layerCount, slotFor(dataSlots, source.layerMaskImage),
-                                 images[NormalImage] != 0 ? source.parallaxDepth : 0.0f, {}});
+                                 images[NormalImage] != 0 ? source.parallaxDepth : 0.0f, source.transmission, source.ior,
+                                 GlassAbsorption(source)});
             }
             model.materials.push_back(material);
         }
@@ -888,7 +912,9 @@ namespace Flux {
         std::vector<RayPart> parts;
         for (const ModelPrimitive& primitive : model.shadowPrimitives) {
             if (primitive.indexCount > 0) {
-                parts.push_back({primitive.firstIndex, 0, 0, 0});
+                // Une géométrie ne mêle pas les matériaux à une et à deux faces (ShadowKind, Model.cpp) : le premier suffit.
+                const bool singleSided = primitive.material < model.materials.size() && !model.materials[primitive.material].doubleSided;
+                parts.push_back({primitive.firstIndex, singleSided ? 1u : 0u, 0, 0});
             }
         }
         const auto geometryCount = static_cast<std::uint32_t>(parts.size());

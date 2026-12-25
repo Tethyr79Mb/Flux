@@ -45,7 +45,7 @@ namespace Flux {
             const RHI::Texture* fullMotion = nullptr; // écrit par DrawMotion
             std::array<const RHI::Texture*, 2> history{}; // les deux exemplaires de l'historique (sortie de FSR)
         };
-        // Quand le graphe les a recréées (le GPU déjà attendu) : refait les niveaux du bloom et les groupes.
+        // Quand le graphe les a recréées (le GPU déjà attendu) : refait les niveaux du bloom.
         std::expected<void, std::string> Bind(const Targets& targets);
 
         // Anticrénelage de cette image, sur le fil du graphe avant tout enregistrement (RenderGraph Prepare) : la sortie
@@ -105,13 +105,15 @@ namespace Flux {
         };
 
         static constexpr std::uint32_t MaxLevels = 6;
-        // Image que lisent le bloom et l'image finale : la scène, ou l'un des deux historiques.
-        static constexpr std::uint32_t OutputCount = 3;
 
         explicit PostRenderer(RHI::Device& device) : m_device(device) {}
         const RHI::Texture& GetOutput(std::uint32_t output) const;
         void DrawPass(RHI::CommandList& commands, const RHI::Pipeline& pipeline, const RHI::Texture& target,
-                      const RHI::BindGroup& group, const RHI::Texture& source, float radius) const;
+                      const RHI::Texture& source, const RHI::Texture& other, float radius) const;
+        // Ressources communes à l'anticrénelage et au mouvement complet (Temporal.slang).
+        void PushTemporal(RHI::CommandList& commands, const RHI::Texture& history) const;
+        // Ce que Composite lit comme bloom ; nul sans niveau (vue minuscule).
+        const RHI::Texture* GetBloom() const;
 
         RHI::Device& m_device;
         std::unique_ptr<RHI::Sampler> m_sampler;
@@ -123,16 +125,13 @@ namespace Flux {
         std::unique_ptr<RHI::Sampler> m_pointSampler; // profondeur et mouvement : lus tels quels
         std::unique_ptr<RHI::BindGroupLayout> m_temporalLayout;
         std::unique_ptr<RHI::Pipeline> m_temporal;
-        std::unique_ptr<RHI::Pipeline> m_motion; // même groupe que l'anticrénelage
+        std::unique_ptr<RHI::Pipeline> m_motion; // mêmes ressources que l'anticrénelage
         std::unique_ptr<RHI::BindGroupLayout> m_gridLayout;
         std::unique_ptr<RHI::Pipeline> m_grid;
-        std::unique_ptr<RHI::BindGroup> m_gridGroup; // la profondeur de la scène
 
         RHI::Extent m_extent;      // de la vue (historique, bloom)
         RHI::Extent m_sceneExtent; // de rendu (scène, profondeur, mouvement)
         Targets m_targets;
-        // Résultats de l'anticrénelage, en alternance : celui de cette image est écrit en lisant l'autre.
-        std::array<std::unique_ptr<RHI::BindGroup>, 2> m_temporalGroups; // [i] : écrit history[i]
         bool m_historyValid = false;      // l'historique lu tient une image de cette taille
         bool m_historyCleared = false;    // les deux historiques ont déjà servi de cible (lisibles par un shader)
         std::uint32_t m_output = 0;       // 0 : la scène ; 1 + i : history[i]
@@ -145,12 +144,6 @@ namespace Flux {
         // n'existe pas : c'est down[m_levels - 1]).
         std::array<std::unique_ptr<RHI::Texture>, MaxLevels> m_down;
         std::array<std::unique_ptr<RHI::Texture>, MaxLevels> m_up;
-        // La première réduction lit l'image de sortie (m_output) : un groupe par sortie possible, comme l'image finale
-        // (m_downGroups[0] n'est pas utilisé).
-        std::array<std::unique_ptr<RHI::BindGroup>, MaxLevels> m_downGroups;
-        std::array<std::unique_ptr<RHI::BindGroup>, MaxLevels> m_upGroups;
-        std::array<std::unique_ptr<RHI::BindGroup>, OutputCount> m_firstDownGroups;
-        std::array<std::unique_ptr<RHI::BindGroup>, OutputCount> m_compositeGroups;
         bool m_bloomDrawn = false; // up[0] (ou down[0]) rempli cette image : sinon Composite lit la scène deux fois
     };
 }

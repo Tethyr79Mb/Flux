@@ -19,9 +19,9 @@ namespace Flux {
 }
 
 namespace FluxEditor {
-    // Dessine les vignettes des modèles demandées par la planche (ThumbnailAtlas::TakeRenderRequest), une à la fois,
-    // dans le studio du visualiseur (même ciel, même sol, même angle de trois quarts), par une vue hors écran de
-    // 256 pixels. Le modèle est attendu chargé (images comprises), puis l'image laissée se poser (exposition
+    // Dessine les vignettes des modèles et des matériaux demandées par la planche (ThumbnailAtlas::TakeRenderRequest),
+    // une à la fois, dans le studio du visualiseur (même ciel, même angle de trois quarts ; le sol sous un modèle, une
+    // sphère seule pour un matériau : Engine/assets/editeur/Sphere.glb), par une vue hors écran de 256 pixels. Le modèle est attendu chargé (images comprises), puis l'image laissée se poser (exposition
     // automatique, anticrénelage) avant d'être lue par le CPU et rendue à la planche, qui la garde sur le disque.
     //
     // Coût : la vue (ses pipelines et sa mémoire vidéo) n'existe que pendant qu'il y a des vignettes à dessiner, et
