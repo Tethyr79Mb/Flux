@@ -107,7 +107,7 @@ namespace FluxEditor {
                 return result;
             }
         }
-        if (job.model) {
+        if (job.kind != Kind::Image) {
             result.render = true; // à dessiner par le GPU, sur le fil principal
             result.job = std::move(job);
             return result;
@@ -122,11 +122,15 @@ namespace FluxEditor {
     }
 
     const UI::TextureInfo* ThumbnailAtlas::GetImage(const fs::path& source, bool cache) {
-        return Get(source, cache, false);
+        return Get(source, cache, Kind::Image);
     }
 
     const UI::TextureInfo* ThumbnailAtlas::GetModel(const fs::path& source) {
-        return Get(source, true, true);
+        return Get(source, true, Kind::Model);
+    }
+
+    const UI::TextureInfo* ThumbnailAtlas::GetMaterial(const fs::path& source) {
+        return Get(source, true, Kind::Material);
     }
 
     std::optional<ThumbnailAtlas::RenderRequest> ThumbnailAtlas::TakeRenderRequest() {
@@ -149,7 +153,7 @@ namespace FluxEditor {
         Store(request.key, request.time, std::move(image));
     }
 
-    const UI::TextureInfo* ThumbnailAtlas::Get(const fs::path& source, bool cache, bool model) {
+    const UI::TextureInfo* ThumbnailAtlas::Get(const fs::path& source, bool cache, Kind kind) {
         const std::string key = Platform::ToGenericUtf8(source.lexically_normal());
         auto [found, created] = m_slots.try_emplace(key);
         Slot& slot = found->second;
@@ -170,7 +174,7 @@ namespace FluxEditor {
                     cacheFile = m_cacheDirectory / relative;
                     cacheFile += ".png";
                 }
-                m_queue.push_back({key, source, std::move(cacheFile), time, model});
+                m_queue.push_back({key, source, std::move(cacheFile), time, kind});
             }
         }
         if (slot.index < 0 || slot.info.id == UI::FontTexture) {
@@ -253,7 +257,7 @@ namespace FluxEditor {
             Result done = m_job.get();
             if (done.render) {
                 const Job& job = done.job;
-                m_renderQueue.push_back({job.key, job.source, job.cacheFile, job.time});
+                m_renderQueue.push_back({job.key, job.source, job.cacheFile, job.time, job.kind});
             } else {
                 Store(done.key, done.time, std::move(done.image));
             }

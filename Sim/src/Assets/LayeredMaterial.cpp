@@ -68,6 +68,12 @@ namespace Flux {
                 }
                 layer.normalDirectX = found->get<bool>();
             }
+            if (const auto found = object.find("detail"); found != object.end()) {
+                if (!found->is_boolean()) {
+                    return std::unexpected("« detail » doit être true ou false");
+                }
+                s.detail = found->get<bool>();
+            }
             // Sans image de métal, une couche est de la matière non métallique tant qu'on ne dit pas le contraire.
             s.metallic = layer.metallicImage.empty() ? 0.0f : 1.0f;
             for (const auto& [key, value] : {std::pair{"metallic", &s.metallic}, std::pair{"roughness", &s.roughness},
@@ -428,6 +434,9 @@ namespace Flux {
             }
             if (layer.normalDirectX) {
                 object["normalDirectX"] = true;
+            }
+            if (s.detail) {
+                object["detail"] = true;
             }
             object["mask"] = std::string(s.maskChannel >= 0 && s.maskChannel < 4 ? Channels[static_cast<std::size_t>(s.maskChannel)] : "none");
             object["tint"] = {s.tint.r, s.tint.g, s.tint.b};

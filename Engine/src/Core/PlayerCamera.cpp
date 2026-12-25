@@ -145,10 +145,12 @@ namespace Flux {
         const Math::Vector3f up = engine.GetPhysics()->GetUp(scene, player);
         const Math::Vector3f y{0.0f, 1.0f, 0.0f};
         if (!m_followFrameSet) {
-            // Début du suivi : la caméra garde sa direction (celle de l'éditeur), dans l'horizontale de l'endroit.
+            // Début du suivi : derrière le personnage, vers où il regarde, à peine penchée. Garder la direction de la
+            // caméra d'avant (celle de l'éditeur) faisait commencer la partie face au sol, ou dos à ce que montre la scène.
             m_followFrame = Math::Quaternionf::FromTo(y, up);
             m_followFrameSet = true;
-            Aim(engine.GetCamera());
+            constexpr float StartPitch = 0.12f; // tangente de l'angle vers le bas
+            Aim(Math::Normalize(scene.GetWorldRotation(player).Rotate(Math::Vector3f{0.0f, 0.0f, -1.0f}) - up * StartPitch));
         }
         // Le vaisseau a tourné depuis la dernière image : la caméra aussi, comme la tête de quelqu'un à bord.
         const Entity ship = scene.GetShip(player);
@@ -162,8 +164,8 @@ namespace Flux {
         m_followFrame = Math::Normalize(Math::Quaternionf::FromTo(m_followFrame.Rotate(y), up) * m_followFrame);
     }
 
-    void PlayerCamera::Aim(const Camera& camera) {
-        const Math::Vector3f forward = m_followFrame.Conjugate().Rotate(camera.GetForward());
+    void PlayerCamera::Aim(const Math::Vector3f& direction) {
+        const Math::Vector3f forward = m_followFrame.Conjugate().Rotate(direction);
         m_followYaw = std::atan2(-forward.x, -forward.z);
         m_followPitch = std::clamp(std::asin(std::clamp(forward.y, -1.0f, 1.0f)), -FollowMaxPitch, FollowMaxPitch);
     }
@@ -338,7 +340,7 @@ namespace Flux {
         WidenWithThrust(engine, player, deltaSeconds);
         if (const Entity pilotSeat = Seats::GetPilotSeat(scene, player); pilotSeat != NullEntity && !m_cockpitView) {
             PlaceChase(engine, pilotSeat, deltaSeconds);
-            Aim(camera); // en se relevant, elle regarde où regardait la vue extérieure
+            Aim(camera.GetForward()); // en se relevant, elle regarde où regardait la vue extérieure
             m_followShown = -1.0f; // en se relevant, la caméra se replace d'un coup derrière le personnage
             return;
         }
@@ -373,7 +375,7 @@ namespace Flux {
             }
             camera.SetRotation(seatRotation * head * Math::Quaternionf::FromAxisAngle({0.0f, 1.0f, 0.0f}, m_lookYaw)
                                  * Math::Quaternionf::FromAxisAngle({1.0f, 0.0f, 0.0f}, m_lookPitch));
-            Aim(camera); // en se relevant, elle regarde où regardait le pilote
+            Aim(camera.GetForward()); // en se relevant, elle regarde où regardait le pilote
             m_followShown = -1.0f; // en ressortant, la caméra se replace d'un coup derrière le personnage
             m_hiddenPlayer = player;
             return;

@@ -5,6 +5,7 @@
 #include "Docking.hpp"
 #include "LandingGear.hpp"
 #include "MissionGiver.hpp"
+#include "Turrets.hpp"
 #include "Warp.hpp"
 #include "Weapons.hpp"
 
@@ -25,6 +26,38 @@ namespace Game {
         constexpr double FrigateFoot = 5.17;     // de ses patins au plancher du cockpit
         constexpr double StationDistance = 250.0; // la station fait 142 x 31 x 119 m
         constexpr double OrbitalStationDistance = 600.0; // de la porte du hangar du joueur ; la tour fait 4 km de haut
+
+        // Tourelle double (modèle du projet, dans Modeles/Tourelles), pour tous les vaisseaux : 2,7 m de large, origine
+        // sur la coque, +y vers l'extérieur, canons vers -z au repos. Le socle tourne, les canons montent et descendent.
+        void AddTwinTurret(Scene& scene, Entity mount, std::int32_t group) {
+            scene.Add<TurretComponent>(mount);
+            // Une boule, la même quel que soit l'azimut.
+            ColliderComponent& collider = scene.Add<ColliderComponent>(mount);
+            collider.shape = ColliderShape::Sphere;
+            collider.radius = 1.2f;
+            collider.center = {0.0f, 0.4f, 0.0f};
+            const Entity base = scene.CreateEntity("Socle", mount);
+            scene.Add<ModelComponent>(base).model = "Modeles/Tourelles/Tourelle-double-socle.glb";
+            const Entity hardpoint = scene.CreateEntity("Canons", base);
+            scene.Get<TransformComponent>(hardpoint).position = {0.0, 0.92, -0.05}; // axe des tourillons
+            scene.Add<ModelComponent>(hardpoint).model = "Modeles/Tourelles/Tourelle-double-canons.glb";
+            scene.Add<HardpointComponent>(hardpoint, HardpointComponent{.kind = WeaponKind::Gun, .size = 2});
+            // Une arme par canon : les balles partent des deux bouches.
+            for (const double x : {-0.92, 0.92}) {
+                const Entity weapon = scene.CreateEntity("Canon", hardpoint);
+                scene.Get<TransformComponent>(weapon).position.x = x;
+                WeaponComponent& arms = scene.Add<WeaponComponent>(weapon);
+                arms.kind = WeaponKind::Gun;
+                arms.size = 2;
+                arms.group = group;
+                arms.muzzle = 4.1f;
+                arms.fireRate = 4.0f;
+                arms.damage = 12.5f;
+                // Plus large qu'un canon fixe (10°) : en vue extérieure, la caméra plonge de 11° et une cible droit
+                // devant ne se verrouillait pas.
+                arms.lockAngle = 20.0f;
+            }
+        }
 
         // Chasseur monoplace (modèle du projet, dans Modeles/Chasseur) : coque affichée et collision en maillage
         // simplifié, verrière solide (personnages et caméra s'y arrêtent), poste de pilotage. Origine du vaisseau :
@@ -367,29 +400,18 @@ namespace Game {
                 flame.lightLumens = 0.0f;
             }
 
-            // Quatre tourelles doubles, sur l'axe de leurs canons. Elles font partie de la coque et ne tournent pas encore :
-            // le tir reste près de l'avant.
-            struct Turret { const char* name; Math::Vector3d pivot; std::int32_t group; Math::Vector3d barrel; }; // barrel : du milieu à un canon
-            for (const Turret& turret : {Turret{"Tourelle du dessus gauche", {-6.0, 2.2, 4.05}, 1, {0.9, 0.0, 0.0}},
-                                         Turret{"Tourelle du dessus droite", {6.0, 2.2, 4.05}, 1, {0.9, 0.0, 0.0}},
-                                         Turret{"Tourelle du flanc gauche", {-13.42, -0.62, 8.55}, 2, {0.0, 0.9, 0.0}},
-                                         Turret{"Tourelle du flanc droit", {13.42, -0.62, 8.55}, 2, {0.0, 0.9, 0.0}}}) {
-                const Entity hardpoint = scene.CreateEntity(turret.name, frigate);
-                scene.Get<TransformComponent>(hardpoint).position = turret.pivot;
-                scene.Add<HardpointComponent>(hardpoint, HardpointComponent{.kind = WeaponKind::Gun, .size = 2});
-                // Une arme par canon : les balles partent des deux bouches.
-                for (const double side : {-1.0, 1.0}) {
-                    const Entity weapon = scene.CreateEntity("Canon", hardpoint);
-                    scene.Get<TransformComponent>(weapon).position = turret.barrel * side;
-                    WeaponComponent& arms = scene.Add<WeaponComponent>(weapon);
-                    arms.kind = WeaponKind::Gun;
-                    arms.size = 2;
-                    arms.group = turret.group;
-                    arms.cone = 8.0f;
-                    arms.muzzle = 4.1f;
-                    arms.fireRate = 4.0f;
-                    arms.damage = 12.5f;
-                }
+            // Quatre tourelles doubles : deux sur les joues, deux sur les flancs, couchées (leur +y sort de la coque).
+            constexpr float Quarter = std::numbers::pi_v<float> / 2.0f;
+            struct Turret { const char* name; Math::Vector3d position; float roll; std::int32_t group; };
+            for (const Turret& turret : {Turret{"Tourelle du dessus gauche", {-6.0, 1.283, 4.1}, 0.0f, 1},
+                                         Turret{"Tourelle du dessus droite", {6.0, 1.283, 4.1}, 0.0f, 1},
+                                         Turret{"Tourelle du flanc gauche", {-12.55, -0.62, 8.6}, Quarter, 2},
+                                         Turret{"Tourelle du flanc droit", {12.55, -0.62, 8.6}, -Quarter, 2}}) {
+                const Entity mount = scene.CreateEntity(turret.name, frigate);
+                TransformComponent& transform = scene.Get<TransformComponent>(mount);
+                transform.position = turret.position;
+                transform.rotation = Math::Quaternionf::FromAxisAngle({0.0f, 0.0f, 1.0f}, turret.roll);
+                AddTwinTurret(scene, mount, turret.group);
             }
         }
 
@@ -696,6 +718,10 @@ namespace Game {
                                      scene.Add<WarpDriveComponent>(entity);
                                      AddBulwark(scene, entity);
                                  }});
+        // À glisser ensuite sous un vaisseau dans la hiérarchie.
+        extensions.AddPlaceItem({.category = "Physique (en mode Jouer)", .label = "Tourelle double", .name = "Tourelle double",
+                                 .icon = UI::Icon::Cube, .distance = 10.0,
+                                 .build = [](Scene& scene, Entity entity) { AddTwinTurret(scene, entity, 1); }});
         extensions.AddPlaceItem({.category = "Physique (en mode Jouer)", .label = "Station (maquette)", .name = "Station",
                                  .icon = UI::Icon::Ship, .distance = StationDistance, .level = true, .below = 12.0,
                                  .build = [](Scene& scene, Entity entity) {

@@ -420,6 +420,7 @@ namespace Flux {
         bool m_drawScreenUi = true;
         std::optional<HudView> m_hudView; // donnée par l'éditeur pour cette image
         bool m_freeCamera = true;
+        bool m_cameraFollowedPlayer = false; // la caméra suivait le joueur à l'image d'avant (roulis remis à 0 en vol libre)
         std::optional<std::string> m_requestedScene;
         std::filesystem::path m_scenePath;
         std::unique_ptr<AudioSystem> m_audio;

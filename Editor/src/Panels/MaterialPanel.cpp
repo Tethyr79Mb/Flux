@@ -411,6 +411,9 @@ namespace FluxEditor {
             changed |= DrawImage(engine, ui, "Hauteur", layer.heightImage);
             ui.SetItemTooltip("Relief de la matière (« Displacement ») : le bord de la couche le suit");
         }
+        changed |= ui.Checkbox("Détail", s.detail);
+        ui.SetItemTooltip("Nuance ce qui est dessous au lieu de le remplacer (grain fin vu de près). Images centrées sur "
+                          "un gris moyen ; Rugosité règle la force de la variation");
         Math::Vector3f tint{s.tint.r, s.tint.g, s.tint.b};
         if (ui.DragFloat3("Teinte", tint, 0.01f, 0.0, 8.0, 2)) {
             s.tint = {tint.x, tint.y, tint.z, 1.0f};

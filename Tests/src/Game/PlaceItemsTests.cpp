@@ -5,6 +5,7 @@
 #include "Docking.hpp"
 #include "LandingGear.hpp"
 #include "MissionGiver.hpp"
+#include "Turrets.hpp"
 #include "Warp.hpp"
 #include "PlaceItems.hpp"
 #include "Weapons.hpp"
@@ -41,7 +42,7 @@ namespace {
 bool RunPlaceItemsTests() {
     EditorExtensions extensions;
     Game::RegisterPlaceItems(extensions);
-    CHECK(extensions.GetPlaceItems().size() == 7);
+    CHECK(extensions.GetPlaceItems().size() == 8);
     CHECK(extensions.FindPlaceItem("Rien de tel") == nullptr);
 
     {
@@ -107,6 +108,7 @@ bool RunPlaceItemsTests() {
         CHECK(scene.Get<ShipComponent>(frigate).turnRate.z < 130.0f && scene.Get<HealthComponent>(frigate).health == 2000.0f);
         CHECK(scene.TryGet<Game::WarpDriveComponent>(frigate) != nullptr);
         CHECK(Count<HardpointComponent>(scene) == 4 && Count<WeaponComponent>(scene) == 8 && Count<ThrusterComponent>(scene) == 3);
+        CHECK(Count<Game::TurretComponent>(scene) == 4);
         CHECK(Count<SeatComponent>(scene) == 2 && Count<InteriorComponent>(scene) == 1);
         int pilots = 0;
         for (const auto [entity, seat] : scene.GetRegistry().view<const SeatComponent>().each()) {
@@ -123,6 +125,16 @@ bool RunPlaceItemsTests() {
         CHECK(Count<Game::DockComponent>(scene) > 0);
         CHECK(!extensions.FindPlaceItem("Station orbitale")->dropToGround);
         CHECK(extensions.FindPlaceItem("Station orbitale")->category == "Espace");
+    }
+
+    {
+        // Tourelle seule, à poser sur n'importe quel vaisseau : l'emport est bien sous son socle.
+        Scene scene;
+        Entity turret = NullEntity;
+        CHECK(Build(extensions, "Tourelle double", scene, turret));
+        const Entity hardpoint = scene.FindByName("Canons");
+        CHECK(hardpoint != NullEntity && Game::Turrets::Find(scene, hardpoint) == scene.TryGet<Game::TurretComponent>(turret));
+        CHECK(Count<WeaponComponent>(scene) == 2);
     }
 
     extensions.Clear(); // déchargement du jeu

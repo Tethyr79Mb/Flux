@@ -49,6 +49,9 @@ namespace Flux {
         // répétition d'une matière posée sur une grande surface (roche, herbe). 0 : image répétée telle quelle.
         float rotation = 0.0f;
         int maskChannel = -1; // canal du masque (0 rouge à 3 alpha) ; -1 : partout
+        // Détail vu de près (grain de peinture, micro-rayures) : nuance ce qui est dessous au lieu de le remplacer. Ses
+        // images sont centrées sur un gris moyen (0,5 linéaire : aucun effet), si bien qu'il s'efface seul au loin.
+        bool detail = false;
 
         bool operator==(const ModelMaterialLayer&) const = default;
     };

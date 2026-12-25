@@ -51,8 +51,10 @@ namespace Flux {
                    {.speed = 0.05, .min = 0.0, .max = 100.0, .decimals = 2})
             .Field("velocity", "Vitesse au départ (m/s)", &ShipComponent::velocity,
                    {.speed = 0.1, .min = -1.0e5, .max = 1.0e5})
+            .Replicated()
             .Field("angularVelocity", "Rotation au départ (°/s)", &ShipComponent::angularVelocity,
                    {.speed = 0.5, .min = -720.0, .max = 720.0})
+            .Replicated()
             .Field("maxSpeed", "Vitesse max (m/s)", &ShipComponent::maxSpeed,
                    {.speed = 0.5, .min = 0.0, .max = 1.0e5, .decimals = 1})
             .Field("acceleration", "Accélération (m/s²)", &ShipComponent::acceleration,
@@ -64,6 +66,7 @@ namespace Flux {
             .Field("strafeSpeed", "Glissement (m/s)", &ShipComponent::strafeSpeed,
                    {.speed = 0.1, .min = 0.0, .max = 1.0e4, .decimals = 1})
             .Field("levelAssist", "Stabiliser à plat", &ShipComponent::levelAssist)
+            .Replicated()
             .Field("levelRate", "Retour à plat (1/s)", &ShipComponent::levelRate,
                    {.speed = 0.05, .min = 0.0, .max = 20.0, .decimals = 2})
             .Field("airGrip", "Tenue dans l'air (1/s)", &ShipComponent::airGrip,
@@ -74,6 +77,12 @@ namespace Flux {
             .Field("travelSpoolTime", "Mode voyage : mise en route (s)", &ShipComponent::travelSpoolTime,
                    {.speed = 0.05, .min = 0.0, .max = 60.0, .decimals = 1})
             .Field("fallsWithoutPilot", "Tombe sans pilote", &ShipComponent::fallsWithoutPilot)
+            // Sur les clients : flammes et son des réacteurs, cadrans du pilote.
+            .Live("grounded", &ShipComponent::grounded)
+            .Live("cruiseSpeed", &ShipComponent::cruiseSpeed)
+            .Live("travel", &ShipComponent::travel)
+            .Live("travelLevel", &ShipComponent::travelLevel)
+            .Live("throttle", &ShipComponent::throttle)
             // Avant : une seule vitesse pour les trois axes, et une accélération réglée pour suivre la souris comme une
             // caméra (360 °/s²), sans sens avec le manche. Vaisseau plus lent qu'avant (le chasseur de 90 °/s passe à
             // 70 en tangage), lacet plus lent, roulis plus rapide, et chaque axe atteint sa vitesse en 0,8 s.
