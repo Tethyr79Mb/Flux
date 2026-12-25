@@ -330,6 +330,15 @@ namespace Game {
                 bar.size = {0.05f, 1.04f, 1.8f};
                 bar.movable = true;
             }
+            // Le puits : sans lui, le ciel l'éclairait en bleu à travers la coque. Un peu au-dessus du sol du sas, dont le
+            // volume prend la suite ; fondu en bas, trappes ouvertes sur le jour.
+            const Entity well = scene.CreateEntity("Volume du puits", lift);
+            scene.Get<TransformComponent>(well).position = {0.0, -1.3, 0.0};
+            InteriorComponent& shade = scene.Add<InteriorComponent>(well);
+            shade.size = {2.8f, 3.1f, 2.8f};
+            shade.luminance = 60.0f;
+            shade.fade = 0.25f;
+            shade.maxEv100 = 14.0f; // comme le sas
             const Entity cables = scene.CreateEntity("Câbles", lift);
             scene.Add<ModelComponent>(cables).model = "Modeles/Bulwark/Bulwark-cables.glb";
             scene.Add<LiftCableComponent>(cables);

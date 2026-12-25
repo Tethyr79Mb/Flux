@@ -110,7 +110,7 @@ bool RunPlaceItemsTests() {
         CHECK(scene.TryGet<Game::WarpDriveComponent>(frigate) != nullptr);
         CHECK(Count<HardpointComponent>(scene) == 4 && Count<WeaponComponent>(scene) == 8 && Count<ThrusterComponent>(scene) == 3);
         CHECK(Count<Game::TurretComponent>(scene) == 4);
-        CHECK(Count<SeatComponent>(scene) == 2 && Count<InteriorComponent>(scene) == 1);
+        CHECK(Count<SeatComponent>(scene) == 2 && Count<InteriorComponent>(scene) == 2);
         int pilots = 0;
         for (const auto [entity, seat] : scene.GetRegistry().view<const SeatComponent>().each()) {
             pilots += seat.pilot ? 1 : 0;

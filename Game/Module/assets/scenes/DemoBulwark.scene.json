@@ -1,7 +1,7 @@
 {
   "format": "flux.scene",
   "version": 2,
-  "engine": 137,
+  "engine": 138,
   "entities": [
     {
       "id": "84cf33416a14e256",
@@ -102,6 +102,12 @@
         "warp": 1.0,
         "undulationHeight": 120.0,
         "undulationWidth": 6000.0,
+        "landscapes": 1.0,
+        "landscapeWidth": 150000.0,
+        "mesaHeight": 220.0,
+        "mesaWidth": 18000.0,
+        "valeHeight": 140.0,
+        "valeWidth": 4500.0,
         "seed": 1,
         "color": [0.42, 0.38, 0.33, 1.0],
         "roughness": 0.9,
@@ -215,12 +221,12 @@
       }
     },
     {
-      "id": "fd62bf2b48128f32",
+      "id": "1560948d1263ca34",
       "name": "Bulwark",
       "sector": [150, 0, 0],
       "transform": {
-        "position": [-400363276.4696594, -94120.95364435078, -468459.1912944243],
-        "rotation": [-0.7455781, 0.28883725, 0.15005565, 0.5815236],
+        "position": [-400342064.5140552, 386417.46814743563, -306747.426279525],
+        "rotation": [-0.2899099, 0.023643216, 0.30679908, 0.9062382],
         "scale": [1.0, 1.0, 1.0]
       },
       "ship": {
@@ -249,9 +255,9 @@
       }
     },
     {
-      "id": "67f04937250a86ce",
+      "id": "d4e2069d48a52cad",
       "name": "Coque",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -294,9 +300,9 @@
       }
     },
     {
-      "id": "e7b18c8d88f15321",
+      "id": "9672e356f6e3d36c",
       "name": "Intérieur",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -319,9 +325,9 @@
       }
     },
     {
-      "id": "6dcdbad1b66e5d5a",
+      "id": "c974b513b3e8d824",
       "name": "Volume intérieur",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [0.0, 1.15, 11.9],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -338,9 +344,9 @@
       }
     },
     {
-      "id": "e45d045fe0048705",
+      "id": "65fd28675eb89151",
       "name": "Lampe du cockpit",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [0.0, 2.3, 1.6],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -356,9 +362,9 @@
       }
     },
     {
-      "id": "b25ef2acc3dc8fbd",
+      "id": "42ed080336c0a2ed",
       "name": "Lampe de l'atelier",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [0.0, 2.05, 4.75],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -374,9 +380,9 @@
       }
     },
     {
-      "id": "4cbbc3be61fdc369",
+      "id": "668767ce3d410c85",
       "name": "Lampe de l'établi",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [-1.6, 1.7, 4.6],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -392,9 +398,9 @@
       }
     },
     {
-      "id": "f84a5f2e5278fd66",
+      "id": "2e90dd0170a6e059",
       "name": "Lampe de la cuisine",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [0.0, 2.0, 8.9],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -410,9 +416,9 @@
       }
     },
     {
-      "id": "762f6f5ff7485d77",
+      "id": "e628c017c0d2c53a",
       "name": "Lampe du repas",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [-1.5, 1.75, 12.4],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -428,9 +434,9 @@
       }
     },
     {
-      "id": "f75d508f927a2639",
+      "id": "d155521c5d489b0f",
       "name": "Lampe des couchettes",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [0.0, 2.0, 15.4],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -446,9 +452,9 @@
       }
     },
     {
-      "id": "cd96f5af5fa50f37",
+      "id": "c07e5053b3e2b947",
       "name": "Lampe du sas",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [0.0, 1.9, 18.9],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -464,9 +470,9 @@
       }
     },
     {
-      "id": "8ebcfc46b1f59918",
+      "id": "e784466f206db889",
       "name": "Lampe du vestiaire",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [1.2, 1.9, 19.1],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -482,9 +488,9 @@
       }
     },
     {
-      "id": "319043d7f5c964bb",
+      "id": "836bde802b90eeb6",
       "name": "Poste de pilotage",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [-0.95, 0.62, 0.05],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -498,9 +504,9 @@
       }
     },
     {
-      "id": "ebc8589bae21e1cf",
+      "id": "5d93a89072df9f08",
       "name": "Siège de l'équipier",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [0.95, 0.62, 0.05],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -514,9 +520,9 @@
       }
     },
     {
-      "id": "a8c3513d24faceef",
+      "id": "77abd78a296d838b",
       "name": "Ascenseur",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [0.0, 0.0, 19.1],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -534,9 +540,9 @@
       }
     },
     {
-      "id": "19e1369aee61d3f7",
+      "id": "7597e83d91940758",
       "name": "Plateforme",
-      "parent": "a8c3513d24faceef",
+      "parent": "77abd78a296d838b",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -574,9 +580,9 @@
       }
     },
     {
-      "id": "28899aa104500d78",
+      "id": "d38a0699360e7413",
       "name": "Garde-corps",
-      "parent": "19e1369aee61d3f7",
+      "parent": "7597e83d91940758",
       "transform": {
         "position": [-1.0, 0.52, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -599,9 +605,9 @@
       }
     },
     {
-      "id": "61c6c6a01f333ccd",
+      "id": "7ce6bd77885d1407",
       "name": "Garde-corps",
-      "parent": "19e1369aee61d3f7",
+      "parent": "7597e83d91940758",
       "transform": {
         "position": [1.0, 0.52, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -624,9 +630,28 @@
       }
     },
     {
-      "id": "4985f0c7e8002db1",
+      "id": "4ae0c97b7cca7031",
+      "name": "Volume du puits",
+      "parent": "77abd78a296d838b",
+      "transform": {
+        "position": [0.0, -1.3, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "interior": {
+        "size": [2.8, 3.1, 2.8],
+        "ambient": [1.0, 1.0, 1.05, 1.0],
+        "luminance": 60.0,
+        "fade": 0.25,
+        "exposure": -1.0,
+        "minEv100": 3.0,
+        "maxEv100": 14.0
+      }
+    },
+    {
+      "id": "97d148f783c57226",
       "name": "Câbles",
-      "parent": "a8c3513d24faceef",
+      "parent": "77abd78a296d838b",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -652,9 +677,9 @@
       }
     },
     {
-      "id": "a341c8beb794db95",
+      "id": "845ab6e08278bf68",
       "name": "Trappe gauche",
-      "parent": "a8c3513d24faceef",
+      "parent": "77abd78a296d838b",
       "transform": {
         "position": [-1.1, -2.901, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -697,9 +722,9 @@
       }
     },
     {
-      "id": "00df6aeee660bff0",
+      "id": "fc4322fab534b4ae",
       "name": "Trappe droite",
-      "parent": "a8c3513d24faceef",
+      "parent": "77abd78a296d838b",
       "transform": {
         "position": [1.1, -2.901, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -742,9 +767,9 @@
       }
     },
     {
-      "id": "78159ac11f4819ba",
+      "id": "c78807574f25ac3f",
       "name": "Moteurs",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [0.0, 0.5, 23.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -763,9 +788,9 @@
       }
     },
     {
-      "id": "5e47f7dde3eadf11",
+      "id": "772706d518010d12",
       "name": "Réacteur central",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [0.0, -0.27, 26.2],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -782,9 +807,9 @@
       }
     },
     {
-      "id": "ad6b6ae2f04bb926",
+      "id": "517794d20957e631",
       "name": "Réacteur gauche",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [-6.4, 1.98, 25.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -801,9 +826,9 @@
       }
     },
     {
-      "id": "5d04cd75f979ceb0",
+      "id": "846ec5887958cf8e",
       "name": "Réacteur droit",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [6.4, 1.98, 25.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -820,9 +845,9 @@
       }
     },
     {
-      "id": "1b6e0d2aee53d6e4",
+      "id": "0b8fc83c3a1044a9",
       "name": "Tourelle du dessus gauche",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [-6.0, 1.283, 4.1],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -852,9 +877,9 @@
       }
     },
     {
-      "id": "7fcc487c7ba2f0f4",
+      "id": "2e8c03efd5218207",
       "name": "Socle",
-      "parent": "1b6e0d2aee53d6e4",
+      "parent": "0b8fc83c3a1044a9",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -877,9 +902,9 @@
       }
     },
     {
-      "id": "ea7ed2aaf7628da0",
+      "id": "d8585febb85b9e04",
       "name": "Canons",
-      "parent": "7fcc487c7ba2f0f4",
+      "parent": "2e8c03efd5218207",
       "transform": {
         "position": [0.0, 0.92, -0.05],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -906,9 +931,9 @@
       }
     },
     {
-      "id": "0e742da7bcbcd6d0",
+      "id": "9175663af9db9d28",
       "name": "Canon",
-      "parent": "ea7ed2aaf7628da0",
+      "parent": "d8585febb85b9e04",
       "transform": {
         "position": [-0.92, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -932,9 +957,9 @@
       }
     },
     {
-      "id": "76de4bf42d6277ac",
+      "id": "ca3ed757b7681b53",
       "name": "Canon",
-      "parent": "ea7ed2aaf7628da0",
+      "parent": "d8585febb85b9e04",
       "transform": {
         "position": [0.92, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -958,9 +983,9 @@
       }
     },
     {
-      "id": "0e92814b2eb83323",
+      "id": "f1b522b49d4eb5af",
       "name": "Tourelle du dessus droite",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [6.0, 1.283, 4.1],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -990,9 +1015,9 @@
       }
     },
     {
-      "id": "31110ced35c19dba",
+      "id": "1c101a46bf24fdc7",
       "name": "Socle",
-      "parent": "0e92814b2eb83323",
+      "parent": "f1b522b49d4eb5af",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1015,9 +1040,9 @@
       }
     },
     {
-      "id": "0ba5cbda16850d99",
+      "id": "3e547a7f860172e2",
       "name": "Canons",
-      "parent": "31110ced35c19dba",
+      "parent": "1c101a46bf24fdc7",
       "transform": {
         "position": [0.0, 0.92, -0.05],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1044,9 +1069,9 @@
       }
     },
     {
-      "id": "3902b6ddefacc8c2",
+      "id": "5695c79e45b15b01",
       "name": "Canon",
-      "parent": "0ba5cbda16850d99",
+      "parent": "3e547a7f860172e2",
       "transform": {
         "position": [-0.92, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1070,9 +1095,9 @@
       }
     },
     {
-      "id": "063d8576a72e010f",
+      "id": "b31d748b460f7664",
       "name": "Canon",
-      "parent": "0ba5cbda16850d99",
+      "parent": "3e547a7f860172e2",
       "transform": {
         "position": [0.92, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1096,9 +1121,9 @@
       }
     },
     {
-      "id": "a2277a758e07cea0",
+      "id": "f380bcd8431541f2",
       "name": "Tourelle du flanc gauche",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [-12.55, -0.62, 8.6],
         "rotation": [0.0, 0.0, 0.70710677, 0.70710677],
@@ -1128,9 +1153,9 @@
       }
     },
     {
-      "id": "3203c66385bb959b",
+      "id": "46a3a5cb46e0ab8c",
       "name": "Socle",
-      "parent": "a2277a758e07cea0",
+      "parent": "f380bcd8431541f2",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1153,9 +1178,9 @@
       }
     },
     {
-      "id": "449be4a765f7e7db",
+      "id": "e497cd628848b9e4",
       "name": "Canons",
-      "parent": "3203c66385bb959b",
+      "parent": "46a3a5cb46e0ab8c",
       "transform": {
         "position": [0.0, 0.92, -0.05],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1182,9 +1207,9 @@
       }
     },
     {
-      "id": "85e3d1069bcbc2a3",
+      "id": "9cae04dbb4591615",
       "name": "Canon",
-      "parent": "449be4a765f7e7db",
+      "parent": "e497cd628848b9e4",
       "transform": {
         "position": [-0.92, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1208,9 +1233,9 @@
       }
     },
     {
-      "id": "8d0bdf97e9f43e7c",
+      "id": "93ccf2e0f2505a23",
       "name": "Canon",
-      "parent": "449be4a765f7e7db",
+      "parent": "e497cd628848b9e4",
       "transform": {
         "position": [0.92, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1234,9 +1259,9 @@
       }
     },
     {
-      "id": "d2387a274ab1aed5",
+      "id": "05f27bdd1c69b5b9",
       "name": "Tourelle du flanc droit",
-      "parent": "fd62bf2b48128f32",
+      "parent": "1560948d1263ca34",
       "transform": {
         "position": [12.55, -0.62, 8.6],
         "rotation": [-0.0, -0.0, -0.70710677, 0.70710677],
@@ -1266,9 +1291,9 @@
       }
     },
     {
-      "id": "808b1a3d3e8c15f6",
+      "id": "cb71e543b8f9dff9",
       "name": "Socle",
-      "parent": "d2387a274ab1aed5",
+      "parent": "05f27bdd1c69b5b9",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1291,9 +1316,9 @@
       }
     },
     {
-      "id": "f0157c93dff6a31e",
+      "id": "2427a59a2904ad7c",
       "name": "Canons",
-      "parent": "808b1a3d3e8c15f6",
+      "parent": "cb71e543b8f9dff9",
       "transform": {
         "position": [0.0, 0.92, -0.05],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1320,9 +1345,9 @@
       }
     },
     {
-      "id": "b7600ba194e01e7e",
+      "id": "036d71fb5ac85305",
       "name": "Canon",
-      "parent": "f0157c93dff6a31e",
+      "parent": "2427a59a2904ad7c",
       "transform": {
         "position": [-0.92, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1346,9 +1371,9 @@
       }
     },
     {
-      "id": "1dbe1b866ba45ba5",
+      "id": "f512ec70881d485d",
       "name": "Canon",
-      "parent": "f0157c93dff6a31e",
+      "parent": "2427a59a2904ad7c",
       "transform": {
         "position": [0.92, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1372,12 +1397,12 @@
       }
     },
     {
-      "id": "bafb8d2f4c4fb67d",
+      "id": "add32b1c5d9fbad7",
       "name": "Joueur",
       "sector": [150, 0, 0],
       "transform": {
-        "position": [-400363284.48838186, -94078.66583727961, -468454.09073354735],
-        "rotation": [-0.6499411, 0.07362915, 0.3948993, 0.6451433],
+        "position": [-400342082.91423064, 386423.80577724223, -306708.7700122792],
+        "rotation": [-0.38717064, 0.86016756, -0.16811961, 0.286263],
         "scale": [1.0, 1.0, 1.0]
       },
       "model": {
@@ -1412,12 +1437,12 @@
       }
     },
     {
-      "id": "a891b296ada984cd",
+      "id": "89f13ad514830316",
       "name": "Point d'apparition",
       "sector": [150, 0, 0],
       "transform": {
-        "position": [-400363284.48838186, -94078.66583727961, -468454.09073354735],
-        "rotation": [-0.6499411, 0.07362915, 0.3948993, 0.6451433],
+        "position": [-400342082.91423064, 386423.80577724223, -306708.7700122792],
+        "rotation": [-0.38717064, 0.86016756, -0.16811961, 0.286263],
         "scale": [1.0, 1.0, 1.0]
       },
       "spawnPoint": {
@@ -1425,12 +1450,12 @@
       }
     },
     {
-      "id": "871e27c8626f2787",
+      "id": "9766c1b8fc335f41",
       "name": "Pirate 1",
       "sector": [150, 0, 0],
       "transform": {
-        "position": [-400364585.69766593, -98190.24299504072, -467813.6028285308],
-        "rotation": [-0.4216409, -0.2053, 0.63551867, 0.61334074],
+        "position": [-400342498.9701078, 384765.02704257355, -310813.08291157015],
+        "rotation": [0.009949446, -0.6240031, 0.42441767, 0.6560418],
         "scale": [1.0, 1.0, 1.0]
       },
       "ship": {
@@ -1467,9 +1492,9 @@
       }
     },
     {
-      "id": "71714d181efa70d6",
+      "id": "80057e8298d3c5b2",
       "name": "Coque",
-      "parent": "871e27c8626f2787",
+      "parent": "9766c1b8fc335f41",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1512,9 +1537,9 @@
       }
     },
     {
-      "id": "5d1b0df300f3ddd4",
+      "id": "4615cdd0aae352e7",
       "name": "Verrière",
-      "parent": "871e27c8626f2787",
+      "parent": "9766c1b8fc335f41",
       "transform": {
         "position": [0.0, 1.5605, 2.48],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1537,9 +1562,9 @@
       }
     },
     {
-      "id": "5b740968bff4dcb1",
+      "id": "9e44c5170cba8511",
       "name": "Verrière (collision)",
-      "parent": "871e27c8626f2787",
+      "parent": "9766c1b8fc335f41",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1562,9 +1587,9 @@
       }
     },
     {
-      "id": "2636d0b2a6aeb08c",
+      "id": "cdc3d7ec37ce32fe",
       "name": "Volets des tuyères",
-      "parent": "871e27c8626f2787",
+      "parent": "9766c1b8fc335f41",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1587,9 +1612,9 @@
       }
     },
     {
-      "id": "387b81a1ab3d84ef",
+      "id": "1cd16f96a2d0f001",
       "name": "Train d'atterrissage",
-      "parent": "871e27c8626f2787",
+      "parent": "9766c1b8fc335f41",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1622,9 +1647,9 @@
       }
     },
     {
-      "id": "2d5102adfbd5179b",
+      "id": "76d87ca3d99ac40a",
       "name": "Roue avant",
-      "parent": "387b81a1ab3d84ef",
+      "parent": "1cd16f96a2d0f001",
       "transform": {
         "position": [0.0, -1.4600000381469727, -1.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1647,9 +1672,9 @@
       }
     },
     {
-      "id": "edb9a4d073a61194",
+      "id": "319a46b817681d3e",
       "name": "Roue gauche",
-      "parent": "387b81a1ab3d84ef",
+      "parent": "1cd16f96a2d0f001",
       "transform": {
         "position": [-2.4000000953674316, -1.4600000381469727, 5.900000095367432],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1672,9 +1697,9 @@
       }
     },
     {
-      "id": "b4fb267f52099f42",
+      "id": "87767df3cd0158d2",
       "name": "Roue droite",
-      "parent": "387b81a1ab3d84ef",
+      "parent": "1cd16f96a2d0f001",
       "transform": {
         "position": [2.4000000953674316, -1.4600000381469727, 5.900000095367432],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1697,9 +1722,9 @@
       }
     },
     {
-      "id": "bae6770c54470944",
+      "id": "f4da80578cc8ca33",
       "name": "Levier du train",
-      "parent": "871e27c8626f2787",
+      "parent": "9766c1b8fc335f41",
       "transform": {
         "position": [-0.8786, 0.5627, -0.305],
         "rotation": [0.0, 0.55919296, 0.0, 0.82903755],
@@ -1726,9 +1751,9 @@
       }
     },
     {
-      "id": "6daffccb1d777b5a",
+      "id": "af54c1c56f964f71",
       "name": "Poste de pilotage",
-      "parent": "871e27c8626f2787",
+      "parent": "9766c1b8fc335f41",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1742,9 +1767,9 @@
       }
     },
     {
-      "id": "3b3484cd780f974e",
+      "id": "e4eda570227d25b7",
       "name": "Moteurs",
-      "parent": "871e27c8626f2787",
+      "parent": "9766c1b8fc335f41",
       "transform": {
         "position": [0.0, 0.1, 9.5],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1763,9 +1788,9 @@
       }
     },
     {
-      "id": "8b403490d6bce8f3",
+      "id": "d80ca5d4b268098b",
       "name": "Réacteur gauche",
-      "parent": "871e27c8626f2787",
+      "parent": "9766c1b8fc335f41",
       "transform": {
         "position": [-0.92, 0.04, 11.21],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1782,9 +1807,9 @@
       }
     },
     {
-      "id": "2571ec07304ce8d0",
+      "id": "e069c5ed46edfeda",
       "name": "Réacteur droit",
-      "parent": "871e27c8626f2787",
+      "parent": "9766c1b8fc335f41",
       "transform": {
         "position": [0.92, 0.04, 11.21],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1801,9 +1826,9 @@
       }
     },
     {
-      "id": "3648b281ea5510c9",
+      "id": "5ef2d70c7f0a7fab",
       "name": "Canon gauche",
-      "parent": "871e27c8626f2787",
+      "parent": "9766c1b8fc335f41",
       "transform": {
         "position": [-1.9, 0.021, -1.81],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1815,9 +1840,9 @@
       }
     },
     {
-      "id": "9683574c642ad62e",
+      "id": "b86932fd116ed37b",
       "name": "Canon de 20 mm",
-      "parent": "3648b281ea5510c9",
+      "parent": "5ef2d70c7f0a7fab",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1841,9 +1866,9 @@
       }
     },
     {
-      "id": "30cd7e6017fcb2f3",
+      "id": "76143a212889676e",
       "name": "Canon droit",
-      "parent": "871e27c8626f2787",
+      "parent": "9766c1b8fc335f41",
       "transform": {
         "position": [1.9, 0.021, -1.81],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1855,9 +1880,9 @@
       }
     },
     {
-      "id": "0546a1d0959357ce",
+      "id": "3efbf628a0cf1e92",
       "name": "Canon de 20 mm",
-      "parent": "30cd7e6017fcb2f3",
+      "parent": "76143a212889676e",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1881,12 +1906,12 @@
       }
     },
     {
-      "id": "cc5a04f76f56852a",
+      "id": "bcf26900d0dc0f20",
       "name": "Pirate 2",
       "sector": [150, 0, 0],
       "transform": {
-        "position": [-400364470.23133445, -98601.19044680822, -468089.47267200425],
-        "rotation": [-0.4218711, -0.20537989, 0.6356121, 0.6130589],
+        "position": [-400342439.2077118, 385091.32716154074, -311381.7300947293],
+        "rotation": [0.009602056, -0.6241293, 0.4243996, 0.6559386],
         "scale": [1.0, 1.0, 1.0]
       },
       "ship": {
@@ -1923,9 +1948,9 @@
       }
     },
     {
-      "id": "1512b68deba930a6",
+      "id": "2e2a12c36694d6ca",
       "name": "Coque",
-      "parent": "cc5a04f76f56852a",
+      "parent": "bcf26900d0dc0f20",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1968,9 +1993,9 @@
       }
     },
     {
-      "id": "0535dd7f8744f87a",
+      "id": "3e729c7b6a543913",
       "name": "Verrière",
-      "parent": "cc5a04f76f56852a",
+      "parent": "bcf26900d0dc0f20",
       "transform": {
         "position": [0.0, 1.5605, 2.48],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -1993,9 +2018,9 @@
       }
     },
     {
-      "id": "ca6e0c7a09035e58",
+      "id": "368b6616f867d1c1",
       "name": "Verrière (collision)",
-      "parent": "cc5a04f76f56852a",
+      "parent": "bcf26900d0dc0f20",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2018,9 +2043,9 @@
       }
     },
     {
-      "id": "67b80805dc2fd7a0",
+      "id": "12bd2864ed12663a",
       "name": "Volets des tuyères",
-      "parent": "cc5a04f76f56852a",
+      "parent": "bcf26900d0dc0f20",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2043,9 +2068,9 @@
       }
     },
     {
-      "id": "e611b34e2b1f6670",
+      "id": "baeaab1cc83d854d",
       "name": "Train d'atterrissage",
-      "parent": "cc5a04f76f56852a",
+      "parent": "bcf26900d0dc0f20",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2078,9 +2103,9 @@
       }
     },
     {
-      "id": "f563c0f99b19270e",
+      "id": "ace602e8dd7efcdb",
       "name": "Roue avant",
-      "parent": "e611b34e2b1f6670",
+      "parent": "baeaab1cc83d854d",
       "transform": {
         "position": [0.0, -1.4600000381469727, -1.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2103,9 +2128,9 @@
       }
     },
     {
-      "id": "bc501f323b3b9c6a",
+      "id": "1957d1cb19e2760e",
       "name": "Roue gauche",
-      "parent": "e611b34e2b1f6670",
+      "parent": "baeaab1cc83d854d",
       "transform": {
         "position": [-2.4000000953674316, -1.4600000381469727, 5.900000095367432],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2128,9 +2153,9 @@
       }
     },
     {
-      "id": "5f8e242cf99adcaf",
+      "id": "2c43be7210bb5bed",
       "name": "Roue droite",
-      "parent": "e611b34e2b1f6670",
+      "parent": "baeaab1cc83d854d",
       "transform": {
         "position": [2.4000000953674316, -1.4600000381469727, 5.900000095367432],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2153,9 +2178,9 @@
       }
     },
     {
-      "id": "e230779825e0803c",
+      "id": "9c7394e72d9dcaf9",
       "name": "Levier du train",
-      "parent": "cc5a04f76f56852a",
+      "parent": "bcf26900d0dc0f20",
       "transform": {
         "position": [-0.8786, 0.5627, -0.305],
         "rotation": [0.0, 0.55919296, 0.0, 0.82903755],
@@ -2182,9 +2207,9 @@
       }
     },
     {
-      "id": "e689ac359d617e42",
+      "id": "90ba209300bbb081",
       "name": "Poste de pilotage",
-      "parent": "cc5a04f76f56852a",
+      "parent": "bcf26900d0dc0f20",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2198,9 +2223,9 @@
       }
     },
     {
-      "id": "73ed0966570c5be0",
+      "id": "592f8b97758af43e",
       "name": "Moteurs",
-      "parent": "cc5a04f76f56852a",
+      "parent": "bcf26900d0dc0f20",
       "transform": {
         "position": [0.0, 0.1, 9.5],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2219,9 +2244,9 @@
       }
     },
     {
-      "id": "460fb35834d6b152",
+      "id": "31b3e15d1a8809ff",
       "name": "Réacteur gauche",
-      "parent": "cc5a04f76f56852a",
+      "parent": "bcf26900d0dc0f20",
       "transform": {
         "position": [-0.92, 0.04, 11.21],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2238,9 +2263,9 @@
       }
     },
     {
-      "id": "16988c51b90e0f20",
+      "id": "422ca0ebc7885d30",
       "name": "Réacteur droit",
-      "parent": "cc5a04f76f56852a",
+      "parent": "bcf26900d0dc0f20",
       "transform": {
         "position": [0.92, 0.04, 11.21],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2257,9 +2282,9 @@
       }
     },
     {
-      "id": "968283b0c1d6c9d2",
+      "id": "1cd48665d462c1d3",
       "name": "Canon gauche",
-      "parent": "cc5a04f76f56852a",
+      "parent": "bcf26900d0dc0f20",
       "transform": {
         "position": [-1.9, 0.021, -1.81],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2271,9 +2296,9 @@
       }
     },
     {
-      "id": "153f734386301fa0",
+      "id": "55281f8659fb0b1f",
       "name": "Canon de 20 mm",
-      "parent": "968283b0c1d6c9d2",
+      "parent": "1cd48665d462c1d3",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2297,9 +2322,9 @@
       }
     },
     {
-      "id": "ddb9cefeb533e390",
+      "id": "a46c1ee06354f4e2",
       "name": "Canon droit",
-      "parent": "cc5a04f76f56852a",
+      "parent": "bcf26900d0dc0f20",
       "transform": {
         "position": [1.9, 0.021, -1.81],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2311,9 +2336,9 @@
       }
     },
     {
-      "id": "e8eccae94ae2d0a4",
+      "id": "3d8e6719a1b0f139",
       "name": "Canon de 20 mm",
-      "parent": "ddb9cefeb533e390",
+      "parent": "a46c1ee06354f4e2",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2337,12 +2362,12 @@
       }
     },
     {
-      "id": "11d02e48c5cc41cf",
+      "id": "f936b49e8310f4e7",
       "name": "Pirate 3",
       "sector": [150, 0, 0],
       "transform": {
-        "position": [-400364125.93264586, -98487.59298169379, -468283.35184808297],
-        "rotation": [-0.4220157, -0.20563558, 0.63544995, 0.6130417],
+        "position": [-400342075.44807965, 385270.6145224, -311195.9502614715],
+        "rotation": [0.009514749, -0.62425137, 0.42410827, 0.6560121],
         "scale": [1.0, 1.0, 1.0]
       },
       "ship": {
@@ -2379,9 +2404,9 @@
       }
     },
     {
-      "id": "6dbe8ff918f1e583",
+      "id": "cb9f7259083f6880",
       "name": "Coque",
-      "parent": "11d02e48c5cc41cf",
+      "parent": "f936b49e8310f4e7",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2424,9 +2449,9 @@
       }
     },
     {
-      "id": "c656d8f0390b8c55",
+      "id": "be00a2c3eafeac5a",
       "name": "Verrière",
-      "parent": "11d02e48c5cc41cf",
+      "parent": "f936b49e8310f4e7",
       "transform": {
         "position": [0.0, 1.5605, 2.48],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2449,9 +2474,9 @@
       }
     },
     {
-      "id": "f07eccabe43765cb",
+      "id": "a9f57a23c137a46d",
       "name": "Verrière (collision)",
-      "parent": "11d02e48c5cc41cf",
+      "parent": "f936b49e8310f4e7",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2474,9 +2499,9 @@
       }
     },
     {
-      "id": "d6869a6caeee2cb3",
+      "id": "49a1b474a467fa80",
       "name": "Volets des tuyères",
-      "parent": "11d02e48c5cc41cf",
+      "parent": "f936b49e8310f4e7",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2499,9 +2524,9 @@
       }
     },
     {
-      "id": "f8aa1de3398bcc24",
+      "id": "0f6136d740ec0ff7",
       "name": "Train d'atterrissage",
-      "parent": "11d02e48c5cc41cf",
+      "parent": "f936b49e8310f4e7",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2534,9 +2559,9 @@
       }
     },
     {
-      "id": "c55a48e295b8a2eb",
+      "id": "e2bcbc1aad97df72",
       "name": "Roue avant",
-      "parent": "f8aa1de3398bcc24",
+      "parent": "0f6136d740ec0ff7",
       "transform": {
         "position": [0.0, -1.4600000381469727, -1.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2559,9 +2584,9 @@
       }
     },
     {
-      "id": "e8061b79ca7622bb",
+      "id": "ad53f9be1ecd2187",
       "name": "Roue gauche",
-      "parent": "f8aa1de3398bcc24",
+      "parent": "0f6136d740ec0ff7",
       "transform": {
         "position": [-2.4000000953674316, -1.4600000381469727, 5.900000095367432],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2584,9 +2609,9 @@
       }
     },
     {
-      "id": "979e951fad3b54cd",
+      "id": "2933ba455953ff1a",
       "name": "Roue droite",
-      "parent": "f8aa1de3398bcc24",
+      "parent": "0f6136d740ec0ff7",
       "transform": {
         "position": [2.4000000953674316, -1.4600000381469727, 5.900000095367432],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2609,9 +2634,9 @@
       }
     },
     {
-      "id": "0bd3195aedb1ccf2",
+      "id": "514c608a28df12f2",
       "name": "Levier du train",
-      "parent": "11d02e48c5cc41cf",
+      "parent": "f936b49e8310f4e7",
       "transform": {
         "position": [-0.8786, 0.5627, -0.305],
         "rotation": [0.0, 0.55919296, 0.0, 0.82903755],
@@ -2638,9 +2663,9 @@
       }
     },
     {
-      "id": "220db4e6ed09e4d9",
+      "id": "d0c249297ad12224",
       "name": "Poste de pilotage",
-      "parent": "11d02e48c5cc41cf",
+      "parent": "f936b49e8310f4e7",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2654,9 +2679,9 @@
       }
     },
     {
-      "id": "5bfd61cddedbcb65",
+      "id": "fcd05df449a823e2",
       "name": "Moteurs",
-      "parent": "11d02e48c5cc41cf",
+      "parent": "f936b49e8310f4e7",
       "transform": {
         "position": [0.0, 0.1, 9.5],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2675,9 +2700,9 @@
       }
     },
     {
-      "id": "7a705385ce2596ce",
+      "id": "422019e66f0c88b9",
       "name": "Réacteur gauche",
-      "parent": "11d02e48c5cc41cf",
+      "parent": "f936b49e8310f4e7",
       "transform": {
         "position": [-0.92, 0.04, 11.21],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2694,9 +2719,9 @@
       }
     },
     {
-      "id": "657ba356c3ad44c8",
+      "id": "1b81fac0fb8d83ef",
       "name": "Réacteur droit",
-      "parent": "11d02e48c5cc41cf",
+      "parent": "f936b49e8310f4e7",
       "transform": {
         "position": [0.92, 0.04, 11.21],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2713,9 +2738,9 @@
       }
     },
     {
-      "id": "ebab5ebd55246c8c",
+      "id": "bf5859902991ca8c",
       "name": "Canon gauche",
-      "parent": "11d02e48c5cc41cf",
+      "parent": "f936b49e8310f4e7",
       "transform": {
         "position": [-1.9, 0.021, -1.81],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2727,9 +2752,9 @@
       }
     },
     {
-      "id": "3351dfe43a7e95f9",
+      "id": "cbb8dacb85583127",
       "name": "Canon de 20 mm",
-      "parent": "ebab5ebd55246c8c",
+      "parent": "bf5859902991ca8c",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2753,9 +2778,9 @@
       }
     },
     {
-      "id": "3a3230da9f4425c8",
+      "id": "e09dea955dfebde5",
       "name": "Canon droit",
-      "parent": "11d02e48c5cc41cf",
+      "parent": "f936b49e8310f4e7",
       "transform": {
         "position": [1.9, 0.021, -1.81],
         "rotation": [0.0, 0.0, 0.0, 1.0],
@@ -2767,9 +2792,9 @@
       }
     },
     {
-      "id": "f754111e67f1c81c",
+      "id": "cde0879d33b0d0fa",
       "name": "Canon de 20 mm",
-      "parent": "3a3230da9f4425c8",
+      "parent": "e09dea955dfebde5",
       "transform": {
         "position": [0.0, 0.0, 0.0],
         "rotation": [0.0, 0.0, 0.0, 1.0],
