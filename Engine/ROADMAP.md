@@ -526,9 +526,13 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   autour de sa charnière) depuis le jeu ; collision concave du cockpit pour y marcher (enveloppe convexe aujourd'hui) ; détail de près (une texture unique sur 18 m : matériaux multicouches à faire), occlusion non cuite.
 - 🔧 Frégate « Bulwark » (Placer > Frégate Bulwark) : 36 x 28 m, pilote et équipier côte à côte, atelier, cabine et sas
   praticables, collision concave (9 000 triangles), version lointaine (11 000), 4 tourelles, 3 réacteurs ; 290 000 triangles,
-  coque et intérieur en deux modèles. À faire : ascenseur du sas (sortie provisoire par le siège de l'équipier), pattes
-  rentrantes, vrais écrans, pièces destructibles, marquages et bords de panneaux nets de près (décalcomanies).
+  coque et intérieur en deux modèles. On monte à bord par l'ascenseur du sas, à l'arrière
+  (F ; une Bulwark posée avant est à reposer). À faire : pattes rentrantes, vrais écrans, pièces destructibles, marquages et bords de panneaux nets de près (décalcomanies).
   Scène à essayer : `scenes/DemoBulwark.scene.json` (monter à bord, décoller, combattre trois Mantas).
+- 🔧 Ascenseurs (`Lift.cpp`) réutilisables (vaisseau, station, bâtiment) : F sur la plateforme ou à côté, arrêt au premier
+  contact du sol, attente si quelqu'un est dessous, trappes et câbles ; sous un vaisseau, ne descend que posé ou amarré et
+  sans pilote, remonte seul sinon. Collision « Mobile » du moteur : tout décor déplacé par le jeu porte les personnages.
+  Limites : le sol est cherché en 5 points (une petite pierre entre eux est ignorée), pas de son.
 - ✅ Vaisseau sans pilote soumis à la gravité près d'une planète ou dans son atmosphère, pas dans l'espace (« Tombe
   sans pilote », décochable pour une station). Posé, il repose vraiment sur ses roues (2026-12-22 : il s'enfonçait de 28 cm pour le Manta).
 - ✅ Station, étape 1 : maquette en cubes (Placer > Station) : hangar de 140 x 30 x 100 m ouvert sur l'espace avec
