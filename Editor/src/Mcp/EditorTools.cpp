@@ -788,7 +788,7 @@ namespace FluxEditor {
                     if (!play.IsPlaying()) {
                         return McpToolResult::Error("le jeu ne tourne pas");
                     }
-                    if ((engine.GetGameState() == GameState::Paused) != (action == "resume")) {
+                    if ((engine.GetGameState() == GameState::Paused) == (action == "resume")) {
                         play.TogglePause(engine);
                     }
                 } else {

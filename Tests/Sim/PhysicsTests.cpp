@@ -404,6 +404,36 @@ namespace {
         return true;
     }
 
+    // Plateforme mobile (ColliderComponent::movable) hors de tout vaisseau : déplacée par le jeu, elle porte celui qui
+    // est dessus dans tous les sens, et ne garde pas sa vitesse une fois arrêtée.
+    bool RunMovablePlatformTests() {
+        Scene scene;
+        AddFloor(scene);
+        const Entity platform = scene.CreateEntity("Plateforme");
+        scene.Get<TransformComponent>(platform).position = {0.0, 0.1, 0.0};
+        ColliderComponent& collider = scene.Add<ColliderComponent>(platform);
+        collider.size = {2.0f, 0.2f, 2.0f};
+        collider.movable = true;
+        const Entity hero = scene.CreateEntity("Joueur");
+        scene.Get<TransformComponent>(hero).position = {0.5, 0.2, 0.0};
+        scene.Add<CharacterComponent>(hero);
+        PhysicsWorld world;
+        Run(world, scene, 0.5);
+        const auto carry = [&](Math::Vector3d speed) {
+            for (int frame = 0; frame < 120; ++frame) {
+                scene.Get<TransformComponent>(platform).position += speed * Frame;
+                world.Update(scene, Frame, {});
+            }
+            Run(world, scene, 0.5);
+            const Math::Vector3d gap = scene.Get<TransformComponent>(hero).position - scene.Get<TransformComponent>(platform).position;
+            return std::abs(gap.x - 0.5) < 0.05 && std::abs(gap.y - 0.1) < 0.05 && std::abs(gap.z) < 0.05;
+        };
+        CHECK(carry({0.0, 1.5, 0.0}));
+        CHECK(carry({1.0, 0.0, -0.5}));
+        CHECK(carry({0.0, -1.5, 0.0}));
+        return true;
+    }
+
     // Caméra qui suit le joueur : les murs et les coques l'arrêtent, pas les caisses, les personnages ni la coque
     // du vaisseau où il se trouve.
     bool RunCameraTests() {
@@ -1468,5 +1498,6 @@ bool RunPhysicsTests() {
     return RunFallTests() && RunDegenerateTests() && RunCharacterTests() && RunSlopeTests() && RunTwoCharactersTests() && RunShipTests()
         && RunBoardingTests() && RunCameraTests() && RunSeatTests() && RunSeatSitTests() && RunSeatBoardingTests() && RunMeshTests()
         && RunShipCollisionTests() && RunShipFallTests() && RunShipRestingTests() && RunPlanetSurfaceTests() && RunPlanetRampTests()
-        && RunFarPlanetTests() && RunPlanetTreeTests() && RunPlanetLogTests() && RunWorldTests() && RunCarriedOutsideGravityTests();
+        && RunFarPlanetTests() && RunPlanetTreeTests() && RunPlanetLogTests() && RunWorldTests() && RunCarriedOutsideGravityTests()
+        && RunMovablePlatformTests();
 }
