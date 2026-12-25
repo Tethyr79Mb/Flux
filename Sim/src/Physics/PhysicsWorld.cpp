@@ -1152,8 +1152,8 @@ namespace Flux {
                         motion -= normal * std::min(0.0f, motion.Dot(normal));
                         // Sa vitesse aussi perd ce qui allait dans l'obstacle (posé, il ne « pousse » plus le sol).
                         const JPH::Vec3 velocity = ToJolt(transform.rotation.Rotate(ship.velocity));
-                        const JPH::Vec3 kept = velocity - normal * std::min(0.0f, velocity.Dot(normal));
-                        ship.velocity = transform.rotation.Conjugate().Rotate(FromJolt(kept));
+                        const JPH::Vec3 slid = velocity - normal * std::min(0.0f, velocity.Dot(normal));
+                        ship.velocity = transform.rotation.Conjugate().Rotate(FromJolt(slid));
                         // Et sa vitesse de croisière ce qui reste vers l'avant : contre le sol, il ne pousse plus.
                         ship.cruiseSpeed = std::min(ship.cruiseSpeed, std::max(-ship.velocity.z, 0.0f));
                     }

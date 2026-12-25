@@ -800,10 +800,10 @@ namespace Flux::Planetology {
                 const auto begin = static_cast<std::uint32_t>(members.size());
                 members.push_back(seed);
                 visited[seed] = 1;
-                double deepest = 0.0;
+                double lakeDeepest = 0.0;
                 bool kept = settings.lakeShare >= 100.0;
                 for (std::size_t k = begin; k < members.size(); ++k) {
-                    deepest = std::max(deepest, filled[members[k]] - height[members[k]]);
+                    lakeDeepest = std::max(lakeDeepest, filled[members[k]] - height[members[k]]);
                     kept = kept || keep[members[k]];
                     std::uint32_t neighbors[8];
                     neighborsOf(members[k], neighbors);
@@ -815,7 +815,7 @@ namespace Flux::Planetology {
                     }
                 }
                 // Un creux resté au fond d'une cuvette percée (derrière une bosse de son fond) n'est pas un lac gardé.
-                if (kept && static_cast<double>(members.size() - begin) >= minCells && deepest >= settings.lakeDepth) {
+                if (kept && static_cast<double>(members.size() - begin) >= minCells && lakeDeepest >= settings.lakeDepth) {
                     found.emplace_back(begin, static_cast<std::uint32_t>(members.size()));
                 } else {
                     members.resize(begin);

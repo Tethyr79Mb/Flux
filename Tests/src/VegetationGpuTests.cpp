@@ -503,9 +503,9 @@ bool RunVegetationGpuTests() {
         }
         CHECK(second[k].size() > 1000);
         // La zone change peu sur une plaine (quelques centaines de mètres) : sa valeur au point cherché suffit.
-        const double part = static_cast<double>(mountain) / static_cast<double>(second[k].size());
-        if (std::abs(part - expected[k]) > 0.1) {
-            std::printf("ÉCHEC plaine %zu : %.2f d'arbres des montagnes, %.2f attendus\n", k, part, expected[k]);
+        const double share = static_cast<double>(mountain) / static_cast<double>(second[k].size());
+        if (std::abs(share - expected[k]) > 0.1) {
+            std::printf("ÉCHEC plaine %zu : %.2f d'arbres des montagnes, %.2f attendus\n", k, share, expected[k]);
             return false;
         }
     }
