@@ -71,16 +71,20 @@ namespace {
         RegisterEngineComponents(components);
         Replication::Schema engine;
         engine.Build(components);
-        // Le moteur ne marque que la place des entités.
-        CHECK(engine.GetComponents().size() == 1 && engine.GetComponents()[0].info->key == "transform");
-        CHECK(engine.GetFields().size() == 2);
-        CHECK(engine.GetStateSize() == sizeof(Math::Vector3d) + sizeof(Math::Quaternionf));
+        // Le moteur marque la place des entités, le vol des vaisseaux et le siège des personnages.
+        CHECK(engine.GetComponents().size() == 3 && engine.GetComponents()[0].info->key == "transform");
+        CHECK(engine.GetComponents()[1].info->key == "ship" && engine.GetComponents()[2].info->key == "character");
+        CHECK(engine.GetFields(engine.GetComponents()[0]).size() == 2);
+        // Siège : identifiant de l'entité (8 octets) et étape (1), ni enregistrés ni montrés dans l'inspecteur.
+        const auto character = engine.GetFields(engine.GetComponents()[2]);
+        CHECK(character.size() == 2 && character[0].size == sizeof(Uuid) && character[1].size == 1);
+        CHECK(components.Find("character")->FindField("seat") == nullptr);
 
         RegisterGauge(components);
         Replication::Schema withGame;
         withGame.Build(components);
-        CHECK(withGame.GetComponents().size() == 2);
-        CHECK(withGame.GetFields(withGame.GetComponents()[1]).size() == 3); // « local » n'y est pas
+        CHECK(withGame.GetComponents().size() == 4);
+        CHECK(withGame.GetFields(withGame.GetComponents()[3]).size() == 3); // « local » n'y est pas
         // Un champ marqué d'un côté seulement change l'empreinte : client et serveur se refusent.
         CHECK(withGame.GetHash() != engine.GetHash());
         Replication::Schema again;
