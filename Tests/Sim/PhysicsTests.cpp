@@ -11,6 +11,7 @@
 #include "Planetology/VegetationLibrary.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -1310,7 +1311,19 @@ namespace {
         const auto ground = [&](const Math::Vector3d& direction) {
             return terrain.GetRadius() + terrain.GetHeight(direction, octaves);
         };
-        const Math::Vector3d up = Math::Normalize(Math::Vector3d{1.0, 0.3, 0.2});
+        // Un endroit en pente douce : sur une paroi, le personnage glisserait.
+        Math::Vector3d up{1.0, 0.0, 0.0};
+        for (int i = 0; i < 1000; ++i) {
+            up = Math::Normalize(Math::Vector3d{std::cos(i * 0.01), 0.3, std::sin(i * 0.01)});
+            const Math::Vector3d side = Math::Normalize(Math::Cross(up, Math::Vector3d{0.0, 1.0, 0.0}));
+            const Math::Vector3d along = Math::Cross(side, up);
+            const double height = ground(up);
+            if (std::ranges::all_of(std::array{side * 6.0, side * -6.0, along * 6.0, along * -6.0}, [&](const Math::Vector3d& offset) {
+                    return std::abs(ground(Math::Normalize(up * height + offset)) - height) < 1.0;
+                })) {
+                break;
+            }
+        }
         const Entity ship = scene.CreateEntity("Vaisseau");
         scene.Get<TransformComponent>(ship).position = up * ground(up);
         scene.Get<TransformComponent>(ship).rotation = Math::Quaternionf::FromTo({0.0f, 1.0f, 0.0f}, Math::Vector3f(up));
@@ -1335,6 +1348,61 @@ namespace {
 }
 
 namespace {
+    // Le pilote sort, le nez planté dans une longue pente, vers le bas : le vaisseau bascule sur ses roues, le nez presque en
+    // place, et ne bouge plus (il restait sur le nez et dévalait la pente, sans frottement).
+    bool RunShipNoseTests() {
+        constexpr float Degree = std::numbers::pi_v<float> / 180.0f;
+        for (const float slope : {0.0f, 20.0f, 35.0f}) {
+            for (const float nose : {50.0f, 85.0f}) {
+                Scene scene;
+                const Entity slab = scene.CreateEntity("Pente");
+                const Math::Quaternionf tilt = Math::Quaternionf::FromAxisAngle({1.0f, 0.0f, 0.0f}, -slope * Degree); // descend vers -z
+                scene.Get<TransformComponent>(slab).rotation = tilt;
+                scene.Get<TransformComponent>(slab).scale = {400.0f, 2.0f, 400.0f};
+                scene.Add<ColliderComponent>(slab);
+                const Math::Vector3f normal = tilt.Rotate(Math::Vector3f{0.0f, 1.0f, 0.0f});
+                const Entity ship = scene.CreateEntity("Chasseur");
+                scene.Add<ShipComponent>(ship);
+                const Entity hull = scene.CreateEntity("Coque", ship);
+                scene.Get<TransformComponent>(hull).scale = {8.0f, 2.0f, 14.0f};
+                scene.Add<ColliderComponent>(hull);
+                const Entity seat = scene.CreateEntity("Poste de pilotage", ship);
+                scene.Get<TransformComponent>(seat).position = {0.0, 0.0, -4.0};
+                scene.Add<SeatComponent>(seat).pilot = true;
+                scene.Get<SeatComponent>(seat).exit = {-1.0f, -1.66f, -4.5f}; // devant le nez, comme le Manta
+                const Entity hero = scene.CreateEntity("Joueur");
+                scene.Add<CharacterComponent>(hero);
+                TransformComponent& transform = scene.Get<TransformComponent>(ship);
+                transform.rotation = Math::Quaternionf::FromAxisAngle({1.0f, 0.0f, 0.0f}, -nose * Degree);
+                // Le bas du nez à 10 cm de la pente (dessus à 1 m de l'origine).
+                const Math::Vector3f tip = transform.rotation.Rotate(Math::Vector3f{0.0f, -1.0f, -7.0f});
+                transform.position = Math::Vector3d(normal) * (1.1 - Math::Dot(tip, normal));
+                PhysicsWorld world;
+                CHECK(Seats::Sit(scene, hero, seat));
+                Run(world, scene, 0.2);
+                const Math::Vector3d touched = transform.position;
+                Seats::StandUp(scene, hero);
+                Run(world, scene, 6.0);
+                // Le personnage n'est ni poussé sous le sol, ni emporté par le vaisseau qui bascule.
+                CHECK(scene.GetParent(hero) == NullEntity);
+                const double feet = Math::Dot(Math::Delta({}, scene.GetWorldPosition(hero)), Math::Vector3d(normal)) - 1.0;
+                CHECK(feet > -0.05 && feet < 0.15);
+                // Ni coincé sous son ventre : il s'en va en marchant.
+                Run(world, scene, 5.0, CharacterInput{{-1.0f, 0.0f, 0.0f}, false, false});
+                CHECK(scene.Get<TransformComponent>(hero).position.x < -5.0);
+                const Math::Vector3d rested = transform.position;
+                const Math::Quaternionf rotation = transform.rotation;
+                Run(world, scene, 2.0);
+                CHECK(transform.position == rested && transform.rotation == rotation);
+                CHECK(scene.Get<ShipComponent>(ship).grounded);
+                CHECK(Math::Length(rested - touched) < 10.0);
+                CHECK(Math::Dot(rotation.Rotate(Math::Vector3f{0.0f, 1.0f, 0.0f}), normal) > 0.999f);
+                CHECK(std::abs(Math::Dot(rested, Math::Vector3d(normal)) - 2.0) < 0.05); // le ventre sur la pente
+            }
+        }
+        return true;
+    }
+
     // Posé à cheval sur deux pentes (6° d'un côté, 3° de l'autre), sur trois roues : il se met dans la pente
     // moyenne et ne bouge plus (il basculait de 1° à chaque image d'une pente à l'autre).
     bool RunShipRestingTests() {
@@ -1538,6 +1606,6 @@ namespace {
 bool RunPhysicsTests() {
     return RunFallTests() && RunDegenerateTests() && RunCharacterTests() && RunSlopeTests() && RunTwoCharactersTests() && RunShipTests()
         && RunBoardingTests() && RunCameraTests() && RunSeatTests() && RunSeatSitTests() && RunSeatBoardingTests() && RunSeatMoundTests()
-        && RunMeshTests() && RunShipCollisionTests() && RunShipFallTests() && RunShipRestingTests() && RunPlanetSurfaceTests()
+        && RunMeshTests() && RunShipCollisionTests() && RunShipFallTests() && RunShipNoseTests() && RunShipRestingTests() && RunPlanetSurfaceTests()
         && RunPlanetRampTests() && RunPlanetSeatTests() && RunFarPlanetTests() && RunPlanetTreeTests() && RunPlanetLogTests() && RunWorldTests() && RunCarriedOutsideGravityTests();
 }

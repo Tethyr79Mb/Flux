@@ -880,9 +880,10 @@ namespace Flux {
         }
 
         // Premier obstacle sur le trajet de l'enveloppe : fraction du trajet et normale de la surface (vers le
-        // vaisseau). Les surfaces dont on s'éloigne ou qu'on longe (posé au sol, on roule) ne comptent pas.
+        // vaisseau). Les surfaces dont on s'éloigne ou qu'on longe (posé au sol, on roule) ne comptent pas. contact : le
+        // point touché, depuis position.
         bool CastShip(const Grid& grid, Entity self, const JPH::Shape& shape, JPH::QuatArg rotation, JPH::RVec3Arg position,
-                      JPH::Vec3Arg motion, float& fraction, JPH::Vec3& normal) const {
+                      JPH::Vec3Arg motion, float& fraction, JPH::Vec3& normal, JPH::Vec3* contact = nullptr) const {
             const JPH::RShapeCast cast(&shape, JPH::Vec3::sOne(), JPH::RMat44::sRotationTranslation(rotation, position),
                                        motion);
             JPH::ShapeCastSettings settings;
@@ -911,6 +912,9 @@ namespace Flux {
                 }
                 fraction = result.mFraction;
                 normal = surface;
+                if (contact) {
+                    *contact = result.mContactPointOn2;
+                }
                 hit = true;
             }
             return hit;
@@ -919,19 +923,19 @@ namespace Flux {
         // Pente du sol sous le vaisseau : plan passant par le sol sous les quatre coins de son enveloppe (rayons vers
         // son bas, sur `reach` mètres sous elle). Pas la face que l'enveloppe toucherait la première : sur un sol
         // bosselé, elle change dès qu'il tourne un peu, et se remettre parallèle à elle le ferait basculer sans fin
-        // d'une face à l'autre. Faux si un coin est au-dessus du vide.
+        // d'une face à l'autre. Faux si un coin est au-dessus du vide. above : départ des rayons au-dessus de l'enveloppe.
         bool FindGroundSlope(const Grid& grid, Entity self, const JPH::Shape& shape, JPH::QuatArg rotation, JPH::RVec3Arg position,
-                             float reach, JPH::Vec3& normal) const {
+                             float reach, JPH::Vec3& normal, float above = 0.0f) const {
             const JPH::AABox bounds = shape.GetLocalBounds();
             const JPH::Vec3 center = bounds.GetCenter();
             const JPH::Vec3 extent = bounds.GetExtent();
             const JPH::Vec3 down = rotation * JPH::Vec3(0.0f, -1.0f, 0.0f);
-            const float length = 2.0f * extent.GetY() + reach;
+            const float length = above + 2.0f * extent.GetY() + reach;
             const ShipFilter filter(self);
             std::array<JPH::Vec3, 4> ground; // depuis position
             for (int corner = 0; corner < 4; ++corner) {
                 // Un peu en retrait des coins : sous un bout d'aile, le sol ne compte pas plus qu'ailleurs.
-                const JPH::Vec3 local(center.GetX() + extent.GetX() * (corner & 1 ? 0.8f : -0.8f), center.GetY() + extent.GetY(),
+                const JPH::Vec3 local(center.GetX() + extent.GetX() * (corner & 1 ? 0.8f : -0.8f), center.GetY() + extent.GetY() + above,
                                       center.GetZ() + extent.GetZ() * (corner & 2 ? 0.8f : -0.8f));
                 const JPH::RRayCast ray(position + rotation * local, down * length);
                 JPH::RayCastResult hit;
@@ -969,6 +973,57 @@ namespace Flux {
                 }
             }
             return false;
+        }
+
+        // Vaisseau sans pilote qui touche le sol autrement que sur ses roues (sur le nez, une aile, le dos) : il bascule
+        // autour du point touché jusqu'à être parallèle au sol, et ses frottements l'arrêtent. Sinon il restait en
+        // équilibre et dévalait la pente. up : le haut du lieu ; velocity : dans le monde physique ; pivot : déplacement
+        // de son origine qui laisse en place le point touché.
+        // Faux s'il n'y a rien à faire : déjà parallèle au sol, ou en l'air.
+        bool TipOver(const Grid& grid, Entity self, const JPH::Shape& shape, JPH::RVec3Arg position, JPH::Vec3Arg up, float delta,
+                     Math::Quaternionf& rotation, JPH::Vec3& velocity, JPH::Vec3& pivot) const {
+            constexpr float Near = 1.0f;       // m sous lui : il bascule encore s'il décolle un instant
+            constexpr float Touch = 0.15f;     // m : il touche, il frotte
+            constexpr float TipRate = JPH::JPH_PI / 3.0f; // 60 °/s, comme le stabilisateur d'atterrissage
+            constexpr float Friction = 30.0f;  // m/s² : arrêté en 1 s à 30 m/s
+            const JPH::Quat from = ToJoltRotation(rotation);
+            float fraction = 1.0f;
+            JPH::Vec3 normal;
+            JPH::Vec3 contact;
+            if (!CastShip(grid, self, shape, from, position, up * -Near, fraction, normal, &contact)) {
+                return false;
+            }
+            if (fraction * Near < Touch && normal.Dot(up) > 0.5f) { // plus raide que 60° : une paroi, il y glisse
+                const float speed = velocity.Length();
+                velocity = speed > Friction * delta ? velocity * (1.0f - Friction * delta / speed) : JPH::Vec3::sZero();
+            }
+            // Pente du sol là où il se posera : cherchée comme s'il était déjà droit, d'assez haut pour que le côté
+            // amont ne parte pas de sous la montagne.
+            const JPH::Vec3 extent = shape.GetLocalBounds().GetExtent();
+            JPH::Vec3 target;
+            if (!FindGroundSlope(grid, self, shape, Upright(from, up), position, 2.0f * extent.Length(), target, extent.Length())
+                || target.Dot(up) < 0.5f) {
+                target = up;
+            }
+            const JPH::Vec3 top = from.RotateAxisY();
+            const float angle = std::acos(std::clamp(top.Dot(target), -1.0f, 1.0f));
+            if (angle < 1.0e-3f) {
+                return false;
+            }
+            // Sur le dos : par le côté.
+            const JPH::Vec3 axis = top.Cross(target).NormalizedOr(from.RotateAxisZ());
+            const JPH::Quat step = JPH::Quat::sRotation(axis, std::min(angle, TipRate * delta));
+            const JPH::Quat tipped = (step * from).Normalized();
+            // Le point du vaisseau qui touche, avant la descente de l'essai.
+            const JPH::Vec3 point = contact + up * (fraction * Near);
+            pivot = point - step * point;
+            const float before = Penetration(grid, self, shape, from, position);
+            const float after = Penetration(grid, self, shape, tipped, position + pivot);
+            if (after > before) {
+                pivot += normal * (after - before + 0.001f);
+            }
+            rotation = FromJolt(tipped);
+            return true;
         }
 
         // Mouvement des vaisseaux (ShipComponent::velocity, angularVelocity), dans leurs propres axes. Un vaisseau à la
@@ -1066,8 +1121,9 @@ namespace Flux {
                     // Stabilisateur d'atterrissage : à moins de 4 m d'un sol (pente < 60°) et lent sur le plan (moins
                     // de 10 m/s), le vaisseau se remet parallèle au sol, à 60 °/s au plus, sans toucher à son cap.
                     const float flatSpeed = std::hypot(ship.velocity.x, ship.velocity.z);
-                    if (flatSpeed < 10.0f && FindGroundSlope(*grid, entity, *shape, ToJoltRotation(transform.rotation), start, 4.0f, normal)
-                        && normal.Dot(up) > 0.5f) {
+                    const bool leveling = flatSpeed < 10.0f && FindGroundSlope(*grid, entity, *shape, ToJoltRotation(transform.rotation), start, 4.0f, normal)
+                                          && normal.Dot(up) > 0.5f;
+                    if (leveling) {
                         const JPH::Vec3 axis = up.Cross(normal);
                         const float angle = std::asin(std::min(1.0f, axis.Length()));
                         if (angle > 1.0e-3f) {
@@ -1091,6 +1147,22 @@ namespace Flux {
                     const JPH::Vec3 down = ToJolt(transform.rotation.Rotate(Math::Vector3f{0.0f, -1.0f, 0.0f}));
                     ship.grounded = CastShip(*grid, entity, *shape, ToJoltRotation(transform.rotation), start, down * 0.15f, fraction, normal)
                                     && normal.Dot(-down) > 0.7f;
+                    const float delta = static_cast<float>(deltaSeconds);
+                    JPH::Vec3 gravity = JPH::Vec3::sZero();
+                    bool tipping = false;
+                    if (falls) {
+                        gravity = grid->system->GetGravity(); // dans un hangar : celle du pont
+                        if (root && !FindCarrierGravity(scene, entity, place, gravity)) {
+                            gravity = hasPlanets ? ToJolt(grid->region->ground.GetGravity({start.GetX(), start.GetY(), start.GetZ()}, Math::Vector3f{}))
+                                                 : grid->system->GetGravity();
+                        }
+                        if (!leveling && gravity.LengthSq() > 1.0e-6f) {
+                            JPH::Vec3 velocity = ToJolt(transform.rotation.Rotate(ship.velocity));
+                            tipping = TipOver(*grid, entity, *shape, start, UpFrom(gravity), delta, transform.rotation, velocity, lift);
+                            ship.velocity = transform.rotation.Conjugate().Rotate(FromJolt(velocity));
+                            ship.grounded = ship.grounded && !tipping;
+                        }
+                    }
                     if (ship.grounded) {
                         ship.angularVelocity = {};
                         if (falls) {
@@ -1101,12 +1173,6 @@ namespace Flux {
                             lift += down * std::max(0.0f, 0.15f * fraction - 0.001f);
                         }
                     } else if (falls) {
-                        const float delta = static_cast<float>(deltaSeconds);
-                        JPH::Vec3 gravity = grid->system->GetGravity(); // dans un hangar : celle du pont
-                        if (root && !FindCarrierGravity(scene, entity, place, gravity)) {
-                            gravity = hasPlanets ? ToJolt(grid->region->ground.GetGravity({start.GetX(), start.GetY(), start.GetZ()}, Math::Vector3f{}))
-                                                 : grid->system->GetGravity();
-                        }
                         JPH::Vec3 velocity = ToJolt(transform.rotation.Rotate(ship.velocity)) + gravity * delta;
                         if (const float air = AirAt(*grid, start); air > 0.0f) {
                             velocity /= 1.0f + airDrag * air * velocity.Length() * delta;
@@ -1567,14 +1633,26 @@ namespace Flux {
         // Sortie d'un siège (pieds, dans le repère du vaisseau) remontée sur le sol du dehors quand il passe au-dessus :
         // le nez sur une butte, la place prévue pour un sol plat est sous le terrain, et le personnage tombait dans le
         // vide. `eye` : l'œil du siège, forcément à l'air libre, d'où l'on cherche ce sol.
-        JPH::RVec3 AboveOutsideGround(const Scene& scene, const Grid& grid, JPH::RVec3Arg eye, JPH::RVec3Arg exit) {
+        // Vaisseau très penché (planté sur le nez) : il va basculer sur ses roues (TipOver). La sortie est celle du
+        // vaisseau déjà droit, posée au sol : sinon il se couchait sur le personnage et le coinçait sous son ventre.
+        JPH::RVec3 AboveOutsideGround(const Scene& scene, const Grid& grid, JPH::RVec3Arg seat, JPH::RVec3Arg eye, JPH::RVec3Arg exit) {
             const Grid* outer = FindOuterGrid(scene, grid);
-            if (!outer) {
+            // Sortie sur le plancher du vaisseau (cabine) : le dehors n'y change rien.
+            constexpr double Floor = 0.3;
+            const Math::Vector3d inside{exit.GetX(), exit.GetY() + Floor, exit.GetZ()};
+            if (!outer || CastOutside(grid, inside, {0.0f, -static_cast<float>(2.0 * Floor), 0.0f}, NullEntity)) {
                 return exit;
             }
             const Math::Vector3d from = Convert(grid, *outer, eye);
-            const Math::Vector3d feet = Convert(grid, *outer, exit);
-            const Math::Vector3d up(FromJolt(UpFrom(GravityAt(*outer, ToJolt(feet)))));
+            Math::Vector3d feet = Convert(grid, *outer, exit);
+            const JPH::Vec3 gravity = GravityAt(*outer, ToJolt(feet));
+            const Math::Vector3d up(FromJolt(UpFrom(gravity)));
+            const Math::Vector3f shipUp = outer->frameRotation.Conjugate().Rotate(grid.frameRotation.Rotate(Math::Vector3f{0.0f, 1.0f, 0.0f}));
+            const bool tilted = gravity.LengthSq() > 1.0e-6f && Math::Dot(shipUp, Math::Vector3f(up)) < 0.77f; // plus de 40°
+            if (tilted) {
+                const Math::Vector3d base = Convert(grid, *outer, seat);
+                feet = base + Math::Vector3d(Math::Quaternionf::FromTo(shipUp, Math::Vector3f(up)).Rotate(Math::Vector3f(feet - base)));
+            }
             const double eyeHeight = std::max(Math::Dot(from - feet, up), 0.0);
             // A hauteur de l'œil d'abord : de plus haut, on finirait sur ce qui surplombe la sortie (passerelle d'un
             // hangar). De plus haut seulement si la butte cache la sortie depuis l'œil.
@@ -1586,7 +1664,8 @@ namespace Flux {
                     || CastOutside(*outer, start, Math::Vector3f(top - start), grid.frame)) {
                     continue;
                 }
-                const double drop = eyeHeight + rise;
+                constexpr double Below = 20.0; // m : penché, le siège est haut, le sol est plus bas que la sortie
+                const double drop = eyeHeight + rise + (tilted ? Below : 0.0);
                 const std::optional<float> hit = CastOutside(*outer, top, Math::Vector3f(up * -drop), grid.frame);
                 if (!hit) {
                     return exit; // le sol est plus bas : la sortie est à l'air libre
@@ -1682,9 +1761,10 @@ namespace Flux {
                 // Vient de se relever : à la sortie du siège, dans son repère.
                 const auto* component = scene.IsValid(previous) ? scene.TryGet<SeatComponent>(previous) : nullptr;
                 const SeatComponent settings = component ? *component : SeatComponent{};
+                const JPH::RVec3 seatPlace = position;
                 const JPH::RVec3 eye = position + ToJolt(transform.rotation.Rotate(settings.eye));
                 position += ToJolt(transform.rotation.Rotate(settings.exit));
-                body.SetPosition(AboveOutsideGround(scene, grid, eye, position));
+                body.SetPosition(AboveOutsideGround(scene, grid, seatPlace, eye, position));
                 body.SetLinearVelocity(JPH::Vec3::sZero());
                 return false;
             }
