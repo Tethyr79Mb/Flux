@@ -2,6 +2,7 @@
 
 #include "HandWeapons.hpp"
 #include "LandingGear.hpp"
+#include "Lift.hpp"
 #include "Missions.hpp"
 #include "Navigation.hpp"
 #include "Piloting.hpp"

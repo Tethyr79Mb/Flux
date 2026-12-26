@@ -62,6 +62,8 @@ namespace Game {
         constexpr std::string_view MissionSystem = "Missions : parler";
         constexpr std::string_view TravelSystem = "Navigation : amarrage et warp";
         constexpr std::string_view GearSystem = "Train d'atterrissage : mouvement";
+        constexpr std::string_view LiftCallSystem = "Ascenseurs : appel";
+        constexpr std::string_view LiftSystem = "Ascenseurs : mouvement";
         constexpr std::string_view RemoteTurretSystem = "Tourelles : monde répliqué";
         constexpr std::string_view RemoteGearSystem = "Train d'atterrissage : monde répliqué";
         constexpr std::string_view SteerSystem = "Combat : pilotage des ennemis";
@@ -73,8 +75,7 @@ namespace Game {
         constexpr std::string_view ResetSystem = "Jeu : oubli";
         constexpr std::array Systems{PilotSystem, MissionSystem, TravelSystem,    SteerSystem, DamageSystem,
                                      FireSystem,  HandWeaponSystem, EnemyFireSystem, SpinSystem, ResetSystem,
-                                     GearSystem,  RemoteGearSystem,
-                                     RemoteTurretSystem};
+                                     GearSystem,  RemoteGearSystem, RemoteTurretSystem, LiftCallSystem, LiftSystem};
     }
 
     PlayerStateComponent& GetPlayerState(Scene& scene, Entity player) {
@@ -102,6 +103,7 @@ namespace Game {
         RegisterDock(components);
         RegisterWarpDrive(components);
         RegisterLandingGear(components);
+        RegisterLift(components);
         RegisterCombatAI(components);
         RegisterMissionGiver(components);
         RegisterWallet(components);
@@ -122,11 +124,14 @@ namespace Game {
                              [state](Simulation& s, double) { Piloting::Pilot(s, state->pilot); });
         simulation.AddSystem(Stage::Interaction, std::string(MissionSystem),
                              [](Simulation& s, double) { Missions::Interact(s); });
+        simulation.AddSystem(Stage::Interaction, std::string(LiftCallSystem), [](Simulation& s, double) { Lifts::Interact(s); });
         simulation.AddSystem(Stage::BeforePhysics, std::string(TravelSystem),
                              [state](Simulation& s, double dt) { Navigation::Travel(s, *state, dt); });
         // Après l'amarrage, qui fait sortir le train ; avant la physique, qui suit les collisions des roues.
         simulation.AddSystem(Stage::BeforePhysics, std::string(GearSystem),
                              [state](Simulation& s, double dt) { LandingGear::Update(s, state->landingGear, dt); });
+        // Rien à faire chez un client : la place de la plateforme et des trappes est répliquée.
+        simulation.AddSystem(Stage::BeforePhysics, std::string(LiftSystem), Lifts::Update);
         simulation.AddSystem(Stage::Replication, std::string(RemoteGearSystem),
                              [](Simulation& s, double dt) { LandingGear::Animate(s.GetScene(), dt); });
         simulation.AddSystem(Stage::Replication, std::string(RemoteTurretSystem),
@@ -148,6 +153,7 @@ namespace Game {
             PlayerWeapons::Reset(s.GetScene(), state->weapons);
             HandWeapons::Reset(s.GetScene());
             LandingGear::Reset(s.GetScene());
+            Lifts::Reset(s.GetScene());
             Turrets::Reset(s.GetScene());
         });
         return state;

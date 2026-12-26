@@ -16,4 +16,6 @@ namespace Game {
     // Le verrou est sur le personnage du joueur (PilotWeaponsComponent).
     void RegisterPlayerWeaponsHud(Flux::Engine& engine);
     void UnregisterPlayerWeaponsHud(Flux::Engine& engine);
+    void RegisterLiftHud(Flux::Engine& engine);
+    void UnregisterLiftHud(Flux::Engine& engine);
 }

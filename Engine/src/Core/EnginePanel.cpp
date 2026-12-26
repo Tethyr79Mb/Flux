@@ -133,6 +133,15 @@ namespace Flux {
                 if (ui.Checkbox("Cartes d'ombre en couleur", cascades)) {
                     renderer.SetShowShadowCascades(cascades);
                 }
+                if (!renderer.GetActiveUpscaler().empty()) {
+                    // 0 : comme sans FSR ; 1 : tout le biais conseillé par AMD.
+                    TextureDetail detail = renderer.GetTextureDetail();
+                    bool changed = ui.DragFloat("Finesse des couleurs (FSR)", detail.color, 0.01f, 0.0, 1.0);
+                    changed |= ui.DragFloat("Finesse des reliefs (FSR)", detail.relief, 0.01f, 0.0, 1.0);
+                    if (changed) {
+                        renderer.SetTextureDetail(detail);
+                    }
+                }
                 int gbufferView = static_cast<int>(renderer.GetGBufferView());
                 if (ui.Choice("G-buffer des objets", gbufferView, GBufferViewLabels)) {
                     renderer.SetGBufferView(static_cast<GBufferView>(gbufferView));

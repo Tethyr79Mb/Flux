@@ -90,6 +90,9 @@ namespace {
         bool passedThrough = false;
         while (scene.Get<WarpDriveComponent>(fighter).stage != WarpStage::Off && seconds < 60.0) {
             Warp::Update(scene, Frame);
+            const float level = scene.Get<ShipComponent>(fighter).warpLevel; // couleur des flammes : monte en chargeant
+            CHECK(level > 0.0f && level <= 1.0f);
+            CHECK(!scene.Get<ShipComponent>(fighter).passThrough || level == 1.0f);
             passedThrough |= scene.Get<ShipComponent>(fighter).passThrough;
             world.Update(scene, Frame, {});
             fastest = std::max(fastest, static_cast<double>(Math::Length(scene.Get<ShipComponent>(fighter).velocity)));
@@ -101,6 +104,11 @@ namespace {
         CHECK(fastest > 50000.0);
         CHECK(std::abs(Distance(scene.GetWorldPosition(fighter), scene.GetWorldPosition(station)) - Warp::StationExit) < 50.0);
         CHECK(Math::Length(ship.velocity) <= ship.maxSpeed + 0.01f);
+        // Sorti : les flammes reprennent leur couleur peu à peu.
+        Warp::Update(scene, 0.5);
+        CHECK(ship.warpLevel > 0.0f && ship.warpLevel < 1.0f);
+        Warp::Update(scene, 5.0);
+        CHECK(ship.warpLevel == 0.0f);
         return true;
     }
 
