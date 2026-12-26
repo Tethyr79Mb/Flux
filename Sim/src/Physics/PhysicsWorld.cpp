@@ -1825,7 +1825,7 @@ namespace Flux {
                     if (wanted.LengthSq() > 1.0f) {
                         wanted = wanted.Normalized();
                     }
-                    wanted *= input->run ? component.runSpeed : component.walkSpeed;
+                    wanted *= input->run && component.canRun ? component.runSpeed * component.runFactor : component.walkSpeed;
                     jump = jumpStep && input->jump;
                 }
                 // La marche rejoint la commande à l'accélération voulue, pour démarrer comme pour s'arrêter : les pas
@@ -1833,7 +1833,7 @@ namespace Flux {
                 // dans le plan du sol, dont le haut tourne sur une planète.
                 JPH::Vec3 walk = character.walk - up * character.walk.Dot(up);
                 const JPH::Vec3 change = wanted - walk;
-                const float reach = std::max(component.acceleration, 0.5f) * StepSeconds;
+                const float reach = std::max(component.acceleration * component.accelerationFactor, 0.5f) * StepSeconds;
                 const float distance = change.Length();
                 walk = distance > reach ? walk + change * (reach / distance) : wanted;
                 character.walk = walk;
@@ -1847,7 +1847,7 @@ namespace Flux {
                 if (onGround && (vertical - ground).Dot(up) < 0.1f) {
                     velocity = ground;
                     if (jump) {
-                        velocity += up * component.jumpSpeed;
+                        velocity += up * (component.jumpSpeed * component.jumpFactor);
                     }
                 } else if (const float air = AirAt(grid, body.GetPosition()); air > 0.0f) {
                     velocity = Brake(vertical, air); // la chute plafonne

@@ -2,6 +2,7 @@
 
 #include "CombatAI.hpp"
 #include "GameSim.hpp"
+#include "HudBar.hpp"
 #include "Weapons.hpp"
 
 #include <Flux/Core/Engine.hpp>
@@ -15,18 +16,11 @@
 
 #include <algorithm>
 #include <cmath>
-#include <format>
 #include <string>
 
 namespace Game {
     namespace {
         using namespace Flux;
-
-        // Barre de vie : fond sombre, part restante de la couleur donnée.
-        void DrawBar(UI::DrawList& list, Math::Vector2f topLeft, Math::Vector2f size, float fraction, Math::LinearColor color) {
-            list.AddRect(topLeft, topLeft + size, {0.0f, 0.0f, 0.0f, 0.55f});
-            list.AddRect(topLeft, topLeft + Math::Vector2f{size.x * std::clamp(fraction, 0.0f, 1.0f), size.y}, color);
-        }
 
         float GetFraction(const HealthComponent& health) {
             const float max = GetMaxHealth(health);
@@ -41,17 +35,8 @@ namespace Game {
             if (!health) {
                 return;
             }
-            UI::DrawList& list = engine.GetRenderer().GetOverlay();
             const float fraction = GetFraction(*health);
-            constexpr Math::Vector2f Size{220.0f, 8.0f};
-            const Math::Vector2f topLeft{view.GetCenter().x - Size.x * 0.5f, view.max.y - 60.0f};
-            const Math::LinearColor color = fraction < 0.25f ? Math::LinearColor{1.0f, 0.25f, 0.2f, 0.95f}
-                                                             : Math::LinearColor{0.45f, 0.85f, 1.0f, 0.95f};
-            DrawBar(list, topLeft, Size, fraction, color);
-            const std::string label = std::format("Coque {:.0f} %", 100.0f * std::clamp(fraction, 0.0f, 1.0f));
-            constexpr float LabelSize = 14.0f;
-            const Math::Vector2f extent = list.MeasureText(label, LabelSize);
-            list.AddText({view.GetCenter().x - extent.x * 0.5f, topLeft.y - extent.y - 4.0f}, label, LabelSize, color);
+            DrawBottomBar(engine, view, "Coque", fraction, fraction < 0.25f);
         }
 
         // Vaisseaux ennemis proches, aux commandes : à 1 km, un chasseur ne fait qu'une trentaine de pixels. Un triangle et

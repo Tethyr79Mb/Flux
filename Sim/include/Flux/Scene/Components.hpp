@@ -703,6 +703,11 @@ namespace Flux {
         bool player = true;      // dirigé par le joueur ; sinon, immobile (soumis à la gravité seulement)
         float groundSpeed = 0.0f; // vitesse horizontale mesurée pendant le jeu, m/s ; 0 en l'air (non enregistrée)
         float airTime = 0.0f;     // secondes passées en l'air (saut, chute) pendant le jeu ; 0 au sol (non enregistrée)
+        // Posés par le jeu à chaque pas (non enregistrés) : ils multiplient les vitesses réglées, sans les changer.
+        float runFactor = 1.0f;
+        float jumpFactor = 1.0f;
+        float accelerationFactor = 1.0f;
+        bool canRun = true; // faux : il marche même si on lui demande de courir
         // Siège occupé pendant le jeu (non enregistrés) : tant qu'il en a un, le personnage y est posé, sans physique.
         Entity seat = NullEntity;
         SeatState seatState = SeatState::Standing;
