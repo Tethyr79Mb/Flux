@@ -111,6 +111,7 @@ namespace Game {
         RegisterNavigationHud(engine);
         RegisterCockpitScreens(engine);
         RegisterMissionsHud(engine);
+        RegisterAttributesHud(engine);
         RegisterPlayerWeaponsHud(engine);
         RegisterLiftHud(engine);
         RegisterServerConnection(engine);
@@ -132,6 +133,7 @@ namespace Game {
         UnregisterNavigationHud(engine);
         UnregisterCockpitScreens(engine);
         UnregisterMissionsHud(engine);
+        UnregisterAttributesHud(engine);
         UnregisterPlayerWeaponsHud(engine);
         UnregisterLiftHud(engine);
         UnregisterServerConnection(engine);
