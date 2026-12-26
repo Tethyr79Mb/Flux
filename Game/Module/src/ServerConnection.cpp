@@ -1,6 +1,7 @@
 #include "ServerConnection.hpp"
 
 #include "GameProtocol.hpp"
+#include "PlayerProfile.hpp"
 
 #include <Flux/Core/ByteStream.hpp>
 #include <Flux/Core/Engine.hpp>
@@ -11,11 +12,8 @@
 #include <Flux/Scene/Replication.hpp>
 #include <Flux/Scene/SceneSerializer.hpp>
 
-#include <nlohmann/json.hpp>
-
 #include <algorithm>
 #include <array>
-#include <fstream>
 #include <memory>
 #include <optional>
 #include <string>
@@ -58,6 +56,7 @@ namespace Game {
             Replication::SnapshotReceiver receiver;
             ByteWriter message; // accusés de réception et commandes, gardé d'un envoi à l'autre
             std::string playerName; // envoyé pour rejoindre la zone (Join)
+            std::string appearance; // idem : formes du personnage, choisies dans le menu de création
             bool lost = false;      // coupée : le monde reste figé derrière la boîte de dialogue
             std::string scene;  // relative au dossier des assets, donnée par le serveur (Welcome)
             Uuid player;        // personnage de ce joueur, donné par le serveur (PlayerEntity) ; vide : pas encore
@@ -100,31 +99,18 @@ namespace Game {
             std::shared_ptr<ServerConnection> connection; // nullptr : pas connecté
         };
 
-        // À côté de l'exe, comme les réglages : pas de comptes pendant le développement (Bruno, 2026-11-09).
-        std::filesystem::path LinkFile() {
-            return Platform::GetExecutableDirectory() / "Joueur.json";
-        }
-
         void LoadLink(ServerLink& link) {
-            std::ifstream file(LinkFile());
-            if (!file) {
-                return; // premier lancement
-            }
-            try {
-                const nlohmann::json json = nlohmann::json::parse(file);
-                link.playerName = json.value("nom", std::string{});
-                link.address = json.value("serveur", std::string{});
-            } catch (const nlohmann::json::exception& error) {
-                Log::Warning("Joueur.json : {}", error.what());
-            }
+            const PlayerProfile profile = LoadPlayerProfile();
+            link.playerName = profile.name;
+            link.address = profile.address;
         }
 
+        // L'apparence enregistrée par le menu de création reste.
         void SaveLink(const ServerLink& link) {
-            std::ofstream file(LinkFile());
-            file << nlohmann::json{{"nom", link.playerName}, {"serveur", link.address}}.dump(2) << '\n';
-            if (!file) {
-                Log::Warning("Joueur.json : impossible d'écrire {}", Platform::ToGenericUtf8(LinkFile()));
-            }
+            PlayerProfile profile = LoadPlayerProfile();
+            profile.name = link.playerName;
+            profile.address = link.address;
+            SavePlayerProfile(profile);
         }
 
         // Fin de la connexion (bouton, ou OK de la fenêtre « Connexion perdue ») : retour à la scène d'où l'on a
@@ -190,11 +176,13 @@ namespace Game {
             connection.spawns.clear();
             connection.player = {};
             connection.commandCount = 0;
-            // Rejoindre la zone : un personnage au point d'apparition (celui du point : pas encore de choix).
+            // Rejoindre la zone : un personnage au point d'apparition (celui du point : pas encore de choix), avec
+            // son apparence.
             connection.message.Clear();
             connection.message.Write(MessageType::Join);
             connection.message.WriteString(connection.playerName);
             connection.message.WriteString("");
+            connection.message.WriteString(connection.appearance);
             connection.client.Send(connection.message.GetBytes(), Net::Delivery::Reliable);
             connection.sceneReady = IsServerScene(engine, connection);
             if (!connection.sceneReady) {
@@ -371,6 +359,7 @@ namespace Game {
             auto connection = std::make_shared<ServerConnection>();
             // Sans nom, le serveur en donne un.
             connection->playerName = link->playerName;
+            connection->appearance = LoadPlayerProfile().appearance;
             // Après l'enregistrement des composants du jeu (RegisterSimulation) : ses champs répliqués en font partie.
             connection->schema.Build(engine.GetComponents());
             const std::string address = link->address.empty() ? DefaultServerAddress : link->address;

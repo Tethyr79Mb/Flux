@@ -1,5 +1,6 @@
 #include "GameServer.hpp"
 
+#include "Appearance.hpp"
 #include "GameProtocol.hpp"
 #include "GameSim.hpp"
 #include "SpawnPoint.hpp"
@@ -121,6 +122,7 @@ namespace Game {
     void GameServer::Join(Flux::Net::ConnectionId connection, Client& client, Flux::ByteReader& reader) {
         std::string name = reader.ReadString();
         const std::string prefab = reader.ReadString();
+        const std::string appearance = reader.ReadString();
         if (!reader.IsValid()) {
             Flux::Log::Warning("Client {} : demande pour rejoindre abîmée", connection);
             return;
@@ -137,6 +139,8 @@ namespace Game {
             Flux::Log::Error("Client {} ({}) : pas de personnage, {}", connection, name, spawned.error());
             return;
         }
+        // Avant EntitySpawn (instantané suivant) : les autres joueurs le reçoivent avec ses formes.
+        Appearance::Apply(m_simulation.GetScene(), *spawned, appearance);
         client.name = std::move(name);
         client.player = *spawned;
         Flux::Log::Info("{} a rejoint la zone (client {})", client.name, connection);
