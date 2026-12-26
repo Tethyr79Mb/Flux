@@ -146,6 +146,7 @@ namespace Flux {
         bool temporalAA = true;
         Upscaling upscaling = DefaultUpscaling;
         float sharpness = DefaultSharpness;
+        TextureDetail textureDetail;
         RHI::Extent renderExtent; // de la dernière image
         Clock::time_point previousFrame;
         JobSystem* jobs = nullptr; // Renderer::SetJobSystem
@@ -420,6 +421,10 @@ namespace Flux {
         void PrepareTemporal(const Camera& camera, float aspect, const Math::Matrix4f& viewProjection) {
             TemporalView& temporal = frame.temporal;
             temporal = {};
+            if (frame.fsr) {
+                temporal.mipScale = GetMipScale(upscaling, textureDetail.color);
+                temporal.reliefMipScale = GetMipScale(upscaling, textureDetail.relief);
+            }
             frame.reprojection = Math::Matrix4f::Identity();
             if (sceneVisible) {
                 const Math::Vector3d moved = Math::Delta(previousPosition, camera.position);
@@ -523,7 +528,7 @@ namespace Flux {
                 rayReflections->ResetHistory(); // de même pour les reflets en rayons
             }
             clouds->SetCameraHeight(meshes->GetCloudHeight());
-            thrusters->Prepare(meshes->GetThrusters(), camera, aspect, temporal.jitter, frame.preExposure);
+            thrusters->Prepare(meshes->GetThrusters(), camera, aspect, temporal.jitter, temporal.noiseFrame, frame.preExposure);
             decals->Prepare(meshes->GetDecals(), camera, assetsDirectory, frameIndex);
             if (workers) {
                 workers->Wait(tracersDone);
@@ -1331,6 +1336,7 @@ namespace Flux {
             to.temporalAA = from.temporalAA;
             to.upscaling = from.upscaling;
             to.sharpness = from.sharpness;
+            to.textureDetail = from.textureDetail;
             to.jobs = from.jobs;
             to.graph.SetParallelism(GetParallelism(), 100.0);
             MeshRenderer& meshes = *to.meshes;
@@ -1859,6 +1865,15 @@ namespace Flux {
 
     float Renderer::GetSharpness() const {
         return m_impl->MainView().sharpness;
+    }
+
+    void Renderer::SetTextureDetail(const TextureDetail& detail) {
+        const TextureDetail clamped{std::clamp(detail.color, 0.0f, 1.0f), std::clamp(detail.relief, 0.0f, 1.0f)};
+        m_impl->ForEachView([&](RenderView& view) { view.textureDetail = clamped; });
+    }
+
+    TextureDetail Renderer::GetTextureDetail() const {
+        return m_impl->MainView().textureDetail;
     }
 
     Math::Vector2i Renderer::GetRenderSize() const {

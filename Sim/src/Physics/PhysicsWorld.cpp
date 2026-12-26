@@ -224,7 +224,7 @@ namespace Flux {
             std::unique_ptr<JPH::PhysicsSystem> system;
             std::unordered_map<Entity, JPH::BodyID> bodies;
             std::unordered_map<Entity, Character> characters;
-            // Décors des vaisseaux posés dans ce monde (enfants immobiles d'un vaisseau qui y vit) : une copie
+            // Décors des vaisseaux posés dans ce monde (enfants d'un vaisseau qui y vit, sans les caisses) : une copie
             // cinématique qui le suit, vue du dehors. On s'y cogne, on y monte par la rampe. Clé : l'entité copiée ;
             // donnée du corps : le vaisseau, comme sa coque.
             std::unordered_map<Entity, JPH::BodyID> mirrors;
@@ -772,7 +772,7 @@ namespace Flux {
 
         // Points de l'enveloppe d'un vaisseau : ses collisions immobiles (maillages : leurs sommets ; formes simples :
         // les coins de leur boîte), dans son repère ; ni les objets simulés, ni la verrière « caméra seulement », ni
-        // les personnages, ni les vaisseaux qu'il transporte.
+        // les pièces mobiles (une plateforme descendue le soulèverait), ni les personnages, ni les vaisseaux qu'il transporte.
         void CollectShipPoints(const Scene& scene, Entity entity, const Math::Vector3f& position, const Math::Quaternionf& rotation,
                                const Math::Vector3f& scale, std::vector<Math::Vector3f>& points) {
             if (scene.TryGet<CharacterComponent>(entity)) {
@@ -782,7 +782,7 @@ namespace Flux {
                 points.push_back(position + rotation.Rotate(Math::Vector3f{local.x * scale.x, local.y * scale.y, local.z * scale.z}));
             };
             if (const auto* collider = scene.TryGet<ColliderComponent>(entity);
-                collider && collider->enabled && !collider->simulatePhysics && !collider->cameraOnly) {
+                collider && collider->enabled && !collider->simulatePhysics && !collider->cameraOnly && !collider->movable) {
                 if (collider->shape == ColliderShape::Mesh) {
                     if (const CollisionMesh* mesh = FindMesh(scene, entity, *collider); mesh && mesh->shape) {
                         // Enveloppe du maillage, calculée une fois à sa lecture (quelques centaines de points).
@@ -849,25 +849,28 @@ namespace Flux {
         // bougent) : ce sur quoi un vaisseau bute.
         // Ce qu'un vaisseau à la racine heurte : le décor immobile du monde, et les autres vaisseaux (leur coque, et les
         // copies de leur décor : murs et sol d'une station, coque d'un chasseur). Ni les siennes, ni les objets
-        // simulés (caisses), ni ce qui n'arrête que la caméra.
+        // simulés (caisses), ni ce qui n'arrête que la caméra, ni les personnages : l'enveloppe est pleine sous le
+        // ventre, et quelqu'un entre les pattes (à l'ascenseur) l'empêchait de se savoir posé.
         class ShipFilter final : public JPH::BodyFilter {
             public:
-            explicit ShipFilter(Entity self) : m_self(self) {}
+            ShipFilter(const Grid& grid, Entity self) : m_grid(grid), m_self(self) {}
             bool ShouldCollideLocked(const JPH::Body& body) const override {
                 if (body.GetObjectLayer() == Layers::CameraOnly || body.IsDynamic()) {
                     return false;
                 }
-                return body.IsStatic() || static_cast<Entity>(static_cast<entt::id_type>(body.GetUserData())) != m_self;
+                const auto entity = static_cast<Entity>(static_cast<entt::id_type>(body.GetUserData()));
+                return body.IsStatic() || (entity != m_self && !m_grid.characters.contains(entity));
             }
 
             private:
+            const Grid& m_grid;
             Entity m_self;
         };
 
         // Enfoncement le plus profond de l'enveloppe dans le décor, à cette place.
         float Penetration(const Grid& grid, Entity self, const JPH::Shape& shape, JPH::QuatArg rotation, JPH::RVec3Arg position) const {
             JPH::AllHitCollisionCollector<JPH::CollideShapeCollector> collector;
-            const ShipFilter filter(self);
+            const ShipFilter filter(grid, self);
             grid.system->GetNarrowPhaseQuery().CollideShape(&shape, JPH::Vec3::sOne(),
                                                             JPH::RMat44::sRotationTranslation(rotation, position),
                                                             JPH::CollideShapeSettings{}, position, collector, {}, {},
@@ -880,9 +883,10 @@ namespace Flux {
         }
 
         // Premier obstacle sur le trajet de l'enveloppe : fraction du trajet et normale de la surface (vers le
-        // vaisseau). Les surfaces dont on s'éloigne ou qu'on longe (posé au sol, on roule) ne comptent pas.
+        // vaisseau). Les surfaces dont on s'éloigne ou qu'on longe (posé au sol, on roule) ne comptent pas. contact : le
+        // point touché, depuis position.
         bool CastShip(const Grid& grid, Entity self, const JPH::Shape& shape, JPH::QuatArg rotation, JPH::RVec3Arg position,
-                      JPH::Vec3Arg motion, float& fraction, JPH::Vec3& normal) const {
+                      JPH::Vec3Arg motion, float& fraction, JPH::Vec3& normal, JPH::Vec3* contact = nullptr) const {
             const JPH::RShapeCast cast(&shape, JPH::Vec3::sOne(), JPH::RMat44::sRotationTranslation(rotation, position),
                                        motion);
             JPH::ShapeCastSettings settings;
@@ -891,7 +895,7 @@ namespace Flux {
             // s'enfonçait alors d'une image dans le sol. Le tri se fait plus bas, sur la vraie normale de la face.
             settings.mBackFaceModeConvex = JPH::EBackFaceMode::CollideWithBackFaces;
             JPH::AllHitCollisionCollector<JPH::CastShapeCollector> collector;
-            const ShipFilter filter(self);
+            const ShipFilter filter(grid, self);
             grid.system->GetNarrowPhaseQuery().CastShape(cast, settings, position, collector, {}, {}, filter); // contacts depuis position
             bool hit = false;
             fraction = 1.0f;
@@ -911,6 +915,9 @@ namespace Flux {
                 }
                 fraction = result.mFraction;
                 normal = surface;
+                if (contact) {
+                    *contact = result.mContactPointOn2;
+                }
                 hit = true;
             }
             return hit;
@@ -919,19 +926,19 @@ namespace Flux {
         // Pente du sol sous le vaisseau : plan passant par le sol sous les quatre coins de son enveloppe (rayons vers
         // son bas, sur `reach` mètres sous elle). Pas la face que l'enveloppe toucherait la première : sur un sol
         // bosselé, elle change dès qu'il tourne un peu, et se remettre parallèle à elle le ferait basculer sans fin
-        // d'une face à l'autre. Faux si un coin est au-dessus du vide.
+        // d'une face à l'autre. Faux si un coin est au-dessus du vide. above : départ des rayons au-dessus de l'enveloppe.
         bool FindGroundSlope(const Grid& grid, Entity self, const JPH::Shape& shape, JPH::QuatArg rotation, JPH::RVec3Arg position,
-                             float reach, JPH::Vec3& normal) const {
+                             float reach, JPH::Vec3& normal, float above = 0.0f) const {
             const JPH::AABox bounds = shape.GetLocalBounds();
             const JPH::Vec3 center = bounds.GetCenter();
             const JPH::Vec3 extent = bounds.GetExtent();
             const JPH::Vec3 down = rotation * JPH::Vec3(0.0f, -1.0f, 0.0f);
-            const float length = 2.0f * extent.GetY() + reach;
-            const ShipFilter filter(self);
+            const float length = above + 2.0f * extent.GetY() + reach;
+            const ShipFilter filter(grid, self);
             std::array<JPH::Vec3, 4> ground; // depuis position
             for (int corner = 0; corner < 4; ++corner) {
                 // Un peu en retrait des coins : sous un bout d'aile, le sol ne compte pas plus qu'ailleurs.
-                const JPH::Vec3 local(center.GetX() + extent.GetX() * (corner & 1 ? 0.8f : -0.8f), center.GetY() + extent.GetY(),
+                const JPH::Vec3 local(center.GetX() + extent.GetX() * (corner & 1 ? 0.8f : -0.8f), center.GetY() + extent.GetY() + above,
                                       center.GetZ() + extent.GetZ() * (corner & 2 ? 0.8f : -0.8f));
                 const JPH::RRayCast ray(position + rotation * local, down * length);
                 JPH::RayCastResult hit;
@@ -969,6 +976,57 @@ namespace Flux {
                 }
             }
             return false;
+        }
+
+        // Vaisseau sans pilote qui touche le sol autrement que sur ses roues (sur le nez, une aile, le dos) : il bascule
+        // autour du point touché jusqu'à être parallèle au sol, et ses frottements l'arrêtent. Sinon il restait en
+        // équilibre et dévalait la pente. up : le haut du lieu ; velocity : dans le monde physique ; pivot : déplacement
+        // de son origine qui laisse en place le point touché.
+        // Faux s'il n'y a rien à faire : déjà parallèle au sol, ou en l'air.
+        bool TipOver(const Grid& grid, Entity self, const JPH::Shape& shape, JPH::RVec3Arg position, JPH::Vec3Arg up, float delta,
+                     Math::Quaternionf& rotation, JPH::Vec3& velocity, JPH::Vec3& pivot) const {
+            constexpr float Near = 1.0f;       // m sous lui : il bascule encore s'il décolle un instant
+            constexpr float Touch = 0.15f;     // m : il touche, il frotte
+            constexpr float TipRate = JPH::JPH_PI / 3.0f; // 60 °/s, comme le stabilisateur d'atterrissage
+            constexpr float Friction = 30.0f;  // m/s² : arrêté en 1 s à 30 m/s
+            const JPH::Quat from = ToJoltRotation(rotation);
+            float fraction = 1.0f;
+            JPH::Vec3 normal;
+            JPH::Vec3 contact;
+            if (!CastShip(grid, self, shape, from, position, up * -Near, fraction, normal, &contact)) {
+                return false;
+            }
+            if (fraction * Near < Touch && normal.Dot(up) > 0.5f) { // plus raide que 60° : une paroi, il y glisse
+                const float speed = velocity.Length();
+                velocity = speed > Friction * delta ? velocity * (1.0f - Friction * delta / speed) : JPH::Vec3::sZero();
+            }
+            // Pente du sol là où il se posera : cherchée comme s'il était déjà droit, d'assez haut pour que le côté
+            // amont ne parte pas de sous la montagne.
+            const JPH::Vec3 extent = shape.GetLocalBounds().GetExtent();
+            JPH::Vec3 target;
+            if (!FindGroundSlope(grid, self, shape, Upright(from, up), position, 2.0f * extent.Length(), target, extent.Length())
+                || target.Dot(up) < 0.5f) {
+                target = up;
+            }
+            const JPH::Vec3 top = from.RotateAxisY();
+            const float angle = std::acos(std::clamp(top.Dot(target), -1.0f, 1.0f));
+            if (angle < 1.0e-3f) {
+                return false;
+            }
+            // Sur le dos : par le côté.
+            const JPH::Vec3 axis = top.Cross(target).NormalizedOr(from.RotateAxisZ());
+            const JPH::Quat step = JPH::Quat::sRotation(axis, std::min(angle, TipRate * delta));
+            const JPH::Quat tipped = (step * from).Normalized();
+            // Le point du vaisseau qui touche, avant la descente de l'essai.
+            const JPH::Vec3 point = contact + up * (fraction * Near);
+            pivot = point - step * point;
+            const float before = Penetration(grid, self, shape, from, position);
+            const float after = Penetration(grid, self, shape, tipped, position + pivot);
+            if (after > before) {
+                pivot += normal * (after - before + 0.001f);
+            }
+            rotation = FromJolt(tipped);
+            return true;
         }
 
         // Mouvement des vaisseaux (ShipComponent::velocity, angularVelocity), dans leurs propres axes. Un vaisseau à la
@@ -1066,8 +1124,9 @@ namespace Flux {
                     // Stabilisateur d'atterrissage : à moins de 4 m d'un sol (pente < 60°) et lent sur le plan (moins
                     // de 10 m/s), le vaisseau se remet parallèle au sol, à 60 °/s au plus, sans toucher à son cap.
                     const float flatSpeed = std::hypot(ship.velocity.x, ship.velocity.z);
-                    if (flatSpeed < 10.0f && FindGroundSlope(*grid, entity, *shape, ToJoltRotation(transform.rotation), start, 4.0f, normal)
-                        && normal.Dot(up) > 0.5f) {
+                    const bool leveling = flatSpeed < 10.0f && FindGroundSlope(*grid, entity, *shape, ToJoltRotation(transform.rotation), start, 4.0f, normal)
+                                          && normal.Dot(up) > 0.5f;
+                    if (leveling) {
                         const JPH::Vec3 axis = up.Cross(normal);
                         const float angle = std::asin(std::min(1.0f, axis.Length()));
                         if (angle > 1.0e-3f) {
@@ -1091,6 +1150,22 @@ namespace Flux {
                     const JPH::Vec3 down = ToJolt(transform.rotation.Rotate(Math::Vector3f{0.0f, -1.0f, 0.0f}));
                     ship.grounded = CastShip(*grid, entity, *shape, ToJoltRotation(transform.rotation), start, down * 0.15f, fraction, normal)
                                     && normal.Dot(-down) > 0.7f;
+                    const float delta = static_cast<float>(deltaSeconds);
+                    JPH::Vec3 gravity = JPH::Vec3::sZero();
+                    bool tipping = false;
+                    if (falls) {
+                        gravity = grid->system->GetGravity(); // dans un hangar : celle du pont
+                        if (root && !FindCarrierGravity(scene, entity, place, gravity)) {
+                            gravity = hasPlanets ? ToJolt(grid->region->ground.GetGravity({start.GetX(), start.GetY(), start.GetZ()}, Math::Vector3f{}))
+                                                 : grid->system->GetGravity();
+                        }
+                        if (!leveling && gravity.LengthSq() > 1.0e-6f) {
+                            JPH::Vec3 velocity = ToJolt(transform.rotation.Rotate(ship.velocity));
+                            tipping = TipOver(*grid, entity, *shape, start, UpFrom(gravity), delta, transform.rotation, velocity, lift);
+                            ship.velocity = transform.rotation.Conjugate().Rotate(FromJolt(velocity));
+                            ship.grounded = ship.grounded && !tipping;
+                        }
+                    }
                     if (ship.grounded) {
                         ship.angularVelocity = {};
                         if (falls) {
@@ -1101,12 +1176,6 @@ namespace Flux {
                             lift += down * std::max(0.0f, 0.15f * fraction - 0.001f);
                         }
                     } else if (falls) {
-                        const float delta = static_cast<float>(deltaSeconds);
-                        JPH::Vec3 gravity = grid->system->GetGravity(); // dans un hangar : celle du pont
-                        if (root && !FindCarrierGravity(scene, entity, place, gravity)) {
-                            gravity = hasPlanets ? ToJolt(grid->region->ground.GetGravity({start.GetX(), start.GetY(), start.GetZ()}, Math::Vector3f{}))
-                                                 : grid->system->GetGravity();
-                        }
                         JPH::Vec3 velocity = ToJolt(transform.rotation.Rotate(ship.velocity)) + gravity * delta;
                         if (const float air = AirAt(*grid, start); air > 0.0f) {
                             velocity /= 1.0f + airDrag * air * velocity.Length() * delta;
@@ -1213,7 +1282,8 @@ namespace Flux {
                 grid.bodies.emplace(entity, JPH::BodyID{}); // pas de nouvel essai à chaque image
                 return;
             }
-            const JPH::EMotionType motion = hull ? JPH::EMotionType::Kinematic
+            const bool movable = collider.movable && !simulated && !collider.cameraOnly;
+            const JPH::EMotionType motion = hull || movable ? JPH::EMotionType::Kinematic
                                           : simulated ? JPH::EMotionType::Dynamic
                                                       : JPH::EMotionType::Static;
             const bool moving = motion != JPH::EMotionType::Static;
@@ -1228,8 +1298,8 @@ namespace Flux {
             if (simulated && collider.mass > 0.0f) {
                 settings.mOverrideMassProperties = JPH::EOverrideMassProperties::CalculateInertia;
                 settings.mMassPropertiesOverride.mMass = collider.mass;
-            } else if (hull && mesh) {
-                // Coque en maillage : ni masse ni volume, mais Jolt en exige une pour un corps qui bouge (jamais
+            } else if ((hull || movable) && mesh) {
+                // Coque ou pièce mobile en maillage : ni masse ni volume, mais Jolt en exige une pour un corps qui bouge (jamais
                 // utilisée : rien ne pousse un corps cinématique).
                 settings.mOverrideMassProperties = JPH::EOverrideMassProperties::MassAndInertiaProvided;
                 settings.mMassPropertiesOverride.mMass = 1.0f;
@@ -1358,11 +1428,13 @@ namespace Flux {
                 if (collider && !collider->enabled) {
                     return false;
                 }
-                shipShapes.erase(scene.GetShip(entity));
+                if (!collider || !collider->movable) { // une pièce mobile n'est pas dans l'enveloppe
+                    shipShapes.erase(scene.GetShip(entity));
+                }
                 return true;
             });
             for (const auto [entity, collider] : scene.GetRegistry().view<const ColliderComponent>().each()) {
-                if (!collider.enabled && disabledColliders.insert(entity).second) {
+                if (!collider.enabled && disabledColliders.insert(entity).second && !collider.movable) {
                     shipShapes.erase(scene.GetShip(entity));
                 }
             }
@@ -1442,7 +1514,14 @@ namespace Flux {
             return grid.frame == NullEntity ? nullptr : FindHolder(scene, grid.frame);
         }
 
-        // Copies, dans le monde qui l'entoure, des décors immobiles de chaque vaisseau : sans elles, on traverserait
+        // Décor du bord, immobile ou déplacé par le jeu (ColliderComponent::movable) ; ni caisse, ni vaisseau à quai.
+        static bool IsDecor(const Scene& scene, const JPH::BodyInterface& bodies, Entity entity, JPH::BodyID id) {
+            const JPH::EMotionType motion = bodies.GetMotionType(id);
+            return motion == JPH::EMotionType::Static
+                   || (motion == JPH::EMotionType::Kinematic && !scene.TryGet<ShipComponent>(entity));
+        }
+
+        // Copies, dans le monde qui l'entoure, des décors de chaque vaisseau : sans elles, on traverserait
         // le vaisseau du dehors et on ne pourrait pas monter à bord.
         void SynchronizeMirrors(const Scene& scene) {
             for (const std::unique_ptr<Grid>& outer : grids) {
@@ -1472,8 +1551,8 @@ namespace Flux {
                 const JPH::BodyInterface& innerBodies = inner->system->GetBodyInterface();
                 for (const auto& [entity, id] : inner->bodies) {
                     if (id.IsInvalid() || outer->mirrors.contains(entity)
-                        || innerBodies.GetMotionType(id) != JPH::EMotionType::Static
-                        || innerBodies.GetObjectLayer(id) != Layers::NonMoving) {
+                        || !IsDecor(scene, innerBodies, entity, id)
+                        || innerBodies.GetObjectLayer(id) == Layers::CameraOnly) {
                         continue; // caisses (dans le vaisseau seulement), verrière (caméra seulement)
                     }
                     const RelativeTransform* transform = FindTransform(entity);
@@ -1496,13 +1575,13 @@ namespace Flux {
             }
         }
 
-        // Coques des vaisseaux : amenées là où le vaisseau est maintenant, en steps pas (vitesse comprise : ce qui
+        // Coques des vaisseaux et pièces mobiles : amenées là où elles sont maintenant dans la scène, en steps pas (vitesse comprise : ce qui
         // les touche est poussé, un personnage posé dessus est emporté).
         void MoveHulls(const Scene& scene, int steps) {
             for (const std::unique_ptr<Grid>& grid : grids) {
                 JPH::BodyInterface& bodyInterface = grid->system->GetBodyInterface();
                 for (const auto& [entity, id] : grid->bodies) {
-                    if (id.IsInvalid() || !scene.TryGet<ShipComponent>(entity)) {
+                    if (id.IsInvalid() || bodyInterface.GetMotionType(id) != JPH::EMotionType::Kinematic) {
                         continue;
                     }
                     if (const RelativeTransform* transform = FindTransform(entity)) {
@@ -1529,9 +1608,9 @@ namespace Flux {
             return to.InFrame({NullEntity, position, {}, {1.0f, 1.0f, 1.0f}}).position;
         }
 
-        // Un sol sous ces pieds (point du monde `to`, dans son repère), à moins de `below` mètres, qui n'est pas le
-        // vaisseau `ignored`.
-        bool HasGroundBelow(const Grid& to, const Math::Vector3d& feet, Entity ignored, float below) const {
+        // Premier obstacle du monde `to` sur ce segment (dans son repère), hors personnages et vaisseau `ignored` :
+        // fraction du segment, ou rien.
+        std::optional<float> CastOutside(const Grid& to, const Math::Vector3d& from, const Math::Vector3f& segment, Entity ignored) const {
             class Filter final : public JPH::BodyFilter {
                 public:
                 Filter(const Grid& grid, Entity ignored) : m_grid(grid), m_ignored(ignored) {}
@@ -1545,13 +1624,71 @@ namespace Flux {
                 Entity m_ignored;
             };
             const Filter filter(to, ignored);
-            // Du genou (30 cm au-dessus des pieds) à `below` sous eux, vers le bas de ce monde.
-            const JPH::Vec3 down = -UpFrom(GravityAt(to, ToJolt(feet)));
-            constexpr float Knee = 0.3f;
-            const JPH::RRayCast ray(ToJolt(feet) - down * Knee, down * (Knee + below));
+            const JPH::RRayCast ray(ToJolt(from), ToJolt(segment));
             JPH::RayCastResult hit;
-            return to.system->GetNarrowPhaseQuery().CastRay(ray, hit, to.system->GetDefaultBroadPhaseLayerFilter(Layers::Moving),
-                                                            to.system->GetDefaultLayerFilter(Layers::Moving), filter);
+            if (!to.system->GetNarrowPhaseQuery().CastRay(ray, hit, to.system->GetDefaultBroadPhaseLayerFilter(Layers::Moving),
+                                                          to.system->GetDefaultLayerFilter(Layers::Moving), filter)) {
+                return std::nullopt;
+            }
+            return hit.mFraction;
+        }
+
+        // Un sol sous ces pieds (point du monde `to`, dans son repère), à moins de `below` mètres, qui n'est pas le
+        // vaisseau `ignored`.
+        bool HasGroundBelow(const Grid& to, const Math::Vector3d& feet, Entity ignored, float below) const {
+            // Du genou (30 cm au-dessus des pieds) à `below` sous eux, vers le bas de ce monde.
+            const Math::Vector3d up(FromJolt(UpFrom(GravityAt(to, ToJolt(feet)))));
+            constexpr float Knee = 0.3f;
+            return CastOutside(to, feet + up * static_cast<double>(Knee), Math::Vector3f(up * -static_cast<double>(Knee + below)), ignored)
+                .has_value();
+        }
+
+        // Sortie d'un siège (pieds, dans le repère du vaisseau) remontée sur le sol du dehors quand il passe au-dessus :
+        // le nez sur une butte, la place prévue pour un sol plat est sous le terrain, et le personnage tombait dans le
+        // vide. `eye` : l'œil du siège, forcément à l'air libre, d'où l'on cherche ce sol.
+        // Vaisseau très penché (planté sur le nez) : il va basculer sur ses roues (TipOver). La sortie est celle du
+        // vaisseau déjà droit, posée au sol : sinon il se couchait sur le personnage et le coinçait sous son ventre.
+        JPH::RVec3 AboveOutsideGround(const Scene& scene, const Grid& grid, JPH::RVec3Arg seat, JPH::RVec3Arg eye, JPH::RVec3Arg exit) {
+            const Grid* outer = FindOuterGrid(scene, grid);
+            // Sortie sur le plancher du vaisseau (cabine) : le dehors n'y change rien.
+            constexpr double Floor = 0.3;
+            const Math::Vector3d inside{exit.GetX(), exit.GetY() + Floor, exit.GetZ()};
+            if (!outer || CastOutside(grid, inside, {0.0f, -static_cast<float>(2.0 * Floor), 0.0f}, NullEntity)) {
+                return exit;
+            }
+            const Math::Vector3d from = Convert(grid, *outer, eye);
+            Math::Vector3d feet = Convert(grid, *outer, exit);
+            const JPH::Vec3 gravity = GravityAt(*outer, ToJolt(feet));
+            const Math::Vector3d up(FromJolt(UpFrom(gravity)));
+            const Math::Vector3f shipUp = outer->frameRotation.Conjugate().Rotate(grid.frameRotation.Rotate(Math::Vector3f{0.0f, 1.0f, 0.0f}));
+            const bool tilted = gravity.LengthSq() > 1.0e-6f && Math::Dot(shipUp, Math::Vector3f(up)) < 0.77f; // plus de 40°
+            if (tilted) {
+                const Math::Vector3d base = Convert(grid, *outer, seat);
+                feet = base + Math::Vector3d(Math::Quaternionf::FromTo(shipUp, Math::Vector3f(up)).Rotate(Math::Vector3f(feet - base)));
+            }
+            const double eyeHeight = std::max(Math::Dot(from - feet, up), 0.0);
+            // A hauteur de l'œil d'abord : de plus haut, on finirait sur ce qui surplombe la sortie (passerelle d'un
+            // hangar). De plus haut seulement si la butte cache la sortie depuis l'œil.
+            constexpr double Rise = 10.0;
+            for (const double rise : {0.0, Rise}) {
+                const Math::Vector3d start = from + up * rise;
+                const Math::Vector3d top = feet + up * (eyeHeight + rise);
+                if ((rise > 0.0 && CastOutside(*outer, from, Math::Vector3f(up * rise), grid.frame))
+                    || CastOutside(*outer, start, Math::Vector3f(top - start), grid.frame)) {
+                    continue;
+                }
+                constexpr double Below = 20.0; // m : penché, le siège est haut, le sol est plus bas que la sortie
+                const double drop = eyeHeight + rise + (tilted ? Below : 0.0);
+                const std::optional<float> hit = CastOutside(*outer, top, Math::Vector3f(up * -drop), grid.frame);
+                if (!hit) {
+                    return exit; // le sol est plus bas : la sortie est à l'air libre
+                }
+                // Un peu au-dessus : ses pieds arrondis ne touchent pas une pente par leur milieu.
+                constexpr double Margin = 0.05;
+                const Math::Vector3d ground = top - up * (drop * static_cast<double>(*hit) - Margin);
+                return ToJolt(Convert(*outer, grid, ToJolt(ground)));
+            }
+            return exit; // un mur entre le siège et la sortie
         }
 
         // Monde où un personnage doit passer, d'après ce qui le porte : monter sur le décor d'un vaisseau (sa copie
@@ -1636,9 +1773,11 @@ namespace Flux {
             if (seat == NullEntity) {
                 // Vient de se relever : à la sortie du siège, dans son repère.
                 const auto* component = scene.IsValid(previous) ? scene.TryGet<SeatComponent>(previous) : nullptr;
-                const Math::Vector3f exit = component ? component->exit : SeatComponent{}.exit;
-                position += ToJolt(transform.rotation.Rotate(exit));
-                body.SetPosition(position);
+                const SeatComponent settings = component ? *component : SeatComponent{};
+                const JPH::RVec3 seatPlace = position;
+                const JPH::RVec3 eye = position + ToJolt(transform.rotation.Rotate(settings.eye));
+                position += ToJolt(transform.rotation.Rotate(settings.exit));
+                body.SetPosition(AboveOutsideGround(scene, grid, seatPlace, eye, position));
                 body.SetLinearVelocity(JPH::Vec3::sZero());
                 return false;
             }
