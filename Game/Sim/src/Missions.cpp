@@ -23,13 +23,39 @@ namespace Game::Missions {
         }
     }
 
+    namespace {
+        bool IsAccomplished(const Scene& scene, Entity player, const ActiveMission& mission) {
+            switch (mission.kind) {
+                case MissionKind::Destroy:
+                    return CountAlive(scene, mission.enemies) == 0;
+                case MissionKind::Reach:
+                    return Math::Length(Math::Delta(mission.area, scene.GetWorldPosition(player))) <= mission.arrival;
+                case MissionKind::Deliver:
+                    return HasLanded(scene, player, mission.destination);
+            }
+            return false;
+        }
+
+        // La mission telle que le donneur la donne (sans ses ennemis) ; nullopt si sa planète manque.
+        std::optional<ActiveMission> Describe(const Scene& scene, Entity giver) {
+            const MissionGiverComponent& component = scene.Get<MissionGiverComponent>(giver);
+            const std::optional<Math::WorldPosition> objective = GetObjective(scene, giver);
+            if (!objective) {
+                return std::nullopt;
+            }
+            return ActiveMission{.giver = giver, .title = component.title, .enemies = {}, .area = *objective,
+                                 .reward = component.reward, .kind = component.kind,
+                                 .destination = FindDestination(scene, component),
+                                 .arrival = static_cast<double>(std::max(component.arrival, 1.0f))};
+        }
+    }
+
     void Interact(Simulation& simulation) {
         Scene& scene = simulation.GetScene();
         for (const Entity player : simulation.GetPlayers()) {
             PlayerStateComponent& state = GetPlayerState(scene, player);
             MissionState& missions = state.missions;
-            // Tous les ennemis détruits : mission accomplie.
-            if (missions.mission && CountAlive(scene, missions.mission->enemies) == 0) {
+            if (missions.mission && IsAccomplished(scene, player, *missions.mission)) {
                 const std::int32_t reward = std::max(missions.mission->reward, 0);
                 Wallet::Add(scene, player, reward);
                 missions.message = "Mission accomplie : " + missions.mission->title;
@@ -66,14 +92,24 @@ namespace Game::Missions {
         if (state.missions.mission) {
             return std::unexpected("une autre mission est déjà en cours");
         }
-        auto enemies = SpawnEnemies(scene, simulation.GetComponents(), simulation.GetPrefabReader(), giver);
-        if (!enemies) {
-            Log::Warning("Mission « {} » : {}", component->title, enemies.error());
-            state.missions.message = "Mission impossible : ennemis introuvables";
+        std::optional<ActiveMission> mission = Describe(scene, giver);
+        if (!mission) {
+            Log::Warning("Mission « {} » : planète « {} » introuvable", component->title, component->destination);
+            state.missions.message = "Mission impossible : destination introuvable";
             state.missions.messageSeconds = MessageSeconds;
-            return std::unexpected(enemies.error());
+            return std::unexpected("destination introuvable");
         }
-        SetMission(state, ActiveMission{giver, component->title, std::move(*enemies), GetTargetArea(scene, giver), component->reward});
+        if (mission->kind == MissionKind::Destroy) {
+            auto enemies = SpawnEnemies(scene, simulation.GetComponents(), simulation.GetPrefabReader(), giver);
+            if (!enemies) {
+                Log::Warning("Mission « {} » : {}", component->title, enemies.error());
+                state.missions.message = "Mission impossible : ennemis introuvables";
+                state.missions.messageSeconds = MessageSeconds;
+                return std::unexpected(enemies.error());
+            }
+            mission->enemies = std::move(*enemies);
+        }
+        SetMission(state, std::move(mission));
         Log::Info("Mission acceptée : {}", state.missions.mission->title);
         return {};
     }
@@ -125,7 +161,12 @@ namespace Game::Missions {
             Log::Warning("sauvegarde : donneur de la mission introuvable, mission oubliée");
             return;
         }
-        ActiveMission mission{giver, component->title, {}, GetTargetArea(scene, giver), component->reward};
+        std::optional<ActiveMission> described = Describe(scene, giver);
+        if (!described) {
+            Log::Warning("sauvegarde : destination de la mission introuvable, mission oubliée");
+            return;
+        }
+        ActiveMission mission = std::move(*described);
         while (words >> word) {
             if (const std::optional<Uuid> id = Uuid::Parse(word)) {
                 if (const Entity enemy = scene.FindById(*id); enemy != NullEntity) {
