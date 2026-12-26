@@ -11,7 +11,7 @@
 struct FlameParams
 {
     float4 boxToClip[4]; // repère normalisé de la boîte -> clip space, par colonnes (comme Math::Matrix4f)
-    float4 camera;       // xyz : caméra dans le repère normalisé ; w : temps (s)
+    float4 camera;       // xyz : caméra dans le repère normalisé ; w : chemin fait par le gaz (diamètres)
     float4 color;        // rgb : couleur x éclat ; w : poussée (0 à 1)
     float4 size;         // xyz : demi-largeur, demi-hauteur et longueur de la boîte (m) ; w : sortie de la tuyère dans la boîte (< 1)
     float4 options;      // x : graine ; y : numéro de l'image pour le bruit ; z : pré-exposition ; w : profondeur (diamètres)
@@ -81,7 +81,7 @@ static const int MaxSteps = 20;
 
 // Lumière émise par diamètre traversé (avant la couleur) : x cœur blanc, y gaz coloré, z franges des langues. q : place
 // dans la section, en rayons de la tuyère ; s : distance à la sortie, en diamètres (négative dedans).
-float3 Emission(float2 q, float s, float outside, float depth, float throttle, float time, uint seed, float flat)
+float3 Emission(float2 q, float s, float outside, float depth, float throttle, float flow, uint seed, float flat)
 {
     // Au ralenti, la flamme se retire au fond de la tuyère.
     const float end = lerp(-0.45 * depth, outside, throttle);
@@ -110,12 +110,11 @@ float3 Emission(float2 q, float s, float outside, float depth, float throttle, f
     }
 
     // Trois octaves qui filent vers l'arrière, chacune tordue par la précédente : des langues, pas un nuage.
-    const float speed = lerp(2.0, 7.0, throttle) * time;
-    const float n0 = ValueNoise(float3(q * 1.7, s * 1.2 - speed * 0.8), seed);
-    const float n1 = ValueNoise(float3(q * 3.6 + (n0 - 0.5) * 3.0, s * 1.8 - speed * 1.15), seed + 7);
+    const float n0 = ValueNoise(float3(q * 1.7, s * 1.2 - flow * 0.8), seed);
+    const float n1 = ValueNoise(float3(q * 3.6 + (n0 - 0.5) * 3.0, s * 1.8 - flow * 1.15), seed + 7);
     const float burnt = min(reached + t * (0.3 * n0 + 0.5 * n1), 1.0); // 0 au fond, 1 au bout de ce filet
     const float tip = saturate((burnt - 0.35) / 0.65);
-    const float n2 = ValueNoise(float3(q * 8.0 + (n1 - 0.5) * 2.6, s * 3.0 - speed * 1.5), seed + 19);
+    const float n2 = ValueNoise(float3(q * 8.0 + (n1 - 0.5) * 2.6, s * 3.0 - flow * 1.5), seed + 19);
     const float turbulence = n0 * 0.3 + n1 * 0.42 + n2 * 0.28;
 
     // Corps de la flamme, rongé par le bruit de plus en plus vers le bout.

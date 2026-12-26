@@ -20,8 +20,14 @@ namespace Flux {
         // Boîte plus longue que le dépassement réglé : la plupart des langues finissent vers lui, les plus longues vont
         // jusqu'au bout (voir Emission dans shaders/Flame.slang).
         constexpr float TongueRoom = 1.65f;
-        // Le temps du bruit repart à zéro toutes les heures : en float, il perdrait sa précision au fil des jours.
-        constexpr double TimeWrap = 3600.0;
+        // Vitesse du gaz (diamètres par seconde) au ralenti et à fond. Écart modéré : en croisière, à mi-poussée, une
+        // flamme deux fois plus lente qu'à l'accélération semblait s'essouffler.
+        constexpr double IdleGasSpeed = 4.0;
+        constexpr double FullGasSpeed = 7.0;
+        // Le chemin du gaz repart à zéro après cette longueur (une heure environ) : en float, il perdrait sa précision.
+        constexpr double FlowWrap = 20000.0;
+        // Vue restée sans image (fenêtre réduite) : le gaz n'avance pas de tout ce temps d'un coup.
+        constexpr double LongestFrame = 0.1;
         constexpr std::uint32_t NoiseFrames = 64; // le décalage des pas se répète après autant d'images
     }
 
@@ -74,11 +80,17 @@ namespace Flux {
                                    Math::Vector2f jitter, std::uint32_t noiseFrame, float preExposure) {
         m_flames.clear();
         const Math::Matrix4f viewProjection = Jittered(camera.GetProjectionMatrix(aspect) * camera.GetViewMatrix(), jitter);
-        const double seconds = std::fmod(std::chrono::duration<double>(std::chrono::steady_clock::now() - m_start).count(), TimeWrap);
+        const std::chrono::steady_clock::time_point now = std::chrono::steady_clock::now();
+        const double seconds = std::clamp(std::chrono::duration<double>(now - m_previous).count(), 0.0, LongestFrame);
+        m_previous = now;
+        for (Flow& flow : m_flows) {
+            flow.drawn = false;
+        }
         const Math::Vector3f forward = camera.GetForward();
         for (const ThrusterDraw& draw : thrusters) {
             const ThrusterComponent& thruster = *draw.thruster;
             const float throttle = std::clamp(draw.throttle, 0.0f, 1.0f);
+            const double flow = Advance(draw.transform.entity, (IdleGasSpeed + (FullGasSpeed - IdleGasSpeed) * throttle) * seconds);
             if (thruster.intensity <= 0.0f) {
                 continue;
             }
@@ -107,11 +119,22 @@ namespace Flux {
             const float brightness = thruster.intensity * (0.6f + 0.4f * throttle);
             const std::uint32_t seed = static_cast<std::uint32_t>(transform.entity) * 0x9e3779b9u;
             m_flames.push_back({viewProjection * boxToWorld,
-                                {cameraInBox.x, cameraInBox.y, cameraInBox.z, static_cast<float>(seconds)},
+                                {cameraInBox.x, cameraInBox.y, cameraInBox.z, static_cast<float>(flow)},
                                 {draw.color.r * brightness, draw.color.g * brightness, draw.color.b * brightness, throttle},
                                 {meters.x, meters.y, meters.z, 1.0f / BoxMargin},
                                 {std::bit_cast<float>(seed), static_cast<float>(noiseFrame % NoiseFrames), preExposure, std::max(thruster.depth, 0.05f)}});
         }
+        std::erase_if(m_flows, [](const Flow& flow) { return !flow.drawn; }); // réacteurs disparus de la scène
+    }
+
+    double ThrusterRenderer::Advance(Entity entity, double distance) {
+        auto flow = std::ranges::find(m_flows, entity, &Flow::entity);
+        if (flow == m_flows.end()) {
+            flow = m_flows.insert(m_flows.end(), Flow{.entity = entity});
+        }
+        flow->drawn = true;
+        flow->distance = std::fmod(flow->distance + distance, FlowWrap);
+        return flow->distance;
     }
 
     void ThrusterRenderer::Draw(RHI::CommandList& commands) const {

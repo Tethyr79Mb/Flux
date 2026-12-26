@@ -68,12 +68,23 @@ namespace Flux {
         };
         static_assert(sizeof(FlameParams) == 128);
 
+        // Chemin déjà fait par le gaz d'un réacteur. Additionné d'une image à l'autre : vitesse x temps écoulé ferait
+        // défiler tout le passé d'un coup à chaque changement de poussée (flamme affolée pendant l'accélération).
+        struct Flow
+        {
+            Entity entity = NullEntity;
+            double distance = 0.0; // diamètres
+            bool drawn = false;    // vu à cette image
+        };
+
         ThrusterRenderer() = default;
+        double Advance(Entity entity, double distance);
         void Draw(RHI::CommandList& commands, const RHI::Pipeline& pipeline) const;
 
         std::unique_ptr<RHI::Pipeline> m_pipeline;
         std::unique_ptr<RHI::Pipeline> m_reactive;
         std::vector<FlameParams> m_flames;
-        std::chrono::steady_clock::time_point m_start = std::chrono::steady_clock::now();
+        std::vector<Flow> m_flows; // quelques dizaines au plus : cherchés un par un
+        std::chrono::steady_clock::time_point m_previous = std::chrono::steady_clock::now();
     };
 }
