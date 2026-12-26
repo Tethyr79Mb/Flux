@@ -2,13 +2,13 @@
 // Ils utilisent des composants du jeu (emports, armes, quais, missions), que l'éditeur ne connaît pas.
 #include "PlaceItems.hpp"
 
-#include "Docking.hpp"
-#include "LandingGear.hpp"
-#include "Lift.hpp"
-#include "MissionGiver.hpp"
-#include "Turrets.hpp"
-#include "Warp.hpp"
-#include "Weapons.hpp"
+#include "Navigation/Docking.hpp"
+#include "Ship/LandingGear.hpp"
+#include "Ship/Lift.hpp"
+#include "Missions/MissionGiver.hpp"
+#include "Combat/Turrets.hpp"
+#include "Navigation/Warp.hpp"
+#include "Combat/Weapons.hpp"
 
 #include <Flux/Core/EditorExtensions.hpp>
 #include <Flux/Scene/Scene.hpp>

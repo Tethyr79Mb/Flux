@@ -1,7 +1,7 @@
 #include "ServerConnection.hpp"
 
 #include "GameProtocol.hpp"
-#include "PlayerProfile.hpp"
+#include "Player/PlayerProfile.hpp"
 
 #include <Flux/Core/ByteStream.hpp>
 #include <Flux/Core/Engine.hpp>

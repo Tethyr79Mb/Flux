@@ -1,9 +1,9 @@
 #include "GameServer.hpp"
 
-#include "Appearance.hpp"
+#include "Player/Appearance.hpp"
 #include "GameProtocol.hpp"
 #include "GameSim.hpp"
-#include "SpawnPoint.hpp"
+#include "Player/SpawnPoint.hpp"
 
 #include <Flux/Core/Log.hpp>
 #include <Flux/Platform/Filesystem.hpp>
