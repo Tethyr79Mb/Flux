@@ -17,6 +17,9 @@ namespace Flux {
         constexpr float IdleLength = 0.35f;
         // Boîte la plus courte, en diamètres : l'ouverture se voit à travers elle, même flamme cloisonnée.
         constexpr float MinReach = 0.1f;
+        // Boîte plus longue que le dépassement réglé : la plupart des langues finissent vers lui, les plus longues vont
+        // jusqu'au bout (voir Emission dans shaders/Flame.slang).
+        constexpr float TongueRoom = 1.65f;
         // Le temps du bruit repart à zéro toutes les heures : en float, il perdrait sa précision au fil des jours.
         constexpr double TimeWrap = 3600.0;
         constexpr std::uint32_t NoiseFrames = 64; // le décalage des pas se répète après autant d'images
@@ -62,7 +65,7 @@ namespace Flux {
     }
 
     Math::Vector3f ThrusterRenderer::GetBox(const ThrusterComponent& thruster, float throttle) {
-        const float reach = std::max(thruster.reach, MinReach) * (IdleLength + (1.0f - IdleLength) * std::clamp(throttle, 0.0f, 1.0f));
+        const float reach = std::max(thruster.reach * TongueRoom, MinReach) * (IdleLength + (1.0f - IdleLength) * std::clamp(throttle, 0.0f, 1.0f));
         return {0.5f * std::max(thruster.width, 0.01f) * BoxMargin, 0.5f * std::max(thruster.height, 0.01f) * BoxMargin,
                 GetDiameter(thruster) * reach};
     }

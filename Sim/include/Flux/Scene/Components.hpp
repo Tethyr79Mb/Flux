@@ -621,9 +621,8 @@ namespace Flux {
         float width = 2.3f;      // m, sortie de la tuyère
         float height = 0.8f;     // m
         // En diamètres de la tuyère (la racine de width x height), pour aller à tous les vaisseaux : ce qui dépasse à
-        // pleine poussée (sa plus longue langue, le gros de la flamme s'arrête vers la moitié ; 0 : flamme cloisonnée) et
-        // la profondeur de la tuyère où elle brûle.
-        float reach = 1.8f;
+        // pleine poussée (0 : flamme cloisonnée) et la profondeur de la tuyère où elle brûle.
+        float reach = 1.1f;
         float depth = 1.1f;
         float intensity = 1.0f;  // éclat de la flamme
         // Poussée montrée quand les moteurs sont coupés (dans l'éditeur, vaisseau sans pilote) ; 0 : flamme éteinte.
