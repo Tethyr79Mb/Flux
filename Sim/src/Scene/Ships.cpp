@@ -25,6 +25,11 @@ namespace Flux::Ships {
         constexpr float SpaceSlowdownTime = 5.0f;    // fonte de la vitesse du voyage après son arrêt (constante de temps, s)
         constexpr float AirSlowdownTime = 1.5f;
         constexpr float ThrottleRate = 2.5f;         // poussée des moteurs (flammes) : de coupés à fond en 0,4 s
+        // Poussée montrée : à vitesse constante, à la vitesse max ; en prenant de la vitesse, à l'arrêt puis à la vitesse
+        // max. Toujours nettement plus forte en accélérant.
+        constexpr float CruiseThrottle = 0.5f;
+        constexpr float StartThrottle = 0.75f;
+        constexpr float AccelerationThrottle = 0.9f;
         // Mode voyage dans l'air (densité, 1 : au sol sur Terre) : entier en dessous de TravelAirStart (haute
         // atmosphère), de moins en moins rapide jusqu'à TravelAirEnd (environ 6 km d'altitude sur Terre), où il se coupe.
         constexpr float TravelAirStart = 0.02f;
@@ -121,6 +126,7 @@ namespace Flux::Ships {
                 grip = std::max(grip, std::min(1.0f, ship.airGrip * std::sqrt(air) * delta));
             }
 
+            const float previousCruise = ship.cruiseSpeed;
             // Vitesse voulue, dans les axes du vaisseau. Boost et mode voyage foncent droit devant.
             if (input.brake || ship.grounded) {
                 ship.cruiseSpeed = 0.0f;
@@ -155,10 +161,11 @@ namespace Flux::Ships {
             if (boosting || ship.travelLevel > 0.0f) {
                 throttle = 1.0f;
             } else if (!ship.grounded && !input.brake && !slowing && ship.cruiseSpeed > 0.0f) {
-                throttle = 0.5f * std::clamp(-ship.velocity.z / std::max(maxSpeed, 0.001f), 0.0f, 1.0f);
-                if (wanted.z < ship.velocity.z - 0.5f) {
-                    throttle += 0.4f;
-                }
+                // Il accélère quand la vitesse voulue monte, ou qu'il est encore loin derrière elle. L'écart seul ne suffit
+                // pas : la vitesse suit la consigne au même pas, 0,5 m/s par image au plus pour un Manta.
+                const bool accelerating = ship.cruiseSpeed > previousCruise || wanted.z < ship.velocity.z - 0.5f;
+                const float share = std::clamp(-ship.velocity.z / std::max(maxSpeed, 0.001f), 0.0f, 1.0f);
+                throttle = accelerating ? std::lerp(StartThrottle, AccelerationThrottle, share) : CruiseThrottle * share;
             }
             approach(ship.throttle, throttle, ThrottleRate * delta);
             approach(ship.velocity.z, wanted.z, step * (slowing ? RetroFactor : 1.0f) + std::abs(wanted.z - ship.velocity.z) * grip);
@@ -210,6 +217,11 @@ namespace Flux::Ships {
     void Update(Scene& scene, Entity piloted, double deltaSeconds, const ShipInput& input) {
         const std::pair<Entity, ShipInput> ship{piloted, input};
         Update(scene, std::span(&ship, piloted != NullEntity ? 1 : 0), deltaSeconds);
+    }
+
+    float GetSurge(const ShipComponent& ship) {
+        const float cruise = CruiseThrottle * std::clamp(-ship.velocity.z / std::max(ship.maxSpeed, 0.001f), 0.0f, 1.0f);
+        return std::clamp((ship.throttle - cruise) / (AccelerationThrottle - CruiseThrottle), 0.0f, 1.0f);
     }
 
     Entity GetPilotedShip(const Scene& scene, Entity player) {

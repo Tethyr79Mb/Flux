@@ -23,6 +23,7 @@ namespace Flux {
         RelativeTransform transform;
         const ThrusterComponent* thruster = nullptr;
         float throttle = 0.0f; // poussée montrée, de 0 (ralenti) à 1, ralenti compris
+        float surge = 0.0f;       // Ships::GetSurge
         Math::LinearColor color;  // celle du réacteur, ou en route vers sa couleur de warp
     };
 
@@ -74,11 +75,12 @@ namespace Flux {
         {
             Entity entity = NullEntity;
             double distance = 0.0; // diamètres
+            double surge = 0.0;    // ThrusterDraw::surge, lissé
             bool drawn = false;    // vu à cette image
         };
 
         ThrusterRenderer() = default;
-        double Advance(Entity entity, double distance);
+        double Advance(const ThrusterDraw& draw, double seconds);
         void Draw(RHI::CommandList& commands, const RHI::Pipeline& pipeline) const;
 
         std::unique_ptr<RHI::Pipeline> m_pipeline;

@@ -11,6 +11,7 @@
 #include "Planetology/TreeSowing.hpp"
 #include "Renderer/LightingRenderer.hpp"
 #include "Renderer/WorldScreenRenderer.hpp"
+#include "Flux/Scene/Ships.hpp"
 #include "Scene/Photometry.hpp"
 
 #include <algorithm>
@@ -2036,11 +2037,13 @@ namespace Flux {
     void MeshRenderer::AddThruster(const Scene& scene, const Camera& camera, float aspect, const RelativeTransform& transform,
                                    const ThrusterComponent& thruster) {
         float throttle = 1.0f;
+        float surge = 0.0f;
         float lit = 1.0f; // 0 : éteint, 1 : allumé
         Math::LinearColor color = thruster.color;
         if (const Entity ship = scene.GetShip(transform.entity); ship != NullEntity && !m_thrusterPreview) {
             const auto& component = scene.Get<ShipComponent>(ship);
             throttle = std::clamp(component.throttle, 0.0f, 1.0f);
+            surge = Ships::GetSurge(component);
             const float warp = std::clamp(component.warpLevel, 0.0f, 1.0f);
             color = {std::lerp(color.r, thruster.warpColor.r, warp), std::lerp(color.g, thruster.warpColor.g, warp),
                      std::lerp(color.b, thruster.warpColor.b, warp), color.a};
@@ -2054,7 +2057,7 @@ namespace Flux {
         const float idle = std::clamp(thruster.idle, 0.0f, 1.0f);
         const float shown = idle + (1.0f - idle) * throttle;
         // Même éteint : la flamme noire cache le fond émissif de la tuyère du modèle, qui la ferait croire allumée.
-        m_thrusters.push_back({transform, &thruster, shown, color});
+        m_thrusters.push_back({transform, &thruster, shown, surge, color});
         if (thruster.lightLumens * shown * lit <= 0.0f) {
             return;
         }

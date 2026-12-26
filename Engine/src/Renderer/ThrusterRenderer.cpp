@@ -20,22 +20,19 @@ namespace Flux {
         // Boîte plus longue que le dépassement réglé : la plupart des langues finissent vers lui, les plus longues vont
         // jusqu'au bout (voir Emission dans shaders/Flame.slang).
         constexpr float TongueRoom = 1.65f;
-        // Vitesse du gaz (diamètres par seconde) : calme au ralenti, vive dès la poussée tenue à grande vitesse, comme en
-        // accélération et en boost (Bruno, 2026-12-26). Entre les deux, elle suit la poussée montrée.
-        constexpr double CalmGasSpeed = 4.0;
-        constexpr double FastGasSpeed = 11.0;
-        constexpr double CalmThrottle = 0.15;
-        constexpr double FastThrottle = 0.5;
-        // Le chemin du gaz repart à zéro après cette longueur (une demi-heure à pleine vitesse) : en float, il perdrait sa précision.
+        // Vitesse du gaz (diamètres par seconde) à vitesse constante, et quand le vaisseau accélère, en boost ou en mode
+        // voyage (Bruno, 2026-12-26). Elle monte vite et retombe lentement : de petits coups d'accélérateur ne
+        // l'agitent pas.
+        constexpr double CruiseGasSpeed = 5.0;
+        constexpr double SurgeGasSpeed = 11.0;
+        constexpr double SurgeRise = 8.0; // 1/s
+        constexpr double SurgeFall = 2.0;
+        // Le chemin du gaz repart à zéro après cette longueur (une demi-heure au plus vite) : en float, il
+        // perdrait sa précision.
         constexpr double FlowWrap = 20000.0;
         // Vue restée sans image (fenêtre réduite) : le gaz n'avance pas de tout ce temps d'un coup.
         constexpr double LongestFrame = 0.1;
         constexpr std::uint32_t NoiseFrames = 64; // le décalage des pas se répète après autant d'images
-
-        double GetGasSpeed(double throttle) {
-            const double rise = std::clamp((throttle - CalmThrottle) / (FastThrottle - CalmThrottle), 0.0, 1.0);
-            return CalmGasSpeed + (FastGasSpeed - CalmGasSpeed) * rise;
-        }
     }
 
     std::expected<std::unique_ptr<ThrusterRenderer>, std::string> ThrusterRenderer::Create(RHI::Device& device, RHI::Format colorFormat,
@@ -97,7 +94,7 @@ namespace Flux {
         for (const ThrusterDraw& draw : thrusters) {
             const ThrusterComponent& thruster = *draw.thruster;
             const float throttle = std::clamp(draw.throttle, 0.0f, 1.0f);
-            const double flow = Advance(draw.transform.entity, GetGasSpeed(throttle) * seconds);
+            const double flow = Advance(draw, seconds);
             if (thruster.intensity <= 0.0f) {
                 continue;
             }
@@ -134,13 +131,15 @@ namespace Flux {
         std::erase_if(m_flows, [](const Flow& flow) { return !flow.drawn; }); // réacteurs disparus de la scène
     }
 
-    double ThrusterRenderer::Advance(Entity entity, double distance) {
-        auto flow = std::ranges::find(m_flows, entity, &Flow::entity);
+    double ThrusterRenderer::Advance(const ThrusterDraw& draw, double seconds) {
+        auto flow = std::ranges::find(m_flows, draw.transform.entity, &Flow::entity);
         if (flow == m_flows.end()) {
-            flow = m_flows.insert(m_flows.end(), Flow{.entity = entity});
+            flow = m_flows.insert(m_flows.end(), Flow{.entity = draw.transform.entity});
         }
         flow->drawn = true;
-        flow->distance = std::fmod(flow->distance + distance, FlowWrap);
+        const double change = static_cast<double>(draw.surge) - flow->surge;
+        flow->surge += change * std::min(1.0, seconds * (change > 0.0 ? SurgeRise : SurgeFall));
+        flow->distance = std::fmod(flow->distance + std::lerp(CruiseGasSpeed, SurgeGasSpeed, flow->surge) * seconds, FlowWrap);
         return flow->distance;
     }
 
