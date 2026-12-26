@@ -294,11 +294,11 @@ bool RunPlanetTests() {
             if (h > 0.0) {
                 ++land;
                 // Une terre sur deux au moins est une plaine (moins de 5 degrés au pas d'un sommet) : on s'y pose.
-                const bool flat = medianSlope(d * (world.GetRadius() + h)) < 5.0;
-                plains += flat ? 1 : 0;
+                const bool gentle = medianSlope(d * (world.GetRadius() + h)) < 5.0;
+                plains += gentle ? 1 : 0;
                 if (h < 0.15 * relief) {
                     ++lowland;
-                    flatLowland += flat ? 1 : 0;
+                    flatLowland += gentle ? 1 : 0;
                 }
             }
         }

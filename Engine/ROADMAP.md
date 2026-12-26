@@ -147,8 +147,9 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
 - ✅ Diagnostic de plantage GPU : étape bloquée et panne du pilote dans plantage-gpu.txt (repères AMD, VK_EXT_device_fault).
 - ✅ Étapes de l'image nommées pour les outils de mesure (Radeon GPU Profiler, Nsight, RenderDoc), en Debug comme en Release (VK_EXT_debug_utils si présente).
 - ✅ Calcul sur GPU (compute shaders dans le RHI).
-- ✅ Flammes des réacteurs (composant « Réacteur ») : volume de gaz calculé au pixel, longueur et éclat selon la
-  poussée du vaisseau, lumière autour ; à pleine poussée dans l'éditeur (jeu arrêté) pour les régler.
+- 🔧 Flammes des réacteurs (composant « Réacteur ») : torche qui brûle dans la tuyère et en dépasse à forte poussée
+  (Bruno, 2026-12-24), volume calculé au pixel, lumière autour, couleur à part en warp ; à pleine poussée dans
+  l'éditeur (jeu arrêté) pour les régler. Limites : pas d'air chaud qui déforme l'arrière-plan ; tuyère supposée droite.
 
 ### Planètes (Planetology)
 - ✅ Code des planètes réuni dans le domaine Planetology (`Flux::Planetology`, dossiers `Planetology/`).
@@ -183,7 +184,7 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
   identifiants en double, boucle) est refusé. Scène de démarrage absente ou refusée : éditeur et jeu démarrent sur une
   scène vide. Version du moteur notée dans chaque fichier enregistré.
 - ✅ Physique Jolt : objets simulés, personnage (capsule, immobile sur les pentes jusqu'à 50°, glisse au-delà, accélère et freine selon son « Accélération » : un appui bref fait un petit pas, sans glisser), un monde physique par vaisseau (on marche à bord pendant qu'il vole).
-- ✅ Vaisseaux : pilotage 6 axes avec inertie, souris en pointeur virtuel (manche : vitesse de rotation demandée, prise à l'accélération de chaque axe, réglable par vaisseau), tête du pilote en retard sur les virages, champ de vision réglable (86° horizontal en 16:9 par défaut, 60 à 120°, Hor+) et élargi en accélérant, vol atmosphérique, aide à plat éteinte par défaut (touche H : ailes à plat et assiette qui suit la courbure de la planète ; s'efface en orbite, au-delà de 10 km au-dessus de l'atmosphère), mode voyage (ralenti à l'approche d'une planète, permis en haute atmosphère et bridé à mesure que l'air s'épaissit, vitesse rendue à sa sortie), sièges, atterrissage stabilisé.
+- ✅ Vaisseaux : pilotage 6 axes avec inertie, souris en pointeur virtuel (manche : vitesse de rotation demandée, prise à l'accélération de chaque axe, réglable par vaisseau), tête du pilote en retard sur les virages, champ de vision réglable (86° horizontal en 16:9 par défaut, 60 à 120°, Hor+) et élargi en accélérant, vol atmosphérique, aide à plat éteinte par défaut (touche H : ailes à plat et assiette qui suit la courbure de la planète ; s'efface en orbite, au-delà de 10 km au-dessus de l'atmosphère), mode voyage (ralenti à l'approche d'une planète, permis en haute atmosphère et bridé à mesure que l'air s'épaissit, vitesse rendue à sa sortie), sièges (sortie remontée sur le sol quand le relief passe au-dessus), atterrissage stabilisé, vaisseau laissé sur le nez ou une aile qui bascule sur ses roues et tient sur la pente (il glisse encore sur une paroi de plus de 60°).
 - 🔧 HUD de vol (2026-12-07) : anneau autour du réticule (vitesse et croisière à gauche ; altitude au-dessus du sol en échelle logarithmique, ou mode voyage dans l'espace, à droite), cap, horizon et barreaux à ±10°, vecteur vitesse, aide d'atterrissage sous 150 m (pente du sol, coins posés sur le sol), touche K pour le masquer, réglage « Taille du HUD » (50 à 150 %, Reglages.json et Paramètres de l'éditeur). À améliorer : arcs sans anticrénelage, pas d'état du train ni de repère de l'aire d'atterrissage.
 - ✅ Vue extérieure du vaisseau piloté (V, molette) : suit son cap sans son roulis (on le voit s'incliner), horizon redressé sur la verticale d'une planète ; dans l'espace, la caméra garde son dernier haut.
 - 🔧 Animation squelettique : poses glTF (pas, linéaire, spline), mélange pondéré de plusieurs animations, os envoyés au GPU, objets accrochés à un os. À améliorer : pas d'événements d'animation, pose non interpolée entre deux pas de 60 Hz.
@@ -524,9 +525,13 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   autour de sa charnière) depuis le jeu ; collision concave du cockpit pour y marcher (enveloppe convexe aujourd'hui) ; détail de près (une texture unique sur 18 m : matériaux multicouches à faire), occlusion non cuite.
 - 🔧 Frégate « Bulwark » (Placer > Frégate Bulwark) : 36 x 28 m, pilote et équipier côte à côte, atelier, cabine et sas
   praticables, collision concave (9 000 triangles), version lointaine (11 000), 4 tourelles, 3 réacteurs ; 290 000 triangles,
-  coque et intérieur en deux modèles. À faire : ascenseur du sas (sortie provisoire par le siège de l'équipier), pattes
-  rentrantes, vrais écrans, pièces destructibles, marquages et bords de panneaux nets de près (décalcomanies).
+  coque et intérieur en deux modèles. On monte à bord par l'ascenseur du sas, à l'arrière
+  (F ; une Bulwark posée avant est à reposer). À faire : pattes rentrantes, vrais écrans, pièces destructibles, marquages et bords de panneaux nets de près (décalcomanies).
   Scène à essayer : `scenes/DemoBulwark.scene.json` (monter à bord, décoller, combattre trois Mantas).
+- 🔧 Ascenseurs (`Lift.cpp`) réutilisables (vaisseau, station, bâtiment) : F sur la plateforme ou à côté, arrêt au premier
+  contact du sol, attente si quelqu'un est dessous, trappes et câbles ; sous un vaisseau, ne descend que posé ou amarré et
+  sans pilote, remonte seul sinon. Collision « Mobile » du moteur : tout décor déplacé par le jeu porte les personnages.
+  Limites : le sol est cherché en 5 points (une petite pierre entre eux est ignorée), pas de son.
 - ✅ Vaisseau sans pilote soumis à la gravité près d'une planète ou dans son atmosphère, pas dans l'espace (« Tombe
   sans pilote », décochable pour une station). Posé, il repose vraiment sur ses roues (2026-12-22 : il s'enfonçait de 28 cm pour le Manta).
 - ✅ Station, étape 1 : maquette en cubes (Placer > Station) : hangar de 140 x 30 x 100 m ouvert sur l'espace avec
@@ -594,6 +599,9 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   - Calcul asynchrone (seconde file) : ligne à part, plus haut (« Chargement et rendu communs »).
 - ✅ Image du Renderer découpée (demande de Bruno, 2026-10-27) : `BeginFrame` (attente du GPU), `Render` (vue, anticrénelage, préparation des renderers, graphe), `EndFrame` (présentation), appelés à la suite après les mises à jour de la scène. Pas de fil de rendu séparé (comme CryEngine) tant que les mesures ne montrent pas le CPU limitant.
 - ⬜ Bus de mixage dans `AudioSystem` (graphe de miniaudio), base de la table de mixage de l'éditeur.
+- ⬜ Brouhaha de nombreux vaisseaux proches (Bruno, 2026-12-26) : n'entendre que les quelques moteurs les plus proches
+  (fondu quand la liste change), volume total plafonné, vaisseau du joueur, voix et alertes au-dessus. À faire avec la
+  première scène à fort trafic. Déjà fait : moteurs à l'arrêt et boucles trop loin mis en pause.
 - ⬜ Crédits et `LICENCES-TIERCES.txt` générés à côté du jeu (avant toute distribution).
 - ⬜ Backend DX12.
 - ⬜ Navmesh des PNJ à pied (Bruno, 2026-11-25) : sur les planètes (autour des lieux, refait quand le décor change) et à bord (un par vaisseau ou station, dans son repère, comme son monde physique). Référence : Recast/Detour.
