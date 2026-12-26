@@ -146,6 +146,9 @@ struct FrameData
     // Sol dans les rayons des reflets (RayGround) : xy, adresse de ses sommets copiés (RayGroundVertex) ; zw, des
     // indices communs des tuiles.
     uint4 rayGround;
+    // Ce qui multiplie les dérivées des UV des textures lues pour l'image (1 : mip habituel) : x, couleurs
+    // (TemporalView::mipScale) ; y, relief et rugosité (TemporalView::reliefMipScale).
+    float4 textureOptions;
 };
 
 // Doit correspondre à LightData dans MeshRenderer.cpp : une lumière de la scène.
@@ -347,17 +350,45 @@ static const uint RayGroundFlag = 0x800000u;
 [[vk::binding(3, 2)]] StructuredBuffer<RayModelData> rayModels;
 [[vk::binding(4, 2)]] StructuredBuffer<uint4> rayParts;
 
-// Un même appel dessine des matériaux différents : l'indice peut changer d'un pixel voisin à l'autre.
+// Un même appel dessine des matériaux différents : l'indice peut changer d'un pixel voisin à l'autre. Mip habituel :
+// cartes d'ombres et captures (imposteurs), que FSR n'agrandit pas ; pour l'image, SampleMaterialView.
 float4 SampleMaterial(uint image, float2 uv)
 {
     return materialImages[NonUniformResourceIndex(image)].Sample(uv);
+}
+
+// Ce qui multiplie les dérivées des UV d'une texture vue dans l'image (textureOptions). Une sonde de reflets n'est pas
+// agrandie : mip habituel.
+float MipScale()
+{
+    return probeCapture ? 1.0 : frame[0].textureOptions.x;
+}
+
+// De même pour le relief et la rugosité, réglés à part : trop fins pour un pixel, ils font scintiller les reflets.
+float ReliefMipScale()
+{
+    return probeCapture ? 1.0 : frame[0].textureOptions.y;
 }
 
 // Avec les dérivées données : celles des UV du sommet quand les UV lues sont décalées par pixel (ParallaxUv), sans
 // quoi les sauts du décalage choisiraient de petits niveaux de mip au bord des fissures.
 float4 SampleMaterialGrad(uint image, float2 uv, float2 dx, float2 dy)
 {
-    return materialImages[NonUniformResourceIndex(image)].SampleGrad(uv, dx, dy);
+    const float scale = MipScale();
+    return materialImages[NonUniformResourceIndex(image)].SampleGrad(uv, dx * scale, dy * scale);
+}
+
+// Carte de normales (et sa hauteur) ou de métal-rugosité.
+float4 SampleReliefGrad(uint image, float2 uv, float2 dx, float2 dy)
+{
+    const float scale = ReliefMipScale();
+    return materialImages[NonUniformResourceIndex(image)].SampleGrad(uv, dx * scale, dy * scale);
+}
+
+// Texture d'une surface vue dans l'image : le mip choisi pour la taille affichée, pas celle, plus petite, du rendu.
+float4 SampleMaterialView(uint image, float2 uv)
+{
+    return SampleMaterialGrad(image, uv, ddx(uv), ddy(uv));
 }
 
 // Normale du repère tangent lue dans une carte de normales. En BC5 (ModelLoader), seuls le rouge et le vert sont gardés
@@ -1705,7 +1736,7 @@ bool CotangentFrame(float3 normal, float3 worldPosition, float2 uv, out float3 t
 // uv : celles du sommet, qui donnent le repère et les dérivées ; sampleUv : où lire la carte (relief creusé).
 float3 PerturbNormal(MaterialData material, float3 normal, float3 worldPosition, float2 uv, float2 sampleUv)
 {
-    float3 mapped = DecodeTangentNormal(SampleMaterialGrad(material.normalImage, sampleUv, ddx(uv), ddy(uv)));
+    float3 mapped = DecodeTangentNormal(SampleReliefGrad(material.normalImage, sampleUv, ddx(uv), ddy(uv)));
     mapped.xy *= material.normalScale;
     float3 tangent;
     float3 bitangent;
@@ -1746,7 +1777,7 @@ float2 ParallaxUv(MaterialData material, float3 normal, float3 worldPosition, fl
     const float layer = 1.0 / float(steps);
     float rayDepth = 0.0;
     float2 at = uv;
-    float surfaceDepth = 1.0 - SampleMaterialGrad(material.normalImage, at, dx, dy).a;
+    float surfaceDepth = 1.0 - SampleReliefGrad(material.normalImage, at, dx, dy).a;
     if (surfaceDepth <= 0.0) {
         return uv; // au sommet du relief : rien ne cache ce point
     }
@@ -1755,7 +1786,7 @@ float2 ParallaxUv(MaterialData material, float3 normal, float3 worldPosition, fl
         gapBefore = surfaceDepth - rayDepth;
         at += stride * layer;
         rayDepth += layer;
-        surfaceDepth = 1.0 - SampleMaterialGrad(material.normalImage, at, dx, dy).a;
+        surfaceDepth = 1.0 - SampleReliefGrad(material.normalImage, at, dx, dy).a;
     }
     // Entre les deux derniers pas, là où le rayon croise la surface (interpolation linéaire) ; sans croisement (pas
     // épuisés), le dernier point.
@@ -1798,8 +1829,8 @@ void LayerNoRepeat(out float4 color, out float4 data, MaterialLayerData layer, f
             const float2 at = mul(rotation, uv) + GroundRandom(variant * 0xb5297a4dU + 71u);
             const float2 rgx = mul(rotation, gx);
             const float2 rgy = mul(rotation, gy);
-            const float4 c4 = materialImages[NonUniformResourceIndex(layer.colorImage)].SampleGrad(at, rgx, rgy);
-            float4 d4 = materialImages[NonUniformResourceIndex(layer.dataImage)].SampleGrad(at, rgx, rgy);
+            const float4 c4 = materialImages[NonUniformResourceIndex(layer.colorImage)].SampleGrad(at, rgx * MipScale(), rgy * MipScale());
+            float4 d4 = materialImages[NonUniformResourceIndex(layer.dataImage)].SampleGrad(at, rgx * ReliefMipScale(), rgy * ReliefMipScale());
             d4.rg = mul(d4.rg * 2.0 - 1.0, rotation) * 0.5 + 0.5; // transposée : rotation inverse
             color += c4 * w[i];
             data += d4 * w[i];
@@ -1826,9 +1857,11 @@ struct LayeredSurface
 // rien lire, ce qu'un Sample ordinaire interdit (dérivées indéfinies dans une branche qui diverge).
 LayeredSurface ApplyMaterialLayers(MaterialData material, float2 uv, LayeredSurface s)
 {
-    const float4 mask = SampleMaterial(material.maskImage, uv);
+    const float4 mask = SampleMaterialView(material.maskImage, uv);
     const float2 dx = ddx(uv);
     const float2 dy = ddy(uv);
+    const float colorScale = MipScale();
+    const float reliefScale = ReliefMipScale();
     for (uint i = 0; i < material.layerCount; ++i) {
         const MaterialLayerData layer = materialLayers[material.firstLayer + i];
         const bool masked = layer.maskChannel < 4u;
@@ -1845,9 +1878,9 @@ LayeredSurface ApplyMaterialLayers(MaterialData material, float2 uv, LayeredSurf
         if (layer.rotation > 0.0) {
             LayerNoRepeat(color, data, layer, layerUv, dx * layer.tiling, dy * layer.tiling, material.firstLayer + i);
         } else {
-            color = materialImages[NonUniformResourceIndex(layer.colorImage)].SampleGrad(layerUv, dx * layer.tiling, dy * layer.tiling);
+            color = materialImages[NonUniformResourceIndex(layer.colorImage)].SampleGrad(layerUv, dx * (layer.tiling * colorScale), dy * (layer.tiling * colorScale));
             // Sans image de données : la blanche, lue comme rugosité et métal pleins ; normalScale vaut alors 0.
-            data = materialImages[NonUniformResourceIndex(layer.dataImage)].SampleGrad(layerUv, dx * layer.tiling, dy * layer.tiling);
+            data = materialImages[NonUniformResourceIndex(layer.dataImage)].SampleGrad(layerUv, dx * (layer.tiling * reliefScale), dy * (layer.tiling * reliefScale));
         }
         float weight = layer.tint.a;
         if (masked) {
@@ -2288,8 +2321,8 @@ void SampleGroundVariant(out float3 color, out float3 tangentNormal, out float2 
     const float3 at = float3(mul(rotation, uv) + shift, float(layer));
     const float2 rgx = mul(rotation, gx);
     const float2 rgy = mul(rotation, gy);
-    const float4 colorRoughness = groundColorTexture.SampleGrad(at, rgx, rgy);
-    const float4 normalOcclusion = groundNormalTexture.SampleGrad(at, rgx, rgy);
+    const float4 colorRoughness = groundColorTexture.SampleGrad(at, rgx * MipScale(), rgy * MipScale());
+    const float4 normalOcclusion = groundNormalTexture.SampleGrad(at, rgx * ReliefMipScale(), rgy * ReliefMipScale());
     color = colorRoughness.rgb;
     occlusionRoughness = float2(normalOcclusion.z, colorRoughness.a);
     height = normalOcclusion.w;
@@ -3741,7 +3774,7 @@ MeshMaterial ReadMeshMaterial(VertexOutput input, bool frontFacing, bool alphaTe
     // Face arrière d'un matériau double face : éclairée comme vue de son côté.
     m.geometryNormal = faceNormal;
     m.normal = m.geometryNormal;
-    const float4 metallicRoughness = SampleMaterialGrad(material.metallicRoughnessImage, uv, uvDx, uvDy);
+    const float4 metallicRoughness = SampleReliefGrad(material.metallicRoughnessImage, uv, uvDx, uvDy);
     float metallic = material.metallic * metallicRoughness.b;
     float roughness = material.roughness * metallicRoughness.g;
     if (material.layerCount == 0u) { // le même pour toute la primitive
@@ -3760,7 +3793,7 @@ MeshMaterial ReadMeshMaterial(VertexOutput input, bool frontFacing, bool alphaTe
         roughness = s.roughness;
         float3 mapped = float3(0.0, 0.0, 1.0);
         if (material.normalScale != 0.0) {
-            mapped = DecodeTangentNormal(SampleMaterialGrad(material.normalImage, uv, uvDx, uvDy));
+            mapped = DecodeTangentNormal(SampleReliefGrad(material.normalImage, uv, uvDx, uvDy));
             mapped.xy *= material.normalScale;
         }
         // Relief des couches sur celui du modèle (mélange « whiteout » : pentes ajoutées).
@@ -3790,7 +3823,7 @@ float3 MeshUnlit(VertexOutput input, float3 normal, float3 toEye, float inside)
     float3 unlit = float3(0.0);
     const float3 emissive = material.emissive.rgb + draw.emissive.rgb;
     if (any(emissive > 0.0)) { // le même pour toute l'entité : pas d'image lue sans émissif
-        unlit += emissive * SampleMaterial(material.emissiveImage, input.uv).rgb;
+        unlit += emissive * SampleMaterialView(material.emissiveImage, input.uv).rgb;
     }
     const float4 rim = draw.rim;
     if (rim.w > 0.0 && inside < 1.0) {
@@ -4000,7 +4033,7 @@ void fragmentShadow(ShadowOutput input)
 void fragmentTreeDepth(ShadowOutput input)
 {
     const MaterialData material = materials[input.material];
-    const float alpha = SampleMaterial(material.baseColorImage, input.uv).a * material.color.a;
+    const float alpha = SampleMaterialView(material.baseColorImage, input.uv).a * material.color.a;
     if (CoverageHidden(AlphaCoverage(alpha, material.alphaCutoff), input.position.xy, 1.0 / 64.0)) {
         discard;
     }

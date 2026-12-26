@@ -228,6 +228,9 @@ namespace Flux {
         // Netteté ajoutée par FSR (0 à 1, DefaultSharpness par défaut).
         void SetSharpness(float sharpness);
         float GetSharpness() const;
+        // Finesse des textures en FSR (TextureDetail) ; sans effet en Natif. Pour comparer.
+        void SetTextureDetail(const TextureDetail& detail);
+        TextureDetail GetTextureDetail() const;
         // Taille à laquelle la scène est dessinée à la dernière image (plus petite que la vue en FSR).
         Math::Vector2i GetRenderSize() const;
         // Entités cachées derrière d'autres écartées par le GPU (activé par défaut), d'après la profondeur de l'image
