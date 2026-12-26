@@ -30,6 +30,10 @@ namespace Flux {
         // Pré-exposition de cette image divisée par celle de l'image précédente : ce qui multiplie un historique écrit
         // alors (anticrénelage, FSR, nuages) pour le ramener à cette image.
         float historyExposure = 1.0f;
+        // Multiplient les dérivées des UV des textures de la scène, couleurs puis relief et rugosité : sous 1, des mips plus détaillés que ceux de la taille
+        // de rendu, que FSR agrandit ensuite (GetMipScale).
+        float mipScale = 1.0f;
+        float reliefMipScale = 1.0f;
     };
 
     // `viewProjection` décalé de `jitter` : x et y du clip space reçoivent jitter x w, soit jitter après la division.

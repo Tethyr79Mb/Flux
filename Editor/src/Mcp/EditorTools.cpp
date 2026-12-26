@@ -788,7 +788,7 @@ namespace FluxEditor {
                     if (!play.IsPlaying()) {
                         return McpToolResult::Error("le jeu ne tourne pas");
                     }
-                    if ((engine.GetGameState() == GameState::Paused) != (action == "resume")) {
+                    if ((engine.GetGameState() == GameState::Paused) == (action == "resume")) {
                         play.TogglePause(engine);
                     }
                 } else {
@@ -988,8 +988,11 @@ namespace FluxEditor {
                            "case « Rendu sur plusieurs fils » du jeu. gbuffer : à la place de l'éclairage des objets opaques, "
                            "une donnée de leur G-buffer (none, base_color, normals, metal_roughness : métal en rouge, "
                            "rugosité en vert, occlusion en bleu ; ambient_occlusion : l'occlusion ambiante GTAO en gris ; contact_shadows : les ombres de contact en gris). "
+                           "texture_detail, relief_detail : finesse des textures en FSR, de 0 (aucun biais de mip) à 1 (celui "
+                           "conseillé par AMD), pour les couleurs et pour les reliefs (normales, rugosité). "
                            "Sans argument : l'état actuel.",
-            .inputSchema = Schema({{"shadow_cascades", {{"type", "boolean"}}}, {"ray_shadows", {{"type", "boolean"}}},
+            .inputSchema = Schema({{"texture_detail", {{"type", "number"}}}, {"relief_detail", {{"type", "number"}}},
+                                   {"shadow_cascades", {{"type", "boolean"}}}, {"ray_shadows", {{"type", "boolean"}}},
                                    {"ray_mask", {{"type", "boolean"}}}, {"geometry_only", {{"type", "boolean"}}},
                                    {"parallel_recording", {{"type", "boolean"}}},
                                    {"gbuffer", {{"type", "string"}, {"enum", [] {
@@ -1016,6 +1019,10 @@ namespace FluxEditor {
                 if (arguments.contains("parallel_recording")) {
                     renderer.SetParallelRecording(arguments.value("parallel_recording", true));
                 }
+                TextureDetail detail = renderer.GetTextureDetail();
+                detail.color = arguments.value("texture_detail", detail.color);
+                detail.relief = arguments.value("relief_detail", detail.relief);
+                renderer.SetTextureDetail(detail);
                 if (arguments.contains("gbuffer")) {
                     const std::string key = arguments.at("gbuffer").get<std::string>();
                     const auto found = std::ranges::find(GBufferViewKeys, key);
@@ -1025,11 +1032,12 @@ namespace FluxEditor {
                     renderer.SetGBufferView(static_cast<GBufferView>(found - GBufferViewKeys.begin()));
                 }
                 return McpToolResult::Text(std::format("shadow_cascades : {}, ray_shadows : {}, ray_mask : {}, geometry_only : {}, "
-                                                       "parallel_recording : {}, gbuffer : {}",
+                                                       "parallel_recording : {}, gbuffer : {}, texture_detail : {}, relief_detail : {}",
                                                        renderer.IsShowingShadowCascades(), renderer.IsRayTracingShadows(),
                                                        renderer.IsShowingRayShadowMask(), renderer.IsGroundGeometryOnly(),
                                                        renderer.IsParallelRecording(),
-                                                       GBufferViewKeys[static_cast<std::size_t>(renderer.GetGBufferView())]));
+                                                       GBufferViewKeys[static_cast<std::size_t>(renderer.GetGBufferView())],
+                                                       renderer.GetTextureDetail().color, renderer.GetTextureDetail().relief));
             },
         });
 

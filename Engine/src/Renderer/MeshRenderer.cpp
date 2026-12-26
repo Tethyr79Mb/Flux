@@ -11,6 +11,7 @@
 #include "Planetology/TreeSowing.hpp"
 #include "Renderer/LightingRenderer.hpp"
 #include "Renderer/WorldScreenRenderer.hpp"
+#include "Flux/Scene/Ships.hpp"
 #include "Scene/Photometry.hpp"
 
 #include <algorithm>
@@ -153,10 +154,11 @@ namespace Flux {
             std::array<std::array<float, 4>, 3> underwater;
             // Sol dans les rayons (RayGround) : xy, adresse de ses sommets copiés ; zw, des indices communs des tuiles.
             std::array<std::uint32_t, 4> rayGround;
+            std::array<float, 4> textureOptions; // x : TemporalView::mipScale ; y : reliefMipScale
         };
         static_assert(sizeof(FrameData) == 592 + 4 * 64 + 3 * 16 + MaxInteriors * sizeof(InteriorData) + MaxPlanets * sizeof(Planetology::PlanetGpu)
                                                + sizeof(Planetology::AtmosphereGpu) + 128
-                                               + ReflectionProbes::MaxProbes * sizeof(ProbeData) + 6 * 64 + 32 + 5 * 16 + 3 * 16 + 16
+                                               + ReflectionProbes::MaxProbes * sizeof(ProbeData) + 6 * 64 + 32 + 5 * 16 + 3 * 16 + 2 * 16
                       && ShadowCascadeCount == 4 && TerrainShadowCascadeCount == 2);
 
 
@@ -2030,31 +2032,43 @@ namespace Flux {
         m_lights.push_back({data, Math::Length(position)});
     }
 
-    // Réacteur : sa flamme (ThrusterRenderer) et la lueur qu'elle jette, une lumière ponctuelle au premier quart de
-    // la flamme, d'autant plus forte et plus loin que la poussée est grande. Sur un vaisseau, la poussée de ses
-    // moteurs ; sans vaisseau, ou dans l'éditeur jeu arrêté (SetThrusterPreview), toujours à fond.
+    // Réacteur : sa flamme (ThrusterRenderer) et la lueur qu'elle jette, une lumière ponctuelle devant la
+    // tuyère, d'autant plus forte et plus loin que la poussée est grande. Sur un vaisseau, la poussée de ses
+    // moteurs, éteints à l'arrêt ; sans vaisseau, ou dans l'éditeur jeu arrêté (SetThrusterPreview), toujours à fond.
     void MeshRenderer::AddThruster(const Scene& scene, const Camera& camera, float aspect, const RelativeTransform& transform,
                                    const ThrusterComponent& thruster) {
         float throttle = 1.0f;
+        float surge = 0.0f;
+        float lit = 1.0f; // 0 : éteint, 1 : allumé
+        Math::LinearColor color = thruster.color;
         if (const Entity ship = scene.GetShip(transform.entity); ship != NullEntity && !m_thrusterPreview) {
-            throttle = std::clamp(scene.Get<ShipComponent>(ship).throttle, 0.0f, 1.0f);
+            const auto& component = scene.Get<ShipComponent>(ship);
+            throttle = std::clamp(component.throttle, 0.0f, 1.0f);
+            surge = Ships::GetSurge(component);
+            const float warp = std::clamp(component.warpLevel, 0.0f, 1.0f);
+            color = {std::lerp(color.r, thruster.warpColor.r, warp), std::lerp(color.g, thruster.warpColor.g, warp),
+                     std::lerp(color.b, thruster.warpColor.b, warp), color.a};
+            // Le ralenti (ThrusterComponent::idle) ne se voit qu'en avançant : amarré, posé ou immobile, tout est éteint
+            // (Bruno, 2026-12-26). Fondu : l'allumage suit les premiers gaz, l'extinction les derniers m/s.
+            constexpr float FullyLitThrottle = 0.1f;
+            constexpr float FullyLitSpeed = 5.0f; // m/s vers l'avant
+            lit = std::clamp(std::max({throttle / FullyLitThrottle, -component.velocity.z / FullyLitSpeed, warp}), 0.0f, 1.0f);
+            color = {color.r * lit, color.g * lit, color.b * lit, color.a};
         }
         const float idle = std::clamp(thruster.idle, 0.0f, 1.0f);
         const float shown = idle + (1.0f - idle) * throttle;
-        if (shown <= 0.0f) {
+        // Même éteint : la flamme noire cache le fond émissif de la tuyère du modèle, qui la ferait croire allumée.
+        m_thrusters.push_back({transform, &thruster, shown, surge, color});
+        if (thruster.lightLumens * shown * lit <= 0.0f) {
             return;
         }
-        m_thrusters.push_back({transform, &thruster, shown});
-        if (thruster.lightLumens <= 0.0f) {
-            return;
-        }
-        const Math::Vector3f box = ThrusterRenderer::GetBox(thruster, shown);
+        const float diameter = ThrusterRenderer::GetDiameter(thruster);
         RelativeTransform glow = transform;
-        glow.position += Math::Vector3d(transform.rotation.Rotate(Math::Vector3f{0.0f, 0.0f, 0.25f * box.z * transform.scale.z}));
+        glow.position += Math::Vector3d(transform.rotation.Rotate(Math::Vector3f{0.0f, 0.0f, 0.5f * diameter * transform.scale.z}));
         const LightComponent light{.type = LightType::Point,
-                                   .color = thruster.color,
+                                   .color = color,
                                    .lumens = thruster.lightLumens * shown,
-                                   .range = 2.0f * std::max(box.x, box.y) + 2.0f * box.z};
+                                   .range = 12.0f * diameter};
         AddLight(camera, aspect, glow, light);
     }
 
@@ -2306,6 +2320,7 @@ namespace Flux {
         const std::uint64_t groundIndices = m_rayGround && m_planets->GetIndices() ? m_planets->GetIndices()->GetDeviceAddress() : 0;
         frame.rayGround = {static_cast<std::uint32_t>(groundVertices), static_cast<std::uint32_t>(groundVertices >> 32),
                            static_cast<std::uint32_t>(groundIndices), static_cast<std::uint32_t>(groundIndices >> 32)};
+        frame.textureOptions = {temporal.mipScale, temporal.reliefMipScale, 0.0f, 0.0f};
         frame.lightCount = {static_cast<std::uint32_t>(m_lightData.size()), static_cast<std::uint32_t>(m_interiors.size()),
                             static_cast<std::uint32_t>(m_planetData.size()), temporal.noiseFrame};
         std::ranges::copy(m_ground.GetMaxAngles(), frame.groundRotations.begin());

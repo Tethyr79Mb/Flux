@@ -18,6 +18,7 @@ namespace Flux {
             .Asset("mesh", "Maillage (vide : le modèle)", &ColliderComponent::mesh, AssetType::Model)
             .Field("simulatePhysics", "Simuler la physique", &ColliderComponent::simulatePhysics)
             .Field("cameraOnly", "Arrête seulement la caméra", &ColliderComponent::cameraOnly)
+            .Field("movable", "Mobile (plateforme, porte)", &ColliderComponent::movable)
             .Field("mass", "Masse (kg, 0 : auto)", &ColliderComponent::mass,
                    {.speed = 0.1, .min = 0.0, .max = 1.0e9, .decimals = 1})
             .Field("friction", "Frottement", &ColliderComponent::friction,
