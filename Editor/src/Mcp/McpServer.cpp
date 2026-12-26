@@ -71,6 +71,9 @@ namespace FluxEditor {
 
         // Les outils attendent au plus une trentaine de secondes ; au-delà, quelque chose est bloqué.
         constexpr int MaxPendingFrames = 60 * 90;
+
+        // La plupart des outils répondent en une image : sans ce délai, le témoin « au travail » ne se verrait pas.
+        constexpr std::chrono::milliseconds WorkingFor{1500};
     }
 
     McpToolResult McpToolResult::Text(std::string text) {
@@ -117,6 +120,18 @@ namespace FluxEditor {
 
     void McpServer::AddTool(McpTool tool) {
         m_tools.push_back(std::move(tool));
+    }
+
+    McpActivity McpServer::GetActivity() const {
+        if (!m_lastRequest) {
+            return {};
+        }
+        const auto idle = std::chrono::steady_clock::now() - *m_lastRequest;
+        const bool pending = !m_pending.empty();
+        return {.connected = pending || idle < ConnectedFor,
+                .working = pending || idle < WorkingFor,
+                .lastTool = m_lastTool,
+                .idle = std::chrono::duration_cast<std::chrono::seconds>(idle)};
     }
 
     void McpServer::Update() {
@@ -169,6 +184,7 @@ namespace FluxEditor {
                 Reply(request.id, RpcError(nullptr, -32700, std::string("JSON illisible : ") + error.what()));
                 continue;
             }
+            m_lastRequest = std::chrono::steady_clock::now();
             std::optional<Json> response;
             try {
                 response = Handle(request.id, message);
@@ -229,6 +245,7 @@ namespace FluxEditor {
         if (tool == m_tools.end()) {
             return RpcError(id, -32602, std::format("outil inconnu : {}", name));
         }
+        m_lastTool = name;
         const Json arguments = params.value("arguments", Json::object());
         McpOutcome outcome;
         try {
