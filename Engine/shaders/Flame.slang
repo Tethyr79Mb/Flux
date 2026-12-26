@@ -89,16 +89,23 @@ float3 Emission(float2 q, float s, float outside, float depth, float throttle, f
     if (t >= 1.0) {
         return float3(0.0);
     }
-    const float tip = saturate((t - 0.45) / 0.55);
     // Une tuyère rectangulaire fait une flamme plate, qui s'arrondit à la sortie.
     const float radius = Section(q, lerp(2.0, 3.0, flat * (1.0 - smoothstep(0.0, 0.3, s))));
 
+    // Chaque filet de gaz a sa propre longueur : plus court loin de l'axe, et selon le bruit (plus bas). Une même fin pour
+    // tous couperait la flamme net, sur un plan. Toujours éteint à t = 1, le bout de la boîte.
+    const float reached = t * (1.0 + 0.6 * radius * radius);
+    if (reached >= 1.0) {
+        return float3(0.0);
+    }
+
     // Trop loin de l'axe pour qu'aucun bruit y mette du gaz (turbulence nulle : le plus favorable) : rien à calculer.
-    const float edge = lerp(0.62, 0.95, smoothstep(0.0, 0.5, t)) * lerp(1.0, 0.8, tip);
+    const float closest = saturate((reached - 0.35) / 0.65);
+    const float edge = lerp(0.62, 0.95, smoothstep(0.0, 0.5, t)) * lerp(1.0, 0.7, closest);
     const float r = radius / edge;
     const float erosion = lerp(1.6, 3.6, t);
-    const float solid = 1.0 - r * r - 0.45 * tip * tip;
-    if (solid + 0.33 * erosion <= 0.0) {
+    const float solid = 1.0 - r * r;
+    if (solid - 0.45 * closest * closest + 0.33 * erosion <= 0.0) {
         return float3(0.0);
     }
 
@@ -106,16 +113,19 @@ float3 Emission(float2 q, float s, float outside, float depth, float throttle, f
     const float speed = lerp(2.0, 7.0, throttle) * time;
     const float n0 = ValueNoise(float3(q * 1.7, s * 1.2 - speed * 0.8), seed);
     const float n1 = ValueNoise(float3(q * 3.6 + (n0 - 0.5) * 3.0, s * 1.8 - speed * 1.15), seed + 7);
+    const float burnt = min(reached + t * (0.3 * n0 + 0.5 * n1), 1.0); // 0 au fond, 1 au bout de ce filet
+    const float tip = saturate((burnt - 0.35) / 0.65);
     const float n2 = ValueNoise(float3(q * 8.0 + (n1 - 0.5) * 2.6, s * 3.0 - speed * 1.5), seed + 19);
     const float turbulence = n0 * 0.3 + n1 * 0.42 + n2 * 0.28;
 
     // Corps de la flamme, rongé par le bruit de plus en plus vers le bout.
-    const float body = solid - (turbulence - 0.33) * erosion;
+    const float body = solid - 0.45 * tip * tip - (turbulence - 0.33) * erosion;
     const float gas = smoothstep(0.0, 0.45, body);
     const float core = smoothstep(0.45, 1.05, body) * lerp(1.0, 0.35, t);
     const float fringe = gas * (1.0 - smoothstep(0.10, 0.6, body));
     // Plus dense dehors, où le trajet est court : sinon ce qui dépasse disparaît devant un ciel de jour.
-    const float fade = (1.0 - smoothstep(0.75, 1.0, t)) * lerp(1.0, 1.8, smoothstep(0.0, 0.25, s));
+    // Éteint aussi avant le bord de la boîte, un quart plus large que la tuyère.
+    const float fade = (1.0 - smoothstep(0.5, 1.0, burnt)) * (1.0 - smoothstep(1.0, 1.2, radius)) * lerp(1.0, 1.8, smoothstep(0.0, 0.25, s));
     return float3(core * 4.0, gas * (0.10 + 1.3 * n1 * n1) * 1.7, fringe * t * t * 1.3) * fade;
 }
 
