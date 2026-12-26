@@ -24,6 +24,9 @@ namespace Flux {
         // Vitesse du vaisseau lissée sur environ 1/4 de seconde : le bruit des moteurs ne saute pas.
         constexpr double ShipSmoothing = 4.0;
 
+        // Moteurs coupés : en dessous, le fondu est fini (inaudible), le son se met en pause sans claquer.
+        constexpr double RunningThreshold = 0.005;
+
         // Un son miniaudio : ma_sound ne se déplace pas en mémoire une fois initialisé, d'où le unique_ptr.
         struct Sound
         {
@@ -50,6 +53,8 @@ namespace Flux {
             bool resumeAfterPause = false;
             double shipSpeed = 0.0; // 0 à 1, lissée
             double running = 0.0; // lissé : 0 moteurs coupés, 1 allumés (followShipSpeed)
+            bool silent = false;  // on ne l'entend pas : moteurs coupés, ou boucle trop loin
+            bool resting = false; // mis en pause parce que silencieux (Impl::Rest)
         };
 
         // Son ponctuel (PlayOnce), libéré à la fin.
@@ -107,6 +112,7 @@ namespace Flux {
         void Apply(const Scene& scene, const Camera& camera, Entity entity, const SoundComponent& component, Voice& voice,
                    double deltaSeconds) {
             ma_sound* sound = &voice.sound->sound;
+            voice.silent = false;
             float volume = component.volume;
             float pitch = component.pitch;
             if (component.followShipSpeed) {
@@ -125,6 +131,7 @@ namespace Flux {
                 const double blend = std::min(1.0, deltaSeconds * ShipSmoothing);
                 voice.shipSpeed += (target - voice.shipSpeed) * blend;
                 voice.running += (running - voice.running) * blend;
+                voice.silent = running <= 0.0 && voice.running < RunningThreshold;
                 // Lentement, un ronronnement ; à pleine vitesse, plein volume et une quinte plus haut.
                 volume *= static_cast<float>(voice.running * (0.3 + 0.7 * voice.shipSpeed));
                 pitch *= static_cast<float>(0.75 + 0.5 * voice.shipSpeed);
@@ -139,11 +146,28 @@ namespace Flux {
                 const Math::Vector3d position = Math::Delta(camera.position, scene.GetWorldPosition(entity));
                 ma_sound_set_position(sound, static_cast<float>(position.x), static_cast<float>(position.y),
                                       static_cast<float>(position.z));
+                // Une boucle seulement : un son joué une fois doit finir à son heure, même sans personne pour l'entendre.
+                if (component.loop && Math::Length(position) > static_cast<double>(std::max(component.maxDistance, minDistance + 0.01f))) {
+                    voice.silent = true;
+                }
+            }
+        }
+
+        // Un son qu'on n'entend pas ne coûte rien : en pause, et repris au même endroit dès qu'il redevient audible.
+        // Un son arrêté par le jeu ou fini n'est pas relancé.
+        void Rest(Voice& voice) {
+            ma_sound* sound = &voice.sound->sound;
+            if (voice.silent && !voice.resting && ma_sound_is_playing(sound)) {
+                ma_sound_stop(sound);
+                voice.resting = true;
+            } else if (!voice.silent && std::exchange(voice.resting, false)) {
+                ma_sound_start(sound);
             }
         }
 
         void Start(Voice& voice) {
             if (voice.sound) {
+                voice.resting = false;
                 ma_sound_seek_to_pcm_frame(&voice.sound->sound, 0);
                 ma_sound_start(&voice.sound->sound);
             }
@@ -319,12 +343,16 @@ namespace Flux {
             } else {
                 ma_sound_stop(&voice.sound->sound);
                 voice.resumeAfterPause = false;
+                voice.resting = false;
             }
         }
 
         for (auto& [entity, voice] : impl.voices) {
             if (voice.sound) {
                 impl.Apply(scene, camera, entity, scene.Get<SoundComponent>(entity), voice, deltaSeconds);
+                if (!impl.paused) {
+                    impl.Rest(voice);
+                }
             }
         }
 
