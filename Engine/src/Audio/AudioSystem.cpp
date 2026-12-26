@@ -49,6 +49,7 @@ namespace Flux {
             std::unique_ptr<Sound> sound; // nullptr : fichier illisible (signalé une fois)
             bool resumeAfterPause = false;
             double shipSpeed = 0.0; // 0 à 1, lissée
+            double running = 0.0; // lissé : 0 moteurs coupés, 1 allumés (followShipSpeed)
         };
 
         // Son ponctuel (PlayOnce), libéré à la fin.
@@ -111,13 +112,21 @@ namespace Flux {
             if (component.followShipSpeed) {
                 const Entity ship = scene.TryGet<ShipComponent>(entity) ? entity : scene.GetShip(entity);
                 double target = 0.0;
+                double running = 1.0; // sans vaisseau : rien à couper
                 if (const auto* shipComponent = ship != NullEntity ? scene.TryGet<ShipComponent>(ship) : nullptr) {
                     target = std::clamp(static_cast<double>(Math::Length(shipComponent->velocity))
                                             / std::max(shipComponent->maxSpeed, 0.001f), 0.0, 1.0);
+                    // Moteurs coupés à l'arrêt, comme les flammes (MeshRenderer::AddThruster) : le bruit vient avec les
+                    // premiers gaz ou les premiers m/s, décollage et glissements compris. Sous 0,2 m/s : un
+                    // vaisseau posé que la physique fait à peine bouger.
+                    running = std::clamp(std::max((static_cast<double>(Math::Length(shipComponent->velocity)) - 0.2) / 2.0,
+                                                  static_cast<double>(shipComponent->throttle) / 0.1), 0.0, 1.0);
                 }
-                voice.shipSpeed += (target - voice.shipSpeed) * std::min(1.0, deltaSeconds * ShipSmoothing);
-                // À l'arrêt, un ronronnement ; à pleine vitesse, plein volume et une quinte plus haut.
-                volume *= static_cast<float>(0.3 + 0.7 * voice.shipSpeed);
+                const double blend = std::min(1.0, deltaSeconds * ShipSmoothing);
+                voice.shipSpeed += (target - voice.shipSpeed) * blend;
+                voice.running += (running - voice.running) * blend;
+                // Lentement, un ronronnement ; à pleine vitesse, plein volume et une quinte plus haut.
+                volume *= static_cast<float>(voice.running * (0.3 + 0.7 * voice.shipSpeed));
                 pitch *= static_cast<float>(0.75 + 0.5 * voice.shipSpeed);
             }
             ma_sound_set_volume(sound, volume);

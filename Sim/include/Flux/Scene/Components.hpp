@@ -160,7 +160,8 @@ namespace Flux {
         bool spatial = true;       // son 3D, placé sur l'entité
         float minDistance = 2.0f;  // mètres
         float maxDistance = 60.0f; // mètres : silence au-delà
-        // Sur un vaisseau (ou un de ses enfants) : volume et hauteur montent avec sa vitesse (bruit des moteurs).
+        // Sur un vaisseau (ou un de ses enfants) : volume et hauteur montent avec sa vitesse (bruit des moteurs) ;
+        // il se tait à l'arrêt.
         bool followShipSpeed = false;
     };
 
