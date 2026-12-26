@@ -3,6 +3,7 @@
 #include "Flux/SimExport.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <format>
 #include <string>
 #include <utility>
@@ -28,6 +29,9 @@ namespace Flux {
         inline constexpr std::size_t MaxEntries = 2000;
 
         FLUX_SIM_API void Write(LogLevel level, std::string text);
+        // Écrit aussi chaque message à venir dans ce fichier (vidé d'abord), aussitôt : rien ne manque après un plantage.
+        // Faux s'il ne s'ouvre pas. Demandé par StartDiagnostics.
+        FLUX_SIM_API bool WriteToFile(const std::filesystem::path& path);
         // Ajoute à out les messages gardés dont l'id est supérieur à after ; retourne l'id du dernier message écrit
         // (after s'il n'y en a pas de nouveau).
         FLUX_SIM_API std::uint64_t Read(std::uint64_t after, std::vector<LogEntry>& out);

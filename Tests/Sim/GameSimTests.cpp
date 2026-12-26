@@ -163,6 +163,205 @@ namespace {
         return true;
     }
 
+    // Vaisseau sur pattes, plancher à 3 m du sol percé d'un puits de 2 m où passe la plateforme.
+    struct LiftScene
+    {
+        Entity ship, lift, platform, hatch, seat;
+    };
+    LiftScene AddLiftShip(Scene& scene, double height) {
+        LiftScene out;
+        out.ship = scene.CreateEntity("Vaisseau");
+        scene.Get<TransformComponent>(out.ship).position = {0.0, height, 0.0};
+        scene.Add<ShipComponent>(out.ship);
+        const auto box = [&](Math::Vector3d position, Math::Vector3f size) {
+            const Entity part = scene.CreateEntity("Coque", out.ship);
+            scene.Get<TransformComponent>(part).position = position;
+            scene.Add<ColliderComponent>(part).size = size;
+        };
+        box({0.0, -0.2, -3.0}, {8.0f, 0.4f, 4.0f}); // plancher, autour du puits
+        box({0.0, -0.2, 3.0}, {8.0f, 0.4f, 4.0f});
+        box({-2.5, -0.2, 0.0}, {3.0f, 0.4f, 2.0f});
+        box({2.5, -0.2, 0.0}, {3.0f, 0.4f, 2.0f});
+        for (const double x : {-3.8, 3.8}) {
+            box({x, -1.5, -4.8}, {0.4f, 3.0f, 0.4f}); // pattes
+            box({x, -1.5, 4.8}, {0.4f, 3.0f, 0.4f});
+        }
+        out.lift = scene.CreateEntity("Ascenseur", out.ship);
+        scene.Add<Game::LiftComponent>(out.lift);
+        out.platform = scene.CreateEntity("Plateforme", out.lift);
+        ColliderComponent& plate = scene.Add<ColliderComponent>(out.platform);
+        plate.size = {2.0f, 0.2f, 2.0f};
+        plate.center = {0.0f, -0.1f, 0.0f};
+        plate.movable = true;
+        out.hatch = scene.CreateEntity("Trappe", out.lift);
+        scene.Get<TransformComponent>(out.hatch).position = {-1.0, -0.4, 0.0};
+        scene.Add<Game::LiftHatchComponent>(out.hatch).angle = -90.0f;
+        ColliderComponent& panel = scene.Add<ColliderComponent>(out.hatch);
+        panel.size = {1.0f, 0.05f, 2.0f};
+        panel.center = {0.5f, 0.0f, 0.0f};
+        panel.movable = true;
+        out.seat = scene.CreateEntity("Poste", out.ship);
+        scene.Get<TransformComponent>(out.seat).position = {0.0, 0.5, -4.0};
+        scene.Add<SeatComponent>(out.seat).pilot = true;
+        return out;
+    }
+
+    Entity AddLiftWalker(Scene& scene, const char* name, Math::Vector3d position) {
+        const Entity walker = scene.CreateEntity(name);
+        scene.Get<TransformComponent>(walker).position = position;
+        scene.Add<CharacterComponent>(walker).player = true;
+        return walker;
+    }
+
+    // Ascenseur : appelé d'en bas, il descend jusqu'au sol, porte deux joueurs à bord et les redescend ; il ne descend
+    // ni en vol, ni avec un pilote, ni sur quelqu'un.
+    bool Lift() {
+        Simulation simulation;
+        const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
+        const InputActionId interact = simulation.GetActions().GetId(CharacterActions::Interact);
+        Scene& scene = simulation.GetScene();
+        const Entity floor = scene.CreateEntity("Sol");
+        scene.Get<TransformComponent>(floor).position = {0.0, -0.5, 0.0};
+        scene.Get<TransformComponent>(floor).scale = {200.0f, 1.0f, 200.0f};
+        scene.Add<ColliderComponent>(floor);
+        const LiftScene parts = AddLiftShip(scene, 3.05);
+        const Entity hero = AddLiftWalker(scene, "Joueur", {0.0, 0.0, 3.0});
+        const Entity friendly = AddLiftWalker(scene, "Ami", {0.5, 0.0, 3.4});
+        const Game::LiftComponent& lift = scene.Get<Game::LiftComponent>(parts.lift);
+
+        const auto run = [&](double seconds, Entity player = NullEntity, bool press = false, Math::Vector3f move = {}) {
+            for (double time = 0.0; time < seconds; time += SimulationClock::StepSeconds) {
+                PlayerCommand command;
+                command.move = move;
+                if (std::exchange(press, false)) {
+                    command.pressed.set(interact);
+                }
+                if (player != NullEntity) {
+                    simulation.SetPlayerCommand(player, command);
+                }
+                simulation.Step(SimulationClock::StepSeconds);
+            }
+        };
+        const auto height = [&](Entity walker) { return scene.GetWorldPosition(walker).offset.y; };
+        simulation.Start();
+        run(1.0);
+        CHECK(scene.Get<ShipComponent>(parts.ship).grounded);
+        CHECK(std::abs(scene.Get<TransformComponent>(parts.ship).position.y - 3.0) < 0.05);
+        CHECK(Game::Lifts::GetPrompt(scene, hero) == Game::Lifts::Prompt::Call);
+        run(1.0, hero, true);
+        CHECK(lift.lowered && lift.drop > 0.3f && lift.drop < 1.2f);
+        CHECK(scene.GetShip(hero) == NullEntity); // pas de téléportation
+        run(4.0);
+        CHECK(lift.arrived && std::abs(lift.drop - 2.8f) < 0.05f); // la plateforme, épaisse de 0,2 m, touche le sol
+        CHECK(std::abs(scene.Get<TransformComponent>(parts.ship).position.y - 3.0) < 0.05); // elle ne soulève pas le vaisseau
+        CHECK(std::abs(scene.Get<Game::LiftHatchComponent>(parts.hatch).turned + 90.0f) < 0.01f);
+        CHECK(Game::Lifts::GetPrompt(scene, hero) == Game::Lifts::Prompt::StepOn);
+
+        run(1.4, hero, false, {0.0f, 0.0f, -1.0f});
+        run(1.4, friendly, false, {0.0f, 0.0f, -1.0f});
+        run(0.3);
+        CHECK(scene.GetShip(hero) == parts.ship && scene.GetShip(friendly) == parts.ship);
+        CHECK(Game::Lifts::GetPrompt(scene, friendly) == Game::Lifts::Prompt::GoUp);
+        run(1.5, friendly, true);
+        // En route : portés, pas laissés en l'air ni traversés.
+        for (const Entity walker : {hero, friendly}) {
+            CHECK(std::abs(height(walker) - (scene.GetWorldPosition(parts.lift).offset.y - lift.drop)) < 0.06);
+        }
+        run(3.0);
+        CHECK(lift.drop == 0.0f && scene.Get<Game::LiftHatchComponent>(parts.hatch).turned == 0.0f);
+        CHECK(scene.GetShip(hero) == parts.ship && scene.GetShip(friendly) == parts.ship);
+        CHECK(std::abs(height(hero) - 3.0) < 0.05 && std::abs(height(friendly) - 3.0) < 0.05);
+
+        // L'ami quitte la plateforme ; le joueur descend, en marchant vers le bord : il ne tombe pas à travers.
+        run(1.0, friendly, false, {0.0f, 0.0f, 1.0f});
+        run(4.5, hero, true);
+        CHECK(lift.arrived && std::abs(height(hero) - 0.2) < 0.06);
+        run(1.5, hero, false, {0.0f, 0.0f, 1.0f});
+        CHECK(scene.GetShip(hero) == NullEntity && height(hero) < 0.05 && scene.GetShip(friendly) == parts.ship);
+        // D'en haut, l'ami la rappelle ; puis il prend les commandes.
+        CHECK(Game::Lifts::GetPrompt(scene, friendly) == Game::Lifts::Prompt::Call);
+        run(5.0, friendly, true);
+        CHECK(!lift.lowered && lift.drop == 0.0f);
+        run(1.0, hero, true);
+        CHECK(lift.drop > 0.0f);
+        CHECK(Seats::Sit(scene, friendly, parts.seat));
+        run(4.0);
+        CHECK(!lift.lowered && lift.drop == 0.0f); // remonté seul
+        CHECK(Game::Lifts::GetPrompt(scene, hero) == Game::Lifts::Prompt::Locked);
+        run(0.5, hero, true);
+        CHECK(!lift.lowered && !Game::GetPlayerState(scene, hero).notices.empty());
+        Seats::StandUp(scene, friendly);
+
+        // Quelqu'un dessous : elle s'arrête au-dessus de sa tête, puis finit quand il s'écarte.
+        run(1.5, hero, false, {0.0f, 0.0f, -1.0f});
+        run(4.0, hero, true);
+        CHECK(lift.lowered && !lift.arrived && lift.drop > 0.3f && lift.drop < 1.3f && height(hero) > -0.05);
+        run(2.0, hero, false, {0.0f, 0.0f, 1.0f});
+        run(3.0);
+        CHECK(lift.arrived);
+
+        // En vol, elle remonte.
+        scene.Get<TransformComponent>(parts.ship).position.y = 60.0;
+        scene.Get<ShipComponent>(parts.ship).fallsWithoutPilot = false;
+        scene.Get<ShipComponent>(parts.ship).velocity = {0.0f, 0.5f, 0.0f};
+        run(5.0);
+        CHECK(!lift.lowered && lift.drop == 0.0f);
+        simulation.Stop();
+        Game::UnregisterSimulation(simulation);
+        return true;
+    }
+
+    // Vaisseau posé sur une pente de 8° : la plateforme s'arrête au premier contact, et on monte quand même à bord.
+    bool LiftOnSlope() {
+        Simulation simulation;
+        const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
+        const InputActionId interact = simulation.GetActions().GetId(CharacterActions::Interact);
+        Scene& scene = simulation.GetScene();
+        const Entity floor = scene.CreateEntity("Pente");
+        const Math::Quaternionf tilt = Math::Quaternionf::FromAxisAngle({1.0f, 0.0f, 0.0f}, 8.0f * 3.14159265f / 180.0f);
+        scene.Get<TransformComponent>(floor).rotation = tilt;
+        scene.Get<TransformComponent>(floor).position = Math::Vector3d(tilt.Rotate(Math::Vector3f{0.0f, -0.5f, 0.0f}));
+        scene.Get<TransformComponent>(floor).scale = {200.0f, 1.0f, 200.0f};
+        scene.Add<ColliderComponent>(floor);
+        const LiftScene parts = AddLiftShip(scene, 3.9);
+        Entity hero = NullEntity;
+        const auto run = [&](double seconds, bool press = false, Math::Vector3f move = {}) {
+            for (double time = 0.0; time < seconds; time += SimulationClock::StepSeconds) {
+                PlayerCommand command;
+                command.move = move;
+                if (std::exchange(press, false)) {
+                    command.pressed.set(interact);
+                }
+                if (hero != NullEntity) {
+                    simulation.SetPlayerCommand(hero, command);
+                }
+                simulation.Step(SimulationClock::StepSeconds);
+            }
+        };
+        simulation.Start();
+        run(3.0);
+        const Game::LiftComponent& lift = scene.Get<Game::LiftComponent>(parts.lift);
+        CHECK(scene.Get<ShipComponent>(parts.ship).grounded);
+        // Une caisse oubliée dessous : la plateforme s'arrête dessus (le vaisseau, lui, ne bute pas sur les objets).
+        const Entity crate = scene.CreateEntity("Caisse");
+        scene.Get<TransformComponent>(crate).position = {0.0, 0.16, -0.5};
+        ColliderComponent& box = scene.Add<ColliderComponent>(crate);
+        box.size = {1.0f, 0.15f, 0.6f};
+        box.simulatePhysics = true;
+        hero = AddLiftWalker(scene, "Joueur", {-0.4, -0.2, 3.0});
+        run(0.2);
+        run(5.0, true);
+        CHECK(lift.arrived && lift.drop > 2.0f && lift.drop < 2.75f); // la caisse l'arrête avant le sol
+        run(1.6, false, {0.0f, 0.0f, -1.0f});
+        CHECK(scene.GetShip(hero) == parts.ship);
+        run(5.0, true);
+        CHECK(lift.drop == 0.0f && scene.GetShip(hero) == parts.ship);
+        CHECK(std::abs(scene.Get<TransformComponent>(hero).position.y) < 0.05);
+        simulation.Stop();
+        Game::UnregisterSimulation(simulation);
+        return true;
+    }
+
     // Pistolet à pied : 1 le sort (dessiné, armed à 1 sur le graphe), un clic tire un coup vers le centre de la vue
     // (fire à 1 ce pas seulement).
     bool HandWeapon() {
@@ -557,5 +756,5 @@ bool RunGameSimTests() {
     // Retirés : les systèmes ne gardent plus l'état.
     Game::UnregisterSimulation(first);
     CHECK(state.use_count() == 1);
-    return SpawnPoints() && HandWeapon() && StartupScene() && MissionReward() && TowWreck() && RetractableGear() && CharacterAttributes();
+    return SpawnPoints() && HandWeapon() && StartupScene() && MissionReward() && TowWreck() && RetractableGear() && Lift() && LiftOnSlope() && CharacterAttributes();
 }

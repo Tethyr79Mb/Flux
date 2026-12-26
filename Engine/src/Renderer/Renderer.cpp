@@ -515,7 +515,7 @@ namespace Flux {
                 rayReflections->ResetHistory(); // de même pour les reflets en rayons
             }
             clouds->SetCameraHeight(meshes->GetCloudHeight());
-            thrusters->Prepare(meshes->GetThrusters(), camera, aspect, temporal.jitter, frame.preExposure);
+            thrusters->Prepare(meshes->GetThrusters(), camera, aspect, temporal.jitter, temporal.noiseFrame, frame.preExposure);
             decals->Prepare(meshes->GetDecals(), camera, assetsDirectory, frameIndex);
             if (workers) {
                 workers->Wait(tracersDone);
@@ -937,9 +937,9 @@ namespace Flux {
             // Reflets en rayons lissés puis ajoutés à l'image (RayReflectionRenderer), avant ce que la passe de la scène
             // dessine par-dessus.
             if (rayShadows) {
-                const auto reflections = [this] { return sceneVisible && meshes->AreRayReflectionsActive(); };
+                const auto raysActive = [this] { return sceneVisible && meshes->AreRayReflectionsActive(); };
                 graph.AddPass("lissage des reflets")
-                    .When(reflections)
+                    .When(raysActive)
                     .Reads(cpu)
                     .Reads(sceneDepth)
                     .Reads(gbufferNormals)
@@ -950,7 +950,7 @@ namespace Flux {
                         rayReflections->Filter(commands, frame.index, meshes->GetRayShadowView().forward[3]);
                     });
                 graph.AddPass("reflets en rayons")
-                    .When(reflections)
+                    .When(raysActive)
                     .Reads(cpu)
                     .Reads(sceneDepth)
                     .Reads(gbufferNormals)

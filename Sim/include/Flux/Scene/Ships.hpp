@@ -71,6 +71,10 @@ namespace Flux {
         // Un seul vaisseau piloté (NullEntity : aucun).
         FLUX_SIM_API void Update(Scene& scene, Entity piloted, double deltaSeconds, const ShipInput& input);
 
+        // Poussée au-delà de celle d'une vitesse constante, de 0 (vitesse tenue, ralentissement, arrêt) à 1 (accélération,
+        // boost, mode voyage) : les flammes s'animent plus vite.
+        FLUX_SIM_API float GetSurge(const ShipComponent& ship);
+
         // Vaisseau du poste de pilotage où le joueur est assis, NullEntity sinon.
         FLUX_SIM_API Entity GetPilotedShip(const Scene& scene, Entity player);
         // ShipInput::level près d'une planète, selon la distance à sa limite (FlightState::boundary : le haut de

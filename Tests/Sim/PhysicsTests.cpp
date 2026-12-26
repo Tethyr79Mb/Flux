@@ -11,6 +11,7 @@
 #include "Planetology/VegetationLibrary.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -404,6 +405,36 @@ namespace {
         return true;
     }
 
+    // Plateforme mobile (ColliderComponent::movable) hors de tout vaisseau : déplacée par le jeu, elle porte celui qui
+    // est dessus dans tous les sens, et ne garde pas sa vitesse une fois arrêtée.
+    bool RunMovablePlatformTests() {
+        Scene scene;
+        AddFloor(scene);
+        const Entity platform = scene.CreateEntity("Plateforme");
+        scene.Get<TransformComponent>(platform).position = {0.0, 0.1, 0.0};
+        ColliderComponent& collider = scene.Add<ColliderComponent>(platform);
+        collider.size = {2.0f, 0.2f, 2.0f};
+        collider.movable = true;
+        const Entity hero = scene.CreateEntity("Joueur");
+        scene.Get<TransformComponent>(hero).position = {0.5, 0.2, 0.0};
+        scene.Add<CharacterComponent>(hero);
+        PhysicsWorld world;
+        Run(world, scene, 0.5);
+        const auto carry = [&](Math::Vector3d speed) {
+            for (int frame = 0; frame < 120; ++frame) {
+                scene.Get<TransformComponent>(platform).position += speed * Frame;
+                world.Update(scene, Frame, {});
+            }
+            Run(world, scene, 0.5);
+            const Math::Vector3d gap = scene.Get<TransformComponent>(hero).position - scene.Get<TransformComponent>(platform).position;
+            return std::abs(gap.x - 0.5) < 0.05 && std::abs(gap.y - 0.1) < 0.05 && std::abs(gap.z) < 0.05;
+        };
+        CHECK(carry({0.0, 1.5, 0.0}));
+        CHECK(carry({1.0, 0.0, -0.5}));
+        CHECK(carry({0.0, -1.5, 0.0}));
+        return true;
+    }
+
     // Caméra qui suit le joueur : les murs et les coques l'arrêtent, pas les caisses, les personnages ni la coque
     // du vaisseau où il se trouve.
     bool RunCameraTests() {
@@ -616,6 +647,44 @@ namespace {
         return true;
     }
 
+    // Vaisseau posé le nez sur une butte : la sortie du siège, prévue au ras d'un sol plat, tombe sous la surface du
+    // relief. Le joueur se relève sur la butte, pas dessous. La butte est plus basse que l'œil, puis le cache.
+    bool RunSeatMoundTests() {
+        for (const float top : {1.5f, 5.0f}) {
+            Scene scene;
+            AddFloor(scene);
+            const Entity mound = scene.CreateEntity("Butte");
+            TransformComponent& moundTransform = scene.Get<TransformComponent>(mound);
+            moundTransform.position = {0.0, top * 0.5, -8.0};
+            moundTransform.scale = {10.0f, top, 6.0f}; // de z = -11 à -5
+            scene.Add<ColliderComponent>(mound);
+            const Entity ship = scene.CreateEntity("Chasseur");
+            scene.Get<TransformComponent>(ship).position = {0.0, 1.66, 0.0};
+            scene.Add<ShipComponent>(ship).fallsWithoutPilot = false;
+            const Entity seat = scene.CreateEntity("Poste de pilotage", ship);
+            SeatComponent& component = scene.Add<SeatComponent>(seat);
+            component.pilot = true;
+            component.exit = {-1.0f, -1.66f, -6.0f}; // devant le nez, dans la butte
+            const Entity hero = scene.CreateEntity("Joueur");
+            scene.Add<CharacterComponent>(hero);
+
+            PhysicsWorld world;
+            const auto frames = [&](double seconds) {
+                for (int frame = 0; frame < static_cast<int>(std::lround(seconds / Frame)); ++frame) {
+                    world.Update(scene, Frame, {});
+                }
+            };
+            CHECK(Seats::Sit(scene, hero, seat));
+            frames(0.2);
+            Seats::StandUp(scene, hero);
+            frames(1.0);
+            CHECK(scene.GetParent(hero) == NullEntity);
+            const Math::Vector3d feet = Math::Delta({}, scene.GetWorldPosition(hero));
+            CHECK(std::abs(feet.x + 1.0) < 0.05 && std::abs(feet.y - top) < 0.05 && std::abs(feet.z + 6.0) < 0.05);
+        }
+        return true;
+    }
+
     // Siège à grande portée (chasseur) : du dehors, E monte à bord, droit sur le siège ; en se relevant, le joueur
     // sort au sol à côté du vaisseau et repasse dans le monde du dehors.
     bool RunSeatBoardingTests() {
@@ -721,6 +790,7 @@ namespace {
         frames(1.0, {.boost = true, .up = up, .air = 1.0f});
         CHECK(std::abs(flight.cruiseSpeed - 2000.0f) < 0.01f);
         CHECK(flight.throttle > 0.99f); // flammes à fond
+        CHECK(Ships::GetSurge(flight) > 0.99f);
         frames(Frame, {.up = up, .air = 1.0f});
         CHECK(std::abs(flight.cruiseSpeed - 1000.0f) < 0.01f);
 
@@ -796,6 +866,7 @@ namespace {
         CHECK(flight.throttle > 0.99f);
         Ships::Update(scene, NullEntity, 0.2, {});
         CHECK(std::abs(flight.throttle - 0.5f) < 0.01f);
+        CHECK(Ships::GetSurge(flight) < 0.05f); // vitesse tenue : flammes au rythme normal
         Ships::Update(scene, NullEntity, 0.5, {});
         CHECK(flight.throttle == 0.0f);
 
@@ -1179,7 +1250,9 @@ namespace {
         const Math::Vector3d center{3.2e8, 1.0e7, 1.1e8};
         const Entity planet = scene.CreateEntity("Planète");
         scene.Get<TransformComponent>(planet).position = center;
-        const PlanetComponent& planetComponent = scene.Add<PlanetComponent>(planet);
+        PlanetComponent& planetComponent = scene.Add<PlanetComponent>(planet);
+        // Sinon le personnage naît sur une falaise de plateau (40°), où sa capsule repose 20 cm au-dessus du point visé.
+        planetComponent.landscapes = 0.0f;
         const Planetology::Terrain terrain(planetComponent);
         const std::uint32_t octaves = terrain.GetOctaves(terrain.GetMaxLevel());
         const auto ground = [&](const Math::Vector3d& direction) {
@@ -1210,7 +1283,8 @@ namespace {
     bool RunPlanetRampTests() {
         Scene scene;
         const Entity planet = scene.CreateEntity("Planète");
-        const PlanetComponent& planetComponent = scene.Add<PlanetComponent>(planet);
+        PlanetComponent& planetComponent = scene.Add<PlanetComponent>(planet);
+        planetComponent.landscapes = 0.0f; // de même : le vaisseau serait posé sur la falaise
         const Planetology::Terrain terrain(planetComponent);
         const std::uint32_t octaves = terrain.GetOctaves(terrain.GetMaxLevel());
         const auto ground = [&](const Math::Vector3d& direction) {
@@ -1258,9 +1332,109 @@ namespace {
         CHECK(std::abs(aboard.x) < 2.0 && std::abs(aboard.y - 2.3) < 0.05);
         return true;
     }
+
+    // Même chose que RunSeatMoundTests sur le vrai sol d'une planète, une surface sans épaisseur : sorti 1,5 m
+    // dessous, le personnage tombait jusqu'au centre.
+    bool RunPlanetSeatTests() {
+        Scene scene;
+        const Entity planet = scene.CreateEntity("Planète");
+        const Planetology::Terrain terrain(scene.Add<PlanetComponent>(planet));
+        const std::uint32_t octaves = terrain.GetOctaves(terrain.GetMaxLevel());
+        const auto ground = [&](const Math::Vector3d& direction) {
+            return terrain.GetRadius() + terrain.GetHeight(direction, octaves);
+        };
+        // Un endroit en pente douce : sur une paroi, le personnage glisserait.
+        Math::Vector3d up{1.0, 0.0, 0.0};
+        for (int i = 0; i < 1000; ++i) {
+            up = Math::Normalize(Math::Vector3d{std::cos(i * 0.01), 0.3, std::sin(i * 0.01)});
+            const Math::Vector3d side = Math::Normalize(Math::Cross(up, Math::Vector3d{0.0, 1.0, 0.0}));
+            const Math::Vector3d along = Math::Cross(side, up);
+            const double height = ground(up);
+            if (std::ranges::all_of(std::array{side * 6.0, side * -6.0, along * 6.0, along * -6.0}, [&](const Math::Vector3d& offset) {
+                    return std::abs(ground(Math::Normalize(up * height + offset)) - height) < 1.0;
+                })) {
+                break;
+            }
+        }
+        const Entity ship = scene.CreateEntity("Vaisseau");
+        scene.Get<TransformComponent>(ship).position = up * ground(up);
+        scene.Get<TransformComponent>(ship).rotation = Math::Quaternionf::FromTo({0.0f, 1.0f, 0.0f}, Math::Vector3f(up));
+        scene.Add<ShipComponent>(ship).fallsWithoutPilot = false;
+        const Entity seat = scene.CreateEntity("Poste de pilotage", ship);
+        scene.Get<TransformComponent>(seat).position = {0.0, 1.5, 0.0};
+        scene.Add<SeatComponent>(seat).exit = {-1.0f, -3.0f, -4.5f};
+        const Entity hero = scene.CreateEntity("Joueur", ship);
+        scene.Add<CharacterComponent>(hero);
+
+        PhysicsWorld world;
+        world.Prepare(scene);
+        CHECK(Seats::Sit(scene, hero, seat));
+        Run(world, scene, 0.5);
+        Seats::StandUp(scene, hero);
+        Run(world, scene, 1.0);
+        CHECK(scene.GetParent(hero) == NullEntity);
+        const Math::Vector3d position = Math::Delta(scene.GetWorldPosition(planet), scene.GetWorldPosition(hero));
+        CHECK(std::abs(Math::Length(position) - ground(Math::Normalize(position))) < 0.2);
+        return true;
+    }
 }
 
 namespace {
+    // Le pilote sort, le nez planté dans une longue pente, vers le bas : le vaisseau bascule sur ses roues, le nez presque en
+    // place, et ne bouge plus (il restait sur le nez et dévalait la pente, sans frottement).
+    bool RunShipNoseTests() {
+        constexpr float Degree = std::numbers::pi_v<float> / 180.0f;
+        for (const float slope : {0.0f, 20.0f, 35.0f}) {
+            for (const float nose : {50.0f, 85.0f}) {
+                Scene scene;
+                const Entity slab = scene.CreateEntity("Pente");
+                const Math::Quaternionf tilt = Math::Quaternionf::FromAxisAngle({1.0f, 0.0f, 0.0f}, -slope * Degree); // descend vers -z
+                scene.Get<TransformComponent>(slab).rotation = tilt;
+                scene.Get<TransformComponent>(slab).scale = {400.0f, 2.0f, 400.0f};
+                scene.Add<ColliderComponent>(slab);
+                const Math::Vector3f normal = tilt.Rotate(Math::Vector3f{0.0f, 1.0f, 0.0f});
+                const Entity ship = scene.CreateEntity("Chasseur");
+                scene.Add<ShipComponent>(ship);
+                const Entity hull = scene.CreateEntity("Coque", ship);
+                scene.Get<TransformComponent>(hull).scale = {8.0f, 2.0f, 14.0f};
+                scene.Add<ColliderComponent>(hull);
+                const Entity seat = scene.CreateEntity("Poste de pilotage", ship);
+                scene.Get<TransformComponent>(seat).position = {0.0, 0.0, -4.0};
+                scene.Add<SeatComponent>(seat).pilot = true;
+                scene.Get<SeatComponent>(seat).exit = {-1.0f, -1.66f, -4.5f}; // devant le nez, comme le Manta
+                const Entity hero = scene.CreateEntity("Joueur");
+                scene.Add<CharacterComponent>(hero);
+                TransformComponent& transform = scene.Get<TransformComponent>(ship);
+                transform.rotation = Math::Quaternionf::FromAxisAngle({1.0f, 0.0f, 0.0f}, -nose * Degree);
+                // Le bas du nez à 10 cm de la pente (dessus à 1 m de l'origine).
+                const Math::Vector3f tip = transform.rotation.Rotate(Math::Vector3f{0.0f, -1.0f, -7.0f});
+                transform.position = Math::Vector3d(normal) * (1.1 - Math::Dot(tip, normal));
+                PhysicsWorld world;
+                CHECK(Seats::Sit(scene, hero, seat));
+                Run(world, scene, 0.2);
+                const Math::Vector3d touched = transform.position;
+                Seats::StandUp(scene, hero);
+                Run(world, scene, 6.0);
+                // Le personnage n'est ni poussé sous le sol, ni emporté par le vaisseau qui bascule.
+                CHECK(scene.GetParent(hero) == NullEntity);
+                const double feet = Math::Dot(Math::Delta({}, scene.GetWorldPosition(hero)), Math::Vector3d(normal)) - 1.0;
+                CHECK(feet > -0.05 && feet < 0.15);
+                // Ni coincé sous son ventre : il s'en va en marchant.
+                Run(world, scene, 5.0, CharacterInput{{-1.0f, 0.0f, 0.0f}, false, false});
+                CHECK(scene.Get<TransformComponent>(hero).position.x < -5.0);
+                const Math::Vector3d rested = transform.position;
+                const Math::Quaternionf rotation = transform.rotation;
+                Run(world, scene, 2.0);
+                CHECK(transform.position == rested && transform.rotation == rotation);
+                CHECK(scene.Get<ShipComponent>(ship).grounded);
+                CHECK(Math::Length(rested - touched) < 10.0);
+                CHECK(Math::Dot(rotation.Rotate(Math::Vector3f{0.0f, 1.0f, 0.0f}), normal) > 0.999f);
+                CHECK(std::abs(Math::Dot(rested, Math::Vector3d(normal)) - 2.0) < 0.05); // le ventre sur la pente
+            }
+        }
+        return true;
+    }
+
     // Posé à cheval sur deux pentes (6° d'un côté, 3° de l'autre), sur trois roues : il se met dans la pente
     // moyenne et ne bouge plus (il basculait de 1° à chaque image d'une pente à l'autre).
     bool RunShipRestingTests() {
@@ -1459,11 +1633,39 @@ namespace {
         std::filesystem::remove_all(assets);
         return true;
     }
+
+    // Poussée montrée par les flammes : franche en accélérant, même doucement (la Bulwark prend 7 m/s²), à mi-régime une
+    // fois la vitesse tenue, coupée en ralentissant.
+    bool RunEngineThrottleTests() {
+        for (const float acceleration : {7.0f, 30.0f, 200.0f}) {
+            Scene scene;
+            const Entity entity = scene.CreateEntity("Vaisseau");
+            ShipComponent& ship = scene.Add<ShipComponent>(entity);
+            ship.acceleration = acceleration;
+            ship.maxSpeed = 100.0f;
+            const auto fly = [&](double seconds, const ShipInput& input) {
+                for (int frame = 0; frame < static_cast<int>(std::lround(seconds * 60.0)); ++frame) {
+                    Ships::Update(scene, entity, 1.0 / 60.0, input);
+                }
+            };
+            CHECK(Ships::GetSurge(ship) == 0.0f);
+            fly(0.45, {.thrust = 1.0f});
+            CHECK(ship.throttle > 0.7f && Ships::GetSurge(ship) > 0.9f);
+            fly(20.0, {.thrust = 1.0f}); // Z toujours tenu, vitesse max atteinte
+            CHECK(std::abs(ship.throttle - 0.5f) < 0.01f && Ships::GetSurge(ship) < 0.05f);
+            fly(0.5, {.boost = true});
+            CHECK(ship.throttle > 0.99f && Ships::GetSurge(ship) > 0.99f);
+            fly(0.5, {.brake = true});
+            CHECK(ship.throttle == 0.0f && Ships::GetSurge(ship) == 0.0f);
+        }
+        return true;
+    }
 }
 
 bool RunPhysicsTests() {
     return RunFallTests() && RunDegenerateTests() && RunCharacterTests() && RunSlopeTests() && RunTwoCharactersTests() && RunShipTests()
-        && RunBoardingTests() && RunCameraTests() && RunSeatTests() && RunSeatSitTests() && RunSeatBoardingTests() && RunMeshTests()
-        && RunShipCollisionTests() && RunShipFallTests() && RunShipRestingTests() && RunPlanetSurfaceTests() && RunPlanetRampTests()
-        && RunFarPlanetTests() && RunPlanetTreeTests() && RunPlanetLogTests() && RunWorldTests() && RunCarriedOutsideGravityTests();
+        && RunBoardingTests() && RunCameraTests() && RunSeatTests() && RunSeatSitTests() && RunSeatBoardingTests() && RunSeatMoundTests()
+        && RunMeshTests() && RunShipCollisionTests() && RunShipFallTests() && RunShipNoseTests() && RunShipRestingTests() && RunPlanetSurfaceTests()
+        && RunPlanetRampTests() && RunPlanetSeatTests() && RunFarPlanetTests() && RunPlanetTreeTests() && RunPlanetLogTests() && RunWorldTests()
+        && RunCarriedOutsideGravityTests() && RunMovablePlatformTests() && RunEngineThrottleTests();
 }
