@@ -7,7 +7,7 @@ namespace Game {
     // Version du protocole réseau du jeu (messages entre Ars Solaris et ArsSolarisServer), vérifiée par FluxNet à la
     // connexion : un client d'une autre version est refusé. Incrémenter à chaque changement d'un message du jeu ou de
     // ce qu'il transporte (composants répliqués, à partir de l'étape 6).
-    inline constexpr std::uint32_t GameProtocolVersion = 11;
+    inline constexpr std::uint32_t GameProtocolVersion = 12;
 
     // Premier octet de chaque message du jeu (FluxNet réserve 0). Les nombres sont en petit-boutiste (ByteStream.hpp).
     enum class MessageType : std::uint8_t {
@@ -22,8 +22,9 @@ namespace Game {
         // premier instantané qui la contient u64, texte de SceneSerializer::SaveEntity). Ses champs répliqués suivent
         // dans les instantanés ; avant ce pas, le client affiche des instantanés plus anciens qui ne l'ont pas encore.
         EntitySpawn = 4,
-        // Client -> serveur, fiable, après Welcome : nom du joueur (texte, --joueur) et prefab du personnage voulu
-        // (texte, vide : celui du point d'apparition ; refusé s'il n'est celui d'aucun point d'apparition).
+        // Client -> serveur, fiable, après Welcome : nom du joueur (texte, --joueur), prefab du personnage voulu
+        // (texte, vide : celui du point d'apparition ; refusé s'il n'est celui d'aucun point d'apparition) et son
+        // apparence (texte « forme=poids » par ligne, Appearance.hpp ; nettoyée par le serveur).
         Join = 5,
         // Serveur -> client, fiable : identifiant (u64) du personnage créé pour ce joueur ; ses entités suivent par
         // EntitySpawn. Le client y attache sa caméra et ses commandes.

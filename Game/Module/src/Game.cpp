@@ -1,5 +1,6 @@
 #include "Game.hpp"
 
+#include "CharacterCreation.hpp"
 #include "CockpitScreens.hpp"
 #include "FlightInfo.hpp"
 #include "GameSim.hpp"
@@ -114,6 +115,7 @@ namespace Game {
         RegisterPlayerWeaponsHud(engine);
         RegisterLiftHud(engine);
         RegisterServerConnection(engine);
+        RegisterCharacterCreation(engine);
         RegisterPlaceItems(engine.GetEditorExtensions()); // retirés par le moteur au déchargement
         RegisterWeaponMount(engine.GetEditorExtensions());
         // Exemple d'action « Fonction C++ » d'un bouton d'interface (cible : « Exemple »).
@@ -135,6 +137,7 @@ namespace Game {
         UnregisterPlayerWeaponsHud(engine);
         UnregisterLiftHud(engine);
         UnregisterServerConnection(engine);
+        UnregisterCharacterCreation(engine);
         UnregisterFlightInfo(engine);
         engine.UnregisterInterfaceFunction("Exemple");
         engine.UnbindInterfaceValue("Vitesse de la démo");
