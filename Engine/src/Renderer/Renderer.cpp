@@ -192,6 +192,7 @@ namespace Flux {
             std::uint32_t index = 0;
             std::uint32_t serial = 0; // presentedFrame de cette image
             RHI::Rect scene3d;
+            RHI::Extent view; // taille calculée : celle de scene3d, arrondie au pair au-dessus en FSR (PrepareView)
             RHI::Extent render; // taille de rendu
             float exposure = 1.0f;
             // Multiplie la lumière écrite dans l'image de la scène (Radiance dans shaders/Mesh.slang) : l'exposition
@@ -351,7 +352,7 @@ namespace Flux {
         // Prépare les renderers pour la caméra (envois au GPU, calculs de l'image). Avant Record, à chaque image.
         bool Prepare(const Scene& scene, const Camera& camera, Entity hidden, std::uint32_t frameIndex) {
             PrepareView();
-            const float aspect = static_cast<float>(frame.scene3d.width) / static_cast<float>(frame.scene3d.height);
+            const float aspect = static_cast<float>(frame.view.width) / static_cast<float>(frame.view.height);
             const Math::Matrix4f viewProjection = camera.GetProjectionMatrix(aspect) * camera.GetViewMatrix();
             PrepareTemporal(camera, aspect, viewProjection);
             frame.exposure = 1.0f;
@@ -392,7 +393,15 @@ namespace Flux {
         // Zone de la scène dans la fenêtre, FSR et taille de rendu de l'image.
         void PrepareView() {
             frame.scene3d = SceneRect();
-            const RHI::Extent view{frame.scene3d.width, frame.scene3d.height};
+            RHI::Extent view{frame.scene3d.width, frame.scene3d.height};
+            // Vue de taille impaire (panneaux de l'éditeur) : FSR 4 laissait sa dernière ligne et sa dernière colonne sans
+            // les écrire, noires ou de couleurs quelconques que le bloom étalait (RX 7700 XT, 1163 x 627, 2026-12-22). Un
+            // pixel de plus est calculé, que le cadrage de l'image finale coupe.
+            if (IsFsr(upscaling) && !upscalerFailed) {
+                view.width += view.width % 2;
+                view.height += view.height % 2;
+            }
+            frame.view = view;
             frame.fsr = sceneVisible && PrepareUpscaler(view);
             // Comme FSR la calcule : la vue divisée par le rapport du mode, arrondie en dessous.
             const float scale = frame.fsr ? GetRenderScale(upscaling) : 1.0f;
@@ -451,8 +460,7 @@ namespace Flux {
 
         // Ciel, objets, nuages, flammes et traçantes préparés pour la caméra (envois au GPU, calculs de l'image).
         bool PrepareScene(const Scene& scene, const Camera& camera, float aspect, Entity hidden, std::uint32_t frameIndex) {
-            const RHI::Extent view{frame.scene3d.width, frame.scene3d.height};
-            if (auto resized = ResizeViewTargets(view, frame.render); !resized) {
+            if (auto resized = ResizeViewTargets(frame.view, frame.render); !resized) {
                 Log::Error("{}", resized.error());
                 return false;
             }
@@ -1248,7 +1256,7 @@ namespace Flux {
                 })
                 .Step("scène", [this](RHI::CommandList& commands) {
                     commands.SetViewport({static_cast<float>(frame.scene3d.x), static_cast<float>(frame.scene3d.y),
-                                          static_cast<float>(frame.scene3d.width), static_cast<float>(frame.scene3d.height)});
+                                          static_cast<float>(frame.view.width), static_cast<float>(frame.view.height)});
                     commands.SetScissor(frame.scene3d);
                     post->Composite(commands, bloom, frame.exposure / frame.preExposure, frame.serial);
                 }, scene)
