@@ -147,8 +147,9 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
 - ✅ Diagnostic de plantage GPU : étape bloquée et panne du pilote dans plantage-gpu.txt (repères AMD, VK_EXT_device_fault).
 - ✅ Étapes de l'image nommées pour les outils de mesure (Radeon GPU Profiler, Nsight, RenderDoc), en Debug comme en Release (VK_EXT_debug_utils si présente).
 - ✅ Calcul sur GPU (compute shaders dans le RHI).
-- ✅ Flammes des réacteurs (composant « Réacteur ») : volume de gaz calculé au pixel, longueur et éclat selon la
-  poussée du vaisseau, lumière autour ; à pleine poussée dans l'éditeur (jeu arrêté) pour les régler.
+- 🔧 Flammes des réacteurs (composant « Réacteur ») : torche qui brûle dans la tuyère et en dépasse à forte poussée
+  (Bruno, 2026-12-24), volume calculé au pixel, lumière autour, couleur à part en warp ; à pleine poussée dans
+  l'éditeur (jeu arrêté) pour les régler. Limites : pas d'air chaud qui déforme l'arrière-plan ; tuyère supposée droite.
 
 ### Planètes (Planetology)
 - ✅ Code des planètes réuni dans le domaine Planetology (`Flux::Planetology`, dossiers `Planetology/`).
@@ -598,6 +599,9 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   - Calcul asynchrone (seconde file) : ligne à part, plus haut (« Chargement et rendu communs »).
 - ✅ Image du Renderer découpée (demande de Bruno, 2026-10-27) : `BeginFrame` (attente du GPU), `Render` (vue, anticrénelage, préparation des renderers, graphe), `EndFrame` (présentation), appelés à la suite après les mises à jour de la scène. Pas de fil de rendu séparé (comme CryEngine) tant que les mesures ne montrent pas le CPU limitant.
 - ⬜ Bus de mixage dans `AudioSystem` (graphe de miniaudio), base de la table de mixage de l'éditeur.
+- ⬜ Brouhaha de nombreux vaisseaux proches (Bruno, 2026-12-26) : n'entendre que les quelques moteurs les plus proches
+  (fondu quand la liste change), volume total plafonné, vaisseau du joueur, voix et alertes au-dessus. À faire avec la
+  première scène à fort trafic. Déjà fait : moteurs à l'arrêt et boucles trop loin mis en pause.
 - ⬜ Crédits et `LICENCES-TIERCES.txt` générés à côté du jeu (avant toute distribution).
 - ⬜ Backend DX12.
 - ⬜ Navmesh des PNJ à pied (Bruno, 2026-11-25) : sur les planètes (autour des lieux, refait quand le décor change) et à bord (un par vaisseau ou station, dans son repère, comme son monde physique). Référence : Recast/Detour.

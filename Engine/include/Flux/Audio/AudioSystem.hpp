@@ -32,6 +32,7 @@ namespace Flux {
         // seulement ; pour un son qui ne se lance pas tout seul (« Jouer au lancement » décoché).
         void Play(Entity entity);
         void Stop(Entity entity);
+        // Faux aussi pour un son mis en pause parce qu'on ne l'entend pas (moteurs coupés, boucle trop loin).
         bool IsPlaying(Entity entity) const;
         // Son ponctuel (une explosion, un clic) : joué une fois en entier, relatif aux assets ; à cette position du
         // monde, ou partout pareil sans position. Rien ne l'arrête avant la fin, sauf l'arrêt du jeu et StopAll.

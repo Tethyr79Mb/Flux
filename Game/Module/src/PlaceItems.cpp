@@ -183,15 +183,16 @@ namespace Game {
             Math::Vector3d nozzle;  // sortie de la tuyère droite ; la gauche est en face
             float flameWidth;
             float flameHeight;
+            float flameYaw; // degrés, vers l'extérieur : une sortie coupée en biais, comme son carénage
             Math::Vector3d lever; // pivot du levier du train, contre la paroi du tableau de bord
             float leverYaw;       // degrés
         };
         // Deux tuyères rondes à volets (sortie de 0,84 m de diamètre à z 11,2).
-        constexpr MantaVersion Manta{.files = "Modeles/Raie/Raie", .nozzle = {0.92, 0.04, 11.21}, .flameWidth = 0.8f, .flameHeight = 0.8f,
+        constexpr MantaVersion Manta{.files = "Modeles/Raie/Raie", .nozzle = {0.92, 0.04, 11.21}, .flameWidth = 0.8f, .flameHeight = 0.8f, .flameYaw = 0.0f,
                                      .lever = {-0.8786, 0.5627, -0.305}, .leverYaw = 68.0f};
         // MK 7, variante de Bruno (2026-12-22) : tuyères rectangulaires, plus écartées, et tableau de bord à trois écrans.
-        constexpr MantaVersion MantaMk7{.files = "Modeles/Raie-MkVII/Raie-MkVII", .nozzle = {1.42, 0.04, 11.1}, .flameWidth = 1.5f,
-                                        .flameHeight = 0.3f, .lever = {-0.742, 0.628, -0.158}, .leverYaw = 73.2f};
+        constexpr MantaVersion MantaMk7{.files = "Modeles/Raie-MkVII/Raie-MkVII", .nozzle = {1.38, 0.04, 11.1}, .flameWidth = 1.65f,
+                                        .flameHeight = 0.52f, .flameYaw = 12.7f, .lever = {-0.742, 0.628, -0.158}, .leverYaw = 73.2f};
 
         void AddManta(Scene& scene, Entity ship, const MantaVersion& version) {
             const auto file = [&](std::string_view end) { return std::string(version.files).append(end); };
@@ -263,11 +264,13 @@ namespace Game {
             sound.maxDistance = 150.0f;
             for (const double x : {-version.nozzle.x, version.nozzle.x}) {
                 const Entity thruster = scene.CreateEntity(x < 0.0 ? "Réacteur gauche" : "Réacteur droit", ship);
-                scene.Get<TransformComponent>(thruster).position = {x, version.nozzle.y, version.nozzle.z};
+                TransformComponent& exit = scene.Get<TransformComponent>(thruster);
+                exit.position = {x, version.nozzle.y, version.nozzle.z};
+                const float yaw = (x < 0.0 ? -version.flameYaw : version.flameYaw) * std::numbers::pi_v<float> / 180.0f;
+                exit.rotation = Math::Quaternionf::FromAxisAngle({0.0f, 1.0f, 0.0f}, yaw);
                 ThrusterComponent& flame = scene.Add<ThrusterComponent>(thruster);
                 flame.width = version.flameWidth;
                 flame.height = version.flameHeight;
-                flame.length = 5.0f;
             }
             // Deux canons fixes dans les emplantures (pas de modèle d'arme : le tube fait partie de la coque) ; l'emport
             // est sur la bouche du tube.
@@ -445,7 +448,6 @@ namespace Game {
                 ThrusterComponent& flame = scene.Add<ThrusterComponent>(thruster);
                 flame.width = engine.diameter;
                 flame.height = engine.diameter;
-                flame.length = 6.0f * engine.diameter; // les proportions de la flamme du Manta
                 // Sans lumière jetée autour : elle n'a pas d'ombre et traverserait la coque jusqu'à la cabine.
                 flame.lightLumens = 0.0f;
             }

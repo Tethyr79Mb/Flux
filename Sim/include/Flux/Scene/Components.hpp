@@ -160,7 +160,8 @@ namespace Flux {
         bool spatial = true;       // son 3D, placé sur l'entité
         float minDistance = 2.0f;  // mètres
         float maxDistance = 60.0f; // mètres : silence au-delà
-        // Sur un vaisseau (ou un de ses enfants) : volume et hauteur montent avec sa vitesse (bruit des moteurs).
+        // Sur un vaisseau (ou un de ses enfants) : volume et hauteur montent avec sa vitesse (bruit des moteurs) ;
+        // il se tait à l'arrêt.
         bool followShipSpeed = false;
     };
 
@@ -618,19 +619,23 @@ namespace Flux {
         bool visible = true;
     };
 
-    // Réacteur : la flamme qui sort de la tuyère, vers le +z de l'entité (l'arrière d'un vaisseau qui regarde vers
-    // son -z), plus la lueur qu'elle jette autour. Son origine est au centre de la sortie de la tuyère ; width et
-    // height donnent la taille de la sortie (une tuyère rectangulaire fait une flamme plate). Sur un vaisseau
-    // (ShipComponent parent), elle suit la poussée de ses moteurs (ShipComponent::throttle) : au ralenti, courte et
-    // pâle ; à fond (boost, mode voyage), longue et blanche au cœur. Un effet de rendu, sans collision.
+    // Réacteur : la flamme qui brûle dans la tuyère et en sort vers le +z de l'entité (l'arrière d'un vaisseau qui
+    // regarde vers son -z), plus la lueur qu'elle jette autour. Son origine est au centre de la sortie de la tuyère ;
+    // width et height donnent la taille de la sortie (une tuyère rectangulaire fait une flamme plate). Sur un vaisseau
+    // (ShipComponent parent), elle suit la poussée de ses moteurs (ShipComponent::throttle) : au ralenti, retirée au
+    // fond ; à fond (boost, mode voyage), des langues dépassent. Un effet de rendu, sans collision.
     struct ThrusterComponent
     {
         Math::LinearColor color{0.25f, 0.5f, 1.0f};
+        Math::LinearColor warpColor{1.0f, 0.13f, 0.05f}; // en warp (ShipComponent::warpLevel)
         float width = 2.3f;      // m, sortie de la tuyère
         float height = 0.8f;     // m
-        float length = 7.0f;     // m, longueur de la flamme à pleine poussée
+        // En diamètres de la tuyère (la racine de width x height), pour aller à tous les vaisseaux : ce qui dépasse à
+        // pleine poussée (0 : flamme cloisonnée) et la profondeur de la tuyère où elle brûle.
+        float reach = 1.1f;
+        float depth = 1.1f;
         float intensity = 1.0f;  // éclat de la flamme
-        // Poussée montrée quand les moteurs sont coupés (dans l'éditeur, vaisseau sans pilote) ; 0 : flamme éteinte.
+        // Poussée montrée en vol quand les moteurs ne poussent pas (en freinant) ; à l'arrêt, la flamme est éteinte.
         float idle = 0.15f;
         float lightLumens = 8.0e6f; // flux de la lumière jetée autour à pleine poussée, en lumens (0 : aucune)
     };
@@ -769,6 +774,8 @@ namespace Flux {
         // Poussée des moteurs vers l'avant, de 0 (coupés) à 1 (boost, mode voyage) : flammes des réacteurs
         // (ThrusterComponent). Retombe à 0 sans pilote.
         float throttle = 0.0f;
+        // Régime du warp, de 0 (éteint) à 1 (chargé), tenu par le jeu : couleur des flammes (ThrusterComponent).
+        float warpLevel = 0.0f;
         // Mené par un système du jeu (pilote automatique, warp) : le pilote ne le commande pas (Ships::Update), il ne
         // tombe pas et la physique ne le laisse pas au repos.
         bool autopilot = false;

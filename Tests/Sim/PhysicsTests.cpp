@@ -790,6 +790,7 @@ namespace {
         frames(1.0, {.boost = true, .up = up, .air = 1.0f});
         CHECK(std::abs(flight.cruiseSpeed - 2000.0f) < 0.01f);
         CHECK(flight.throttle > 0.99f); // flammes à fond
+        CHECK(Ships::GetSurge(flight) > 0.99f);
         frames(Frame, {.up = up, .air = 1.0f});
         CHECK(std::abs(flight.cruiseSpeed - 1000.0f) < 0.01f);
 
@@ -865,6 +866,7 @@ namespace {
         CHECK(flight.throttle > 0.99f);
         Ships::Update(scene, NullEntity, 0.2, {});
         CHECK(std::abs(flight.throttle - 0.5f) < 0.01f);
+        CHECK(Ships::GetSurge(flight) < 0.05f); // vitesse tenue : flammes au rythme normal
         Ships::Update(scene, NullEntity, 0.5, {});
         CHECK(flight.throttle == 0.0f);
 
@@ -1631,6 +1633,33 @@ namespace {
         std::filesystem::remove_all(assets);
         return true;
     }
+
+    // Poussée montrée par les flammes : franche en accélérant, même doucement (la Bulwark prend 7 m/s²), à mi-régime une
+    // fois la vitesse tenue, coupée en ralentissant.
+    bool RunEngineThrottleTests() {
+        for (const float acceleration : {7.0f, 30.0f, 200.0f}) {
+            Scene scene;
+            const Entity entity = scene.CreateEntity("Vaisseau");
+            ShipComponent& ship = scene.Add<ShipComponent>(entity);
+            ship.acceleration = acceleration;
+            ship.maxSpeed = 100.0f;
+            const auto fly = [&](double seconds, const ShipInput& input) {
+                for (int frame = 0; frame < static_cast<int>(std::lround(seconds * 60.0)); ++frame) {
+                    Ships::Update(scene, entity, 1.0 / 60.0, input);
+                }
+            };
+            CHECK(Ships::GetSurge(ship) == 0.0f);
+            fly(0.45, {.thrust = 1.0f});
+            CHECK(ship.throttle > 0.7f && Ships::GetSurge(ship) > 0.9f);
+            fly(20.0, {.thrust = 1.0f}); // Z toujours tenu, vitesse max atteinte
+            CHECK(std::abs(ship.throttle - 0.5f) < 0.01f && Ships::GetSurge(ship) < 0.05f);
+            fly(0.5, {.boost = true});
+            CHECK(ship.throttle > 0.99f && Ships::GetSurge(ship) > 0.99f);
+            fly(0.5, {.brake = true});
+            CHECK(ship.throttle == 0.0f && Ships::GetSurge(ship) == 0.0f);
+        }
+        return true;
+    }
 }
 
 bool RunPhysicsTests() {
@@ -1638,5 +1667,5 @@ bool RunPhysicsTests() {
         && RunBoardingTests() && RunCameraTests() && RunSeatTests() && RunSeatSitTests() && RunSeatBoardingTests() && RunSeatMoundTests()
         && RunMeshTests() && RunShipCollisionTests() && RunShipFallTests() && RunShipNoseTests() && RunShipRestingTests() && RunPlanetSurfaceTests()
         && RunPlanetRampTests() && RunPlanetSeatTests() && RunFarPlanetTests() && RunPlanetTreeTests() && RunPlanetLogTests() && RunWorldTests()
-        && RunCarriedOutsideGravityTests() && RunMovablePlatformTests();
+        && RunCarriedOutsideGravityTests() && RunMovablePlatformTests() && RunEngineThrottleTests();
 }
