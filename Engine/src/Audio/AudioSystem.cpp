@@ -4,7 +4,8 @@
 #include "Flux/Core/Uuid.hpp"
 #include "Flux/Graphics/Camera.hpp"
 #include "Flux/Platform/Filesystem.hpp"
-#include "Flux/Scene/Components.hpp"
+#include "Flux/Scene/Components/Audio.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
 
 #include <miniaudio.h>
 

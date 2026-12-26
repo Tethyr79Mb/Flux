@@ -5,6 +5,9 @@
 #include "Flux/Graphics/Camera.hpp"
 #include "Flux/Platform/Filesystem.hpp"
 #include "Flux/Planetology/Atmosphere.hpp"
+#include "Flux/Scene/Components/Planet.hpp"
+#include "Flux/Scene/Components/Render.hpp"
+#include "Flux/Scene/Components/Sky.hpp"
 #include "Planetology/PlanetRenderer.hpp"
 #include "Scene/Photometry.hpp"
 

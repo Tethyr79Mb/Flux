@@ -5,7 +5,8 @@
 #include "Flux/Planetology/Planet.hpp"
 #include "Flux/Math/Quaternion.hpp"
 #include "Flux/Math/WorldPosition.hpp"
-#include "Flux/Scene/Components.hpp"
+#include "Flux/Scene/Components/Core.hpp"
+#include "Flux/Scene/Components/Planet.hpp"
 #include "Planetology/TreeSowing.hpp"
 #include "Planetology/VegetationLibrary.hpp"
 

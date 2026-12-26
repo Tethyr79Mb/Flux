@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Flux/Planetology/TileErosion.hpp"
-#include "Flux/Scene/Components.hpp"
+#include "Flux/Scene/Components/Planet.hpp"
 #include "Renderer/ModelCache.hpp"
 
 #include <atomic>

@@ -4,7 +4,8 @@
 #include <Flux/Core/Engine.hpp>
 #include <Flux/Core/Project.hpp>
 #include <Flux/Platform/Filesystem.hpp>
-#include <Flux/Scene/Components.hpp>
+#include <Flux/Scene/Components/Render.hpp>
+#include <Flux/Scene/Components/Sky.hpp>
 
 #include <algorithm>
 #include <cmath>

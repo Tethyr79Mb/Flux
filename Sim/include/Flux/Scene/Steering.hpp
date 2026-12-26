@@ -1,6 +1,7 @@
 #pragma once
 
-#include "Flux/Scene/Components.hpp"
+#include "Flux/Math/Quaternion.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
 
 #include <algorithm>
 #include <cmath>

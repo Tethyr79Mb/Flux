@@ -1,3 +1,5 @@
+#include "Flux/Scene/Components/Render.hpp"
+
 #include "Scene/Registration/Registration.hpp"
 
 #include "Scene/Photometry.hpp"

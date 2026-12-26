@@ -1,7 +1,8 @@
 #pragma once
 
+#include "Flux/Scene/Components/Core.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
 #include "Flux/SimExport.hpp"
-#include "Flux/Scene/Components.hpp"
 
 #include <span>
 #include <utility>

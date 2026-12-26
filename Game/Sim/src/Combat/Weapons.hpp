@@ -1,7 +1,8 @@
 #pragma once
 
 #include <Flux/Math/WorldPosition.hpp>
-#include <Flux/Scene/Components.hpp>
+#include <Flux/Math/Color.hpp>
+#include <Flux/Scene/Components/Core.hpp>
 #include <Flux/Scene/Projectiles.hpp>
 
 #include <cstdint>

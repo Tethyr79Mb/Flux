@@ -4,6 +4,9 @@
 #include "Flux/Physics/PhysicsWorld.hpp"
 #include "Flux/Platform/Input.hpp"
 #include "Flux/Platform/Window.hpp"
+#include "Flux/Scene/Components/Character.hpp"
+#include "Flux/Scene/Components/Render.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
 #include "Flux/Scene/Seats.hpp"
 #include "Flux/UI/Context.hpp"
 

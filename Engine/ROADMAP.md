@@ -176,6 +176,9 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
 ### Monde, scène, physique
 - ✅ Scène EnTT, secteurs int64 + positions double (échelle galaxie), sauvegarde JSON (`flux.scene`).
 - ✅ Composants enregistrés une fois : inspecteur et sauvegarde générés.
+- ✅ Composants séparés en 9 en-têtes par domaine (2026-12-26) : en changer un ne recompile que les fichiers qui s'en
+  servent (planètes : 51 fichiers `.cpp` sur 303, contre 162 avant). Tout ce qui inclut `Ships.hpp` dépend encore des
+  vaisseaux (103).
 - ✅ Chargement qui ne bloque jamais sur un fichier abîmé (Bruno, 2026-10-27) : composant illisible (valeur invalide)
   pas chargé mais gardé tel quel et réécrit ; champ inconnu (autre branche, moteur plus récent) : composant chargé
   quand même, le champ gardé et réécrit (2026-11-24) ; transformation lue champ par

@@ -8,6 +8,7 @@
 #include "Planetology/PlanetTileCompute.hpp"
 #include "Planetology/ReliefWetness.hpp"
 #include "Flux/Renderer/RHI/RHI.hpp"
+#include "Flux/Scene/Components/Planet.hpp"
 
 #include <algorithm>
 #include <array>

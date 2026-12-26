@@ -8,6 +8,7 @@
 
 #include <Flux/Core/Log.hpp>
 #include <Flux/Core/Simulation.hpp>
+#include <Flux/Scene/Components/Ship.hpp>
 #include <Flux/Scene/Scene.hpp>
 #include <Flux/Scene/Ships.hpp>
 

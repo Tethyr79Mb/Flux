@@ -11,6 +11,8 @@
 #include "Planetology/TreeSowing.hpp"
 #include "Renderer/LightingRenderer.hpp"
 #include "Renderer/WorldScreenRenderer.hpp"
+#include "Flux/Scene/Components/Character.hpp"
+#include "Flux/Scene/Components/Interface.hpp"
 #include "Flux/Scene/Ships.hpp"
 #include "Scene/Photometry.hpp"
 
