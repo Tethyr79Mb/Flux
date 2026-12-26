@@ -95,7 +95,7 @@ DecalOutput fragmentDecal(DecalVertexOutput input)
     // Images lues pour tous les pixels avant de décider (dérivées des pixels voisins) ; le haut de l'image vers +y.
     const float2 uv = float2(local.x + 0.5, 0.5 - local.y);
     const float4 color = SampleMaterialView(decal.colorImage, uv) * float4(decal.tint.rgb, 1.0);
-    const float3 mapped = SampleMaterialView(decal.normalImage, uv).xyz * 2.0 - 1.0;
+    const float3 mapped = SampleReliefGrad(decal.normalImage, uv, ddx(uv), ddy(uv)).xyz * 2.0 - 1.0;
     mask *= color.a;
 
     DecalOutput output;
