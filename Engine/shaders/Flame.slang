@@ -212,8 +212,12 @@ FlameRay TraceFlame(VertexOutput input)
 // La flamme est réglée pour l'image finale (1 - exp(-x) : de 0 au blanc) ; l'image de la scène est en lumière
 // linéaire, avant la courbe de tons (ToneCurve.slang). On écrit la lumière qui, après cette courbe et à l'exposition 1,
 // redonne la même couleur sur un fond noir ; sur un fond clair, elle s'y ajoute en lumière, comme le reste. Avec
-// l'exposition automatique, elle s'éclaircit dans le noir et pâlit en plein jour, comme une vraie lumière.
+// l'exposition automatique, elle pâlit en plein jour, comme une vraie lumière ; dans le noir, voir MaxExposure.
 // rgb : la lumière ; a : part cachée de ce qui est derrière (dans l'ouverture de la tuyère).
+// Le noir de la courbe n'est pas une lumière nulle : sans l'ôter, tout le volume autour de la flamme, même vide, se
+// voyait dans un hangar, où l'exposition le multiplie par cent.
+static const float BlackLight = 2.185e-04;
+
 float4 FlameLight(VertexOutput input)
 {
     const FlameRay ray = TraceFlame(input);
@@ -252,14 +256,19 @@ float4 FlameLight(VertexOutput input)
     light *= peak;
     // Ce qui dépasse voile aussi le fond, pour garder sa couleur devant un ciel de jour.
     const float veil = 0.75 * (1.0 - exp(-2.0 * (sum.x + sum.y + sum.z)));
-    return float4(InverseToneMap(min(1.0 - exp(-light * 1.15), 0.999)), max(veil, ray.open * lerp(0.96, 0.985, throttle)));
+    const float3 scene = max(InverseToneMap(min(1.0 - exp(-light * 1.15), 0.999)) - BlackLight, 0.0);
+    return float4(scene, max(veil, ray.open * lerp(0.96, 0.985, throttle)));
 }
+
+// L'exposition au-delà de laquelle la flamme ne s'éclaircit plus. Un hangar est cent fois moins éclairé que le plein
+// soleil : exposée comme lui, la flamme au ralenti y devenait un disque blanc uni.
+static const float MaxExposure = 2.0;
 
 [shader("fragment")]
 float4 fragmentMain(VertexOutput input) : SV_Target
 {
     const float4 light = FlameLight(input);
-    return float4(light.rgb * flame.options.z, light.a); // pré-exposition (Radiance dans Mesh.slang)
+    return float4(light.rgb * min(flame.options.z, MaxExposure), light.a); // pré-exposition (Radiance dans Mesh.slang)
 }
 
 // Masque réactif de FSR (ThrusterRenderer::DrawReactive) : le gaz remue d'une image à l'autre sans que le mouvement de
