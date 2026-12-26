@@ -45,8 +45,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <format>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace {
     // FluxEditor.exe [projet.fluxproject] : sans argument, le projet du dépôt (à défaut, celui copié dans bin/).
@@ -165,6 +167,19 @@ namespace {
             details += "   ·   Sélection : " + scene.Get<Flux::NameComponent>(selected).name;
         }
         return details;
+    }
+
+    // Claude pilote l'éditeur (MCP) : la caméra ou la scène peuvent bouger seules, autant le voir.
+    FluxEditor::ConsolePanel::Badge ClaudeBadge(const FluxEditor::McpServer& mcp) {
+        const FluxEditor::McpActivity activity = mcp.GetActivity();
+        if (!activity.connected) {
+            return {};
+        }
+        std::string tooltip = activity.lastTool.empty()
+                                  ? std::string("Claude est relié à l'éditeur (MCP)")
+                                  : std::format("Claude pilote l'éditeur (MCP). Dernière commande : {}, il y a {} s",
+                                                activity.lastTool, activity.idle.count());
+        return {.label = "Claude connecté", .tooltip = std::move(tooltip), .highlighted = activity.working};
     }
 
     // Ctrl+Z annule, Ctrl+Y ou Ctrl+Maj+Z rétablit (par la lettre de la touche : Z reste Z en AZERTY).
@@ -293,7 +308,7 @@ int main(int argc, char** argv) {
         if (!viewOnly) {
             DrawToolBar(e, document, history, sceneEditor, interfaceEditor, modelViewer, viewTabs, playMode, game, settings,
                         textTools);
-            console.DrawStatusBar(e, StatusDetails(e, document, sceneEditor, playMode.IsPlaying()));
+            console.DrawStatusBar(e, StatusDetails(e, document, sceneEditor, playMode.IsPlaying()), ClaudeBadge(mcp));
         }
         document.SetLocked(playMode.IsPlaying());
         if (document.TakeReplaced()) {

@@ -4,6 +4,7 @@
 
 #include <nlohmann/json.hpp>
 
+#include <chrono>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -39,6 +40,16 @@ namespace FluxEditor {
         std::function<McpOutcome(const nlohmann::json& arguments)> run;
     };
 
+    // Ce que la barre d'état dit de Claude. Le protocole ne garde pas de connexion ouverte (une requête HTTP par
+    // commande) : Claude est « connecté » s'il a parlé au serveur il y a moins de McpServer::ConnectedFor.
+    struct McpActivity
+    {
+        bool connected = false;
+        bool working = false;      // un outil tourne, ou vient de finir
+        std::string_view lastTool; // vide : aucun encore
+        std::chrono::seconds idle{}; // depuis la dernière requête
+    };
+
     // Serveur MCP (Model Context Protocol, transport « Streamable HTTP » sans flux SSE) de l'éditeur : Claude Code,
     // lancé sur le même PC, y appelle des outils (lire les mesures, modifier la scène, capture d'écran...). Le serveur
     // est déclaré dans .mcp.json à la racine du dépôt.
@@ -60,6 +71,10 @@ namespace FluxEditor {
         // lecture atomique.
         void Update();
 
+        // Entre deux commandes, Claude réfléchit : souvent plusieurs dizaines de secondes.
+        static constexpr std::chrono::minutes ConnectedFor{2};
+        McpActivity GetActivity() const;
+
         private:
         // Réponse JSON-RPC à un message (vide pour une notification, qui n'en attend pas).
         std::optional<nlohmann::json> Handle(std::uint64_t request, const nlohmann::json& message);
@@ -78,5 +93,7 @@ namespace FluxEditor {
         std::vector<Pending> m_pending;
         std::vector<Pending> m_stillPending; // échangé avec m_pending à chaque image, capacité gardée
         std::vector<Flux::Platform::LocalHttpServer::Request> m_requests; // pris à cette image (réutilisé)
+        std::optional<std::chrono::steady_clock::time_point> m_lastRequest;
+        std::string m_lastTool;
     };
 }
