@@ -198,7 +198,7 @@ namespace Flux::Ships {
                 Pilot(*ship, scene.GetWorldRotation(entity), deltaSeconds, input);
             }
         }
-        // Moteurs des vaisseaux que personne ne pilote : ils se coupent (flammes au ralenti).
+        // Moteurs des vaisseaux que personne ne pilote : ils se coupent (flammes éteintes une fois arrêtés).
         const float step = ThrottleRate * static_cast<float>(std::max(deltaSeconds, 0.0));
         for (const auto [entity, ship] : scene.GetRegistry().view<ShipComponent>().each()) {
             if (!std::ranges::contains(piloted, entity, &std::pair<Entity, ShipInput>::first)) {

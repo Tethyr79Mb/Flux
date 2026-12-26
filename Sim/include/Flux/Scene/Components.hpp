@@ -625,7 +625,7 @@ namespace Flux {
         float reach = 1.1f;
         float depth = 1.1f;
         float intensity = 1.0f;  // éclat de la flamme
-        // Poussée montrée quand les moteurs sont coupés (dans l'éditeur, vaisseau sans pilote) ; 0 : flamme éteinte.
+        // Poussée montrée en vol quand les moteurs ne poussent pas (en freinant) ; à l'arrêt, la flamme est éteinte.
         float idle = 0.15f;
         float lightLumens = 8.0e6f; // flux de la lumière jetée autour à pleine poussée, en lumens (0 : aucune)
     };

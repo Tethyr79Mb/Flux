@@ -79,7 +79,7 @@ namespace Flux {
         for (const ThrusterDraw& draw : thrusters) {
             const ThrusterComponent& thruster = *draw.thruster;
             const float throttle = std::clamp(draw.throttle, 0.0f, 1.0f);
-            if (thruster.intensity <= 0.0f || throttle <= 0.0f) {
+            if (thruster.intensity <= 0.0f) {
                 continue;
             }
             const RelativeTransform& transform = draw.transform;

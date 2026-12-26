@@ -234,6 +234,10 @@ float4 FlameLight(VertexOutput input)
     const float depth = flame.options.w;
     const uint seed = asuint(flame.options.x);
     const float throttle = flame.color.w;
+    const float brightest = max(flame.color.r, max(flame.color.g, flame.color.b));
+    if (brightest <= 0.0) {
+        return float4(float3(0.0), ray.open); // éteint : une tuyère noire, sans parcourir le gaz
+    }
     // Pas selon la longueur traversée : une flamme vue de côté en demande moins que vue dans l'axe.
     const float path = length(ray.direction * float3(0.5, 0.5, 1.0)) * (ray.end - ray.start);
     const int steps = clamp(int(ceil(path * StepsPerDiameter)), MinSteps, MaxSteps);
@@ -250,7 +254,7 @@ float4 FlameLight(VertexOutput input)
 
     // Gaz d'une teinte plus franche que la couleur choisie, que la courbe de tons délaverait ; cœur presque blanc ;
     // franges tirant vers le rose (flamme froide) ou l'orange (flamme chaude).
-    const float peak = max(max(flame.color.r, flame.color.g), max(flame.color.b, 1.0e-3));
+    const float peak = max(brightest, 1.0e-3);
     const float3 chosen = flame.color.rgb / peak;
     const float3 tint = pow(chosen, 1.7);
     const float3 warm = lerp(float3(1.0, 0.22, 0.35), float3(1.0, 0.36, 0.05), smoothstep(-0.2, 0.2, chosen.r - chosen.b));
@@ -265,9 +269,9 @@ float4 FlameLight(VertexOutput input)
               + smoothstep(0.93, 1.0, ray.wallDepth) * glow * (tint * 0.6 + lerp(float3(1.0), chosen, 0.25) * 2.2 * glow * glow));
     light *= peak;
     // Ce qui dépasse voile aussi le fond, pour garder sa couleur devant un ciel de jour.
-    const float veil = 0.75 * (1.0 - exp(-2.0 * (sum.x + sum.y + sum.z)));
+    const float veil = 0.75 * saturate(2.0 * brightest) * (1.0 - exp(-2.0 * (sum.x + sum.y + sum.z)));
     const float3 scene = max(InverseToneMap(min(1.0 - exp(-light * 1.15), 0.999)) - BlackLight, 0.0);
-    return float4(scene, max(veil, ray.open * lerp(0.96, 0.985, throttle)));
+    return float4(scene, max(veil, ray.open * lerp(1.0, lerp(0.96, 0.985, throttle), saturate(2.0 * brightest))));
 }
 
 // L'exposition au-delà de laquelle la flamme ne s'éclaircit plus. Un hangar est cent fois moins éclairé que le plein

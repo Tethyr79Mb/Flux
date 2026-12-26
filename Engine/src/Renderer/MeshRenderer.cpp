@@ -2032,10 +2032,11 @@ namespace Flux {
 
     // Réacteur : sa flamme (ThrusterRenderer) et la lueur qu'elle jette, une lumière ponctuelle devant la
     // tuyère, d'autant plus forte et plus loin que la poussée est grande. Sur un vaisseau, la poussée de ses
-    // moteurs ; sans vaisseau, ou dans l'éditeur jeu arrêté (SetThrusterPreview), toujours à fond.
+    // moteurs, éteints à l'arrêt ; sans vaisseau, ou dans l'éditeur jeu arrêté (SetThrusterPreview), toujours à fond.
     void MeshRenderer::AddThruster(const Scene& scene, const Camera& camera, float aspect, const RelativeTransform& transform,
                                    const ThrusterComponent& thruster) {
         float throttle = 1.0f;
+        float lit = 1.0f; // 0 : éteint, 1 : allumé
         Math::LinearColor color = thruster.color;
         if (const Entity ship = scene.GetShip(transform.entity); ship != NullEntity && !m_thrusterPreview) {
             const auto& component = scene.Get<ShipComponent>(ship);
@@ -2043,14 +2044,18 @@ namespace Flux {
             const float warp = std::clamp(component.warpLevel, 0.0f, 1.0f);
             color = {std::lerp(color.r, thruster.warpColor.r, warp), std::lerp(color.g, thruster.warpColor.g, warp),
                      std::lerp(color.b, thruster.warpColor.b, warp), color.a};
+            // Le ralenti (ThrusterComponent::idle) ne se voit qu'en avançant : amarré, posé ou immobile, tout est éteint
+            // (Bruno, 2026-12-26). Fondu : l'allumage suit les premiers gaz, l'extinction les derniers m/s.
+            constexpr float FullyLitThrottle = 0.1f;
+            constexpr float FullyLitSpeed = 5.0f; // m/s vers l'avant
+            lit = std::clamp(std::max({throttle / FullyLitThrottle, -component.velocity.z / FullyLitSpeed, warp}), 0.0f, 1.0f);
+            color = {color.r * lit, color.g * lit, color.b * lit, color.a};
         }
         const float idle = std::clamp(thruster.idle, 0.0f, 1.0f);
         const float shown = idle + (1.0f - idle) * throttle;
-        if (shown <= 0.0f) {
-            return;
-        }
+        // Même éteint : la flamme noire cache le fond émissif de la tuyère du modèle, qui la ferait croire allumée.
         m_thrusters.push_back({transform, &thruster, shown, color});
-        if (thruster.lightLumens <= 0.0f) {
+        if (thruster.lightLumens * shown * lit <= 0.0f) {
             return;
         }
         const float diameter = ThrusterRenderer::GetDiameter(thruster);
