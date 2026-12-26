@@ -191,7 +191,8 @@ bool RunVegetationGpuTests() {
     planet.rockSlope = 90.0f;  // ni roche des pentes
     VegetationSet everywhere;
     everywhere.species = {Species(0.7f, 1.3f, 90.0f)};
-    AddBiome(everywhere, {1.0f, 1.0f, 1.0f}, 1.0f, 1.0f, {{0, 1.0f}});
+    // Couverture au-dessus de 1 : forêt partout, même sur les croupes sèches des vallons (ReliefForest les éclaircit).
+    AddBiome(everywhere, {1.0f, 1.0f, 1.0f}, 1.5f, 1.0f, {{0, 1.0f}});
     const Planetology::Terrain terrain(planet);
     const std::uint32_t level = VegetationRenderer::GetPlainLevel(terrain);
     CHECK(level > 0 && level < terrain.GetMaxLevel());
@@ -502,9 +503,9 @@ bool RunVegetationGpuTests() {
         }
         CHECK(second[k].size() > 1000);
         // La zone change peu sur une plaine (quelques centaines de mètres) : sa valeur au point cherché suffit.
-        const double part = static_cast<double>(mountain) / static_cast<double>(second[k].size());
-        if (std::abs(part - expected[k]) > 0.1) {
-            std::printf("ÉCHEC plaine %zu : %.2f d'arbres des montagnes, %.2f attendus\n", k, part, expected[k]);
+        const double share = static_cast<double>(mountain) / static_cast<double>(second[k].size());
+        if (std::abs(share - expected[k]) > 0.1) {
+            std::printf("ÉCHEC plaine %zu : %.2f d'arbres des montagnes, %.2f attendus\n", k, share, expected[k]);
             return false;
         }
     }

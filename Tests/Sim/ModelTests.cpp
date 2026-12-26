@@ -52,7 +52,7 @@ namespace {
         }
         std::vector<std::uint8_t> bytes(floats.size() * sizeof(float));
         std::memcpy(bytes.data(), floats.data(), bytes.size());
-        for (const std::uint16_t index : {0, 1, 2}) {
+        for (const int index : {0, 1, 2}) {
             bytes.push_back(static_cast<std::uint8_t>(index & 0xff));
             bytes.push_back(static_cast<std::uint8_t>(index >> 8));
         }
