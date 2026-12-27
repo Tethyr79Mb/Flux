@@ -169,7 +169,12 @@ OceanVertexOutput vertexOcean(PlanetVertexInput packed, uint vertexIndex : SV_Vu
     // La mer (water.w : 0 sans mer) et un lac : sa surface est au-dessus du sommet sans glissement, qu'on retire. Loin
     // des lacs, la mer, ou sans mer juste sous le sol : entre un sommet d'un lac et un sommet sec, l'eau passe sous
     // le sol avant lui (la rive est sur des sommets du lac, à son niveau).
-    const float seaDepth = planet.water.w - length(local);
+    // Depuis l'altitude du centre de la tuile (ground.w, en double sur le CPU) : |c + p| - |c| = (2 c·p + p²) / (|c + p|
+    // + |c|). length(local) avance par pas de 6 cm à 600 km du centre : deux tuiles voisines n'arrondissaient pas pareil, et
+    // leur eau n'était pas à la même hauteur au bord (un trait, le fond vu par la fente).
+    const float3 c = draw.rim.xyz;
+    const float rise = (2.0 * dot(c, ground) + dot(ground, ground)) / (length(local) + length(c));
+    const float seaDepth = (planet.water.w - planet.shape.x) - (draw.ground.w + rise);
     const bool nearLake = input.lake > NoLakeDepth * 0.5;
     // Un sommet sec au bord de l'eau (ShoreDepth) garde l'eau juste sous son sol pendant qu'il glisse vers sa parente :
     // avec le niveau fixe des sommets mouillés, elle restait à la hauteur du sol fin au-dessus du sol plus bas de la
@@ -180,7 +185,6 @@ OceanVertexOutput vertexOcean(PlanetVertexInput packed, uint vertexIndex : SV_Vu
     const bool lake = nearLake && (lakeDepth > seaDepth || (lakeDepth > 0.0 && seaDepth < lakeDepth + 2.0));
     const float depth = lake || planet.water.w <= 0.0 ? lakeDepth : seaDepth;
     float3 position = ground + up * depth;
-    float gap = 0.0; // hauteur que peut avoir la fente au bord de la tuile (jupes vues de dessus)
     if (HasWaves(draw) && !lake) {
         const FrameData f = frame[0];
         const float3 world = Transform(draw.world, position).xyz;
@@ -188,13 +192,6 @@ OceanVertexOutput vertexOcean(PlanetVertexInput packed, uint vertexIndex : SV_Vu
         if (fade > 0.0) {
             // normal[1].w : écart entre les sommets de la tuile, doublé en glissant vers sa parente.
             const float3 d = WaveDisplacementAt(WavePlane(world), draw.normal[1].w * (1.0 + morph)) * fade;
-            if (skirt && params.material == 1u) {
-                // La tuile voisine lit les vagues avec un autre écart de sommets, jusqu'au double ou à la moitié : ce que
-                // les vagues y changent, et un peu plus pour ses côtés droits entre deux sommets.
-                const float3 fine = WaveDisplacementAt(WavePlane(world), draw.normal[1].w);
-                const float3 coarse = WaveDisplacementAt(WavePlane(world), draw.normal[1].w * 2.0);
-                gap = 1.5 * fade * length(fine - coarse) + 0.005;
-            }
             // Le côté dans le repère de la planète (la matrice des normales d'une tuile est une rotation), la hauteur
             // le long de la verticale du sommet.
             const float3 side = f.waveEast.xyz * d.x + f.waveNorth.xyz * d.z;
@@ -211,10 +208,10 @@ OceanVertexOutput vertexOcean(PlanetVertexInput packed, uint vertexIndex : SV_Vu
     }
     // Vue de dessus, les jupes seules sont dessinées d'abord (MeshRenderer::DrawOcean, params.material à 1), descendues
     // sous la surface : les tuiles, dessinées ensuite, les recouvrent, sauf dans ces mêmes fentes, qui laissaient voir le
-    // fond en traits et en points. Là où l'eau est assez profonde pour les cacher tout à fait, OceanSkirt ; ailleurs, on
-    // les verrait à travers la surface : juste la hauteur de la fente. Pas de quoi couvrir l'écran plusieurs fois.
+    // fond noir en traits et en points. Seulement là où l'eau est assez profonde pour les cacher tout à fait, et de la
+    // hauteur d'une fente (les vagues) : des jupes entières couvriraient l'écran plusieurs fois.
     if (skirt && !lake && params.material == 1u) {
-        position -= up * min(draw.tint.x, max(gap, OceanSkirt * saturate((depth - 12.0) / 12.0)));
+        position -= up * (min(draw.tint.x, OceanSkirt) * saturate((depth - 12.0) / 12.0));
     }
     OceanVertexOutput output;
     output.base = ToOceanSurface(Output(drawIndex, position, up, float2(depth, lake ? 1.0 : 0.0)));

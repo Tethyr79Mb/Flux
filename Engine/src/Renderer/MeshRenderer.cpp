@@ -1870,7 +1870,8 @@ namespace Flux {
                                       // l'écart des sommets du ruban, pour les vaguelettes.
                                       {{{x.x, x.y, x.z, 1.0e30f}, {y.x, y.y, y.z, 4.0f}, {z.x, z.y, z.z, 0.0f}}},
                                       {local.x, local.y, local.z, std::bit_cast<float>(index)},
-                                      {},
+                                      // Altitude de l'origine, comme celle du centre d'une tuile (vertexOcean).
+                                      {0.0f, 0.0f, 0.0f, static_cast<float>(Math::Length(origin) - static_cast<double>(planet.radius))},
                                       TileBoxColumns(NoTileCase, Planetology::FloatTileBox), {}, {}, {}});
             }
         }
