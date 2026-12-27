@@ -3,6 +3,7 @@
   "version": 1,
   "materials": {
     "blanc": "Materiaux/Citadelle-peinture.fluxmat",
+    "clair": "Materiaux/Citadelle-peinture.fluxmat",
     "gris": "Materiaux/Citadelle-peinture.fluxmat",
     "anth": "Materiaux/Citadelle-peinture.fluxmat",
     "pont": "Materiaux/Citadelle-beton.fluxmat"
