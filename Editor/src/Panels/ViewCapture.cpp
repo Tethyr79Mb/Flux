@@ -61,7 +61,7 @@ namespace FluxEditor {
 
     void ViewCapture::HandleShortcuts(Engine& engine) {
         m_frameRequested = false;
-        // Jamais F12 : Windows la réserve au débogueur, qui arrête l'éditeur dès l'appui s'il est lancé avec F5.
+        // Pas F12 : Windows la réserve au débogueur, qui peut arrêter l'éditeur lancé avec F5 dans Visual Studio.
         if (m_pending || !engine.GetWindow().GetInput().WasKeyPressed(Key::F3) || engine.GetUi().WantsKeyboard()) {
             return;
         }
