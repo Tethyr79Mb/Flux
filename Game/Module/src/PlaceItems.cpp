@@ -31,8 +31,8 @@ namespace Game {
         constexpr double FighterDistance = 32.0; // m de la caméra : le chasseur fait 20 m de long et 15 m d'envergure
         constexpr double FrigateDistance = 60.0; // la frégate fait 36 m de long et 28 m de large
         constexpr double FrigateFoot = 5.17;     // de ses patins au plancher du cockpit
-        constexpr double FreighterDistance = 170.0; // le cargo fait 128 m de long
-        constexpr double FreighterFoot = 12.2;      // de ses tourelles ventrales à son origine : il n'a pas de train
+        constexpr double FreighterDistance = 170.0; // le cargo fait 134 m de long
+        constexpr double FreighterFoot = 16.0;      // de ses patins à son origine
         constexpr double StationDistance = 250.0; // la station fait 142 x 31 x 119 m
         constexpr double OrbitalStationDistance = 600.0; // de la porte du hangar du joueur ; la tour fait 4 km de haut
 
@@ -475,16 +475,65 @@ namespace Game {
             }
         }
 
-        // Cargo « Drover » (nom provisoire ; modèle du projet, dans Modeles/Cargo, scripts Blender dans Modeles/Cargo/modele
-        // des fichiers du projet) : 128 x 42 m, extérieur seulement, donc sans siège. Origine au milieu du vaisseau,
-        // l'avant vers -z. Les huit conteneurs sont des entités à part (à décharger à quai), sans points
-        // de vie : un tir sur eux abîme le cargo, la cargaison n'est perdue qu'avec lui (choix de Bruno).
+        // Ascenseur du Drover : du sol au pont du cockpit, 14,4 m. Il arrive dans un sas dont la porte reste fermée tant
+        // que l'intérieur n'existe pas.
+        void AddDroverLift(Scene& scene, Entity freighter) {
+            const Entity lift = scene.CreateEntity("Ascenseur", freighter);
+            scene.Get<TransformComponent>(lift).position = {0.0, -1.6, -39.5};
+            LiftComponent& component = scene.Add<LiftComponent>(lift);
+            component.travel = 14.4f;
+            component.speed = 2.0f;
+            component.width = 3.2f;
+            component.depth = 3.2f;
+            component.thickness = 0.36f; // lampes de dessous comprises
+            component.reach = 5.0f;
+            const Entity platform = scene.CreateEntity("Plateforme", lift);
+            scene.Add<ModelComponent>(platform).model = "Modeles/Cargo/Drover-plateforme.glb";
+            ColliderComponent& deck = scene.Add<ColliderComponent>(platform);
+            deck.size = {3.2f, 0.3f, 3.2f};
+            deck.center = {0.0f, -0.15f, 0.0f};
+            deck.movable = true;
+            // Garde-corps sur trois côtés : on entre par l'avant.
+            struct Rail { Math::Vector3d position; Math::Vector3f size; };
+            for (const Rail& rail : {Rail{{-1.5, 0.5, 0.0}, {0.09f, 1.05f, 2.9f}}, Rail{{1.5, 0.5, 0.0}, {0.09f, 1.05f, 2.9f}},
+                                     Rail{{0.0, 0.5, 1.45}, {3.0f, 1.05f, 0.09f}}}) {
+                const Entity bar = scene.CreateEntity("Garde-corps", platform);
+                scene.Get<TransformComponent>(bar).position = rail.position;
+                ColliderComponent& collider = scene.Add<ColliderComponent>(bar);
+                collider.size = rail.size;
+                collider.movable = true;
+            }
+            const Entity cables = scene.CreateEntity("Câbles", lift);
+            scene.Add<ModelComponent>(cables).model = "Modeles/Cargo/Drover-cables.glb";
+            scene.Add<LiftCableComponent>(cables);
+            // Le puits et le sas : fermés, le ciel ne les éclaire pas.
+            const Entity well = scene.CreateEntity("Volume du sas", lift);
+            scene.Get<TransformComponent>(well).position = {0.0, -1.0, 0.0};
+            InteriorComponent& shade = scene.Add<InteriorComponent>(well);
+            shade.size = {3.5f, 7.3f, 3.5f};
+            shade.luminance = 60.0f;
+            shade.fade = 0.25f;
+            shade.maxEv100 = 14.0f;
+            const Entity lamp = scene.CreateEntity("Lampe du sas", lift);
+            scene.Get<TransformComponent>(lamp).position = {0.0, 2.3, 0.0};
+            LightComponent& light = scene.Add<LightComponent>(lamp);
+            light.color = {1.0f, 0.9f, 0.76f};
+            light.lumens = 40000.0f;
+            light.range = 6.0f;
+        }
+
+        // Cargo « Drover » (nom provisoire ; modèle du projet, dans Modeles/Cargo, scripts Blender dans
+        // Modeles/Cargo/modele-v2 des fichiers du projet) : 134 x 53 m, extérieur seulement, donc sans siège. Origine
+        // entre les deux étages de conteneurs, l'avant vers -z ; les patins touchent le sol 16 m plus bas. Les 32
+        // conteneurs sont des entités à part (à décharger à quai), sans points de vie : un tir sur eux abîme le cargo, la
+        // cargaison n'est perdue qu'avec lui (choix de Bruno).
         void AddDrover(Scene& scene, Entity freighter) {
+            constexpr float Half = std::numbers::pi_v<float>;
             const Entity hull = scene.CreateEntity("Coque", freighter);
             ModelComponent& model = scene.Add<ModelComponent>(hull);
             model.model = "Modeles/Cargo/Drover.glb";
             model.farModel = "Modeles/Cargo/Drover-loin.glb";
-            model.farDistance = 2500.0f;
+            model.farDistance = 1500.0f;
             ColliderComponent& collider = scene.Add<ColliderComponent>(hull);
             collider.shape = ColliderShape::Mesh;
             collider.mesh = "Modeles/Cargo/Drover-collision.glb";
@@ -492,22 +541,71 @@ namespace Game {
             rim.intensity = 0.6f;
             rim.sharpness = 4.0f;
 
-            // Numéros peints sous les baies : impairs à bâbord, pairs à tribord, de l'avant vers l'arrière.
-            for (int i = 0; i < 8; ++i) {
-                const bool port = i % 2 == 0;
-                const Entity container = scene.CreateEntity("Conteneur " + std::to_string(i + 1), freighter);
-                TransformComponent& transform = scene.Get<TransformComponent>(container);
-                transform.position = {port ? -8.95 : 8.95, -0.1, -13.15 + 13.9 * (i / 2)};
-                if (!port) { // le modèle a sa face extérieure à bâbord
-                    transform.rotation = Math::Quaternionf::FromAxisAngle({0.0f, 1.0f, 0.0f}, std::numbers::pi_v<float>);
-                }
-                const bool grey = i == 3 || i == 6;
-                scene.Add<ModelComponent>(container).model = grey ? "Modeles/Cargo/Conteneur-gris.glb" : "Modeles/Cargo/Conteneur-orange.glb";
-                scene.Add<ColliderComponent>(container).size = {6.2f, 6.5f, 12.6f};
+            // Quatre pieds, sortis pour l'instant : ils sont modelés pour rentrer tout droit dans la coque.
+            const Entity gear = scene.CreateEntity("Pieds", freighter);
+            ModelComponent& feet = scene.Add<ModelComponent>(gear);
+            feet.model = "Modeles/Cargo/Drover-pieds.glb";
+            feet.farModel = "Modeles/Cargo/Drover-pieds-loin.glb";
+            feet.farDistance = 600.0f;
+            for (const Math::Vector3d& foot : {Math::Vector3d{-9.0, -16.0, -29.5}, Math::Vector3d{9.0, -16.0, -29.5},
+                                               Math::Vector3d{-5.0, -16.0, 43.5}, Math::Vector3d{5.0, -16.0, 43.5}}) {
+                const Entity pad = scene.CreateEntity("Patin", gear);
+                scene.Get<TransformComponent>(pad).position = foot;
+                ColliderComponent& sole = scene.Add<ColliderComponent>(pad);
+                sole.size = {3.6f, 0.95f, 9.2f};
+                sole.center = {0.0f, 0.475f, 0.0f};
+                const Entity legs = scene.CreateEntity("Vérins", pad);
+                ColliderComponent& struts = scene.Add<ColliderComponent>(legs);
+                struts.size = {1.8f, 4.6f, 6.6f};
+                struts.center = {0.0f, 3.2f, 0.0f};
             }
 
+            // Réacteurs pivotants, à la verticale (jet vers le bas) : une rotation de 90° autour de leur x donne la croisière.
+            struct Pod { const char* name; Math::Vector3d pivot; float scale; };
+            for (const Pod& pod : {Pod{"Réacteur pivotant avant gauche", {-19.4, -1.6, -28.9}, 1.0f},
+                                   Pod{"Réacteur pivotant avant droit", {19.4, -1.6, -28.9}, 1.0f},
+                                   Pod{"Réacteur pivotant arrière gauche", {-23.6, 2.0, 48.6}, 1.12f},
+                                   Pod{"Réacteur pivotant arrière droit", {23.6, 2.0, 48.6}, 1.12f}}) {
+                const Entity nacelle = scene.CreateEntity(pod.name, freighter);
+                TransformComponent& transform = scene.Get<TransformComponent>(nacelle);
+                transform.position = pod.pivot;
+                transform.scale = {pod.scale, pod.scale, pod.scale};
+                if (pod.pivot.x > 0.0) { // le modèle a son moyeu à bâbord
+                    transform.rotation = Math::Quaternionf::FromAxisAngle({0.0f, 1.0f, 0.0f}, Half);
+                }
+                ModelComponent& pivot = scene.Add<ModelComponent>(nacelle);
+                pivot.model = "Modeles/Cargo/Reacteur.glb";
+                pivot.farModel = "Modeles/Cargo/Reacteur-loin.glb";
+                pivot.farDistance = 600.0f;
+                ColliderComponent& body = scene.Add<ColliderComponent>(nacelle);
+                body.size = {5.8f, 14.0f, 8.0f};
+                body.center = {0.0f, -0.6f, 0.0f};
+            }
+
+            // Deux étages de huit conteneurs par côté, numérotés de l'avant vers l'arrière, celui du haut d'abord. Un seul
+            // modèle, retourné pour garder sa face peinte dehors et sa face travaillée en dessus ou en dessous.
+            constexpr std::uint32_t Orange = 0b10010100'01001001'10100101'01010010; // un bit par conteneur
+            for (int i = 0; i < 32; ++i) {
+                const bool port = i < 16;
+                const bool top = i % 16 < 8;
+                const Entity container = scene.CreateEntity("Conteneur " + std::to_string(i + 1), freighter);
+                TransformComponent& transform = scene.Get<TransformComponent>(container);
+                transform.position = {port ? -6.65 : 6.65, top ? 3.15 : -3.15, -12.65 + 6.75 * (i % 8)};
+                if (!port || !top) {
+                    transform.rotation = Math::Quaternionf::FromAxisAngle(
+                        {port ? 1.0f : 0.0f, !port && top ? 1.0f : 0.0f, !port && !top ? 1.0f : 0.0f}, Half);
+                }
+                const bool orange = (Orange >> i & 1u) != 0;
+                ModelComponent& box = scene.Add<ModelComponent>(container);
+                box.model = orange ? "Modeles/Cargo/Conteneur-orange.glb" : "Modeles/Cargo/Conteneur-gris.glb";
+                box.farModel = orange ? "Modeles/Cargo/Conteneur-orange-loin.glb" : "Modeles/Cargo/Conteneur-gris-loin.glb";
+                box.farDistance = 400.0f;
+                scene.Add<ColliderComponent>(container).size = {6.5f, 6.05f, 6.35f};
+            }
+            AddDroverLift(scene, freighter);
+
             const Entity engines = scene.CreateEntity("Moteurs", freighter);
-            scene.Get<TransformComponent>(engines).position = {0.0, 0.3, 60.0};
+            scene.Get<TransformComponent>(engines).position = {0.0, 0.0, 60.0};
             SoundComponent& sound = scene.Add<SoundComponent>(engines);
             sound.file = "Sons/Reacteur.wav";
             sound.pitch = 0.55f; // plus grave que la frégate
@@ -515,27 +613,32 @@ namespace Game {
             sound.followShipSpeed = true;
             sound.minDistance = 25.0f;
             sound.maxDistance = 500.0f;
-            struct Engine { const char* name; Math::Vector3d nozzle; float diameter; }; // diamètre intérieur de la sortie
-            for (const Engine& engine : {Engine{"Réacteur central gauche", {-5.3, 0.3, 64.8}, 6.7f},
-                                         Engine{"Réacteur central droit", {5.3, 0.3, 64.8}, 6.7f},
-                                         Engine{"Réacteur gauche", {-17.0, 0.0, 63.8}, 4.7f},
-                                         Engine{"Réacteur droit", {17.0, 0.0, 63.8}, 4.7f}}) {
-                const Entity thruster = scene.CreateEntity(engine.name, freighter);
-                scene.Get<TransformComponent>(thruster).position = engine.nozzle;
-                ThrusterComponent& flame = scene.Add<ThrusterComponent>(thruster);
-                flame.width = engine.diameter;
-                flame.height = engine.diameter;
-                flame.depth = 0.75f; // tuyères courtes : le fond est à trois quarts de diamètre
+            // Deux grosses tuyères au centre, deux par aileron.
+            struct Engine { const char* name; Math::Vector3d nozzle; float diameter; }; // de droite ; diamètre intérieur de la sortie
+            for (const Engine& engine : {Engine{"Réacteur central", {5.2, 0.0, 67.2}, 5.4f},
+                                         Engine{"Réacteur du haut", {9.27, 9.69, 65.8}, 3.2f},
+                                         Engine{"Réacteur du bout haut", {15.4, 16.27, 65.8}, 3.2f},
+                                         Engine{"Réacteur du bas", {9.3, -6.94, 65.8}, 3.2f},
+                                         Engine{"Réacteur du bout bas", {15.47, -10.65, 65.8}, 3.2f}}) {
+                for (const double side : {-1.0, 1.0}) {
+                    const Entity thruster = scene.CreateEntity(std::string(engine.name) + (side < 0.0 ? " gauche" : " droit"), freighter);
+                    scene.Get<TransformComponent>(thruster).position = {side * engine.nozzle.x, engine.nozzle.y, engine.nozzle.z};
+                    ThrusterComponent& flame = scene.Add<ThrusterComponent>(thruster);
+                    flame.width = engine.diameter;
+                    flame.height = engine.diameter;
+                    flame.depth = 0.75f; // tuyères courtes : le fond est à trois quarts de diamètre
+                    if (engine.diameter < 5.0f) {
+                        flame.lightLumens = 0.0f; // les deux grosses éclairent pour les huit petites
+                    }
+                }
             }
 
-            // Peu armé : deux tourelles sur le dos, deux sous le ventre (leur +y sort de la coque). Au repos, celles du dos
-            // regardent vers l'arrière : la passerelle est juste devant la première.
-            constexpr float Half = std::numbers::pi_v<float>;
+            // Peu armé : une tourelle sur chaque épaule, une sur le dos, une sous le ventre (leur +y sort de la coque).
             struct Turret { const char* name; Math::Vector3d position; bool below; bool backward; };
-            for (const Turret& turret : {Turret{"Tourelle du dos avant", {0.0, 11.55, -13.6}, false, true},
-                                         Turret{"Tourelle du dos arrière", {0.0, 11.55, 31.6}, false, true},
-                                         Turret{"Tourelle du ventre avant", {0.0, -10.6, -28.0}, true, false},
-                                         Turret{"Tourelle du ventre arrière", {0.0, -10.6, 41.0}, true, true}}) {
+            for (const Turret& turret : {Turret{"Tourelle de l'épaule gauche", {-9.4, 11.3, -26.3}, false, false},
+                                         Turret{"Tourelle de l'épaule droite", {9.4, 11.3, -26.3}, false, false},
+                                         Turret{"Tourelle du dos", {0.0, 12.95, 43.6}, false, true},
+                                         Turret{"Tourelle du ventre", {0.0, -9.0, 10.0}, true, false}}) {
                 const Entity mount = scene.CreateEntity(turret.name, freighter);
                 TransformComponent& transform = scene.Get<TransformComponent>(mount);
                 transform.position = turret.position;
@@ -851,13 +954,13 @@ namespace Game {
         extensions.AddPlaceItem({.category = "Physique (en mode Jouer)", .label = "Cargo Drover", .name = "Drover",
                                  .icon = UI::Icon::Ship, .distance = FreighterDistance, .level = true, .below = 10.0, .foot = FreighterFoot,
                                  .build = [](Scene& scene, Entity entity) {
-                                     // Lent et très long à virer. Sans pilote pour l'instant : il reste où on le pose.
+                                     // Lent et très long à virer. Sans pilote pour l'instant : il se pose sur ses
+                                     // pieds, ou reste où il est dans l'espace.
                                      ShipComponent& ship = scene.Add<ShipComponent>(entity);
                                      ship.maxSpeed = 50.0f;
                                      ship.acceleration = 2.5f;
                                      ship.turnRate = {6.0f, 6.0f, 8.0f};
                                      ship.turnAcceleration = {3.0f, 3.0f, 4.0f};
-                                     ship.fallsWithoutPilot = false;
                                      scene.Add<HealthComponent>(entity, HealthComponent{.health = 8000.0f});
                                      scene.Add<WarpDriveComponent>(entity);
                                      AddDrover(scene, entity);

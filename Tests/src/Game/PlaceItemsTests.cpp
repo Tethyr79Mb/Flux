@@ -131,8 +131,9 @@ bool RunPlaceItemsTests() {
         Scene scene;
         Entity freighter = NullEntity;
         CHECK(Build(extensions, "Cargo Drover", scene, freighter));
-        CHECK(!scene.Get<ShipComponent>(freighter).fallsWithoutPilot && scene.TryGet<Game::WarpDriveComponent>(freighter));
-        CHECK(Count<SeatComponent>(scene) == 0 && Count<ThrusterComponent>(scene) == 4 && Count<Game::TurretComponent>(scene) == 4);
+        CHECK(scene.Get<ShipComponent>(freighter).fallsWithoutPilot && scene.TryGet<Game::WarpDriveComponent>(freighter));
+        CHECK(Count<Game::LiftComponent>(scene) == 1);
+        CHECK(Count<SeatComponent>(scene) == 0 && Count<ThrusterComponent>(scene) == 10 && Count<Game::TurretComponent>(scene) == 4);
         int port = 0;
         int starboard = 0;
         CHECK(Count<HealthComponent>(scene) == 1);
@@ -144,7 +145,7 @@ bool RunPlaceItemsTests() {
             CHECK(Game::Weapons::FindTarget(scene, entity) == freighter);
             (scene.Get<TransformComponent>(entity).position.x < 0.0 ? port : starboard) += 1;
         }
-        CHECK(port == 4 && starboard == 4);
+        CHECK(port == 16 && starboard == 16);
     }
     {
         Scene scene;
