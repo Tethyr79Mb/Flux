@@ -541,7 +541,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   coque et intérieur en deux modèles. On monte à bord par l'ascenseur du sas, à l'arrière
   (F ; une Bulwark posée avant est à reposer). À faire : pattes rentrantes, vrais écrans, pièces destructibles, marquages et bords de panneaux nets de près (décalcomanies).
   Scène à essayer : `scenes/DemoBulwark.scene.json` (monter à bord, décoller, combattre trois Mantas).
-- 🔨 Cargo « Drover » (nom provisoire, Placer > Cargo Drover) : 128 x 42 m, extérieur seulement, 31 000 triangles, version
+- 🔨 Cargo « Drover » (nom provisoire, Placer > Cargo Drover) : 128 x 42 m, extérieur seulement, 52 000 triangles, version
   lointaine et collision ; 8 conteneurs à part, destructibles un par un ; 4 tourelles, 4 réacteurs. À faire : le faire voler
   sans pilote (convoi), l'amarrer et le décharger à la station, passerelle et cabines.
 - 🔧 Ascenseurs (`Lift.cpp`) réutilisables (vaisseau, station, bâtiment) : F sur la plateforme ou à côté, arrêt au premier
