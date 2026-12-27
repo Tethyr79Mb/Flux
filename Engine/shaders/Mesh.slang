@@ -2598,13 +2598,6 @@ void CoverGround(inout float weights[GroundLayers], uint layer, float amount)
     weights[layer] += amount;
 }
 
-// Part de la roche qui est une falaise : parois raides (pleine au-delà de 50°) de grès. Son image a déjà la couleur du
-// grès (LithologyTint ne la reteinte pas) et ses propres bancs (CliffStrata : strates calculées à moitié).
-float CliffShare(float3 lithology, float flatness)
-{
-    return smoothstep(0.45, 0.7, lithology.z) * (1.0 - smoothstep(0.64, 0.77, flatness));
-}
-
 static const float CliffStrata = 0.5;
 
 // Ce qui couvre le sol en un point (local : repère de la planète ; flatness : cosinus de la pente ; climate : celui
@@ -2614,6 +2607,7 @@ static const float CliffStrata = 0.5;
 struct GroundCover
 {
     float macro;       // taches de 20 à 400 m (-0,5 à 0,5 environ)
+    float slope;       // cosinus de la pente, déplacé par les taches et le bruit fin
     float rock;
     float beach;
     float temperature; // °C, déplacée par les taches
@@ -2683,6 +2677,7 @@ GroundCover GetGroundCover(PlanetData planet, float3 local, float flatness, floa
     // Le même bruit fin effrange les taches de matières, gardé plus loin : elles couvrent plus de pixels.
     const float fringe = middle * 0.45 * saturate(2.0 - distance / 1500.0) + small * 0.3 * saturate(2.0 - distance / 400.0);
     const float slope = flatness + macro * 0.08 + ragged;
+    cover.slope = slope;
     cover.rock = max(smoothstep(rockStart, rockStart - RockWidth, slope), outcrops);
     // Plage : jusqu'à beach.y mètres au-dessus de la mer (qu'il y ait un océan ou non), limite fondue sur un
     // cinquième de sa hauteur et déplacée par les taches de 30 % au plus : elle suit la côte sans faire de bande droite.
@@ -2783,6 +2778,28 @@ float GrassShare(GroundCover cover)
 {
     return cover.grassy * (1.0 - cover.patches) * (1.0 - cover.dry) * (1.0 - max(cover.desert, cover.beach))
          * (1.0 - 0.85 * cover.litter) * (1.0 - cover.foot) * (1.0 - cover.rock) * (1.0 - cover.scree) * (1.0 - cover.snow);
+}
+
+// Part de la roche qui est une falaise : parois de grès, dès 23° et pleine au-delà de 32° (le bas d'une paroi de plateau
+// est à 30-40° : à partir de 45° seulement, il restait en gravier). Limite déchiquetée par la moitié du bruit de
+// GroundCover::slope : entière, elle laissait des plaques d'éboulis au milieu de la paroi ; sans, elle suivrait le
+// maillage. Son image a déjà la couleur du grès (LithologyTint ne la reteinte pas) et ses propres bancs (CliffStrata :
+// strates calculées à moitié).
+float CliffShare(float3 lithology, float flatness, GroundCover cover)
+{
+    const float slope = lerp(flatness, cover.slope, 0.5);
+    return smoothstep(0.45, 0.7, lithology.z) * (1.0 - smoothstep(0.85, 0.92, slope));
+}
+
+// Paroi de grès mise à nu (cliff : CliffShare) : ni éboulis ni terre, qui tiennent sur les pentes moyennes des autres
+// roches mais donnaient ici des falaises de gravier. Ils restent à son pied, en pente plus douce. À part de
+// GetGroundCover, que l'herbe partage sans connaître la roche-mère : à ces pentes, elle ne pousse déjà presque plus.
+void BareCliff(inout GroundCover cover, float cliff)
+{
+    const float bare = cliff * (1.0 - cover.beach);
+    cover.rock = max(cover.rock, bare);
+    cover.scree *= 1.0 - bare;
+    cover.foot *= 1.0 - bare;
 }
 
 // Horizons du sol (teinte de la terre, sans image de plus) : humus sombre sous l'herbe, plus sombre encore là où c'est
@@ -2951,8 +2968,10 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
     const float flatness = dot(localNormal, up);
 
     const float distance = length(v.worldPosition);
-    const GroundCover cover = GetGroundCover(planet, local, flatness, altitude, float3(input.climate, input.geology.w), input.riverBed,
-                                             input.forest, distance);
+    GroundCover cover = GetGroundCover(planet, local, flatness, altitude, float3(input.climate, input.geology.w), input.riverBed,
+                                       input.forest, distance);
+    const float cliff = CliffShare(input.geology.xyz, flatness, cover);
+    BareCliff(cover, cliff);
     const float macro = cover.macro;
     const float rock = cover.rock;
     const float beach = cover.beach;
@@ -2966,7 +2985,6 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
     const Strata strata = RockStrata(planet, input.strata, input.geology.xyz, local, distance);
     // Altitude précise : celle du centre de la tuile plus le décalage du point (planetPosition ne l'est qu'à 6 cm près).
     const float preciseAltitude = draw.ground.w + dot(input.groundPosition - draw.ground.xyz, up);
-    const float cliff = CliffShare(input.geology.xyz, flatness);
     // La falaise a ses fissures dans son image : les calculées s'effacent.
     const RockFracture fractures = RockFractures(planet, up, input.groundPosition, preciseAltitude, distance,
                                                  length(fwidth(v.worldPosition)), rock * (1.0 - snow) * (1.0 - cliff));
