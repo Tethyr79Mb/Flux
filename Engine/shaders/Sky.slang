@@ -262,7 +262,7 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     const float pixelAngle = s.forward.w;
 
     // Sous la mer, au-delà de tout ce qui est dessiné (entre la surface et le fond au loin) : l'eau seule, de la couleur
-    // de WaterTo (Mesh.slang) à une distance infinie, à la profondeur de la caméra. Le ciel y faisait une bande noire.
+    // de WaterTo (Underwater.slang) à une distance infinie, à la profondeur de la caméra. Le ciel y faisait une bande noire.
     if (s.waterUp.w > 0.0) {
         const float3 up = s.waterUp.xyz;
         float3 light = s.sunColor.rgb * saturate(dot(up, s.toSun.xyz));

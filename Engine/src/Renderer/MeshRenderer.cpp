@@ -150,9 +150,9 @@ namespace Flux {
             std::array<Math::Matrix4f, 6> probeFaces; // capture d'une sonde : relatif caméra -> clip de chaque face
             std::array<float, 4> probeEye;            // point de la capture
             std::array<std::uint32_t, 4> probeOptions; // x : sondes dans probes
-            // Vagues (MeshRenderer::m_waveFrame) : waveOrigin, waveEast, waveNorth, waveOffsets[2].
+            // Vagues (Planetology::OceanSurface::GetWaveFrame) : waveOrigin, waveEast, waveNorth, waveOffsets[2].
             std::array<std::array<float, 4>, 5> waves;
-            // Sous la mer (MeshRenderer::m_underwaterFrame) : waterUp, waterOptics, waterColor.
+            // Sous la mer (Planetology::OceanSurface::GetUnderwaterFrame) : waterUp, waterOptics, waterColor.
             std::array<std::array<float, 4>, 3> underwater;
             // Sol dans les rayons (RayGround) : xy, adresse de ses sommets copiés ; zw, des indices communs des tuiles.
             std::array<std::uint32_t, 4> rayGround;
@@ -214,11 +214,6 @@ namespace Flux {
         constexpr std::uint32_t FirstWaveSlopesSlot = 28;
         constexpr std::uint32_t TileBoxSlot = 31; // boîtes des sommets compacts des tuiles (PlanetTileCompute::GetBoxes)
         constexpr std::uint32_t MorphSlot = 32;   // écarts des formes des modèles animés (MorphTargets)
-        // Les vagues soulèvent les sommets de l'eau jusqu'à cette distance de la caméra (m), puis s'effacent au pixel
-        // (normales, écume) jusqu'à la seconde : au-delà, plus fines qu'un pixel, elles ne font que rendre le reflet du
-        // soleil plus large (rugosité).
-        constexpr float WaveDisplacementRange = 4000.0f;
-        constexpr float WaveNormalRange = 20000.0f;
         // Près de la capture d'une sonde, les faces du cube commencent à ce point (m) : plus près, un objet est coupé.
         constexpr float ProbeNearPlane = 0.05f;
         // Groupes de la page de modèles lue par les mesh shaders, un par page : bien au-delà de ce qu'une scène charge
@@ -448,18 +443,11 @@ namespace Flux {
             return std::unexpected(layout.error());
         }
         renderer->m_frameLayout = std::move(*layout);
-        // Vagues : 3 cascades ; 2 sur la configuration minimum (sans les vaguelettes de moins d'un mètre, rendues par la
-        // rugosité).
-        auto waves = Planetology::OceanWavesGpu::Create(device, recommended ? Planetology::OceanCascadeCount : 2u);
-        if (!waves) {
-            return std::unexpected(waves.error());
+        auto ocean = Planetology::OceanSurface::Create(device, recommended ? Planetology::OceanCascadeCount : 2u);
+        if (!ocean) {
+            return std::unexpected(ocean.error());
         }
-        renderer->m_waves = std::move(*waves);
-        auto waveSampler = device.CreateSampler({.address = RHI::AddressMode::Repeat, .anisotropy = 8.0f});
-        if (!waveSampler) {
-            return std::unexpected(waveSampler.error());
-        }
-        renderer->m_waveSampler = std::move(*waveSampler);
+        renderer->m_ocean = std::move(*ocean);
         for (std::uint32_t f = 0; f < RHI::FramesInFlight; ++f) {
             renderer->m_frameGroups[f] = device.CreateBindGroup(*renderer->m_frameLayout);
             if (!renderer->m_frameGroups[f]) {
@@ -480,14 +468,7 @@ namespace Flux {
             renderer->m_frameGroups[f]->SetTexture(TerrainShadowDepthSlot, *renderer->m_terrainShadowMap, *renderer->m_shadowDepthSampler);
             renderer->m_frameGroups[f]->SetTexture(ForestShadowMapSlot, *renderer->m_forestShadowMap, *renderer->m_shadowSampler);
             renderer->m_frameGroups[f]->SetBuffer(TreeSlot, renderer->m_vegetation->GetInstances(f));
-            // Sans troisième cascade, la deuxième une seconde fois (non lue : FrameData::waveOffsets[1].z).
-            for (std::uint32_t c = 0; c < Planetology::OceanCascadeCount; ++c) {
-                const std::uint32_t cascade = std::min(c, renderer->m_waves->GetCascadeCount() - 1);
-                renderer->m_frameGroups[f]->SetTexture(FirstWaveDisplacementSlot + c, renderer->m_waves->GetDisplacement(cascade),
-                                                       *renderer->m_waveSampler);
-                renderer->m_frameGroups[f]->SetTexture(FirstWaveSlopesSlot + c, renderer->m_waves->GetSlopes(cascade),
-                                                       *renderer->m_waveSampler);
-            }
+            renderer->m_ocean->BindTextures(*renderer->m_frameGroups[f], FirstWaveDisplacementSlot, FirstWaveSlopesSlot);
         }
         // Page de tuiles lue par les mesh shaders du sol et par l'herbe (mesh shaders ou sommets) : sommets, forme
         // parente, boîtes des paquets.
@@ -912,7 +893,7 @@ namespace Flux {
             !result) {
             return result;
         }
-        if (auto result = createAll(m_ocean, {planetBuffers, oceanAttributes, planetShadow, "vertexOcean", "vertexShadowPlanet",
+        if (auto result = createAll(m_oceanPipelines, {planetBuffers, oceanAttributes, planetShadow, "vertexOcean", "vertexShadowPlanet",
                                               "fragmentOcean", "fragmentMain", false});
             !result) {
             return result;
@@ -1129,7 +1110,7 @@ namespace Flux {
         m_planetData.clear();
         m_hasClouds = false;
         m_cloudHeight = std::numeric_limits<float>::max();
-        m_waveCandidate = {};
+        m_ocean->Begin();
         ++m_preparedFrame;
         m_occlusionActive = m_occlusion->Begin(frameIndex, temporal.continuous, temporal.previousViewProjection);
         ReadMeshletStats(frameIndex);
@@ -1635,82 +1616,6 @@ namespace Flux {
         draw.visible = !IsInside(scene, transform.entity, hidden);
     }
 
-    // Vagues de la mer retenue par AddPlanet (la plus proche) : réglages envoyés s'ils ont changé, plan qui suit la
-    // caméra, et ce que les shaders de l'eau en lisent (FrameData::waveOrigin et suivants).
-    void MeshRenderer::PrepareWaves() {
-        m_wavePlanetIndex = -1;
-        m_wavesSeen = false;
-        m_waveFrame = {};
-        m_waveFrame[0][3] = -1.0f;
-        const WaveCandidate& wave = m_waveCandidate;
-        if (wave.entity == NullEntity || !m_waves->SetSettings(wave.settings)) {
-            m_wavePlanet = NullEntity;
-            m_waveMargin = 0.0f;
-            return;
-        }
-        if (wave.entity != m_wavePlanet) {
-            m_wavePlane.Reset();
-            m_wavePlanet = wave.entity;
-        }
-        m_wavePlane.Follow(wave.camera, wave.sea);
-        if (!m_wavePlane.IsValid()) {
-            return;
-        }
-        m_wavePlanetIndex = wave.index;
-        m_wavesSeen = wave.seen;
-        // Crêtes à 4 écarts types (bien plus haut que la hauteur significative), poussées sur le côté par les crêtes pointues.
-        m_waveMargin = 4.0f * m_waves->GetHeightDeviation() * (1.0f + wave.settings.choppiness);
-        // L'ancrage relatif à la caméra, calculé en double : quelques mètres sous elle au lieu de milliers de km.
-        const Math::Vector3f origin(wave.center + wave.rotation.Rotate(m_wavePlane.GetAnchor()));
-        const Math::Vector3f east(wave.rotation.Rotate(m_wavePlane.GetEast()));
-        const Math::Vector3f north(wave.rotation.Rotate(m_wavePlane.GetNorth()));
-        m_waveFrame[0] = ToArray(origin, static_cast<float>(wave.index));
-        m_waveFrame[1] = ToArray(east, WaveDisplacementRange);
-        m_waveFrame[2] = ToArray(north, WaveNormalRange);
-        // Place de l'ancrage dans chaque cascade, en fraction de sa longueur : le modulo en double garde le float précis.
-        std::array<float, 6> fractions{};
-        for (std::uint32_t c = 0; c < Planetology::OceanCascadeCount; ++c) {
-            for (std::uint32_t axis = 0; axis < 2; ++axis) {
-                const double turns = m_wavePlane.GetOffset()[axis] / double{Planetology::OceanCascadeLengths[c]};
-                fractions[c * 2 + axis] = static_cast<float>(turns - std::floor(turns));
-            }
-        }
-        m_waveFrame[3] = {fractions[0], fractions[1], fractions[2], fractions[3]};
-        m_waveFrame[4] = {fractions[4], fractions[5], static_cast<float>(m_waves->GetCascadeCount()), 0.0f};
-    }
-
-    // Caméra sous la mer retenue par AddPlanet (sa sphère, sans les vagues : la ligne de flottaison n'est pas encore
-    // suivie) : ce que l'eau voile et absorbe (FrameData::waterUp et suivants, AirTo et fragmentOcean).
-    void MeshRenderer::PrepareUnderwater(float ambient) {
-        m_underwaterFrame = {};
-        const WaveCandidate& sea = m_waveCandidate;
-        const double depth = sea.entity == NullEntity ? 0.0 : sea.sea - Math::Length(sea.camera);
-        m_underwater = depth > 0.0;
-        if (!m_underwater) {
-            return;
-        }
-        // Absorption par canal : la couleur la plus forte de la teinte s'éteint à 5 % (exp(-3)) à la distance de
-        // visibilité, les autres jusqu'à trois fois plus vite (le rouge disparaît en premier dans l'eau de mer).
-        const float clarity = std::max(sea.clarity, 0.5f);
-        const float strongest = std::max({sea.tint.r, sea.tint.g, sea.tint.b, 1.0e-3f});
-        const auto absorb = [&](float tint) { return 3.0f / clarity * (1.0f + 2.0f * (1.0f - std::clamp(tint / strongest, 0.0f, 1.0f))); };
-        const Math::Vector3f up(sea.rotation.Rotate(Math::Normalize(sea.camera)));
-        m_underwaterFrame[0] = ToArray(up, static_cast<float>(depth));
-        m_underwaterFrame[1] = {absorb(sea.tint.r), absorb(sea.tint.g), absorb(sea.tint.b), static_cast<float>(sea.sea)};
-        m_underwaterFrame[2] = {sea.color.r, sea.color.g, sea.color.b, ambient * 0.05f};
-    }
-
-    void MeshRenderer::SimulateOcean(RHI::CommandList& commands) {
-        if (!HasOceanWaves()) {
-            m_waves->Prepare(commands); // une fois, scène sans mer visible au départ
-            return;
-        }
-        const double time = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_start).count();
-        const float seconds = m_waveTime >= 0.0 ? static_cast<float>(time - m_waveTime) : 0.0f;
-        m_waveTime = time;
-        m_waves->Update(commands, time, seconds);
-    }
-
     // Tuiles de la planète à dessiner, relatives à la caméra : leur centre est calculé en double (PlanetRenderer), le
     // GPU ne voit que des sommets proches de ce centre.
     void MeshRenderer::AddPlanet(const RelativeTransform& transform, const PlanetComponent& planet, const CraterComponent* craters,
@@ -1865,25 +1770,12 @@ namespace Flux {
         const bool ocean = added && planet.ocean;
         if (ocean) {
             m_planetData[index].water[3] = static_cast<float>(seaRadius);
-            // Vagues sur la mer la plus proche de la caméra (au-dessus ou au-dessous de sa surface).
-            const Math::Vector3d camera = transform.rotation.Conjugate().Rotate(-transform.position);
-            const double height = std::abs(Math::Length(camera) - seaRadius);
-            if (m_waveCandidate.entity == NullEntity || height < m_waveCandidate.height) {
-                m_waveCandidate = {.entity = transform.entity, .height = height, .camera = camera, .center = transform.position,
-                                   .rotation = transform.rotation, .sea = seaRadius, .index = static_cast<int>(index),
-                                   .settings = {.windSpeed = std::clamp(planet.waveWind, 0.5f, 40.0f),
-                                                .windDirection = planet.waveDirection,
-                                                .fetch = std::clamp(planet.waveFetch, 1.0f, 2000.0f) * 1000.0f,
-                                                .spread = std::clamp(planet.waveSpread, 0.2f, 4.0f),
-                                                .choppiness = std::clamp(planet.waveChoppiness, 0.0f, 2.0f),
-                                                .seed = std::bit_cast<std::uint32_t>(planet.seed)},
-                                   .clarity = planet.waterClarity, .tint = planet.waterTint, .color = planet.waterColor};
-            }
+            m_ocean->Offer(transform.entity, planet, transform.position, transform.rotation, seaRadius, static_cast<int>(index));
         }
         // Ce que les vagues soulèvent au-dessus de la mer : celles de l'image d'avant (une seule mer en a).
-        const float waveMargin = transform.entity == m_wavePlanet ? m_waveMargin : 0.0f;
-        // Une tuile de mer dans le champ, à moins de WaveNormalRange : seule portée où les shaders lisent les vagues
-        // simulées (le déplacement s'arrête avant, à WaveDisplacementRange).
+        const float waveMargin = m_ocean->GetWaveMargin(transform.entity);
+        // Une tuile de mer dans le champ, à moins de OceanSurface::NormalRange : seule portée où les shaders lisent les
+        // vagues simulées (le déplacement s'arrête avant, à DisplacementRange).
         bool seaSeen = false;
         for (const Planetology::PlanetRenderer::Tile& tile : m_planetTiles) {
             const Math::Vector3f center(tile.center);
@@ -1901,7 +1793,8 @@ namespace Flux {
             const bool lake = added && tile.lake > 0.0f;
             const float above = std::max(sea ? static_cast<float>(seaRadius - tile.lowest) + waveMargin : 0.0f, lake ? tile.lake : 0.0f);
             const bool water = (sea || lake) && view.Contains(sphere, tile.radius + above);
-            seaSeen = seaSeen || (sea && water && !tile.shadowOnly && Math::Length(sphere) - tile.radius - above < WaveNormalRange);
+            seaSeen = seaSeen || (sea && water && !tile.shadowOnly
+                                  && Math::Length(sphere) - tile.radius - above < Planetology::OceanSurface::NormalRange);
             // Herbe : sur les tuiles à sa portée jusqu'à GrassMaxTileEdge, glissement vers leur parente compris (le pied
             // des brins le suit, ReadGrassPosition) ; un quart de tuile avec les mesh shaders (taskGrass ne garde que ses
             // carrés), la tuile entière seulement par les sommets. Une tuile plus grossière encore à portée (ses filles
@@ -1926,9 +1819,8 @@ namespace Flux {
                                   // tint.x : profondeur des jupes, que l'eau remonte au bord (vertexOcean).
                                   TileBoxColumns(tile.tile), {tile.skirt, 0.0f, 0.0f, 0.0f}, {}, {}});
         }
-        // Mer retenue pour les vagues : celle-ci, si une autre plus proche ne la remplace pas ensuite.
-        if (ocean && m_waveCandidate.entity == transform.entity) {
-            m_waveCandidate.seen = seaSeen;
+        if (ocean) {
+            m_ocean->SetSeen(transform.entity, seaSeen);
         }
         // Eau des rivières : un ruban autour de la caméra, posé comme une tuile (point de référence relatif à la
         // caméra calculé en double, sans glissement).
@@ -2207,10 +2099,9 @@ namespace Flux {
         frame.forestCascade = {m_forestStart, m_forestSplit, m_forestEnd, m_forestShadows ? 1.0f : 0.0f};
         // w : secondes écoulées (vagues des océans), repartent de 0 toutes les heures pour garder leur précision.
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_start).count();
-        PrepareUnderwater(sky.ambient);
-        PrepareWaves();
-        frame.waves = m_waveFrame;
-        frame.underwater = m_underwaterFrame;
+        m_ocean->Prepare(sky.ambient);
+        frame.waves = m_ocean->GetWaveFrame();
+        frame.underwater = m_ocean->GetUnderwaterFrame();
         frame.cameraForward = ToArray(camera.GetForward(), static_cast<float>(std::fmod(seconds, 3600.0)));
         // w : tangente du rayon apparent du soleil, la pénombre d'une ombre par mètre entre l'obstacle et le sol.
         frame.toSun = ToArray(sky.toSun, std::tan(sky.sunRadius));
@@ -3441,7 +3332,7 @@ namespace Flux {
 
     void MeshRenderer::DrawOcean(RHI::CommandList& commands, std::uint32_t frameIndex) const {
         BindState state;
-        const RHI::Pipeline& pipeline = m_underwater ? *m_ocean.transparentBack : *m_ocean.transparent;
+        const RHI::Pipeline& pipeline = m_ocean->IsUnderwater() ? *m_oceanPipelines.transparentBack : *m_oceanPipelines.transparent;
         DrawTiles(commands, state, frameIndex, OceanPass, pipeline);
         // Eau des rivières : le même programme, ses propres sommets, un appel (après les tuiles : leur eau est derrière
         // ou ailleurs).

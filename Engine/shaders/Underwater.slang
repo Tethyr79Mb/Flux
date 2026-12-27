@@ -1,0 +1,55 @@
+// Sous la mer (caméra sous la sphère de la mer, FrameData::waterUp) : ce que l'eau voile et absorbe. Morceau de
+// Mesh.slang, inclus par lui seul : se sert de ses données de l'image.
+
+bool CameraUnderwater()
+{
+    return frame[0].waterUp.w > 0.0;
+}
+
+// Profondeur sous la mer d'un point relatif à la caméra (négative au-dessus). |c + p| - |c| = (2 c·p + p²) / (|c + p|
+// + |c|) reste précis au mm à des milliers de km du centre, où length(c + p) en float ne garde que 0,5 m.
+float WaterDepthAt(float3 worldPosition)
+{
+    const FrameData f = frame[0];
+    const float3 c = f.waterUp.xyz * (f.waterOptics.w - f.waterUp.w);
+    const float rise = (2.0 * dot(c, worldPosition) + dot(worldPosition, worldPosition)) / (length(c + worldPosition) + length(c));
+    return f.waterUp.w - rise;
+}
+
+// Lumière du jour qui entre dans la mer au-dessus de la caméra : soleil (rougi par l'air) et ciel, comme l'eau vue de
+// dessus (fragmentOcean).
+float3 WaterSurfaceLight()
+{
+    const FrameData f = frame[0];
+    const float3 up = f.waterUp.xyz;
+    float3 sun = f.sunColor.rgb * saturate(dot(up, f.toSun.xyz));
+    float3 sky = float3(f.waterColor.w);
+    if (HasAtmosphere(f.atmosphere)) {
+        const float3 surface = up * f.waterUp.w - f.atmosphere.center.xyz;
+        sun *= AtmosphereSunTransmittance(f.atmosphere, surface, f.toSun.xyz);
+        sky += AtmosphereAmbient(f.atmosphere, surface, up, f.toSun.xyz);
+    }
+    return sun + sky;
+}
+
+// Part de la lumière du jour qui descend jusqu'à un point sous la mer (1 au-dessus, ou caméra hors de l'eau). Selon la
+// verticale, quelle que soit la hauteur du soleil ; les lampes de la scène, éclairées avec le reste, baissent aussi.
+float3 WaterDaylight(float3 worldPosition)
+{
+    if (!CameraUnderwater()) {
+        return float3(1.0);
+    }
+    return exp(-frame[0].waterOptics.rgb * max(WaterDepthAt(worldPosition), 0.0));
+}
+
+// Ce que l'eau ajoute et laisse passer entre la caméra et un point sous la mer : absorption par canal selon la distance,
+// et la lumière renvoyée par l'eau (sa couleur, éclairée par le jour descendu à la profondeur moyenne du trajet).
+// Au loin, tout prend la couleur de l'eau vue de dessus à cette profondeur.
+float3 WaterTo(float3 worldPosition, out float3 transmittance)
+{
+    const FrameData f = frame[0];
+    const float3 absorption = f.waterOptics.rgb;
+    transmittance = exp(-absorption * length(worldPosition));
+    const float depth = 0.5 * (max(WaterDepthAt(worldPosition), 0.0) + f.waterUp.w);
+    return f.waterColor.rgb * WaterSurfaceLight() * exp(-absorption * depth) * (1.0 - transmittance);
+}
