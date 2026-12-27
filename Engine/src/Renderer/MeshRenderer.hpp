@@ -311,6 +311,8 @@ namespace Flux {
         static constexpr std::size_t OceanPass = 1;
         static constexpr std::size_t FirstTerrainShadowPass = 2 + ShadowCascadeCount;
         static constexpr std::size_t TilePassCount = FirstTerrainShadowPass + TerrainShadowCascadeCount;
+        // Jupes seules des tuiles de mer, avant OceanPass quand la caméra est hors de l'eau.
+        static constexpr std::size_t OceanSkirtPass = TilePassCount;
 
         // Doit correspondre à DrawData dans shaders/Mesh.slang : matrices d'une entité, relatives à la caméra.
         struct DrawData
@@ -844,7 +846,7 @@ namespace Flux {
         std::vector<DrawData> m_tileData; // envoyées au GPU après m_drawData
         std::vector<RHI::DrawIndexedCommand> m_tileCommands;
         std::vector<TileBatch> m_tileBatches;
-        std::array<std::span<const TileBatch>, TilePassCount> m_tilePasses; // dans m_tileBatches
+        std::array<std::span<const TileBatch>, TilePassCount + 1> m_tilePasses; // dans m_tileBatches ; OceanSkirtPass en plus
         std::vector<BatchEntry> m_batchEntries; // de la passe en cours de rangement
         std::vector<BatchGroup> m_batchGroups;
         std::vector<BatchBucket> m_batchBuckets;

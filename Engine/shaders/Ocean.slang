@@ -198,6 +198,12 @@ OceanVertexOutput vertexOcean(PlanetVertexInput packed, uint vertexIndex : SV_Vu
     if (skirt && !lake && CameraUnderwater()) {
         position += up * draw.tint.x;
     }
+    // Vue de dessus, les jupes seules sont dessinées d'abord (MeshRenderer::DrawOcean, params.material à 1), descendues
+    // sous la surface : les tuiles, dessinées ensuite, les recouvrent, sauf dans ces mêmes fentes, qui laissaient voir le
+    // fond noir en traits et en points. Seulement là où l'eau est assez profonde pour les cacher tout à fait.
+    if (skirt && !lake && params.material != 0u) {
+        position -= up * (draw.tint.x * saturate((depth - 12.0) / 12.0));
+    }
     OceanVertexOutput output;
     output.base = ToOceanSurface(Output(drawIndex, position, up, float2(depth, lake ? 1.0 : 0.0)));
     output.planetPosition = up * (lake ? length(local) + lakeDepth : planet.water.w);

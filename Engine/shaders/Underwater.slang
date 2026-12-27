@@ -43,13 +43,18 @@ float3 WaterDaylight(float3 worldPosition)
 }
 
 // Ce que l'eau ajoute et laisse passer entre la caméra et un point sous la mer : absorption par canal selon la distance,
-// et la lumière renvoyée par l'eau (sa couleur, éclairée par le jour descendu à la profondeur moyenne du trajet).
-// Au loin, tout prend la couleur de l'eau vue de dessus à cette profondeur.
+// et la lumière renvoyée par l'eau tout le long du trajet (sa couleur, éclairée par le jour descendu jusque-là). La
+// somme exacte, et non le jour à la profondeur moyenne : l'eau près de la caméra reste éclairée quand le regard descend
+// vers un fond profond (tout y devenait noir). Au loin, à l'horizontale, l'eau vue de dessus à cette profondeur.
 float3 WaterTo(float3 worldPosition, out float3 transmittance)
 {
     const FrameData f = frame[0];
     const float3 absorption = f.waterOptics.rgb;
-    transmittance = exp(-absorption * length(worldPosition));
-    const float depth = 0.5 * (max(WaterDepthAt(worldPosition), 0.0) + f.waterUp.w);
-    return f.waterColor.rgb * WaterSurfaceLight() * exp(-absorption * depth) * (1.0 - transmittance);
+    const float distance = length(worldPosition);
+    transmittance = exp(-absorption * distance);
+    const float cameraDepth = f.waterUp.w;
+    // À chaque mètre du trajet s : le jour, éteint par la profondeur (cameraDepth + s x descente), puis par le retour (s).
+    const float descent = (max(WaterDepthAt(worldPosition), 0.0) - cameraDepth) / max(distance, 1.0e-3); // -1 à 1
+    const float3 path = max(absorption * (distance * (1.0 + descent)), 1.0e-4);
+    return f.waterColor.rgb * WaterSurfaceLight() * exp(-absorption * cameraDepth) * (absorption * distance) * ((1.0 - exp(-path)) / path);
 }

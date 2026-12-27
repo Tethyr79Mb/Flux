@@ -2006,13 +2006,13 @@ float3 LightSurface(Surface surface, float3 geometryNormal, float3 worldPosition
     return SunApart() ? lit - direct : lit;
 }
 
+#include "Underwater.slang"
+
 // L'air entre la caméra et la surface (près d'une planète à atmosphère) : il voile ce qui est loin et ajoute sa
 // propre lumière. Renvoie la lumière ajoutée ; transmittance : la part de celle de la surface qui passe.
 // Caméra dans l'air : lu dans la table de l'air (deux tranches de distance mélangées), la phase calculée ici. Sinon,
 // ou pour un point hors de la table (derrière la caméra, loin hors du champ) : 16 pas fixes, sans bruit par pixel
 // (ce bruit dessinait un damier fin sur le sol, et 8 pas fixes des bandes).
-#include "Underwater.slang"
-
 float3 AirTo(float3 worldPosition, out float3 transmittance)
 {
     const FrameData f = frame[0];

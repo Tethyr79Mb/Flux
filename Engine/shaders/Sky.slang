@@ -272,7 +272,9 @@ float4 fragmentMain(VertexOutput input) : SV_Target
             light *= AtmosphereSunTransmittance(s.atmosphere, surface, s.toSun.xyz);
             ambient += AtmosphereAmbient(s.atmosphere, surface, up, s.toSun.xyz);
         }
-        const float3 water = s.waterColor.rgb * (light + ambient) * exp(-s.waterOptics.rgb * s.waterUp.w);
+        // Vers le bas, moins de lumière revient (descente de WaterTo) ; vers le haut, comme à l'horizontale.
+        const float3 water = s.waterColor.rgb * (light + ambient) * exp(-s.waterOptics.rgb * s.waterUp.w)
+                           / (1.0 + max(-dot(direction, up), 0.0));
         return float4(min(water * s.sunColor.w, float3(60000.0)), 1.0);
     }
 

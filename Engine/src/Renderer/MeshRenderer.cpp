@@ -2498,6 +2498,24 @@ namespace Flux {
             }
         }
         passStarts[TilePassCount] = m_tileBatches.size();
+        // Jupes de la mer (vertexOcean) : la fin des indices de chaque quart (BuildTileIndices). Au loin, les fentes sont
+        // plus fines qu'un pixel.
+        for (const TileDraw& draw : m_tileDraws) {
+            if (!draw.ocean || draw.distance >= Planetology::OceanSurface::NormalRange) {
+                continue;
+            }
+            constexpr std::uint32_t SurfaceIndices = 6 * (Planetology::TileQuads / 2) * (Planetology::TileQuads / 2);
+            const std::uint32_t page = Planetology::PlanetTileCompute::GetPage(draw.tile);
+            if (m_tileBatches.size() == passStarts[TilePassCount] || m_tileBatches.back().page != page) {
+                m_tileBatches.push_back({page, static_cast<std::uint32_t>(m_tileCommands.size()), 0});
+            }
+            for (std::uint32_t first = 0; first < draw.indexCount; first += Planetology::TileQuarterIndices) {
+                ++m_tileBatches.back().count;
+                m_tileCommands.push_back({Planetology::TileQuarterIndices - SurfaceIndices, 1, draw.firstIndex + first + SurfaceIndices,
+                                          static_cast<std::int32_t>(Planetology::PlanetTileCompute::GetFirstVertex(draw.tile)),
+                                          firstData + draw.data});
+            }
+        }
         // Herbe : une commande par tuile où elle pousse, par page comme les autres (même ordre de près à loin). Chemin
         // des sommets : autant de groupes de brins que la tuile en garde à son point le plus proche (GrassKeep dans
         // shaders/Grass.slang) ; les mesh shaders comptent eux-mêmes, paquet par paquet.
@@ -2565,6 +2583,7 @@ namespace Flux {
         for (std::size_t pass = 0; pass < TilePassCount; ++pass) {
             m_tilePasses[pass] = std::span(m_tileBatches).subspan(passStarts[pass], passStarts[pass + 1] - passStarts[pass]);
         }
+        m_tilePasses[OceanSkirtPass] = std::span(m_tileBatches).subspan(passStarts[TilePassCount], grassStart - passStarts[TilePassCount]);
         m_grassBatches = std::span(m_tileBatches).subspan(grassStart);
         return true;
     }
@@ -2994,9 +3013,10 @@ namespace Flux {
             state.group = group;
             commands.SetBindGroup(0, *group);
         }
-        const std::uint32_t cascade = pass >= 2 ? static_cast<std::uint32_t>(pass - 2) : 0u;
-        const DrawParams params{{1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, cascade, 0.0f, pass == OceanPass ? 1u : 0u,
-                                0.0f, 1.0f, 0.0f, 0.0f, 0u, 0u, {}};
+        const bool skirts = pass == OceanSkirtPass;
+        const std::uint32_t cascade = pass >= 2 && !skirts ? static_cast<std::uint32_t>(pass - 2) : 0u;
+        const DrawParams params{{1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, cascade, 0.0f, pass == OceanPass || skirts ? 1u : 0u,
+                                0.0f, 1.0f, 0.0f, 0.0f, skirts ? 1u : 0u, 0u, {}}; // material : lu par vertexOcean
         if (&pipeline == m_planetMesh.get() || &pipeline == m_planetMeshGeometry.get()) {
             // Mesh shaders : une tâche par commande du lot, qui lit la commande elle-même (params.draw : la première).
             DrawParams meshParams = params;
@@ -3342,6 +3362,9 @@ namespace Flux {
     void MeshRenderer::DrawOcean(RHI::CommandList& commands, std::uint32_t frameIndex) const {
         BindState state;
         const RHI::Pipeline& pipeline = m_ocean->IsUnderwater() ? *m_oceanPipelines.transparentBack : *m_oceanPipelines.transparent;
+        if (!m_ocean->IsUnderwater()) {
+            DrawTiles(commands, state, frameIndex, OceanSkirtPass, pipeline);
+        }
         DrawTiles(commands, state, frameIndex, OceanPass, pipeline);
         // Eau des rivières : le même programme, ses propres sommets, un appel (après les tuiles : leur eau est derrière
         // ou ailleurs).
