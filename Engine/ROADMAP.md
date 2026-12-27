@@ -389,7 +389,8 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   (2026-12-19) : matières à part, litière (Ground023, ambientCG) partout où poussent les arbres (même part de forêt que
   le semis, l'herbe en brins s'y raréfie), terre sèche craquelée (Mud Cracked Dry 03, Poly Haven) par plaques de ~100 m
   sur le plat des régions sèches ; réglages « Litière sous les forêts » et « Terre sèche craquelée » (0 à 2). Falaises
-  de grès (2026-12-25) : matière à part (« Cliff Side », Poly Haven, CC0, désaturée) sur les parois de plus de 45° environ,
+  de grès (2026-12-25) : matière à part (« Cliff Side », Poly Haven, CC0, désaturée) sur les pentes de plus de 30° environ,
+  sans éboulis ni terre,
   plaquée debout, ses bancs horizontaux et plissés comme les strates ; se répète tous les 4 m en hauteur. À venir :
   berges boueuses et galets des rivières, relief creusé (parallaxe) de la roche de près, hauteur des autres matières.
   À améliorer : pas de sécheresse au cœur des continents ni d'ombre de
