@@ -203,7 +203,7 @@ namespace Flux::Planetology {
             std::uint32_t tile = NoTile; // sa case dans les pages ; NoTile : pas encore calculée
             double lowest = 0.0;   // au plus bas possible tant que le GPU n'a pas rendu le sien
             double highest = 0.0;  // plus grande distance d'un sommet au centre de la planète, une fois mesurée
-            float lake = 0.0f;     // PlanetTileCompute::Stats::lake, une fois mesurée
+            float lake = 0.0f;     // PlanetTileCompute::Stats::lake, une fois mesurée ; avant, celui de la parente
             float error = 0.0f;    // PlanetTileCompute::Stats::error, une fois mesurée
             float parentFactor = 1.0f; // ReliefFactor de la parente : sa distance de coupe règle le glissement de celle-ci
             std::uint64_t lastUsed = 0;
@@ -263,7 +263,7 @@ namespace Flux::Planetology {
         // Dans le champ de la caméra (pas seulement pour son ombre) ; à appeler sur une tuile que IsCulled garde.
         bool IsBehindHorizon(const Visit& visit, const TileBounds& bounds) const;
         bool InView(const Visit& visit, const TileBounds& bounds) const;
-        // La surface de la mer au-dessus de cette tuile, que l'eau dessine avec ses sommets, est dans le champ.
+        // La surface de la mer ou d'un lac au-dessus de cette tuile, que l'eau dessine avec ses sommets, est dans le champ.
         bool IsWaterInView(const Visit& visit, const Node& node) const;
         // Facteur de la distance de coupe d'un nœud selon son relief (GetSplitDistance x ce facteur) : voir le .cpp.
         static double ReliefFactor(std::uint32_t level, const Node& node);

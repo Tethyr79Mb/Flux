@@ -119,6 +119,9 @@ namespace Flux::Planetology {
         Node& node = it->second;
         if (parent) {
             node.parentFactor = static_cast<float>(ReliefFactor(key.level - 1u, *parent));
+            if (!node.measured) {
+                node.lake = parent->lake; // écartée, elle ne serait jamais mesurée (IsWaterInView)
+            }
         }
         if (!created && (node.tight || !parent || !parent->measured)) {
             return node;
@@ -259,6 +262,13 @@ namespace Flux::Planetology {
     }
 
     bool PlanetRenderer::IsWaterInView(const Visit& visit, const Node& node) const {
+        // Un lac n'a que quelques dizaines de mètres de fond : la sphère du sol, agrandie d'autant, suffit.
+        if (node.lake > 0.0f) {
+            const Math::Vector3d relative = visit.position + visit.rotation.Rotate(node.bounds.center);
+            if (visit.inView(Math::Vector3f(relative), static_cast<float>(node.bounds.radius) + node.lake)) {
+                return true;
+            }
+        }
         if (node.lowest >= visit.seaRadius) {
             return false;
         }
@@ -266,7 +276,7 @@ namespace Flux::Planetology {
         if (length <= node.bounds.radius) {
             return true;
         }
-        // La part de la surface au-dessus de la tuile : sur les mêmes verticales, donc dans le même cône depuis le
+        // Mer : la part de la surface au-dessus de la tuile : sur les mêmes verticales, donc dans le même cône depuis le
         // centre de la planète. Grandir la sphère du sol de toute la profondeur garderait, sur une mer profonde, des
         // tuiles à des kilomètres autour de la caméra.
         const double spread = std::asin(node.bounds.radius / length);
