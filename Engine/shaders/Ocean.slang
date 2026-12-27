@@ -361,7 +361,9 @@ OceanOutput fragmentOcean(OceanVertexOutput input, bool frontFacing : SV_IsFront
     const float fringe = (1.0 - smoothstep(0.05, 0.3, depth))
                        * smoothstep(0.35, 0.6, PlanetNoise(local * (1.0 / 1.7) + float3(time * 0.15, 0.0, -time * 0.11)) + 0.25)
                        * saturate(1.5 - distance / 400.0);
-    foam = max(foam, 0.8 * fringe);
+    // Vue d'en dessous, pas de frange : blanche et serrée là où la surface rejoint le fond, elle traçait un trait clair entre
+    // les deux tout le long du rivage.
+    foam = frontFacing ? max(foam, 0.8 * fringe) : foam;
     // La face, et non la caméra : quand la surface passe tout près d'elle, les deux se dessinent (MeshRenderer::DrawOcean).
     if (!frontFacing) {
         return OceanFromBelow(input, normal, worldUp, foam);
