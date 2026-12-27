@@ -156,6 +156,11 @@ bool CloudLayer(FrameData f, float3 direction, out uint index, out float start, 
         if (ground.x <= ground.y && ground.x > 0.0) {
             to = min(to, ground.x);
         }
+        // Caméra un peu sous ce niveau (sous l'eau, dans un creux de vague) et regard vers le bas : sans ce test, le rayon
+        // traversait la planète jusqu'aux nuages de l'autre côté (des taches blanches dans l'eau). La marge, pour l'horizon.
+        if (ground.x <= 0.0 && ground.y > 0.0 && dot(normalize(candidate.clouds.xyz), direction) > 0.002) {
+            continue;
+        }
         if (to > from && from < start) {
             start = from;
             end = to;

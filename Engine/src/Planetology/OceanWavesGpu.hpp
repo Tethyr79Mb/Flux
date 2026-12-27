@@ -41,6 +41,10 @@ namespace Flux::Planetology {
         bool HasSettings() const { return m_hasSettings; }
         // Écart type de la hauteur de l'eau (m) des cascades simulées, d'après le tirage.
         float GetHeightDeviation() const { return m_heightDeviation; }
+        // Hauteur des vagues au temps `time`, calculée par le CPU (OceanWaveHeight::Sample).
+        float SampleHeight(const std::array<double, 2>& point, double time, float spacing, float fade) {
+            return m_height.Sample(point, time, m_settings.choppiness, spacing, fade);
+        }
 
         private:
         explicit OceanWavesGpu(RHI::Device& device) : m_device(device) {}
@@ -57,6 +61,7 @@ namespace Flux::Planetology {
         std::unique_ptr<RHI::Pipeline> m_fftPipeline;
         std::unique_ptr<RHI::Pipeline> m_assemblePipeline;
         OceanWaveSettings m_settings;
+        OceanWaveHeight m_height; // les ondes de m_settings
         bool m_hasSettings = false;
         float m_heightDeviation = 0.0f;
         bool m_hasFoam = false; // l'écume d'avant est dans les textures (sinon : contenu indéfini, pas relu)

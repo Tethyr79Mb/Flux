@@ -262,9 +262,11 @@ float4 fragmentMain(VertexOutput input) : SV_Target
     const float pixelAngle = s.forward.w;
 
     // Sous la mer, au-delà de tout ce qui est dessiné (entre la surface et le fond au loin) : l'eau seule, de la couleur
-    // de WaterTo (Mesh.slang) à une distance infinie, à la profondeur de la caméra. Le ciel y faisait une bande noire.
-    if (s.waterUp.w > 0.0) {
-        const float3 up = s.waterUp.xyz;
+    // de WaterTo (Underwater.slang) à une distance infinie, à la profondeur de la caméra. Le ciel y faisait une bande noire.
+    // Surface tout près de la caméra (waterOptics.w sans être sous l'eau) : sous l'horizon seulement.
+    const float3 up = s.waterUp.xyz;
+    const bool crossing = s.waterUp.w < 1.0;
+    if (s.waterOptics.w > 0.0 && (!crossing || dot(direction, up) < 0.0)) {
         float3 light = s.sunColor.rgb * saturate(dot(up, s.toSun.xyz));
         float3 ambient = float3(s.waterColor.w);
         if (HasAtmosphere(s.atmosphere)) {
@@ -272,7 +274,9 @@ float4 fragmentMain(VertexOutput input) : SV_Target
             light *= AtmosphereSunTransmittance(s.atmosphere, surface, s.toSun.xyz);
             ambient += AtmosphereAmbient(s.atmosphere, surface, up, s.toSun.xyz);
         }
-        const float3 water = s.waterColor.rgb * (light + ambient) * exp(-s.waterOptics.rgb * s.waterUp.w);
+        // Vers le bas, moins de lumière revient (descente de WaterTo) ; vers le haut, comme à l'horizontale.
+        const float3 water = s.waterColor.rgb * (light + ambient) * exp(-s.waterOptics.rgb * max(s.waterUp.w, 0.0))
+                           / (1.0 + max(-dot(direction, up), 0.0));
         return float4(min(water * s.sunColor.w, float3(60000.0)), 1.0);
     }
 

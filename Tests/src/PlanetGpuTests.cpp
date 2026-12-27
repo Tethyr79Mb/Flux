@@ -197,6 +197,60 @@ namespace {
         return true;
     }
 
+    // Caméra 5 m sous une mer profonde, qui regarde vers le haut : le fond est derrière elle, mais la surface au-dessus
+    // d'elle, dessinée avec les tuiles de ce fond, doit l'être partout dans le champ (sinon des trous carrés, bleu nuit).
+    bool CheckSeaFromBelow(RHI::Device& device) {
+        auto created = Planetology::PlanetRenderer::Create(device);
+        CHECK(created.has_value());
+        Planetology::PlanetRenderer& renderer = **created;
+        PlanetComponent planet{.radius = 60000.0f, .relief = 800.0f, .seed = 5};
+        planet.ocean = true;
+        planet.seaLevel = 100.0f; // au-dessus de tout le relief ordinaire : des centaines de mètres d'eau
+        const double sea = Planetology::PlanetRenderer::GetSeaRadius(planet);
+        const Math::Vector3d up = Math::Normalize(Math::Vector3d{0.13, 1.0, 0.07});
+        const Math::Vector3d east = Math::Normalize(Math::Cross(up, Math::Vector3d{0.0, 0.0, 1.0}));
+        const Math::Vector3d north = Math::Cross(east, up);
+        const Math::Vector3d position = up * -(sea - 5.0);
+        // Champ de 80° autour de la verticale.
+        const double half = 40.0 * std::numbers::pi / 180.0;
+        const auto inView = [&](const Math::Vector3f& center, float radius) {
+            const double distance = Math::Length(Math::Vector3d(center));
+            if (distance <= radius) {
+                return true;
+            }
+            const double angle = std::acos(std::clamp(Math::Dot(Math::Vector3d(center), up) / distance, -1.0, 1.0));
+            return angle - std::asin(std::min(static_cast<double>(radius) / distance, 1.0)) < half;
+        };
+        // Avec les ombres (le reste du sol hors du champ écarté) et sans.
+        const Planetology::PlanetRenderer::ViewTest noShadow = [](const Math::Vector3f&, float) { return false; };
+        for (const Planetology::PlanetRenderer::ViewTest* castsShadow : {static_cast<const Planetology::PlanetRenderer::ViewTest*>(nullptr), &noShadow}) {
+            std::vector<Planetology::PlanetRenderer::Tile> tiles;
+            for (int n = 0; n < 300; ++n) {
+                tiles.clear();
+                renderer.BeginFrame(0);
+                renderer.Collect(static_cast<Entity>(1), planet, nullptr, nullptr, position, Math::Quaternionf{}, inView, tiles,
+                                 nullptr, 0, 0.0, castsShadow);
+                renderer.EndFrame(0);
+                CHECK(device.Submit([&](RHI::CommandList& commands) { renderer.Compute(commands, 0); }));
+                if (n > 2 && renderer.GetPendingTileCount() == 0) {
+                    break;
+                }
+            }
+            CHECK(renderer.GetPendingTileCount() == 0);
+            const double reach = 5.0 * std::tan(0.95 * half);
+            for (const Math::Vector3d& side : {Math::Vector3d{}, east * reach, east * -reach, north * reach, north * -reach}) {
+                const Math::Vector3d point = Math::Normalize(up * sea + side);
+                if (!std::ranges::any_of(tiles, [&](const Planetology::PlanetRenderer::Tile& tile) {
+                        return Planetology::FindTile(point, tile.key.level) == tile.key;
+                    })) {
+                    std::printf("ÉCHEC surface de la mer absente au-dessus de la caméra (%zu tuiles)\n", tiles.size());
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
     // Cases toutes prises (la caméra a parcouru la planète), puis la forme change (réglage de l'inspecteur, carte
     // d'érosion arrivée) : toutes les tuiles sont rendues d'un coup, mais le GPU les lit encore quelques images. Les
     // racines de la nouvelle forme attendaient ces cases, et l'éditeur affichait « trop de tuiles de planète ».
@@ -527,5 +581,5 @@ bool RunPlanetGpuTests() {
         CHECK(CheckMeshlets(**compute, tiles[n], vertices, morph));
     }
     CHECK(riverVertices > 0 && lakeVertices > 0 && riverBeds > 0);
-    return CheckTurningCamera(**device) && CheckMovingCamera(**device) && CheckFullPoolReshaped(**device);
+    return CheckTurningCamera(**device) && CheckSeaFromBelow(**device) && CheckMovingCamera(**device) && CheckFullPoolReshaped(**device);
 }
