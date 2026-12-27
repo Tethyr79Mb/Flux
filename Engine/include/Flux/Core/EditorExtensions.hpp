@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Flux/Export.hpp"
-#include "Flux/Scene/Components.hpp"
+#include "Flux/Scene/Components/Core.hpp"
 #include "Flux/UI/Icons.hpp"
 
 #include <functional>

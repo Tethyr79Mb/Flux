@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Flux/Scene/Components/Planet.hpp"
 #include "Flux/SimExport.hpp"
 #include "Flux/Math/Color.hpp"
 

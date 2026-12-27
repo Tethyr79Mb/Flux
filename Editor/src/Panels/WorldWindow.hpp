@@ -1,7 +1,7 @@
 #pragma once
 
 #include <Flux/Core/Uuid.hpp>
-#include <Flux/Scene/Components.hpp>
+#include <Flux/Scene/Components/Sky.hpp>
 
 #include <string>
 

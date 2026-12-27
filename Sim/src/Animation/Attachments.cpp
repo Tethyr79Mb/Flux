@@ -3,7 +3,8 @@
 #include "Flux/Animation/Animation.hpp"
 #include "Flux/Animation/AnimationLibrary.hpp"
 #include "Flux/Animation/Animator.hpp"
-#include "Flux/Scene/Components.hpp"
+#include "Flux/Scene/Components/Character.hpp"
+#include "Flux/Scene/Components/Render.hpp"
 #include "Flux/Scene/Scene.hpp"
 
 #include <algorithm>

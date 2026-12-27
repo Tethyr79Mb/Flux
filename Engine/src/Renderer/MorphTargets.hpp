@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Flux/Renderer/RHI/RHI.hpp"
-#include "Flux/Scene/Components.hpp"
+#include "Flux/Scene/Components/Core.hpp"
 #include "Renderer/RangeAllocator.hpp"
 
 #include <array>

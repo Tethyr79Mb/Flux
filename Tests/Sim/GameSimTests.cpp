@@ -2,23 +2,29 @@
 // qui tournent sans joueur, état propre à chaque simulation et rendu au retrait.
 #include "Check.hpp"
 
-#include "Attributes.hpp"
+#include "Player/Appearance.hpp"
+#include "Player/Attributes.hpp"
 #include "GameSim.hpp"
-#include "HandWeapons.hpp"
-#include "LandingGear.hpp"
-#include "MissionGiver.hpp"
-#include "Missions.hpp"
-#include "Docking.hpp"
-#include "Rescue.hpp"
-#include "Weapons.hpp"
-#include "Turrets.hpp"
-#include "SpawnPoint.hpp"
-#include "Wallet.hpp"
+#include "Combat/HandWeapons.hpp"
+#include "Ship/LandingGear.hpp"
+#include "Missions/MissionGiver.hpp"
+#include "Missions/Missions.hpp"
+#include "Navigation/Docking.hpp"
+#include "Player/Rescue.hpp"
+#include "Combat/Weapons.hpp"
+#include "Combat/Turrets.hpp"
+#include "Player/SpawnPoint.hpp"
+#include "Player/Wallet.hpp"
 
 #include "Flux/Animation/AnimationGraph.hpp"
 #include "Flux/Animation/AnimationLibrary.hpp"
 #include "Flux/Core/Project.hpp"
 #include "Flux/Core/Simulation.hpp"
+#include "Flux/Scene/Components/Character.hpp"
+#include "Flux/Scene/Components/Physics.hpp"
+#include "Flux/Scene/Components/Planet.hpp"
+#include "Flux/Scene/Components/Render.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
 #include "Flux/Scene/Scene.hpp"
 #include "Flux/Scene/SceneSerializer.hpp"
 #include "Flux/Scene/Seats.hpp"
@@ -28,6 +34,7 @@
 #include <array>
 #include <cmath>
 #include <filesystem>
+#include <format>
 #include <fstream>
 #include <limits>
 #include <utility>
@@ -437,17 +444,30 @@ namespace {
             point = entity;
         }
         CHECK(point != NullEntity);
+        // Une mission de chaque sorte, chacune possible : les pirates (prefab armé) apparaissent, la planète existe.
         int givers = 0;
+        std::vector<Entity> destroyers;
         for (const auto [giver, mission, character] :
              scene.GetRegistry().view<const Game::MissionGiverComponent, const CharacterComponent>().each()) {
             ++givers;
             CHECK(!character.player);
             CHECK(scene.GetParent(giver) == scene.GetParent(point));
             CHECK(Math::Length(Math::Delta(scene.GetWorldPosition(point), scene.GetWorldPosition(giver))) < 40.0);
+            CHECK(Game::Missions::GetObjective(scene, giver).has_value());
+            if (mission.kind == Game::MissionKind::Destroy) {
+                destroyers.push_back(giver);
+            }
         }
-        CHECK(givers == 1);
+        CHECK(givers == 3 && destroyers.size() == 1);
+        const auto pirates = Game::Missions::SpawnEnemies(scene, simulation.GetComponents(), simulation.GetPrefabReader(), destroyers.front());
+        CHECK(pirates.has_value() && !pirates->empty());
+        for (const Entity pirate : *pirates) {
+            bool armed = false;
+            scene.ForEachChild(pirate, [&](Entity child) { armed = armed || scene.TryGet<Game::HardpointComponent>(child); });
+            CHECK(armed && scene.Get<Game::HealthComponent>(pirate).health == 150.0f);
+        }
         Game::SpawnPoints::RemovePlacedPlayers(scene);
-        CHECK(scene.GetRegistry().view<const Game::MissionGiverComponent>().size() == 1);
+        CHECK(scene.GetRegistry().view<const Game::MissionGiverComponent>().size() == 3);
         Game::UnregisterSimulation(simulation);
         return true;
     }
@@ -622,6 +642,96 @@ namespace {
         Game::UnregisterSimulation(simulation);
         return true;
     }
+
+    // Reconnaissance : accomplie à moins du rayon d'arrivée du point. Livraison : posé sur la planète nommée.
+    bool OtherMissions() {
+        Simulation simulation;
+        const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
+        Scene& scene = simulation.GetScene();
+        const Entity station = scene.CreateEntity("Station");
+        scene.Add<ShipComponent>(station, ShipComponent{.maxSpeed = 0.0f, .fallsWithoutPilot = false});
+        const Entity scout = scene.CreateEntity("Officier", station);
+        scene.Add<Game::MissionGiverComponent>(scout, Game::MissionGiverComponent{.kind = Game::MissionKind::Reach, .reward = 700,
+                                                                                  .distance = 8000.0f, .arrival = 500.0f});
+        const Entity player = scene.CreateEntity("Joueur", station);
+        scene.Add<CharacterComponent>(player);
+        simulation.Start();
+        CHECK(Game::Missions::Accept(simulation, player, scout));
+        CHECK(Game::GetPlayerState(scene, player).missions.mission->enemies.empty()); // personne à abattre
+        simulation.Step(SimulationClock::StepSeconds);
+        CHECK(Game::GetPlayerState(scene, player).missions.mission.has_value());
+        // Le personnage à la racine, à 400 m du point : arrivé.
+        scene.SetParent(player, NullEntity);
+        Math::WorldPosition there = Game::Missions::GetTargetArea(scene, scout);
+        there += Math::Vector3d{400.0, 0.0, 0.0};
+        scene.Get<TransformComponent>(player).position = there.offset;
+        simulation.Step(SimulationClock::StepSeconds);
+        CHECK(!Game::GetPlayerState(scene, player).missions.mission && Game::Wallet::GetCredits(scene, player) == 700);
+        simulation.Stop();
+
+        // Livraison : planète introuvable, mission refusée ; trouvée, il faut s'y poser.
+        const Entity courier = scene.CreateEntity("Intendante", station);
+        scene.Add<Game::MissionGiverComponent>(courier, Game::MissionGiverComponent{.kind = Game::MissionKind::Deliver, .destination = "Sol"});
+        CHECK(!Game::Missions::GetObjective(scene, courier).has_value());
+        const Entity sol = scene.CreateEntity("Sol");
+        scene.Get<TransformComponent>(sol).position = {0.0, -50000.0, 0.0};
+        scene.Add<PlanetComponent>(sol, PlanetComponent{.radius = 20000.0f, .relief = 500.0f});
+        CHECK(Game::Missions::FindDestination(scene, scene.Get<Game::MissionGiverComponent>(courier)) == sol);
+        const auto objective = Game::Missions::GetObjective(scene, courier);
+        CHECK(objective.has_value());
+        CHECK(std::abs(Math::Length(Math::Delta(scene.GetWorldPosition(sol), *objective)) - 35500.0) < 1.0); // au-dessus, vers la station
+        scene.Get<TransformComponent>(player).position = {0.0, -50000.0 + 21100.0, 0.0};
+        CHECK(!Game::Missions::HasLanded(scene, player, sol)); // à plus de 500 m au-dessus des plus hautes montagnes
+        scene.Get<TransformComponent>(player).position = {0.0, -50000.0 + 20300.0, 0.0};
+        CHECK(Game::Missions::HasLanded(scene, player, sol)); // à pied, au sol
+        // Dans un vaisseau : seulement posé.
+        const Entity ship = scene.CreateEntity("Vaisseau");
+        scene.Get<TransformComponent>(ship).position = {0.0, -50000.0 + 20300.0, 0.0};
+        scene.Add<ShipComponent>(ship);
+        scene.SetParent(player, ship);
+        scene.Get<TransformComponent>(player).position = {};
+        CHECK(!Game::Missions::HasLanded(scene, player, sol));
+        scene.Get<ShipComponent>(ship).grounded = true;
+        CHECK(Game::Missions::HasLanded(scene, player, sol));
+        Game::UnregisterSimulation(simulation);
+        return true;
+    }
+
+    // Apparence envoyée par le client : bornée par le serveur. Scène de création : ses zones du visage sont posées sur
+    // la tête du personnage et ouvrent une fenêtre.
+    bool CharacterAppearance() {
+        CHECK(Game::Appearance::Sanitize("Nez long=0.5\nMenton=3\nJoues=-7\n=1\nRien\nFaux=abc\n") ==
+              "Nez long=0.5\nMenton=1\nJoues=-1");
+        std::string many;
+        for (int i = 0; i < 100; ++i) {
+            many += std::format("F{}=0.1\n", i);
+        }
+        CHECK(ParseMorphWeights(Game::Appearance::Sanitize(many)).size() == Game::Appearance::MaxShapes);
+        CHECK(Game::Appearance::Sanitize(std::string(Game::Appearance::MaxNameLength + 1, 'a') + "=1").empty());
+
+        Simulation simulation;
+        const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
+        Scene& scene = simulation.GetScene();
+        const Entity empty = scene.CreateEntity("Sans modèle");
+        CHECK(!Game::Appearance::Apply(scene, empty, "Nez long=1"));
+        CHECK(SceneSerializer::Load(scene, simulation.GetComponents(),
+                                    std::filesystem::path(FLUX_GAME_ASSETS) / "scenes" / "CharacterCreation.scene.json",
+                                    simulation.GetPrefabReader()));
+        int zones = 0;
+        Entity character = NullEntity;
+        for (const auto [zone, face, bone] : scene.GetRegistry().view<const Game::FaceZoneComponent, const BoneAttachmentComponent>().each()) {
+            ++zones;
+            CHECK(face.window.starts_with("Zone ") && face.radius > 0.0f);
+            CHECK(bone.bone == "mixamorig:Head");
+            CHECK(character == NullEntity || character == scene.GetParent(zone));
+            character = scene.GetParent(zone);
+        }
+        CHECK(zones == 9 && character != NullEntity);
+        CHECK(Game::Appearance::Apply(scene, character, "Nez long=2"));
+        CHECK(scene.Get<ModelComponent>(character).morphs == "Nez long=1");
+        Game::UnregisterSimulation(simulation);
+        return true;
+    }
 }
 
 namespace {
@@ -768,5 +878,6 @@ bool RunGameSimTests() {
     // Retirés : les systèmes ne gardent plus l'état.
     Game::UnregisterSimulation(first);
     CHECK(state.use_count() == 1);
-    return SpawnPoints() && HandWeapon() && StartupScene() && MissionReward() && TowWreck() && RetractableGear() && Lift() && LiftOnSlope() && CharacterAttributes();
+    return SpawnPoints() && HandWeapon() && StartupScene() && MissionReward() && TowWreck() && RetractableGear() && Lift()
+           && LiftOnSlope() && CharacterAppearance() && CharacterAttributes() && OtherMissions();
 }

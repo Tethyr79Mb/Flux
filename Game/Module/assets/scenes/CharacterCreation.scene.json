@@ -1,0 +1,450 @@
+{
+  "format": "flux.scene",
+  "version": 2,
+  "entities": [
+    {
+      "id": "b0af7c6b7dad6859",
+      "name": "Ciel",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "sky": {
+        "image": "Textures/Ciel/CielDeTest.png",
+        "luminance": 8000.0,
+        "ambient": 0.00079,
+        "sunElevation": 35.0,
+        "sunAzimuth": 135.0,
+        "autoExposure": false,
+        "exposure": 0.0
+      }
+    },
+    {
+      "id": "13a8e3b5156fd246",
+      "name": "Sol",
+      "transform": {
+        "position": [
+          0.0,
+          -0.05,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          8.0,
+          0.1,
+          8.0
+        ]
+      },
+      "meshRenderer": {
+        "mesh": "cube",
+        "color": [
+          0.18,
+          0.18,
+          0.18,
+          1.0
+        ],
+        "roughness": 0.8
+      }
+    },
+    {
+      "id": "64ab72940fba81e4",
+      "name": "Personnage",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "model": {
+        "model": "models/Personnage-Formes.glb",
+        "tint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0
+      },
+      "animator": {
+        "animation": "Repos",
+        "speed": 1.0,
+        "loop": true
+      }
+    },
+    {
+      "id": "7032b33cd216c365",
+      "name": "Nez",
+      "parent": "64ab72940fba81e4",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "boneAttachment": {
+        "bone": "mixamorig:Head",
+        "position": [
+          0.0,
+          0.0834,
+          0.1397
+        ]
+      },
+      "faceZone": {
+        "window": "Zone Nez",
+        "radius": 0.025
+      }
+    },
+    {
+      "id": "c12c591074865765",
+      "name": "Yeux",
+      "parent": "64ab72940fba81e4",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "boneAttachment": {
+        "bone": "mixamorig:Head",
+        "position": [
+          0.0,
+          0.1114,
+          0.1097
+        ]
+      },
+      "faceZone": {
+        "window": "Zone Yeux",
+        "radius": 0.05
+      }
+    },
+    {
+      "id": "39865f36cf5c3acc",
+      "name": "Bouche",
+      "parent": "64ab72940fba81e4",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "boneAttachment": {
+        "bone": "mixamorig:Head",
+        "position": [
+          0.0,
+          0.0424,
+          0.1267
+        ]
+      },
+      "faceZone": {
+        "window": "Zone Bouche",
+        "radius": 0.022
+      }
+    },
+    {
+      "id": "d63eb4fdc897ff04",
+      "name": "Menton",
+      "parent": "64ab72940fba81e4",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "boneAttachment": {
+        "bone": "mixamorig:Head",
+        "position": [
+          0.0,
+          0.0054,
+          0.1017
+        ]
+      },
+      "faceZone": {
+        "window": "Zone Menton",
+        "radius": 0.04
+      }
+    },
+    {
+      "id": "1ce26134f6d33cb9",
+      "name": "Joue gauche",
+      "parent": "64ab72940fba81e4",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "boneAttachment": {
+        "bone": "mixamorig:Head",
+        "position": [
+          0.05,
+          0.0684,
+          0.0867
+        ]
+      },
+      "faceZone": {
+        "window": "Zone Joues",
+        "radius": 0.025
+      }
+    },
+    {
+      "id": "38c1a24e8b749ab1",
+      "name": "Joue droite",
+      "parent": "64ab72940fba81e4",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "boneAttachment": {
+        "bone": "mixamorig:Head",
+        "position": [
+          -0.05,
+          0.0684,
+          0.0867
+        ]
+      },
+      "faceZone": {
+        "window": "Zone Joues",
+        "radius": 0.025
+      }
+    },
+    {
+      "id": "4b2901edf462dfd1",
+      "name": "Front",
+      "parent": "64ab72940fba81e4",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "boneAttachment": {
+        "bone": "mixamorig:Head",
+        "position": [
+          0.0,
+          0.1534,
+          0.1167
+        ]
+      },
+      "faceZone": {
+        "window": "Zone Front",
+        "radius": 0.04
+      }
+    },
+    {
+      "id": "a649492b76034a0f",
+      "name": "Oreille gauche",
+      "parent": "64ab72940fba81e4",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "boneAttachment": {
+        "bone": "mixamorig:Head",
+        "position": [
+          0.0895,
+          0.1084,
+          0.0017
+        ]
+      },
+      "faceZone": {
+        "window": "Zone Oreilles",
+        "radius": 0.025
+      }
+    },
+    {
+      "id": "16ac28ef22cb0f02",
+      "name": "Oreille droite",
+      "parent": "64ab72940fba81e4",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "boneAttachment": {
+        "bone": "mixamorig:Head",
+        "position": [
+          -0.0895,
+          0.1084,
+          0.0017
+        ]
+      },
+      "faceZone": {
+        "window": "Zone Oreilles",
+        "radius": 0.025
+      }
+    },
+    {
+      "id": "a8a5ea1e57664edc",
+      "name": "Interface",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "interface": {
+        "file": "Interfaces/CreationPersonnage.fluxui"
+      }
+    }
+  ]
+}

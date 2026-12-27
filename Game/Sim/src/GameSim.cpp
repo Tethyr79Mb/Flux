@@ -1,17 +1,18 @@
 #include "GameSim.hpp"
 
-#include "Attributes.hpp"
-#include "Combat.hpp"
-#include "CombatAI.hpp"
-#include "Docking.hpp"
-#include "HandWeapons.hpp"
-#include "MissionGiver.hpp"
-#include "Rescue.hpp"
-#include "SpawnPoint.hpp"
-#include "Turrets.hpp"
-#include "Wallet.hpp"
-#include "Warp.hpp"
-#include "Weapons.hpp"
+#include "Player/Appearance.hpp"
+#include "Player/Attributes.hpp"
+#include "Combat/Combat.hpp"
+#include "Combat/CombatAI.hpp"
+#include "Navigation/Docking.hpp"
+#include "Combat/HandWeapons.hpp"
+#include "Missions/MissionGiver.hpp"
+#include "Player/Rescue.hpp"
+#include "Player/SpawnPoint.hpp"
+#include "Combat/Turrets.hpp"
+#include "Player/Wallet.hpp"
+#include "Navigation/Warp.hpp"
+#include "Combat/Weapons.hpp"
 
 #include <Flux/Core/Log.hpp>
 #include <Flux/Core/Simulation.hpp>
@@ -111,6 +112,7 @@ namespace Game {
         RegisterWallet(components);
         Attributes::Register(components);
         RegisterSpawnPoint(components);
+        RegisterFaceZone(components);
         HandWeapons::Register(components);
 
         auto state = std::make_shared<SimState>();

@@ -7,7 +7,8 @@
 #include <Flux/Platform/Input.hpp>
 #include <Flux/Platform/Window.hpp>
 #include <Flux/Renderer/Renderer.hpp>
-#include <Flux/Scene/Components.hpp>
+#include <Flux/Scene/Components/Render.hpp>
+#include <Flux/Scene/Components/Sky.hpp>
 #include <Flux/UI/DrawList.hpp>
 #include <Flux/UI/Icons.hpp>
 

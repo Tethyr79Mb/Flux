@@ -20,9 +20,16 @@ namespace FluxEditor {
         public:
         // Lit les nouveaux messages et décrit le panneau ; à chaque frame, même quand l'onglet est caché.
         void Update(Flux::Engine& engine);
-        // Barre d'état : le dernier message à gauche, le nombre d'avertissements et d'erreurs puis details à droite.
+        // Témoin de la barre d'état, à gauche des avertissements ; label vide : aucun.
+        struct Badge
+        {
+            std::string_view label;
+            std::string tooltip;
+            bool highlighted = false;
+        };
+        // Barre d'état : le dernier message à gauche ; badge, le nombre d'avertissements et d'erreurs, puis details à droite.
         // Avant la disposition des panneaux (EditorLayout::Update), qui laisse sa place en bas de l'écran.
-        void DrawStatusBar(Flux::Engine& engine, std::string_view details);
+        void DrawStatusBar(Flux::Engine& engine, std::string_view details, const Badge& badge);
 
         private:
         void Read();

@@ -3,6 +3,7 @@
 #include "Check.hpp"
 
 #include "Flux/Scene/ComponentRegistry.hpp"
+#include "Flux/Scene/Components/Interface.hpp"
 #include "Flux/Scene/Scene.hpp"
 #include "Flux/Scene/SceneSerializer.hpp"
 #include "Renderer/WorldScreenRenderer.hpp"

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Flux/Math/Vector2.hpp"
-#include "Flux/Scene/Components.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
 #include "Flux/Scene/Scene.hpp"
 #include "Flux/Renderer/RHI/RHI.hpp"
 

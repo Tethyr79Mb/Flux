@@ -4,13 +4,14 @@
 #include "Flux/Graphics/ShadowCascades.hpp"
 #include "Flux/Math/Quaternion.hpp"
 #include "Flux/Planetology/Planet.hpp"
-#include "Flux/Scene/Components.hpp"
 #include "Planetology/PlanetRenderer.hpp"
 #include "Planetology/TreeSowing.hpp"
 #include "Planetology/VegetationLibrary.hpp"
 #include "Renderer/ModelCache.hpp"
 #include "Renderer/OcclusionCulling.hpp"
 #include "Flux/Renderer/RHI/RHI.hpp"
+#include "Flux/Scene/Components/Core.hpp"
+#include "Flux/Scene/Components/Planet.hpp"
 
 #include <array>
 #include <chrono>

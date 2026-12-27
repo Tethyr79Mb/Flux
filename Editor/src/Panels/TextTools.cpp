@@ -4,9 +4,10 @@
 #include "Panels/AssetPicker.hpp"
 #include "Panels/FontList.hpp"
 #include "Panels/SceneEditor.hpp"
-#include <Flux/Scene/Components.hpp>
 
 #include <Flux/Core/Engine.hpp>
+#include <Flux/Scene/Components/Core.hpp>
+#include <Flux/Scene/Components/Interface.hpp>
 #include <Flux/UI/Context.hpp>
 
 #include <array>

@@ -162,7 +162,7 @@ namespace FluxEditor {
         ui.EndPanel();
     }
 
-    void ConsolePanel::DrawStatusBar(Engine& engine, std::string_view details) {
+    void ConsolePanel::DrawStatusBar(Engine& engine, std::string_view details, const Badge& badge) {
         Read();
         UI::Context& ui = engine.GetUi();
         if (!ui.BeginStatusBar()) {
@@ -171,12 +171,15 @@ namespace FluxEditor {
         const UI::Style& style = ui.GetStyle();
         const float screenWidth = static_cast<float>(engine.GetWindow().GetSize().x);
 
-        // À droite : avertissements et erreurs (s'il y en a), puis les détails de la scène.
+        // À droite : témoin, avertissements et erreurs (s'il y en a), puis les détails de la scène.
         const std::string warnings = std::to_string(m_counts[Index(LogLevel::Warning)]);
         const std::string errors = std::to_string(m_counts[Index(LogLevel::Error)]);
         const bool showWarnings = m_counts[Index(LogLevel::Warning)] > 0;
         const bool showErrors = m_counts[Index(LogLevel::Error)] > 0;
         float rightWidth = BarItemWidth(ui, details, false) + style.panelPadding * 0.5f;
+        if (!badge.label.empty()) {
+            rightWidth += BarItemWidth(ui, badge.label, true) + style.itemSpacing;
+        }
         if (showWarnings) {
             rightWidth += BarItemWidth(ui, warnings, true) + style.itemSpacing;
         }
@@ -199,6 +202,12 @@ namespace FluxEditor {
         }
 
         ui.SetMenuBarCursor(rightX);
+        if (!badge.label.empty()) {
+            if (ui.MenuBarButton(badge.label, badge.highlighted, UI::Icon::Console)) {
+                Open(engine, LogLevel::Info);
+            }
+            ui.SetItemTooltip(badge.tooltip);
+        }
         if (showWarnings) {
             if (ui.MenuBarButton(warnings + "##avertissements", false, UI::Icon::Warning)) {
                 Open(engine, LogLevel::Warning);

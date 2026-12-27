@@ -79,6 +79,7 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
   caméra, panneau Placer, capture d'écran PNG, ouverture d'une scène (`open_scene`), vue de débogage des ombres
   (`debug_view`), mode Jouer (`play`), sièges (`sit` : aux commandes sans clavier), commandes du joueur tenues un temps donné (`input` : touches et manche) et état de vol d'un vaisseau (`ship_state`), interfaces `.fluxui` (lister, ouvrir, lire, ajouter, régler, déplacer,
   supprimer, enregistrer sur demande). Tout passe par l'historique ; seul `save_interface` écrit sur le disque.
+  « Claude connecté » dans la barre d'état jusqu'à 2 min après sa dernière commande, allumé pendant qu'il agit.
   À améliorer : capture avec la grille et le gizmo, pas de réglages du rendu (V-Sync, FSR…) ni de relevé de mesures
   de 10 s, rien dans le jeu (Ars Solaris.exe), port réglable seulement par `FLUX_MCP_PORT`.
 - ⬜ Prioritaire : captures avant/après sur le même cadrage, un réglage changé entre les deux.

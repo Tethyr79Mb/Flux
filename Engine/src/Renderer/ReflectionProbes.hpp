@@ -2,7 +2,7 @@
 
 #include "Flux/Math/WorldPosition.hpp"
 #include "Flux/Renderer/RHI/RHI.hpp"
-#include "Flux/Scene/Components.hpp"
+#include "Flux/Scene/Components/Render.hpp"
 #include "Flux/Scene/Scene.hpp"
 #include "Renderer/EnvironmentRenderer.hpp"
 
