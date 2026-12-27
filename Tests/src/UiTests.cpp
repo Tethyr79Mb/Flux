@@ -1000,6 +1000,40 @@ namespace {
         return true;
     }
 
+    // Colonne d'onglets plus haute que sa zone, ou presque : les onglets gardent leur taille d'une image à l'autre. Avant,
+    // la barre de défilement rétrécissait les carrés, la colonne tenait alors sans elle, la barre disparaissait... et les
+    // icônes sautaient à chaque image pour certaines hauteurs de l'inspecteur.
+    bool RunIconTabStabilityTests(const UI::Font& font) {
+        for (float height = 120.0f; height <= 520.0f; height += 10.0f) {
+            Harness harness(font);
+            UI::Rect last{};
+            const auto describe = [&](UI::Context& ui) {
+                if (ui.BeginPanel("Inspecteur", {0.0f, 0.0f}, 300.0f, height)) {
+                    ui.BeginChild("onglets", ui.GetIconTabWidth(), 0.0f);
+                    for (int i = 0; i < 10; ++i) {
+                        ui.PushId(static_cast<std::uint64_t>(i));
+                        ui.IconTab("Onglet", UI::Icon::Mountain, i == 0);
+                        ui.PopId();
+                        if (i == 9) {
+                            last = ui.GetItemRect();
+                        }
+                    }
+                    ui.EndChild();
+                }
+                ui.EndPanel();
+            };
+            harness.Frame([] {}, describe);
+            harness.Frame([] {}, describe);
+            const UI::Rect settled = last;
+            for (int frame = 0; frame < 3; ++frame) {
+                harness.Frame([] {}, describe);
+                CHECK(last.min.x == settled.min.x && last.min.y == settled.min.y && last.max.x == settled.max.x
+                      && last.max.y == settled.max.y);
+            }
+        }
+        return true;
+    }
+
     // Fenêtre Paramètres : aide renvoyée à la ligne sous un réglage, valeur cliquable à droite de son libellé.
     bool RunSettingsWidgetTests(const UI::Font& font) {
         Harness harness(font);
@@ -1090,10 +1124,10 @@ namespace {
         auto font = UI::Font::Load(fonts / "Arimo.ttf", {.icons = fonts / "Icons.ttf"});
         CHECK(font.has_value());
         CHECK((*font)->FindIcon(static_cast<int>(UI::Icon::None)) == nullptr);
-        for (int icon = static_cast<int>(UI::Icon::Folder); icon <= static_cast<int>(UI::Icon::List); ++icon) {
+        for (int icon = static_cast<int>(UI::Icon::Folder); icon <= static_cast<int>(UI::Icon::Experiment); ++icon) {
             CHECK((*font)->FindIcon(icon) != nullptr);
         }
-        CHECK((*font)->FindIcon(static_cast<int>(UI::Icon::List) + 1) == nullptr); // icône ajoutée sans la police
+        CHECK((*font)->FindIcon(static_cast<int>(UI::Icon::Experiment) + 1) == nullptr); // icône ajoutée sans la police
         UI::DrawList list(**font);
         UI::DrawIcon(list, UI::Icon::Ship, {10.0f, 20.0f}, 16.0f);
         CHECK(list.GetVertices().size() == 6);
@@ -1113,6 +1147,6 @@ bool RunUiTests() {
     }
     return RunRotationTests() && RunWidgetTests(**font) && RunTreeTests(**font) && RunTreeExtrasTests(**font) && RunListRowTests(**font) && RunMenuTests(**font)
         && RunChoiceTests(**font) && RunPopupTests(**font) && RunColorPickerTests(**font) && RunDockTests(**font) && RunTileTests(**font)
-        && RunIconTabTests(**font) && RunSettingsWidgetTests(**font) && RunWindowTests(**font) && RunShapeTests(**font) && RunDockFocusTests(**font) && RunHelperTests(**font)
+        && RunIconTabTests(**font) && RunIconTabStabilityTests(**font) && RunSettingsWidgetTests(**font) && RunWindowTests(**font) && RunShapeTests(**font) && RunDockFocusTests(**font) && RunHelperTests(**font)
         && RunUnitTests(**font) && RunIconFontTests();
 }
