@@ -85,7 +85,7 @@ namespace Flux {
         float CastCamera(const Scene& scene, Entity player, const Math::WorldPosition& from, const Math::Vector3f& direction,
                          float distance, float radius, Entity ignoredShip = NullEntity) const;
         // Premier corps touché par le segment `from` -> `from + segment` (un projectile pendant une image), dans tous
-        // les mondes : entité du corps (pour une coque vue du dehors, le vaisseau) et part du segment parcourue.
+        // les mondes : entité du corps (vue du dehors ou de bord, la pièce du vaisseau) et part du segment parcourue.
         // ignoredShip : vaisseau qui a tiré, jamais touché (sa coque, son décor de bord, ses copies au dehors).
         struct RayHit
         {

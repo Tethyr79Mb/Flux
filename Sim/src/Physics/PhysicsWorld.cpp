@@ -2126,8 +2126,14 @@ namespace Flux {
                     continue;
                 }
                 if (!nearest || hit.mFraction < nearest->fraction) {
-                    const auto entity = static_cast<Entity>(static_cast<entt::id_type>(
+                    auto entity = static_cast<Entity>(static_cast<entt::id_type>(
                         grid->system->GetBodyInterfaceNoLock().GetUserData(hit.mBodyID)));
+                    // Copie d'un décor de vaisseau : la pièce elle-même, qui peut avoir ses propres points de vie. Elle
+                    // est au même endroit dans le monde du vaisseau : sans cela, l'arrondi choisirait entre les deux.
+                    if (const auto mirror = std::ranges::find(grid->mirrors, hit.mBodyID, [](const auto& entry) { return entry.second; });
+                        mirror != grid->mirrors.end()) {
+                        entity = mirror->first;
+                    }
                     nearest = PhysicsWorld::RayHit{entity, hit.mFraction};
                 }
             }
