@@ -1,12 +1,12 @@
 #pragma once
 
-#include "HandWeapons.hpp"
-#include "LandingGear.hpp"
-#include "Lift.hpp"
-#include "Missions.hpp"
-#include "Navigation.hpp"
-#include "Piloting.hpp"
-#include "PlayerWeapons.hpp"
+#include "Combat/HandWeapons.hpp"
+#include "Ship/LandingGear.hpp"
+#include "Ship/Lift.hpp"
+#include "Missions/Missions.hpp"
+#include "Navigation/Navigation.hpp"
+#include "Ship/Piloting.hpp"
+#include "Combat/PlayerWeapons.hpp"
 
 #include <memory>
 #include <string>

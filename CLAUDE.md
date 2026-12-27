@@ -14,6 +14,8 @@ le cockpit, se poser sur des planètes sans chargement, marcher à bord et en so
 - `Engine/` : FluxEngine, rendu, audio, entrées, FluxUI ; shaders Slang dans `shaders/`.
 - `Editor/` : FluxEditor.exe.
 - `Game/Sim/` : le jeu simulé (FluxSim seule, aussi sous Linux) ; état dans un `SimState` par simulation, jamais global.
+  Rangé par domaine (`Combat`, `Navigation`, `Ship`, `Missions`, `Player`), comme `Game/Module/src` et `Tests/src/Game` ;
+  à la racine, seulement ce qui sert à tous. Inclure avec le dossier : `"Combat/Weapons.hpp"`.
 - `Game/Module/` : GameModule.dll (touches, affichages) et le projet avec ses `assets/`. `Game/Client/` : le jeu.
   `Game/Server/` : le serveur sans rendu.
 - `Tests/` : FluxSimTests (`Tests/Sim`, aussi sous Linux) et FluxTests (`Tests/src`), un `*Tests.cpp` par domaine.

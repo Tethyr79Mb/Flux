@@ -1,7 +1,7 @@
 // Interfaces .fluxui : placement par les ancres, retour d'un rectangle à ses réglages (éditeur), fichier, souris en jeu.
 #include "Check.hpp"
 
-#include "CockpitScreens.hpp"
+#include "Ship/CockpitScreens.hpp"
 
 #include "Flux/Graphics/Font.hpp"
 #include "Flux/Interface/Interface.hpp"
