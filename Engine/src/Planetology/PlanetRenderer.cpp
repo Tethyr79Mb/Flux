@@ -189,7 +189,8 @@ namespace Flux::Planetology {
         // bas que sa surface non plus : ce qui passe sous son horizon (eau, fond, îles basses) est caché. Le fond vu
         // au travers de l'eau ne l'est qu'en rasant la surface, où elle reflète tout (fresnel de fragmentOcean).
         double minRadius = std::max(terrain.GetRadius() - terrain.GetRelief() - terrain.GetCraterDepth() - terrain.GetErosionDepth(), 1.0);
-        if (const double sea = GetSeaRadius(planet); planet.ocean && sea > minRadius && Math::Length(camera) > sea) {
+        // Pas à la hauteur des vagues : sous une crête, la caméra voit le fond, et cet horizon serait à quelques pas.
+        if (const double sea = GetSeaRadius(planet); planet.ocean && sea > minRadius && Math::Length(camera) > sea + waveMargin) {
             minRadius = sea;
         }
         // Vitesse de la caméra, lissée sur un quart de seconde (une image lente ne la fait pas sauter).
