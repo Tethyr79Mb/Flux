@@ -2010,17 +2010,13 @@ float3 LightSurface(Surface surface, float3 geometryNormal, float3 worldPosition
 
 // L'air entre la caméra et la surface (près d'une planète à atmosphère) : il voile ce qui est loin et ajoute sa
 // propre lumière. Renvoie la lumière ajoutée ; transmittance : la part de celle de la surface qui passe.
+// AirOnlyTo : l'air seul, sans l'eau (AirTo, plus bas).
 // Caméra dans l'air : lu dans la table de l'air (deux tranches de distance mélangées), la phase calculée ici. Sinon,
 // ou pour un point hors de la table (derrière la caméra, loin hors du champ) : 16 pas fixes, sans bruit par pixel
 // (ce bruit dessinait un damier fin sur le sol, et 8 pas fixes des bandes).
-float3 AirTo(float3 worldPosition, out float3 transmittance)
+float3 AirOnlyTo(float3 worldPosition, out float3 transmittance)
 {
     const FrameData f = frame[0];
-    // Caméra sous la mer : ce qui est dans l'eau en est voilé, pas par l'air. Ce qui est au-dessus se voit à travers la
-    // surface (fragmentOcean voile), avec l'air du trajet.
-    if (CameraUnderwater() && WaterDepthAt(worldPosition) >= 0.0) {
-        return WaterTo(worldPosition, transmittance);
-    }
     transmittance = float3(1.0);
     if (!HasAtmosphere(f.atmosphere)) {
         return float3(0.0);
@@ -2046,6 +2042,24 @@ float3 AirTo(float3 worldPosition, out float3 transmittance)
     }
     return AtmosphereScatter(f.atmosphere, atmosphereMultiple, direction, distance, f.toSun.xyz, f.sunColor.rgb, 16, 0.5,
                              transmittance);
+}
+
+// L'air, ou l'eau : caméra sous la mer, ce qui est dans l'eau en est voilé, pas par l'air. Ce qui est au-dessus se voit à
+// travers la surface (fragmentOcean voile), avec l'air du trajet.
+float3 AirTo(float3 worldPosition, out float3 transmittance)
+{
+    const float veil = CameraUnderwater() && WaterDepthAt(worldPosition) >= 0.0 ? WaterVeil() : 0.0;
+    if (veil >= 1.0) {
+        return WaterTo(worldPosition, transmittance);
+    }
+    const float3 scattered = AirOnlyTo(worldPosition, transmittance);
+    if (veil <= 0.0) {
+        return scattered;
+    }
+    float3 waterTransmittance;
+    const float3 waterScattered = WaterTo(worldPosition, waterTransmittance);
+    transmittance = lerp(transmittance, waterTransmittance, veil);
+    return lerp(scattered, waterScattered, veil);
 }
 
 float3 ThroughAir(float3 lit, float3 worldPosition)

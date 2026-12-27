@@ -125,13 +125,15 @@ namespace Flux::Planetology {
             return;
         }
         double depth = sea.radius - Math::Length(sea.camera);
+        float range = 1.0f;
         if (m_planetIndex >= 0 && std::abs(depth) < m_waveMargin && sea.waterDepth > 0.0f) {
             // Même effacement près du bord que vertexOcean (WaveShoreDepth dans Ocean.slang).
             constexpr float WaveShoreDepth = 8.0f;
             const float fade = std::min(sea.waterDepth / WaveShoreDepth, 1.0f);
             // Le plan des vagues est ancré à la verticale de la caméra : ses coordonnées sont celles de l'ancrage.
             depth += m_waves->SampleHeight(m_plane.GetOffset(), m_time, sea.spacing, fade);
-            m_crossing = std::abs(depth) < CrossingRange;
+            range = GetCrossingRange(sea.spacing);
+            m_crossing = std::abs(depth) < range;
         }
         m_underwater = depth > 0.0;
         if (!m_underwater && !m_crossing) {
@@ -147,6 +149,9 @@ namespace Flux::Planetology {
         m_underwaterFrame[1] = {absorb(sea.tint.r), absorb(sea.tint.g), absorb(sea.tint.b), 
                                 // Rayon de la mer à la hauteur de la vague : les profondeurs se comptent depuis elle.
                                 static_cast<float>(Math::Length(sea.camera) + depth)};
+        // Part du voile de l'eau (WaterVeil, Underwater.slang) : entière sous l'eau et tout près de la surface, elle s'efface
+        // en s'en éloignant vers le haut, pour ne pas apparaître d'un coup.
+        m_waveFrame[4][3] = std::clamp(2.0f + 2.0f * static_cast<float>(depth) / range, 0.0f, 1.0f);
         m_underwaterFrame[2] = {sea.color.r, sea.color.g, sea.color.b, ambient * 0.05f};
     }
 

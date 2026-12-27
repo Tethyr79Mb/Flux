@@ -705,7 +705,7 @@ namespace Flux {
                     return result;
                 }
                 // La surface passe tout près de la caméra : les deux faces, et la profondeur pour que la plus proche gagne.
-                return createMain(pipelines.transparentBoth, RHI::CullMode::None, true, true, RHI::BlendMode::Premultiplied, true);
+                return createMain(pipelines.transparentDepth, RHI::CullMode::Back, true, true, RHI::BlendMode::Premultiplied, true);
             }
             if (auto result = createMain(pipelines.opaqueDoubleSided, RHI::CullMode::None, false); !result) {
                 return result;
@@ -3386,13 +3386,20 @@ namespace Flux {
 
     void MeshRenderer::DrawOcean(RHI::CommandList& commands, std::uint32_t frameIndex) const {
         BindState state;
-        const RHI::Pipeline& pipeline = m_ocean->IsCrossing()     ? *m_oceanPipelines.transparentBoth
-                                      : m_ocean->IsUnderwater() ? *m_oceanPipelines.transparentBack
-                                                                 : *m_oceanPipelines.transparent;
-        if (!m_ocean->IsUnderwater() && !m_ocean->IsCrossing()) {
+        const bool crossing = m_ocean->IsCrossing();
+        const bool below = m_ocean->IsUnderwater() && !crossing;
+        const RHI::Pipeline& pipeline = below ? *m_oceanPipelines.transparentBack : *m_oceanPipelines.transparent;
+        if (crossing) {
+            // Le dessus d'abord, puis le dessous, opaque : il ne se voit que là où il est devant (caméra sous la vague), et
+            // pas derrière une crête transparente vue de l'air.
+            DrawTiles(commands, state, frameIndex, OceanPass, *m_oceanPipelines.transparentDepth);
+            DrawTiles(commands, state, frameIndex, OceanPass, *m_oceanPipelines.transparentBack);
+        } else if (!below) {
             DrawTiles(commands, state, frameIndex, OceanSkirtPass, pipeline);
         }
-        DrawTiles(commands, state, frameIndex, OceanPass, pipeline);
+        if (!crossing) {
+            DrawTiles(commands, state, frameIndex, OceanPass, pipeline);
+        }
         // Eau des rivières : le même programme, ses propres sommets, un appel (après les tuiles : leur eau est derrière
         // ou ailleurs).
         if (m_riverData != NoRiverData) {

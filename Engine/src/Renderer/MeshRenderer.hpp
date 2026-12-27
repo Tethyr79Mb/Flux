@@ -241,7 +241,7 @@ namespace Flux {
         void DrawOcean(RHI::CommandList& commands, std::uint32_t frameIndex) const;
         // Une planète de l'image a des nuages (dessinés par Planetology::CloudRenderer).
         // Sous la mer, les nuages ne se voient pas : la surface, qui n'écrit pas la profondeur, ne les cacherait pas.
-        bool HasClouds() const { return m_hasClouds && !m_ocean->IsUnderwater(); }
+        bool HasClouds() const { return m_hasClouds && (!m_ocean->IsUnderwater() || m_ocean->IsCrossing()); }
         // Hauteur de la caméra au-dessus du haut de la couche de nuages la plus proche (m), négative dedans ou dessous ;
         // très grande sans nuages (Planetology::CloudRenderer::SetCameraHeight).
         float GetCloudHeight() const { return m_cloudHeight; }
@@ -530,7 +530,7 @@ namespace Flux {
             std::unique_ptr<RHI::Pipeline> maskedDoubleSided;  // seuil d'alpha, faces arrière gardées
             std::unique_ptr<RHI::Pipeline> transparent;        // mélange alpha, profondeur lue mais pas écrite
             std::unique_ptr<RHI::Pipeline> transparentBack;    // idem, faces arrière seules (double face : avant les faces avant)
-            std::unique_ptr<RHI::Pipeline> transparentBoth;    // eau seulement : les deux faces, profondeur écrite (OceanSurface::IsCrossing)
+            std::unique_ptr<RHI::Pipeline> transparentDepth;   // eau seulement : transparent, profondeur écrite (OceanSurface::IsCrossing)
             std::unique_ptr<RHI::Pipeline> glass;              // verre (GpuMaterial::glass) : fond filtré par sa transmittance
             std::unique_ptr<RHI::Pipeline> glassBack;          // idem, faces arrière seules
             std::unique_ptr<RHI::Pipeline> geometryOnly;       // sol des planètes : pixel presque vide, pour la mesure

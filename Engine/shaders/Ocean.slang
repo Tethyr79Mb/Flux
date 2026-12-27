@@ -40,7 +40,7 @@ static const float WaveLengths[3] = {250.0, 37.0, 7.3};
 static const float WaveTexels = 256.0;
 // Les vagues meurent sur les hauts-fonds : entières à partir de cette profondeur (m).
 static const float WaveShoreDepth = 8.0;
-// Hauteur des jupes de la mer vue de dessus (m).
+// Hauteur des jupes de la mer (m), vers le bas vue de dessus, vers le haut vue d'en dessous.
 static const float OceanSkirt = 3.0;
 
 // La mer de cette tuile porte les vagues.
@@ -199,7 +199,7 @@ OceanVertexOutput vertexOcean(PlanetVertexInput packed, uint vertexIndex : SV_Vu
     // avant éliminées (transparentBack). Couchée sur la surface, elle ne gêne pas la vue de dessus.
     // Surface tout près de la caméra (params.material à 2) : couchée, ses deux faces sont dessinées et on la verrait.
     if (skirt && !lake && CameraUnderwater() && params.material != 2u) {
-        position += up * draw.tint.x;
+        position += up * min(draw.tint.x, OceanSkirt); // la hauteur d'une fente, pas un mur au-dessus des creux
     }
     // Vue de dessus, les jupes seules sont dessinées d'abord (MeshRenderer::DrawOcean, params.material à 1), descendues
     // sous la surface : les tuiles, dessinées ensuite, les recouvrent, sauf dans ces mêmes fentes, qui laissaient voir le
@@ -211,7 +211,8 @@ OceanVertexOutput vertexOcean(PlanetVertexInput packed, uint vertexIndex : SV_Vu
     OceanVertexOutput output;
     output.base = ToOceanSurface(Output(drawIndex, position, up, float2(depth, lake ? 1.0 : 0.0)));
     output.planetPosition = up * (lake ? length(local) + lakeDepth : planet.water.w);
-    output.airScattered = AirTo(output.base.worldPosition, output.airTransmittance);
+    // Pour la face du dessus ; vue d'en dessous, OceanFromBelow voile elle-même.
+    output.airScattered = AirOnlyTo(output.base.worldPosition, output.airTransmittance);
     output.seaSky = float3(0.0);
     output.seaSkyThrough = float3(1.0);
     const FrameData f = frame[0];
@@ -220,7 +221,7 @@ OceanVertexOutput vertexOcean(PlanetVertexInput packed, uint vertexIndex : SV_Vu
         const float3 worldUp = normalize(draw.normal[0].xyz * up.x + draw.normal[1].xyz * up.y + draw.normal[2].xyz * up.z);
         float3 reflected = reflect(normalize(output.base.worldPosition), worldUp);
         reflected = normalize(reflected + worldUp * max(0.02 - dot(reflected, worldUp), 0.0)); // pas sous l'horizon
-        if (CameraUnderwater()) {
+        if (CameraUnderwater() && params.material != 2u) {
             // Vu d'en dessous : le ciel au-dessus, par la direction réfractée (la verticale hors du cône de Snell, où
             // la surface renvoie l'eau).
             const float3 refracted = refract(normalize(output.base.worldPosition), -worldUp, WaterIndex);
@@ -273,7 +274,14 @@ OceanOutput OceanFromBelow(OceanVertexOutput input, float3 normal, float3 worldU
         refracted = normalize(refracted + worldUp * max(0.02 - dot(refracted, worldUp), 0.0));
         sky = environmentMap.SampleLevel(refracted, 0.05 * f.environment.z).rgb * f.environment.x;
         if (HasAtmosphere(f.atmosphere)) {
-            sky = input.seaSky + sky * input.seaSkyThrough;
+            float3 seaSky = input.seaSky;
+            float3 through = input.seaSkyThrough;
+            if (params.material == 2u) {
+                // Surface tout près de la caméra : les sommets portent le ciel de l'autre face.
+                seaSky = AtmosphereScatterFrom(f.atmosphere, atmosphereMultiple, v.worldPosition - f.atmosphere.center.xyz, refracted,
+                                               1.0e9, f.toSun.xyz, f.sunColor.rgb, 6, 0.5, through);
+            }
+            sky = seaSky + sky * through;
         }
         // Le soleil dans la fenêtre : une tache (le disque, élargi par les vaguelettes), rougie par l'air.
         float3 sun = f.sunColor.rgb * (pow(saturate(dot(refracted, f.toSun.xyz)), 2000.0) * 40.0);

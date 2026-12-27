@@ -1,9 +1,18 @@
 // Sous la mer (caméra sous la surface, à la hauteur de la vague qui passe, FrameData::waterUp) : ce que l'eau voile et absorbe. Morceau de
 // Mesh.slang, inclus par lui seul : se sert de ses données de l'image.
 
+// Vrai aussi quand la surface passe tout près de la caméra (OceanSurface::IsCrossing) : une partie de l'image est alors
+// dans l'eau. Ce qui est sous la mer y est voilé, qu'on le voie de l'eau ou à travers la surface (presque opaque) ; aucun
+// bord net, donc, là où le plan proche de la caméra coupe la vague.
 bool CameraUnderwater()
 {
-    return frame[0].waterUp.w > 0.0;
+    return frame[0].waterOptics.w > 0.0;
+}
+
+// Part du voile de l'eau : 1 sous l'eau, moins quand la caméra sort au-dessus de la surface.
+float WaterVeil()
+{
+    return frame[0].waveOffsets[1].w;
 }
 
 // Profondeur sous la mer d'un point relatif à la caméra (négative au-dessus). |c + p| - |c| = (2 c·p + p²) / (|c + p|
@@ -39,7 +48,7 @@ float3 WaterDaylight(float3 worldPosition)
     if (!CameraUnderwater()) {
         return float3(1.0);
     }
-    return exp(-frame[0].waterOptics.rgb * max(WaterDepthAt(worldPosition), 0.0));
+    return lerp(float3(1.0), exp(-frame[0].waterOptics.rgb * max(WaterDepthAt(worldPosition), 0.0)), WaterVeil());
 }
 
 // Ce que l'eau ajoute et laisse passer entre la caméra et un point sous la mer : absorption par canal selon la distance,

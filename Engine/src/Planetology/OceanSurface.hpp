@@ -8,6 +8,7 @@
 #include "Flux/Scene/Components/Core.hpp"
 #include "Planetology/OceanWavesGpu.hpp"
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -70,8 +71,8 @@ namespace Flux::Planetology {
         bool IsUnderwater() const { return m_underwater; }
         // Profondeur de la caméra sous elle (m), 0 au-dessus.
         float GetCameraDepth() const { return m_underwater ? m_underwaterFrame[0][3] : 0.0f; }
-        // La surface passe à moins de CrossingRange de la caméra : trop près pour décider pour toute l'image, elle se
-        // dessine des deux côtés, chaque pixel selon la face qu'il voit.
+        // La surface passe tout près de la caméra : trop près pour décider pour toute l'image. Elle se dessine des deux
+        // côtés, et chaque pixel suit ce qu'il voit : l'eau devant un point sous la mer, l'air devant les autres.
         bool IsCrossing() const { return m_crossing; }
         const std::array<std::array<float, 4>, 5>& GetWaveFrame() const { return m_waveFrame; }             // FrameData::waveOrigin à waveOffsets
         const std::array<std::array<float, 4>, 3>& GetUnderwaterFrame() const { return m_underwaterFrame; } // FrameData::waterUp à waterColor
@@ -80,9 +81,9 @@ namespace Flux::Planetology {
         OceanSurface() = default;
         void PrepareWaves();
         void PrepareUnderwater(float ambient);
-        // Marge de CrossingRange (m) : l'écart entre la hauteur calculée et l'eau dessinée (triangles, relief approché),
-        // et le plan proche de la caméra.
-        static constexpr float CrossingRange = 0.4f;
+        // IsCrossing à moins de cette hauteur de la surface (m) : l'écart entre la hauteur calculée et l'eau dessinée, plus
+        // grand au large où ses sommets sont plus écartés, et le plan proche de la caméra.
+        static float GetCrossingRange(float spacing) { return std::min(0.4f + 0.05f * spacing, 1.0f); }
 
         // La mer la plus proche de cette image, et ce qu'il en faut.
         struct Sea
