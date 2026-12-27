@@ -2048,7 +2048,13 @@ float3 AirOnlyTo(float3 worldPosition, out float3 transmittance)
 // travers la surface (fragmentOcean voile), avec l'air du trajet.
 float3 AirTo(float3 worldPosition, out float3 transmittance)
 {
-    const float veil = CameraUnderwater() && WaterDepthAt(worldPosition) >= 0.0 ? WaterVeil() : 0.0;
+    float veil = 0.0;
+    if (CameraUnderwater()) {
+        // Caméra vraiment sous l'eau : la surface, opaque d'en dessous, cache ce qui est à l'air ; tout ce qu'on voit est donc
+        // dans l'eau. S'en remettre à la hauteur seule laissait sans voile, d'un creux de vague, le fond au ras du rivage
+        // (un trait beige). Progressif sur 10 cm : à la surface même, la plage se voit encore par-dessus l'eau.
+        veil = WaterVeil() * (WaterDepthAt(worldPosition) >= 0.0 ? 1.0 : saturate(frame[0].waterUp.w * 10.0));
+    }
     if (veil >= 1.0) {
         return WaterTo(worldPosition, transmittance);
     }
