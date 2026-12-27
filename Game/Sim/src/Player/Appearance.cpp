@@ -2,6 +2,7 @@
 
 #include <Flux/Assets/Model.hpp>
 #include <Flux/Scene/ComponentRegistry.hpp>
+#include <Flux/Scene/Components/Render.hpp>
 #include <Flux/Scene/Scene.hpp>
 
 #include <algorithm>

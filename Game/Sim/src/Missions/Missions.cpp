@@ -6,6 +6,7 @@
 
 #include <Flux/Core/Log.hpp>
 #include <Flux/Core/Simulation.hpp>
+#include <Flux/Scene/Components/Character.hpp>
 #include <Flux/Scene/Scene.hpp>
 
 #include <algorithm>

@@ -9,6 +9,7 @@
 #include <Flux/Platform/Window.hpp>
 #include <Flux/Platform/Input.hpp>
 #include <Flux/Renderer/Renderer.hpp>
+#include <Flux/Scene/Components/Ship.hpp>
 #include <Flux/Scene/Picking.hpp>
 #include <Flux/Scene/Scene.hpp>
 #include <Flux/Scene/Seats.hpp>

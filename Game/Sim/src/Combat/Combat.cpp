@@ -3,6 +3,7 @@
 #include "Combat/CombatAI.hpp"
 
 #include <Flux/Core/Simulation.hpp>
+#include <Flux/Scene/Components/Ship.hpp>
 #include <Flux/Scene/Ships.hpp>
 
 #include <algorithm>

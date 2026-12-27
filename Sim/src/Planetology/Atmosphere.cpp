@@ -1,7 +1,6 @@
 #include "Flux/Planetology/Atmosphere.hpp"
 
 #include "Flux/Core/JobSystem.hpp"
-#include "Flux/Scene/Components.hpp"
 
 #include <algorithm>
 #include <cmath>

@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Flux/Scene/Components.hpp>
+#include <Flux/Scene/Components/Core.hpp>
 #include <Flux/Scene/PlayerCommand.hpp>
 
 #include <string_view>

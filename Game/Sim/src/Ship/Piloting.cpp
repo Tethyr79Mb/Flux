@@ -4,7 +4,8 @@
 
 #include <Flux/Core/Log.hpp>
 #include <Flux/Core/Simulation.hpp>
-#include <Flux/Scene/Components.hpp>
+#include <Flux/Scene/Components/Character.hpp>
+#include <Flux/Scene/Components/Ship.hpp>
 #include <Flux/Scene/Scene.hpp>
 
 namespace Game::Piloting {

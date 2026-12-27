@@ -8,6 +8,7 @@
 #include <Flux/Core/Engine.hpp>
 #include <Flux/Platform/Window.hpp>
 #include <Flux/Renderer/Renderer.hpp>
+#include <Flux/Scene/Components/Ship.hpp>
 #include <Flux/Scene/Picking.hpp>
 #include <Flux/Scene/Scene.hpp>
 #include <Flux/Scene/Ships.hpp>

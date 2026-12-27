@@ -5,6 +5,7 @@
 #include "Flux/Graphics/Font.hpp"
 #include "Flux/Platform/Filesystem.hpp"
 #include "Flux/Scene/ComponentRegistry.hpp"
+#include "Flux/Scene/Components/Interface.hpp"
 #include "Flux/Scene/Scene.hpp"
 #include "Flux/Scene/SceneSerializer.hpp"
 #include "Flux/Scene/ScreenUi.hpp"

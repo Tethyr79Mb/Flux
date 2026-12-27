@@ -4,6 +4,7 @@
 #include "Combat/Weapons.hpp"
 
 #include <Flux/Core/Simulation.hpp>
+#include <Flux/Scene/Components/Character.hpp>
 #include <Flux/Scene/Scene.hpp>
 #include <Flux/Scene/Ships.hpp>
 

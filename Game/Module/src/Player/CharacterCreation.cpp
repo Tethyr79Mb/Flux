@@ -8,6 +8,7 @@
 #include <Flux/Core/Log.hpp>
 #include <Flux/Platform/Window.hpp>
 #include <Flux/Renderer/Renderer.hpp>
+#include <Flux/Scene/Components/Render.hpp>
 #include <Flux/Scene/Picking.hpp>
 #include <Flux/Scene/Scene.hpp>
 

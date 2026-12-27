@@ -4,6 +4,7 @@
 
 #include "Flux/Planetology/Planet.hpp"
 #include "Flux/Platform/Filesystem.hpp"
+#include "Flux/Scene/Components/Planet.hpp"
 #include "Planetology/ReliefWetness.hpp"
 #include "Planetology/TreeSowing.hpp"
 #include "Planetology/VegetationLibrary.hpp"

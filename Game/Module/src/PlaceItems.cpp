@@ -11,6 +11,12 @@
 #include "Combat/Weapons.hpp"
 
 #include <Flux/Core/EditorExtensions.hpp>
+#include <Flux/Scene/Components/Audio.hpp>
+#include <Flux/Scene/Components/Character.hpp>
+#include <Flux/Scene/Components/Interface.hpp>
+#include <Flux/Scene/Components/Physics.hpp>
+#include <Flux/Scene/Components/Render.hpp>
+#include <Flux/Scene/Components/Ship.hpp>
 #include <Flux/Scene/Scene.hpp>
 
 #include <cstdint>

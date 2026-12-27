@@ -9,6 +9,8 @@
 
 #include "Flux/Physics/PhysicsWorld.hpp"
 #include "Flux/Scene/ComponentRegistry.hpp"
+#include "Flux/Scene/Components/Physics.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
 #include "Flux/Scene/Scene.hpp"
 
 #include <cmath>

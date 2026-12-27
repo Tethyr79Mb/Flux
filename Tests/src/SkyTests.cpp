@@ -2,7 +2,7 @@
 #include "Check.hpp"
 
 #include "Flux/Graphics/Sky.hpp"
-#include "Flux/Scene/Components.hpp"
+#include "Flux/Scene/Components/Sky.hpp"
 
 #include <cmath>
 

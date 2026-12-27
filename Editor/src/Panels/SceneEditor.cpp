@@ -19,6 +19,9 @@
 #include <Flux/Platform/Input.hpp>
 #include <Flux/Platform/Window.hpp>
 #include <Flux/Scene/ComponentRegistry.hpp>
+#include <Flux/Scene/Components/Character.hpp>
+#include <Flux/Scene/Components/Render.hpp>
+#include <Flux/Scene/Components/Sky.hpp>
 #include <Flux/Scene/Orbits.hpp>
 #include <Flux/Scene/Scene.hpp>
 #include <Flux/Scene/SceneSerializer.hpp>

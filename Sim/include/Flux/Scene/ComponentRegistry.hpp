@@ -1,10 +1,10 @@
 #pragma once
 
+#include "Flux/Scene/Components/Core.hpp"
 #include "Flux/SimExport.hpp"
 #include "Flux/Math/Color.hpp"
 #include "Flux/Math/Quaternion.hpp"
 #include "Flux/Math/Vector3.hpp"
-#include "Flux/Scene/Components.hpp"
 
 #include <entt/entity/registry.hpp>
 

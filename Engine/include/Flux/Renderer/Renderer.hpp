@@ -13,7 +13,8 @@
 #include "Flux/Renderer/GBufferView.hpp"
 #include "Flux/Renderer/ModelDetail.hpp"
 #include "Flux/Renderer/Upscaling.hpp"
-#include "Flux/Scene/Components.hpp"
+#include "Flux/Scene/Components/Core.hpp"
+#include "Flux/Scene/Components/Interface.hpp"
 #include "Flux/UI/DrawList.hpp"
 
 #include <array>

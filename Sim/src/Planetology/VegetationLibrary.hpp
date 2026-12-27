@@ -1,8 +1,8 @@
 #pragma once
 
+#include "Flux/Scene/Components/Planet.hpp"
 #include "Flux/SimExport.hpp"
 #include "Flux/Planetology/Vegetation.hpp"
-#include "Flux/Scene/Components.hpp"
 
 #include <array>
 #include <chrono>

@@ -1,6 +1,8 @@
 #include "Flux/Core/GameSaves.hpp"
 
 #include "Flux/Platform/Filesystem.hpp"
+#include "Flux/Scene/Components/Character.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
 
 #include <nlohmann/json.hpp>
 

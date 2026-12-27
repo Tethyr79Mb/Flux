@@ -1,9 +1,9 @@
 #pragma once
 
+#include "Flux/Scene/Components/Core.hpp"
 #include "Flux/SimExport.hpp"
 #include "Flux/Math/Vector3.hpp"
 #include "Flux/Math/WorldPosition.hpp"
-#include "Flux/Scene/Components.hpp"
 
 #include <filesystem>
 #include <memory>

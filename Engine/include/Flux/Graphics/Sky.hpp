@@ -3,6 +3,7 @@
 #include "Flux/Export.hpp"
 #include "Flux/Math/Color.hpp"
 #include "Flux/Math/Vector3.hpp"
+#include "Flux/Scene/Components/Sky.hpp"
 
 #include <cstdint>
 

@@ -2,7 +2,8 @@
 
 #include "Flux/Export.hpp"
 #include "Flux/Math/Vector2.hpp"
-#include "Flux/Scene/Components.hpp"
+#include "Flux/Scene/Components/Core.hpp"
+#include "Flux/Scene/Components/Interface.hpp"
 #include "Flux/UI/DrawList.hpp"
 
 #include <functional>
