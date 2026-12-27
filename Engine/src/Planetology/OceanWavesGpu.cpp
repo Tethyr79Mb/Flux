@@ -98,9 +98,12 @@ namespace Flux::Planetology {
         }
         std::vector<std::array<float, 4>> data;
         data.reserve(std::size_t{N} * N * m_cascades);
+        m_hasSettings = false; // tant que l'envoi n'a pas réussi, m_height et le GPU ne vont plus ensemble
+        m_height.Clear();
         for (std::uint32_t cascade = 0; cascade < m_cascades; ++cascade) {
             const OceanSpectrum spectrum = BuildOceanSpectrum(settings, cascade);
             data.insert(data.end(), spectrum.begin(), spectrum.end());
+            m_height.AddCascade(spectrum, cascade);
         }
         if (!m_device.WriteBuffer(*m_spectrum, 0, data.data(), data.size() * sizeof(data[0]))) {
             return false;

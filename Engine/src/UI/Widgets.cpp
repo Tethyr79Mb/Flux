@@ -546,8 +546,10 @@ namespace Flux::UI {
     }
 
     float Context::GetIconTabWidth() const {
-        // Carré d'un onglet et marges de la zone (BeginChild) de chaque côté.
-        return m_impl->ToolBarHeight() + 8.0f;
+        // Carré d'un onglet, marges de la zone (BeginChild) de chaque côté et place de sa barre de défilement, comptée
+        // même sans barre : sinon, quand la barre paraît, les onglets rétrécissent, la colonne n'a plus besoin de
+        // défiler, la barre disparaît, les onglets regrandissent... et les icônes sautent d'une image à l'autre.
+        return m_impl->ToolBarHeight() + 8.0f + 8.0f;
     }
 
     bool Context::IconTab(std::string_view label, Icon icon, bool selected) {
