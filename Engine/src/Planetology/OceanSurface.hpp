@@ -49,6 +49,12 @@ namespace Flux::Planetology {
         void SetSeen(Entity entity, bool seen);
         // Ce que les vagues soulèvent au plus au-dessus de cette mer (m), d'après l'image d'avant ; 0 pour les autres mers.
         float GetWaveMargin(Entity entity) const { return entity == m_wavePlanet ? m_waveMargin : 0.0f; }
+        // Cette mer est retenue, et la caméra assez près d'elle pour qu'une vague la couvre ou la découvre : Prepare a
+        // alors besoin de SetGround.
+        bool IsAmongWaves(Entity entity) const { return entity == m_nearest.entity && m_nearest.height < GetWaveMargin(entity); }
+        // Sous la caméra : profondeur de l'eau au repos (m, les vagues meurent sur les hauts-fonds) et écart des sommets
+        // qui dessinent sa surface (m).
+        void SetGround(float waterDepth, float spacing);
         // ambient : lumière ambiante du ciel.
         void Prepare(float ambient);
 
@@ -60,10 +66,13 @@ namespace Flux::Planetology {
         // Hors de toute passe, avant la passe principale.
         void Simulate(RHI::CommandList& commands);
 
-        // La caméra est sous la mer retenue.
+        // La caméra est sous la surface de la mer retenue, vagues comprises.
         bool IsUnderwater() const { return m_underwater; }
         // Profondeur de la caméra sous elle (m), 0 au-dessus.
-        float GetCameraDepth() const { return m_underwaterFrame[0][3]; }
+        float GetCameraDepth() const { return m_underwater ? m_underwaterFrame[0][3] : 0.0f; }
+        // La surface passe à moins de CrossingRange de la caméra : trop près pour décider pour toute l'image, elle se
+        // dessine des deux côtés, chaque pixel selon la face qu'il voit.
+        bool IsCrossing() const { return m_crossing; }
         const std::array<std::array<float, 4>, 5>& GetWaveFrame() const { return m_waveFrame; }             // FrameData::waveOrigin à waveOffsets
         const std::array<std::array<float, 4>, 3>& GetUnderwaterFrame() const { return m_underwaterFrame; } // FrameData::waterUp à waterColor
 
@@ -71,6 +80,9 @@ namespace Flux::Planetology {
         OceanSurface() = default;
         void PrepareWaves();
         void PrepareUnderwater(float ambient);
+        // Marge de CrossingRange (m) : l'écart entre la hauteur calculée et l'eau dessinée (triangles, relief approché),
+        // et le plan proche de la caméra.
+        static constexpr float CrossingRange = 0.4f;
 
         // La mer la plus proche de cette image, et ce qu'il en faut.
         struct Sea
@@ -86,6 +98,7 @@ namespace Flux::Planetology {
             float clarity = 0.0f;           // m (PlanetComponent::waterClarity)
             Math::LinearColor tint, color;  // waterTint, waterColor
             bool seen = false;
+            float waterDepth = 0.0f, spacing = 0.0f; // SetGround
         };
 
         std::unique_ptr<OceanWavesGpu> m_waves;
@@ -97,9 +110,11 @@ namespace Flux::Planetology {
         bool m_seen = false;              // les shaders liront les vagues à cette image (Simulate utile)
         float m_waveMargin = 0.0f;        // m
         std::chrono::steady_clock::time_point m_start = std::chrono::steady_clock::now();
-        double m_time = -1.0;             // s depuis m_start, à la dernière simulation
+        double m_time = 0.0;              // s depuis m_start, pour cette image (Prepare)
+        double m_simulated = -1.0;        // idem, à la dernière simulation
         std::array<std::array<float, 4>, 5> m_waveFrame{};
         std::array<std::array<float, 4>, 3> m_underwaterFrame{};
         bool m_underwater = false;
+        bool m_crossing = false;
     };
 }

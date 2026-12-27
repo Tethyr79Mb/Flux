@@ -197,14 +197,15 @@ OceanVertexOutput vertexOcean(PlanetVertexInput packed, uint vertexIndex : SV_Vu
     // fentes entre deux tuiles de finesse différente (vagues lues à un autre niveau de détail, coins en T), par
     // lesquelles le ciel passait en traits clairs. En miroir de la jupe du sol, elle se voit de dehors avec les faces
     // avant éliminées (transparentBack). Couchée sur la surface, elle ne gêne pas la vue de dessus.
-    if (skirt && !lake && CameraUnderwater()) {
+    // Surface tout près de la caméra (params.material à 2) : couchée, ses deux faces sont dessinées et on la verrait.
+    if (skirt && !lake && CameraUnderwater() && params.material != 2u) {
         position += up * draw.tint.x;
     }
     // Vue de dessus, les jupes seules sont dessinées d'abord (MeshRenderer::DrawOcean, params.material à 1), descendues
     // sous la surface : les tuiles, dessinées ensuite, les recouvrent, sauf dans ces mêmes fentes, qui laissaient voir le
     // fond noir en traits et en points. Seulement là où l'eau est assez profonde pour les cacher tout à fait, et de la
     // hauteur d'une fente (les vagues) : des jupes entières couvriraient l'écran plusieurs fois.
-    if (skirt && !lake && params.material != 0u) {
+    if (skirt && !lake && params.material == 1u) {
         position -= up * (min(draw.tint.x, OceanSkirt) * saturate((depth - 12.0) / 12.0));
     }
     OceanVertexOutput output;
@@ -294,7 +295,7 @@ OceanOutput OceanFromBelow(OceanVertexOutput input, float3 normal, float3 worldU
 }
 
 [shader("fragment")]
-OceanOutput fragmentOcean(OceanVertexOutput input)
+OceanOutput fragmentOcean(OceanVertexOutput input, bool frontFacing : SV_IsFrontFace)
 {
     const OceanSurface v = input.base;
     shadowPixel = v.position.xy;
@@ -348,7 +349,8 @@ OceanOutput fragmentOcean(OceanVertexOutput input)
                        * smoothstep(0.35, 0.6, PlanetNoise(local * (1.0 / 1.7) + float3(time * 0.15, 0.0, -time * 0.11)) + 0.25)
                        * saturate(1.5 - distance / 400.0);
     foam = max(foam, 0.8 * fringe);
-    if (CameraUnderwater()) {
+    // La face, et non la caméra : quand la surface passe tout près d'elle, les deux se dessinent (MeshRenderer::DrawOcean).
+    if (!frontFacing) {
         return OceanFromBelow(input, normal, worldUp, foam);
     }
     Surface surface;

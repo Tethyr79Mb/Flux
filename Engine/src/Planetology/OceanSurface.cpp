@@ -60,9 +60,15 @@ namespace Flux::Planetology {
         }
     }
 
+    void OceanSurface::SetGround(float waterDepth, float spacing) {
+        m_nearest.waterDepth = waterDepth;
+        m_nearest.spacing = spacing;
+    }
+
     void OceanSurface::Prepare(float ambient) {
-        PrepareUnderwater(ambient);
+        m_time = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_start).count();
         PrepareWaves();
+        PrepareUnderwater(ambient); // lit la hauteur des vagues
     }
 
     // Vagues de la mer retenue par Offer (la plus proche) : réglages envoyés s'ils ont changé, plan qui suit la
@@ -109,14 +115,26 @@ namespace Flux::Planetology {
         m_waveFrame[4] = {fractions[4], fractions[5], static_cast<float>(m_waves->GetCascadeCount()), 0.0f};
     }
 
-    // Caméra sous la mer retenue par Offer (sa sphère, sans les vagues : la ligne de flottaison n'est pas encore
-    // suivie) : ce que l'eau voile et absorbe (FrameData::waterUp et suivants, AirTo et fragmentOcean).
+    // Caméra sous la mer retenue par Offer, à la hauteur de la vague qui passe sur elle : ce que l'eau voile et absorbe (FrameData::waterUp et suivants, AirTo et fragmentOcean).
     void OceanSurface::PrepareUnderwater(float ambient) {
         m_underwaterFrame = {};
         const Sea& sea = m_nearest;
-        const double depth = sea.entity == NullEntity ? 0.0 : sea.radius - Math::Length(sea.camera);
+        m_underwater = false;
+        m_crossing = false;
+        if (sea.entity == NullEntity) {
+            return;
+        }
+        double depth = sea.radius - Math::Length(sea.camera);
+        if (m_planetIndex >= 0 && std::abs(depth) < m_waveMargin && sea.waterDepth > 0.0f) {
+            // Même effacement près du bord que vertexOcean (WaveShoreDepth dans Ocean.slang).
+            constexpr float WaveShoreDepth = 8.0f;
+            const float fade = std::min(sea.waterDepth / WaveShoreDepth, 1.0f);
+            // Le plan des vagues est ancré à la verticale de la caméra : ses coordonnées sont celles de l'ancrage.
+            depth += m_waves->SampleHeight(m_plane.GetOffset(), m_time, sea.spacing, fade);
+            m_crossing = std::abs(depth) < CrossingRange;
+        }
         m_underwater = depth > 0.0;
-        if (!m_underwater) {
+        if (!m_underwater && !m_crossing) {
             return;
         }
         // Absorption par canal : la couleur la plus forte de la teinte s'éteint à 5 % (exp(-3)) à la distance de
@@ -126,7 +144,9 @@ namespace Flux::Planetology {
         const auto absorb = [&](float tint) { return 3.0f / clarity * (1.0f + 2.0f * (1.0f - std::clamp(tint / strongest, 0.0f, 1.0f))); };
         const Math::Vector3f up(sea.rotation.Rotate(Math::Normalize(sea.camera)));
         m_underwaterFrame[0] = ToArray(up, static_cast<float>(depth));
-        m_underwaterFrame[1] = {absorb(sea.tint.r), absorb(sea.tint.g), absorb(sea.tint.b), static_cast<float>(sea.radius)};
+        m_underwaterFrame[1] = {absorb(sea.tint.r), absorb(sea.tint.g), absorb(sea.tint.b), 
+                                // Rayon de la mer à la hauteur de la vague : les profondeurs se comptent depuis elle.
+                                static_cast<float>(Math::Length(sea.camera) + depth)};
         m_underwaterFrame[2] = {sea.color.r, sea.color.g, sea.color.b, ambient * 0.05f};
     }
 
@@ -135,9 +155,8 @@ namespace Flux::Planetology {
             m_waves->Prepare(commands); // une fois, scène sans mer visible au départ
             return;
         }
-        const double time = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_start).count();
-        const float seconds = m_time >= 0.0 ? static_cast<float>(time - m_time) : 0.0f;
-        m_time = time;
-        m_waves->Update(commands, time, seconds);
+        const float seconds = m_simulated >= 0.0 ? static_cast<float>(m_time - m_simulated) : 0.0f;
+        m_simulated = m_time;
+        m_waves->Update(commands, m_time, seconds);
     }
 }

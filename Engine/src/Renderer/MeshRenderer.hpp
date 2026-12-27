@@ -530,6 +530,7 @@ namespace Flux {
             std::unique_ptr<RHI::Pipeline> maskedDoubleSided;  // seuil d'alpha, faces arrière gardées
             std::unique_ptr<RHI::Pipeline> transparent;        // mélange alpha, profondeur lue mais pas écrite
             std::unique_ptr<RHI::Pipeline> transparentBack;    // idem, faces arrière seules (double face : avant les faces avant)
+            std::unique_ptr<RHI::Pipeline> transparentBoth;    // eau seulement : les deux faces, profondeur écrite (OceanSurface::IsCrossing)
             std::unique_ptr<RHI::Pipeline> glass;              // verre (GpuMaterial::glass) : fond filtré par sa transmittance
             std::unique_ptr<RHI::Pipeline> glassBack;          // idem, faces arrière seules
             std::unique_ptr<RHI::Pipeline> geometryOnly;       // sol des planètes : pixel presque vide, pour la mesure

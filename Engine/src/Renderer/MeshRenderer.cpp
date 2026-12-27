@@ -700,7 +700,12 @@ namespace Flux {
                 if (auto result = createMain(pipelines.transparent, RHI::CullMode::Back, true); !result) {
                     return result;
                 }
-                return createMain(pipelines.transparentBack, RHI::CullMode::Front, true, true, RHI::BlendMode::Premultiplied, true);
+                if (auto result = createMain(pipelines.transparentBack, RHI::CullMode::Front, true, true, RHI::BlendMode::Premultiplied, true);
+                    !result) {
+                    return result;
+                }
+                // La surface passe tout près de la caméra : les deux faces, et la profondeur pour que la plus proche gagne.
+                return createMain(pipelines.transparentBoth, RHI::CullMode::None, true, true, RHI::BlendMode::Premultiplied, true);
             }
             if (auto result = createMain(pipelines.opaqueDoubleSided, RHI::CullMode::None, false); !result) {
                 return result;
@@ -1119,7 +1124,7 @@ namespace Flux {
         // Image précédente prise juste sous la mer : sa surface est dans la profondeur, et cacherait pour une image tout ce
         // qui est au-dessus si la caméra vient d'en sortir. Pas de test, donc, à moins de SurfacingDepth.
         constexpr float SurfacingDepth = 20.0f;
-        const bool surfacing = m_ocean->IsUnderwater() && m_ocean->GetCameraDepth() < SurfacingDepth;
+        const bool surfacing = m_ocean->IsCrossing() || (m_ocean->IsUnderwater() && m_ocean->GetCameraDepth() < SurfacingDepth);
         m_occlusionActive = m_occlusion->Begin(frameIndex, temporal.continuous && !surfacing, temporal.previousViewProjection);
         ReadMeshletStats(frameIndex);
         // Textures du sol : lues (sur un autre fil) seulement quand la scène a une planète.
@@ -1786,6 +1791,12 @@ namespace Flux {
         // Une tuile de mer dans le champ, à moins de OceanSurface::NormalRange : seule portée où les shaders lisent les
         // vagues simulées (le déplacement s'arrête avant, à DisplacementRange).
         bool seaSeen = false;
+        // Tuile de mer à la verticale de la caméra : l'écart de ses sommets fixe les vagues qu'elle montre.
+        const Math::Vector3d cameraUp = Math::Normalize(transform.rotation.Conjugate().Rotate(-transform.position));
+        const Math::Vector3f worldUp(transform.rotation.Rotate(cameraUp));
+        const bool amongWaves = ocean && m_ocean->IsAmongWaves(transform.entity);
+        float cameraTile = 1.0f; // écart au centre de la meilleure trouvée, en côtés de tuile (0,71 : un coin)
+        float cameraSpacing = 0.0f;
         for (const Planetology::PlanetRenderer::Tile& tile : m_planetTiles) {
             const Math::Vector3f center(tile.center);
             // Centre de la tuile dans le repère de la planète : où fragmentPlanet lit l'altitude et le bruit.
@@ -1804,6 +1815,15 @@ namespace Flux {
             const bool water = (sea || lake) && view.Contains(sphere, tile.radius + above);
             seaSeen = seaSeen || (sea && water
                                   && Math::Length(sphere) - tile.radius - above < Planetology::OceanSurface::NormalRange);
+            if (amongWaves && sea) {
+                const float aside = Math::Length(sphere - worldUp * Math::Dot(sphere, worldUp)) / tile.edge;
+                if (aside < cameraTile) {
+                    cameraTile = aside;
+                    // Glissement vers la forme parente (PlanetMorph), au fond sous la caméra.
+                    const float morph = std::clamp((std::abs(Math::Dot(sphere, worldUp)) - tile.morphStart) * tile.morphScale, 0.0f, 1.0f);
+                    cameraSpacing = tile.edge / static_cast<float>(Planetology::TileQuads) * (1.0f + morph);
+                }
+            }
             // Herbe : sur les tuiles à sa portée jusqu'à GrassMaxTileEdge, glissement vers leur parente compris (le pied
             // des brins le suit, ReadGrassPosition) ; un quart de tuile avec les mesh shaders (taskGrass ne garde que ses
             // carrés), la tuile entière seulement par les sommets. Une tuile plus grossière encore à portée (ses filles
@@ -1830,6 +1850,10 @@ namespace Flux {
         }
         if (ocean) {
             m_ocean->SetSeen(transform.entity, seaSeen);
+            if (const Planetology::Terrain* terrain = amongWaves ? m_planets->FindTerrain(transform.entity) : nullptr) {
+                const double ground = terrain->GetRadius() + terrain->GetHeight(cameraUp, terrain->GetOctaves(terrain->GetMaxLevel()));
+                m_ocean->SetGround(static_cast<float>(seaRadius - ground), cameraSpacing);
+            }
         }
         // Eau des rivières : un ruban autour de la caméra, posé comme une tuile (point de référence relatif à la
         // caméra calculé en double, sans glissement).
@@ -3016,7 +3040,8 @@ namespace Flux {
         const bool skirts = pass == OceanSkirtPass;
         const std::uint32_t cascade = pass >= 2 && !skirts ? static_cast<std::uint32_t>(pass - 2) : 0u;
         const DrawParams params{{1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, cascade, 0.0f, pass == OceanPass || skirts ? 1u : 0u,
-                                0.0f, 1.0f, 0.0f, 0.0f, skirts ? 1u : 0u, 0u, {}}; // material : lu par vertexOcean
+                                0.0f, 1.0f, 0.0f, 0.0f, skirts ? 1u : pass == OceanPass && m_ocean->IsCrossing() ? 2u : 0u, 0u,
+                                {}}; // material : jupes de l'eau (vertexOcean), 1 descendues, 2 couchées
         if (&pipeline == m_planetMesh.get() || &pipeline == m_planetMeshGeometry.get()) {
             // Mesh shaders : une tâche par commande du lot, qui lit la commande elle-même (params.draw : la première).
             DrawParams meshParams = params;
@@ -3361,8 +3386,10 @@ namespace Flux {
 
     void MeshRenderer::DrawOcean(RHI::CommandList& commands, std::uint32_t frameIndex) const {
         BindState state;
-        const RHI::Pipeline& pipeline = m_ocean->IsUnderwater() ? *m_oceanPipelines.transparentBack : *m_oceanPipelines.transparent;
-        if (!m_ocean->IsUnderwater()) {
+        const RHI::Pipeline& pipeline = m_ocean->IsCrossing()     ? *m_oceanPipelines.transparentBoth
+                                      : m_ocean->IsUnderwater() ? *m_oceanPipelines.transparentBack
+                                                                 : *m_oceanPipelines.transparent;
+        if (!m_ocean->IsUnderwater() && !m_ocean->IsCrossing()) {
             DrawTiles(commands, state, frameIndex, OceanSkirtPass, pipeline);
         }
         DrawTiles(commands, state, frameIndex, OceanPass, pipeline);

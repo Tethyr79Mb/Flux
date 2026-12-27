@@ -147,6 +147,111 @@ namespace Flux::Planetology {
         return static_cast<float>(std::sqrt(variance));
     }
 
+    void OceanWaveHeight::AddCascade(const OceanSpectrum& spectrum, std::uint32_t cascade) {
+        constexpr std::uint32_t N = OceanWaveSize;
+        // L'onde et son opposée donnent deux moitiés conjuguées de la même hauteur : une seule, comptée double.
+        const auto energy = [](const std::array<float, 4>& w) { return w[0] * w[0] + w[1] * w[1] + w[2] * w[2] + w[3] * w[3]; };
+        std::vector<Wave> waves;
+        double total = 0.0;
+        for (std::uint32_t n = N / 2; n < N; ++n) {
+            for (std::uint32_t m = n == N / 2 ? N / 2 + 1 : 1; m < N; ++m) {
+                const std::array<float, 4>& entry = spectrum[n * N + m];
+                if (const float e = energy(entry); e > 0.0f) {
+                    const auto [kx, kz] = OceanWaveVector(cascade, m, n);
+                    waves.push_back({kx, kz, OceanAngularSpeed(std::sqrt(kx * kx + kz * kz)), cascade, entry});
+                    total += e;
+                }
+            }
+        }
+        for (const Wave& wave : m_waves) {
+            total += energy(wave.start);
+        }
+        // Les plus fortes d'abord, jusqu'à ne plus laisser que 0,05 % de l'énergie de la mer.
+        std::ranges::sort(waves, [&energy](const Wave& a, const Wave& b) { return energy(a.start) > energy(b.start); });
+        double left = 0.0;
+        while (!waves.empty() && left + energy(waves.back().start) < 0.0005 * total) {
+            left += energy(waves.back().start);
+            waves.pop_back();
+        }
+        m_waves.insert(m_waves.end(), waves.begin(), waves.end());
+    }
+
+    float OceanWaveHeight::Sample(const std::array<double, 2>& point, double time, float choppiness, float spacing, float fade) {
+        if (fade <= 0.0f) {
+            return 0.0f;
+        }
+        const float seconds = static_cast<float>(std::fmod(std::max(time, 0.0), double{OceanRepeatPeriod}));
+        const auto sinc = [](float x) { return std::abs(x) < 1.0e-3f ? 1.0f : std::sin(x) / x; };
+        // Ce que garde la texture au niveau de mip lu : moyenne de 2^mip texels, puis interpolation entre deux.
+        const auto texture = [&sinc](float k, float texel, std::uint32_t mip) {
+            float gain = 1.0f;
+            for (std::uint32_t i = 0; i < mip; ++i) {
+                gain *= std::cos(0.5f * k * texel * static_cast<float>(1u << i));
+            }
+            const float linear = sinc(0.5f * k * texel * static_cast<float>(1u << mip));
+            return gain * linear * linear;
+        };
+        std::array<float, OceanCascadeCount> levels{};
+        std::array<float, OceanCascadeCount> weights{};
+        std::array<std::array<float, 2>, OceanCascadeCount> origins{};
+        for (std::uint32_t c = 0; c < OceanCascadeCount; ++c) {
+            const double length = OceanCascadeLengths[c];
+            const float texel = OceanCascadeLengths[c] / static_cast<float>(OceanWaveSize);
+            levels[c] = std::log2(std::max(2.0f * spacing / texel, 1.0f)); // lod de WaveDisplacementAt
+            weights[c] = std::clamp(7.0f - levels[c], 0.0f, 1.0f) * fade;
+            for (std::size_t axis = 0; axis < 2; ++axis) {
+                // Le modulo en double garde la phase précise. Un texel porte la valeur de son coin, lue en son milieu.
+                origins[c][axis] = static_cast<float>(std::fmod(point[axis], length)) - 0.5f * texel;
+            }
+        }
+        m_moving.clear();
+        for (const Wave& wave : m_waves) {
+            const float texel = OceanCascadeLengths[wave.cascade] / static_cast<float>(OceanWaveSize);
+            const float level = levels[wave.cascade];
+            const auto low = static_cast<std::uint32_t>(level);
+            const auto filtered = [&](std::uint32_t mip) { return texture(wave.kx, texel, mip) * texture(wave.kz, texel, mip); };
+            float gain = std::lerp(filtered(low), filtered(low + 1), level - static_cast<float>(low));
+            // Les triangles entre les sommets coupent les crêtes de même.
+            const float across = sinc(0.5f * wave.kx * spacing) * sinc(0.5f * wave.kz * spacing);
+            gain *= across * across * weights[wave.cascade] * 2.0f; // 2 : l'onde opposée
+            if (std::abs(gain) < 0.02f) {
+                continue;
+            }
+            // h0(k) e^(-i omega t) + conj(h0(-k)) e^(i omega t), puis la phase du point dans sa cascade.
+            const float c = std::cos(wave.omega * seconds);
+            const float s = std::sin(wave.omega * seconds);
+            const float real = gain * (wave.start[0] * c + wave.start[1] * s + wave.start[2] * c - wave.start[3] * s);
+            const float imaginary = gain * (wave.start[1] * c - wave.start[0] * s + wave.start[3] * c + wave.start[2] * s);
+            const float phase = wave.kx * origins[wave.cascade][0] + wave.kz * origins[wave.cascade][1];
+            const float pc = std::cos(phase);
+            const float ps = std::sin(phase);
+            m_moving.push_back({wave.kx, wave.kz, real * pc - imaginary * ps, real * ps + imaginary * pc,
+                                choppiness / std::sqrt(wave.kx * wave.kx + wave.kz * wave.kz)});
+        }
+        // L'eau au-dessus du point vient d'un peu à côté (déplacement horizontal) : on cherche d'où, par corrections.
+        float height = 0.0f;
+        float fromX = 0.0f;
+        float fromZ = 0.0f;
+        const int steps = choppiness > 0.0f ? 4 : 1;
+        for (int step = 0; step < steps; ++step) {
+            height = 0.0f;
+            float x = 0.0f;
+            float z = 0.0f;
+            for (const Moving& wave : m_moving) {
+                const float phase = wave.kx * fromX + wave.kz * fromZ;
+                const float c = std::cos(phase);
+                const float s = std::sin(phase);
+                height += wave.real * c - wave.imaginary * s;
+                const float side = (wave.real * s + wave.imaginary * c) * wave.side;
+                x += wave.kx * side;
+                z += wave.kz * side;
+            }
+            fromX = -x;
+            fromZ = -z;
+        }
+        return height;
+    }
+
     void OceanWavePlane::Follow(const Math::Vector3d& camera, double seaRadius) {
         const double length = Math::Length(camera);
         if (length <= 0.0 || seaRadius <= 0.0) {

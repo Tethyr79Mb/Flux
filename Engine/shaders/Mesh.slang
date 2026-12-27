@@ -138,8 +138,8 @@ struct FrameData
     float4 waveNorth;
     float4 waveOffsets[2];
     // Caméra sous la mer (MeshRenderer::PrepareUnderwater) : waterUp.xyz, la verticale à la caméra ; w, sa profondeur
-    // (m, 0 hors de l'eau : rien de ce qui suit n'est lu). waterOptics.rgb, absorption par mètre ; w, rayon de la mer
-    // (m). waterColor.rgb : couleur de l'eau (PlanetComponent::waterColor) ; w, lumière du ciel sans atmosphère.
+    // (m, vagues comprises ; 0 ou moins hors de l'eau). waterOptics.rgb, absorption par mètre ; w, rayon de la mer (m) à
+    // la hauteur de cette vague. waterColor.rgb : couleur de l'eau (PlanetComponent::waterColor) ; w, lumière du ciel sans atmosphère.
     float4 waterUp;
     float4 waterOptics;
     float4 waterColor;

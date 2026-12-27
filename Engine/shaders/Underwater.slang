@@ -1,4 +1,4 @@
-// Sous la mer (caméra sous la sphère de la mer, FrameData::waterUp) : ce que l'eau voile et absorbe. Morceau de
+// Sous la mer (caméra sous la surface, à la hauteur de la vague qui passe, FrameData::waterUp) : ce que l'eau voile et absorbe. Morceau de
 // Mesh.slang, inclus par lui seul : se sert de ses données de l'image.
 
 bool CameraUnderwater()
@@ -52,7 +52,7 @@ float3 WaterTo(float3 worldPosition, out float3 transmittance)
     const float3 absorption = f.waterOptics.rgb;
     const float distance = length(worldPosition);
     transmittance = exp(-absorption * distance);
-    const float cameraDepth = f.waterUp.w;
+    const float cameraDepth = max(f.waterUp.w, 0.0); // négative : surface juste sous la caméra, vue des deux côtés
     // À chaque mètre du trajet s : le jour, éteint par la profondeur (cameraDepth + s x descente), puis par le retour (s).
     const float descent = (max(WaterDepthAt(worldPosition), 0.0) - cameraDepth) / max(distance, 1.0e-3); // -1 à 1
     const float3 path = max(absorption * (distance * (1.0 + descent)), 1.0e-4);
