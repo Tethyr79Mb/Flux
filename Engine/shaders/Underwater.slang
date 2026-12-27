@@ -15,6 +15,9 @@ float WaterVeil()
     return frame[0].waveOffsets[1].w;
 }
 
+// Distance (m) où la hauteur de la vague sur la caméra ne compte plus pour les autres points.
+static const float LocalWaveRange = 20.0;
+
 // Profondeur sous la mer d'un point relatif à la caméra (négative au-dessus). |c + p| - |c| = (2 c·p + p²) / (|c + p|
 // + |c|) reste précis au mm à des milliers de km du centre, où length(c + p) en float ne garde que 0,5 m.
 float WaterDepthAt(float3 worldPosition)
@@ -22,7 +25,11 @@ float WaterDepthAt(float3 worldPosition)
     const FrameData f = frame[0];
     const float3 c = f.waterUp.xyz * (f.waterOptics.w - f.waterUp.w);
     const float rise = (2.0 * dot(c, worldPosition) + dot(worldPosition, worldPosition)) / (length(c + worldPosition) + length(c));
-    return f.waterUp.w - rise;
+    // waterUp.w compte la vague qui passe sur la caméra ; plus loin, le niveau moyen (waveOrigin : l'ancrage des vagues, à ce
+    // niveau, sous la caméra), exact au rivage où les vagues meurent. Sinon, d'un creux, le fond près du bord passait pour
+    // hors de l'eau : des bandes claires, sans voile.
+    const float wave = f.waveOrigin.w >= 0.0 ? f.waterUp.w - dot(f.waveOrigin.xyz, f.waterUp.xyz) : 0.0;
+    return f.waterUp.w - wave * saturate(length(worldPosition) / LocalWaveRange) - rise;
 }
 
 // Lumière du jour qui entre dans la mer au-dessus de la caméra : soleil (rougi par l'air) et ciel, comme l'eau vue de
