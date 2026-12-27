@@ -1,8 +1,8 @@
 #include "Game.hpp"
 
-#include "CharacterCreation.hpp"
-#include "CockpitScreens.hpp"
-#include "FlightInfo.hpp"
+#include "Player/CharacterCreation.hpp"
+#include "Ship/CockpitScreens.hpp"
+#include "Ship/FlightInfo.hpp"
 #include "GameSim.hpp"
 #include "Hud.hpp"
 #include "PlaceItems.hpp"

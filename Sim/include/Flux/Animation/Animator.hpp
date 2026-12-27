@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Flux/Scene/Components/Character.hpp"
 #include "Flux/SimExport.hpp"
 
 #include <string_view>

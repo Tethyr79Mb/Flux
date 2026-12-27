@@ -5,6 +5,8 @@
 #include "Flux/Physics/PhysicsContext.hpp"
 #include "Flux/Physics/PhysicsWorld.hpp"
 #include "Flux/Platform/Filesystem.hpp"
+#include "Flux/Scene/Components/Character.hpp"
+#include "Flux/Scene/Components/Render.hpp"
 #include "Flux/Scene/Seats.hpp"
 #include "Core/FlightSurroundings.hpp"
 

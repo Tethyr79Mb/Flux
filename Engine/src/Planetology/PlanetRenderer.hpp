@@ -3,10 +3,11 @@
 #include "Flux/Planetology/GroundDetail.hpp"
 #include "Flux/Planetology/Planet.hpp"
 #include "Flux/Math/Quaternion.hpp"
-#include "Flux/Scene/Components.hpp"
 #include "Planetology/PlanetTileCompute.hpp"
 #include "Planetology/VegetationLibrary.hpp"
 #include "Flux/Renderer/RHI/RHI.hpp"
+#include "Flux/Scene/Components/Core.hpp"
+#include "Flux/Scene/Components/Planet.hpp"
 
 #include <algorithm>
 #include <array>

@@ -7,7 +7,7 @@
 #include <Flux/Math/Quaternion.hpp>
 #include <Flux/Math/Vector2.hpp>
 #include <Flux/Math/Vector3.hpp>
-#include <Flux/Scene/Components.hpp>
+#include <Flux/Scene/Components/Core.hpp>
 #include <Flux/Scene/SceneSerializer.hpp>
 
 #include <chrono>

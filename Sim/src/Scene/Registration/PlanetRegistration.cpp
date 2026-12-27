@@ -1,3 +1,6 @@
+#include "Flux/Scene/Components/Planet.hpp"
+#include "Flux/Scene/Components/Sky.hpp"
+
 #include "Scene/Registration/Registration.hpp"
 
 #include "Scene/Photometry.hpp"

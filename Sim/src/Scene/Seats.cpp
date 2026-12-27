@@ -1,5 +1,7 @@
 #include "Flux/Scene/Seats.hpp"
 
+#include "Flux/Scene/Components/Character.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
 #include "Flux/Scene/Scene.hpp"
 
 #include <limits>

@@ -5,7 +5,7 @@
 #include "Flux/Core/JobSystem.hpp"
 #include "Flux/Planetology/Atmosphere.hpp"
 #include "Flux/Planetology/Planet.hpp"
-#include "Flux/Scene/Components.hpp"
+#include "Flux/Scene/Components/Planet.hpp"
 #include "Planetology/PlanetRenderer.hpp"
 
 #include <algorithm>

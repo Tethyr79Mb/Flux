@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Flux/Assets/Model.hpp"
+#include "Flux/Scene/Components/Planet.hpp"
 #include "Flux/SimExport.hpp"
 #include "Flux/Math/Vector3.hpp"
 #include "Flux/Planetology/ErosionMap.hpp"

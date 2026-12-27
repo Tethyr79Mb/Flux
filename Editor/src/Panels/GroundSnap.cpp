@@ -1,7 +1,7 @@
 #include "Panels/GroundSnap.hpp"
 
 #include <Flux/Core/Engine.hpp>
-#include <Flux/Scene/Components.hpp>
+#include <Flux/Scene/Components/Planet.hpp>
 
 #include <algorithm>
 
