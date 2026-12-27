@@ -73,7 +73,9 @@ namespace Flux::UI {
             case Icon::Biome:
                 return VegetationColor;
             case Icon::Mountain:
-                return FolderColor;
+            case Icon::Crater:
+            case Icon::Erosion:
+                return FolderColor; // famille du relief
             case Icon::Thermometer:
                 return SceneColor;
             case Icon::Play:
