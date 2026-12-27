@@ -62,6 +62,8 @@ namespace Flux::Planetology {
 
         // La caméra est sous la mer retenue.
         bool IsUnderwater() const { return m_underwater; }
+        // Profondeur de la caméra sous elle (m), 0 au-dessus.
+        float GetCameraDepth() const { return m_underwaterFrame[0][3]; }
         const std::array<std::array<float, 4>, 5>& GetWaveFrame() const { return m_waveFrame; }             // FrameData::waveOrigin à waveOffsets
         const std::array<std::array<float, 4>, 3>& GetUnderwaterFrame() const { return m_underwaterFrame; } // FrameData::waterUp à waterColor
 

@@ -149,7 +149,7 @@ namespace Flux::Planetology {
                                  const Math::Vector3d& position,
                                  const Math::Quaternionf& rotation, const ViewTest& inView, std::vector<Tile>& tiles,
                                  std::vector<Plain>* plains, std::uint32_t plainLevel, double plainRange,
-                                 const ViewTest* castsShadow, const ShadowSpacing* shadowSpacing) {
+                                 const ViewTest* castsShadow, const ShadowSpacing* shadowSpacing, double waveMargin) {
         if (!m_indices) {
             return;
         }
@@ -202,7 +202,7 @@ namespace Flux::Planetology {
         state.camera = camera;
         state.time = m_now;
         Visit visit{state, camera, position, rotation, camera + state.velocity * LookAhead, minRadius, maxRadius, inView, tiles,
-                    plains, plainLevel, plainRange, castsShadow, shadowSpacing};
+                    plains, plainLevel, plainRange, castsShadow, shadowSpacing, planet.ocean ? GetSeaRadius(planet) : 0.0, waveMargin};
         // Les racines d'abord : la planète apparaît d'un coup, quand ses six racines sont calculées (la même image).
         bool rootsReady = true;
         for (std::uint8_t face = 0; face < 6; ++face) {
@@ -230,6 +230,11 @@ namespace Flux::Planetology {
         }
     }
 
+    bool PlanetRenderer::IsCulled(const Visit& visit, const Node& node) const {
+        // Derrière l'horizon, l'eau l'est aussi : IsWaterInView ne regarde que le champ.
+        return IsCulled(visit, node.bounds) && (IsBehindHorizon(visit, node.bounds) || !IsWaterInView(visit, node));
+    }
+
     bool PlanetRenderer::IsCulled(const Visit& visit, const TileBounds& bounds) const {
         // Derrière l'horizon du sol le plus bas, pour le plus haut point de cette tuile (et non de toute la planète) :
         // près du sol, une tuile basse au loin est cachée bien avant une montagne.
@@ -251,6 +256,23 @@ namespace Flux::Planetology {
     bool PlanetRenderer::InView(const Visit& visit, const TileBounds& bounds) const {
         const Math::Vector3d relative = visit.position + visit.rotation.Rotate(bounds.center);
         return visit.inView(Math::Vector3f(relative), static_cast<float>(bounds.radius));
+    }
+
+    bool PlanetRenderer::IsWaterInView(const Visit& visit, const Node& node) const {
+        if (node.lowest >= visit.seaRadius) {
+            return false;
+        }
+        const double length = Math::Length(node.bounds.center);
+        if (length <= node.bounds.radius) {
+            return true;
+        }
+        // La part de la surface au-dessus de la tuile : sur les mêmes verticales, donc dans le même cône depuis le
+        // centre de la planète. Grandir la sphère du sol de toute la profondeur garderait, sur une mer profonde, des
+        // tuiles à des kilomètres autour de la caméra.
+        const double spread = std::asin(node.bounds.radius / length);
+        const double radius = 2.0 * visit.seaRadius * std::sin(0.5 * spread) + visit.waveMargin;
+        const Math::Vector3d surface = node.bounds.center * (visit.seaRadius / length);
+        return visit.inView(Math::Vector3f(visit.position + visit.rotation.Rotate(surface)), static_cast<float>(radius));
     }
 
     double PlanetRenderer::ReliefFactor(std::uint32_t level, const Node& node) {
@@ -280,7 +302,8 @@ namespace Flux::Planetology {
         }
         // Hors du champ, seulement pour son ombre : pas plus fin que ce que la carte d'ombre distingue (sans quoi tout
         // le sol autour de la caméra, derrière elle comprise, était calculé à la finesse de l'écran).
-        const bool fineEnough = !inView && visit.shadowSpacing
+        const bool seen = inView || IsWaterInView(visit, node);
+        const bool fineEnough = !seen && visit.shadowSpacing
                              && node.bounds.edge / static_cast<double>(TileQuads) <= (*visit.shadowSpacing)(std::max(distance, 0.0));
         if (key.level < terrain.GetMaxLevel() && distance < GetNodeSplit(terrain, key, node) && !fineEnough) {
             // Les enfants visibles et prêts sont dessinés ; à la place de ceux qui ne le sont pas encore (demandés), le
@@ -323,7 +346,7 @@ namespace Flux::Planetology {
             if (visible == 0) {
                 return;
             }
-        } else if (inView) {
+        } else if (seen) {
             Prefetch(visit, key, node, false);
         } else {
             Prefetch(visit, key, node, true);
@@ -351,7 +374,7 @@ namespace Flux::Planetology {
                 PrefetchAround(visit, childKey, child);
                 continue;
             }
-            if (IsCulled(visit, child) || (visit.castsShadow && !InView(visit, child.bounds))) {
+            if (IsCulled(visit, child) || (visit.castsShadow && !InView(visit, child.bounds) && !IsWaterInView(visit, child))) {
                 continue;
             }
             if (child.tile == NoTile) {

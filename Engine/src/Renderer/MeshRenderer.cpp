@@ -657,11 +657,12 @@ namespace Flux {
             desc.depthClamp = false;
             // scenePass : dessiné dans la passe de la scène (l'eau, mélangée, y est aussi), sinon dans celle des transparents.
             const auto createMain = [&](std::unique_ptr<RHI::Pipeline>& pipeline, RHI::CullMode cullMode, bool transparent,
-                                        bool scenePass = true, RHI::BlendMode transparentBlend = RHI::BlendMode::Premultiplied) {
+                                        bool scenePass = true, RHI::BlendMode transparentBlend = RHI::BlendMode::Premultiplied,
+                                        bool writeDepth = false) {
                 desc.cullMode = cullMode;
                 // Transparents : mélangés à ce qui est déjà dessiné, cachés par les opaques plus proches, mais sans
                 // écrire la profondeur (un transparent ne doit pas masquer ce qui est derrière lui).
-                desc.depthWrite = !transparent;
+                desc.depthWrite = !transparent || writeDepth;
                 desc.blend = transparent ? transparentBlend : RHI::BlendMode::Opaque;
                 if (kind.gbuffer && !transparent) {
                     setGBufferTargets(desc);
@@ -692,11 +693,14 @@ namespace Flux {
                 if (!kind.transparent) {
                     return {};
                 }
-                // L'eau : vue d'en dessous (caméra sous la mer), ce sont les faces arrière de sa surface.
+                // L'eau : vue d'en dessous (caméra sous la mer), ce sont les faces arrière de sa surface. Elle est alors
+                // opaque et écrit sa profondeur : les jupes de ses tuiles, levées derrière elle (vertexOcean), ne se
+                // voient que dans les fentes qu'elles bouchent. Sans cela, elles se dessinaient en bandes striées le
+                // long des tuiles.
                 if (auto result = createMain(pipelines.transparent, RHI::CullMode::Back, true); !result) {
                     return result;
                 }
-                return createMain(pipelines.transparentBack, RHI::CullMode::Front, true);
+                return createMain(pipelines.transparentBack, RHI::CullMode::Front, true, true, RHI::BlendMode::Premultiplied, true);
             }
             if (auto result = createMain(pipelines.opaqueDoubleSided, RHI::CullMode::None, false); !result) {
                 return result;
@@ -1112,7 +1116,11 @@ namespace Flux {
         m_cloudHeight = std::numeric_limits<float>::max();
         m_ocean->Begin();
         ++m_preparedFrame;
-        m_occlusionActive = m_occlusion->Begin(frameIndex, temporal.continuous, temporal.previousViewProjection);
+        // Image précédente prise juste sous la mer : sa surface est dans la profondeur, et cacherait pour une image tout ce
+        // qui est au-dessus si la caméra vient d'en sortir. Pas de test, donc, à moins de SurfacingDepth.
+        constexpr float SurfacingDepth = 20.0f;
+        const bool surfacing = m_ocean->IsUnderwater() && m_ocean->GetCameraDepth() < SurfacingDepth;
+        m_occlusionActive = m_occlusion->Begin(frameIndex, temporal.continuous && !surfacing, temporal.previousViewProjection);
         ReadMeshletStats(frameIndex);
         // Textures du sol : lues (sur un autre fil) seulement quand la scène a une planète.
         const bool planets = std::ranges::any_of(m_relativeTransforms, [&scene](const RelativeTransform& transform) {
@@ -1648,11 +1656,14 @@ namespace Flux {
         };
         // Portée de la planète (réglage artistique) multipliée par la distance choisie par le joueur.
         const float rangeScale = GetVegetationDistanceScale(m_vegetationDistance);
+        // Ce que les vagues soulèvent au-dessus de la mer : celles de l'image d'avant (une seule mer en a).
+        const float waveMargin = m_ocean->GetWaveMargin(transform.entity);
         const auto visitStart = std::chrono::steady_clock::now();
         m_planets->Collect(transform.entity, planet, craters, erosion, transform.position, transform.rotation,
                            [&view](const Math::Vector3f& center, float radius) { return view.Contains(center, radius); },
                            m_planetTiles, trees ? &m_plains : nullptr, trees ? Planetology::VegetationRenderer::GetPlainLevel(*known) : 0u,
-                           trees ? static_cast<double>(vegetation->range * rangeScale) : 0.0, &castsShadow, &shadowSpacing);
+                           trees ? static_cast<double>(vegetation->range * rangeScale) : 0.0, &castsShadow, &shadowSpacing,
+                           waveMargin);
         m_prepareTimes.groundVisit += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - visitStart).count();
         bool grass = false;
         if (const Planetology::Terrain* terrain = m_planets->FindTerrain(transform.entity); trees && terrain == known) {
@@ -1772,8 +1783,6 @@ namespace Flux {
             m_planetData[index].water[3] = static_cast<float>(seaRadius);
             m_ocean->Offer(transform.entity, planet, transform.position, transform.rotation, seaRadius, static_cast<int>(index));
         }
-        // Ce que les vagues soulèvent au-dessus de la mer : celles de l'image d'avant (une seule mer en a).
-        const float waveMargin = m_ocean->GetWaveMargin(transform.entity);
         // Une tuile de mer dans le champ, à moins de OceanSurface::NormalRange : seule portée où les shaders lisent les
         // vagues simulées (le déplacement s'arrête avant, à DisplacementRange).
         bool seaSeen = false;
@@ -1793,7 +1802,7 @@ namespace Flux {
             const bool lake = added && tile.lake > 0.0f;
             const float above = std::max(sea ? static_cast<float>(seaRadius - tile.lowest) + waveMargin : 0.0f, lake ? tile.lake : 0.0f);
             const bool water = (sea || lake) && view.Contains(sphere, tile.radius + above);
-            seaSeen = seaSeen || (sea && water && !tile.shadowOnly
+            seaSeen = seaSeen || (sea && water
                                   && Math::Length(sphere) - tile.radius - above < Planetology::OceanSurface::NormalRange);
             // Herbe : sur les tuiles à sa portée jusqu'à GrassMaxTileEdge, glissement vers leur parente compris (le pied
             // des brins le suit, ReadGrassPosition) ; un quart de tuile avec les mesh shaders (taskGrass ne garde que ses
