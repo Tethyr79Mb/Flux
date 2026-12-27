@@ -13,12 +13,12 @@ namespace FluxEditor {
     // Rectangle [left, right[ x [top, bottom[ de l'image (borné à elle) ; l'image entière s'il est vide.
     Flux::ImageData CropImage(const Flux::ImageData& source, int left, int top, int right, int bottom);
 
-    // F12 : capture de la vue 3D à la taille de l'écran, enregistrée en PNG dans le dossier Captures/ du projet (à
+    // F3 : capture de la vue 3D à la taille de l'écran, enregistrée en PNG dans le dossier Captures/ du projet (à
     // côté du .fluxproject, ignoré par Git). La frame capturée est dessinée sans les aides de l'éditeur (grille,
     // gizmo, sélection, barre d'outils de la vue) ; l'interface du jeu reste en mode Jouer. Une capture à la fois.
     class ViewCapture {
         public:
-        // Au début de la frame : F12 demande la capture de l'image de cette frame.
+        // Au début de la frame : F3 demande la capture de l'image de cette frame.
         void HandleShortcuts(Flux::Engine& engine);
         // Vrai à la frame capturée : la vue doit se dessiner sans les aides de l'éditeur.
         bool IsCapturingFrame() const { return m_frameRequested; }
