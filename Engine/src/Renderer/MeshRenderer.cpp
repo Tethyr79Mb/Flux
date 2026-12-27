@@ -2498,10 +2498,10 @@ namespace Flux {
             }
         }
         passStarts[TilePassCount] = m_tileBatches.size();
-        // Jupes de la mer (vertexOcean) : la fin des indices de chaque quart (BuildTileIndices). Au loin, les fentes sont
-        // plus fines qu'un pixel.
+        // Jupes de la mer (vertexOcean) : la fin des indices de chaque quart (BuildTileIndices). Au-delà de la portée des
+        // vagues dessinées, la surface est lisse et les fentes plus fines qu'un pixel.
         for (const TileDraw& draw : m_tileDraws) {
-            if (!draw.ocean || draw.distance >= Planetology::OceanSurface::NormalRange) {
+            if (!draw.ocean || draw.distance >= Planetology::OceanSurface::DisplacementRange) {
                 continue;
             }
             constexpr std::uint32_t SurfaceIndices = 6 * (Planetology::TileQuads / 2) * (Planetology::TileQuads / 2);

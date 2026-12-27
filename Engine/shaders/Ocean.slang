@@ -40,6 +40,8 @@ static const float WaveLengths[3] = {250.0, 37.0, 7.3};
 static const float WaveTexels = 256.0;
 // Les vagues meurent sur les hauts-fonds : entières à partir de cette profondeur (m).
 static const float WaveShoreDepth = 8.0;
+// Hauteur des jupes de la mer vue de dessus (m).
+static const float OceanSkirt = 3.0;
 
 // La mer de cette tuile porte les vagues.
 bool HasWaves(DrawData draw)
@@ -200,9 +202,10 @@ OceanVertexOutput vertexOcean(PlanetVertexInput packed, uint vertexIndex : SV_Vu
     }
     // Vue de dessus, les jupes seules sont dessinées d'abord (MeshRenderer::DrawOcean, params.material à 1), descendues
     // sous la surface : les tuiles, dessinées ensuite, les recouvrent, sauf dans ces mêmes fentes, qui laissaient voir le
-    // fond noir en traits et en points. Seulement là où l'eau est assez profonde pour les cacher tout à fait.
+    // fond noir en traits et en points. Seulement là où l'eau est assez profonde pour les cacher tout à fait, et de la
+    // hauteur d'une fente (les vagues) : des jupes entières couvriraient l'écran plusieurs fois.
     if (skirt && !lake && params.material != 0u) {
-        position -= up * (draw.tint.x * saturate((depth - 12.0) / 12.0));
+        position -= up * (min(draw.tint.x, OceanSkirt) * saturate((depth - 12.0) / 12.0));
     }
     OceanVertexOutput output;
     output.base = ToOceanSurface(Output(drawIndex, position, up, float2(depth, lake ? 1.0 : 0.0)));
@@ -242,11 +245,13 @@ float3 WaveSlope(float3 x)
 // bruit qui glisse avec le temps), effacées au loin où elles scintilleraient ; plus douces sur un lac, sans houle.
 // Eau : sa couleur (prémultipliée) et, avec le ray tracing, la part de la lumière du soleil à part du fond qu'elle
 // laisse voir (mélangée elle aussi : 1 - alpha).
+// Cibles numérotées à la main : slangc les range à la suite quand il en manque une (SV_Target2 devenait la 1, celle
+// du mouvement), et le soleil du fond ou de la côte s'ajoutait par-dessus l'eau.
 struct OceanOutput
 {
-    float4 color : SV_Target0;
+    [[vk::location(0)]] float4 color : SV_Target0;
 #ifdef FLUX_RAY_QUERY
-    float4 sun   : SV_Target2;
+    [[vk::location(2)]] float4 sun : SV_Target2;
 #endif
 };
 
