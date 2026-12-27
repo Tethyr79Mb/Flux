@@ -202,9 +202,9 @@ namespace {
         PhysicsWorld world;
         world.Update(scene, 0.0, {});
         const Math::WorldPosition origin{};
-        // Le rayon part de la coque du tireur : elle compte (vue du dehors, c'est la pièce touchée), sauf pour ses tirs.
+        // Le rayon part de la coque du tireur : elle compte (vue du dehors, c'est le vaisseau), sauf pour ses tirs.
         const auto own = world.CastRay(scene, origin, {0.0f, 0.0f, -100.0f});
-        CHECK(own && own->entity == hull && own->fraction == 0.0f);
+        CHECK(own && own->entity == shooter && own->fraction == 0.0f);
         const auto aimed = world.CastRay(scene, origin, {0.0f, 0.0f, -100.0f}, shooter);
         CHECK(aimed && aimed->entity == target && Near(aimed->fraction, 0.48, 1.0e-3));
         CHECK(!world.CastRay(scene, origin, {0.0f, 0.0f, -40.0f}, shooter));

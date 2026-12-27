@@ -127,7 +127,7 @@ bool RunPlaceItemsTests() {
         CHECK(extensions.FindPlaceItem("Frégate Bulwark")->foot > 5.0);
     }
     {
-        // Cargo : sans siège (extérieur seulement), huit conteneurs destructibles un par un, quatre de chaque côté.
+        // Cargo : sans siège (extérieur seulement), huit conteneurs, quatre de chaque côté. Un tir sur un conteneur abîme le cargo.
         Scene scene;
         Entity freighter = NullEntity;
         CHECK(Build(extensions, "Cargo Drover", scene, freighter));
@@ -135,12 +135,13 @@ bool RunPlaceItemsTests() {
         CHECK(Count<SeatComponent>(scene) == 0 && Count<ThrusterComponent>(scene) == 4 && Count<Game::TurretComponent>(scene) == 4);
         int port = 0;
         int starboard = 0;
-        for (const auto [entity, health] : scene.GetRegistry().view<const HealthComponent>().each()) {
-            if (entity == freighter) {
+        CHECK(Count<HealthComponent>(scene) == 1);
+        for (const auto [entity, name] : scene.GetRegistry().view<const NameComponent>().each()) {
+            if (!name.name.starts_with("Conteneur")) {
                 continue;
             }
             CHECK(scene.GetParent(entity) == freighter && scene.TryGet<ColliderComponent>(entity) && scene.TryGet<ModelComponent>(entity));
-            CHECK(health.health < scene.Get<HealthComponent>(freighter).health);
+            CHECK(Game::Weapons::FindTarget(scene, entity) == freighter);
             (scene.Get<TransformComponent>(entity).position.x < 0.0 ? port : starboard) += 1;
         }
         CHECK(port == 4 && starboard == 4);

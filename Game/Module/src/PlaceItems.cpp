@@ -477,7 +477,8 @@ namespace Game {
 
         // Cargo « Drover » (nom provisoire ; modèle du projet, dans Modeles/Cargo, scripts Blender dans Modeles/Cargo/modele
         // des fichiers du projet) : 128 x 42 m, extérieur seulement, donc sans siège. Origine au milieu du vaisseau,
-        // l'avant vers -z. Les huit conteneurs sont des entités à part, avec leurs points de vie : on les détruit un par un.
+        // l'avant vers -z. Les huit conteneurs sont des entités à part (à décharger à quai), sans points
+        // de vie : un tir sur eux abîme le cargo, la cargaison n'est perdue qu'avec lui (choix de Bruno).
         void AddDrover(Scene& scene, Entity freighter) {
             const Entity hull = scene.CreateEntity("Coque", freighter);
             ModelComponent& model = scene.Add<ModelComponent>(hull);
@@ -503,7 +504,6 @@ namespace Game {
                 const bool grey = i == 3 || i == 6;
                 scene.Add<ModelComponent>(container).model = grey ? "Modeles/Cargo/Conteneur-gris.glb" : "Modeles/Cargo/Conteneur-orange.glb";
                 scene.Add<ColliderComponent>(container).size = {6.2f, 6.5f, 12.6f};
-                scene.Add<HealthComponent>(container, HealthComponent{.health = 400.0f});
             }
 
             const Entity engines = scene.CreateEntity("Moteurs", freighter);

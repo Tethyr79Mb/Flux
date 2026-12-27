@@ -20,7 +20,6 @@
 #include "Flux/Animation/AnimationLibrary.hpp"
 #include "Flux/Core/Project.hpp"
 #include "Flux/Core/Simulation.hpp"
-#include "Flux/Physics/PhysicsWorld.hpp"
 #include "Flux/Scene/Components/Character.hpp"
 #include "Flux/Scene/Components/Physics.hpp"
 #include "Flux/Scene/Components/Planet.hpp"
@@ -819,44 +818,6 @@ namespace {
     }
 }
 
-namespace {
-    // Pièce d'un vaisseau qui a ses propres points de vie (conteneur du cargo) : un tir venu du dehors l'abîme, elle
-    // seule, où que soit le vaisseau ; un tir dans la coque abîme le vaisseau. Détruite, elle laisse passer le tir.
-    bool ShipPartHit() {
-        for (int i = 0; i < 24; ++i) {
-            Scene scene;
-            const Entity ship = scene.CreateEntity("Cargo");
-            const Math::Quaternionf rotation = Math::Quaternionf::FromAxisAngle({0.0f, 1.0f, 0.0f}, 0.27f * static_cast<float>(i));
-            scene.Get<TransformComponent>(ship).position = {1234.567 * i, 10.1 * i, -77.7 * i};
-            scene.Get<TransformComponent>(ship).rotation = rotation;
-            scene.Add<ShipComponent>(ship).fallsWithoutPilot = false;
-            scene.Add<Game::HealthComponent>(ship, Game::HealthComponent{.health = 8000.0f});
-            const Entity hull = scene.CreateEntity("Coque", ship);
-            scene.Add<ColliderComponent>(hull).size = {10.0f, 10.0f, 60.0f};
-            const Entity container = scene.CreateEntity("Conteneur", ship);
-            scene.Get<TransformComponent>(container).position = {-9.0, 0.0, 5.0};
-            scene.Add<ColliderComponent>(container).size = {6.0f, 6.0f, 12.0f};
-            scene.Add<Game::HealthComponent>(container, Game::HealthComponent{.health = 400.0f});
-            PhysicsWorld world;
-            world.Prepare(scene);
-            const auto shoot = [&](double z) {
-                Math::WorldPosition from{};
-                from += scene.Get<TransformComponent>(ship).position + Math::Vector3d(rotation.Rotate(Math::Vector3f{-50.0f, 0.0f, static_cast<float>(z)}));
-                const auto hit = world.CastRay(scene, from, rotation.Rotate(Math::Vector3f{100.0f, 0.0f, 0.0f}));
-                const std::array<ProjectileHit, 1> hits{ProjectileHit{.entity = hit ? hit->entity : NullEntity, .damage = 400.0f}};
-                Game::Weapons::ApplyHits(scene, hits, {}, nullptr, nullptr);
-                return hit ? hit->entity : NullEntity;
-            };
-            CHECK(shoot(-20.0) == hull && scene.Get<Game::HealthComponent>(ship).health == 7600.0f);
-            CHECK(shoot(5.0) == container && !scene.IsValid(container));
-            CHECK(scene.Get<Game::HealthComponent>(ship).health == 7600.0f);
-            world.Update(scene, SimulationClock::StepSeconds, {});
-            CHECK(shoot(5.0) == hull && scene.Get<Game::HealthComponent>(ship).health == 7200.0f);
-        }
-        return true;
-    }
-}
-
 bool RunGameSimTests() {
     CHECK(RunTurretTests());
     Simulation first;
@@ -906,5 +867,5 @@ bool RunGameSimTests() {
     Game::UnregisterSimulation(first);
     CHECK(state.use_count() == 1);
     return SpawnPoints() && HandWeapon() && StartupScene() && MissionReward() && TowWreck() && RetractableGear() && Lift()
-           && LiftOnSlope() && CharacterAppearance() && CharacterAttributes() && OtherMissions() && ShipPartHit();
+           && LiftOnSlope() && CharacterAppearance() && CharacterAttributes() && OtherMissions();
 }
