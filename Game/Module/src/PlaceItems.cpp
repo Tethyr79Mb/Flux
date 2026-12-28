@@ -475,8 +475,7 @@ namespace Game {
             }
         }
 
-        // Ascenseur du Drover : du sol au pont du cockpit, 14,4 m. Il arrive dans un sas dont la porte reste fermée tant
-        // que l'intérieur n'existe pas.
+        // Ascenseur du Drover : du sol au pont du cockpit, 14,4 m. Il arrive dans un sas ouvert sur le couloir.
         void AddDroverLift(Scene& scene, Entity freighter) {
             const Entity lift = scene.CreateEntity("Ascenseur", freighter);
             scene.Get<TransformComponent>(lift).position = {0.0, -1.6, -39.5};
@@ -522,8 +521,70 @@ namespace Game {
             light.range = 6.0f;
         }
 
+        // Intérieur du Drover, du sas au nez : couloir, cabine et douche à bâbord, local technique et vestiaire à tribord,
+        // puis le cockpit, 1,35 m au-dessus du pont pour que l'œil du pilote soit à la hauteur des vitres.
+        void AddDroverInterior(Scene& scene, Entity freighter) {
+            const Entity rooms = scene.CreateEntity("Intérieur", freighter);
+            scene.Add<ModelComponent>(rooms).model = "Modeles/Cargo/Drover-interieur.glb";
+            ColliderComponent& walls = scene.Add<ColliderComponent>(rooms);
+            walls.shape = ColliderShape::Mesh;
+            walls.mesh = "Modeles/Cargo/Drover-interieur-collision.glb";
+
+            // Le nez se resserre : deux volumes pour le cockpit, sans dépasser de la coque, que le ciel doit éclairer.
+            struct Volume { const char* name; Math::Vector3d position; Math::Vector3f size; float luminance; float fade; };
+            for (const Volume& volume : {Volume{"Volume du couloir", {0.0, -0.3, -48.5}, {2.8f, 2.7f, 14.5f}, 90.0f, 0.1f},
+                                         Volume{"Volume des pièces", {0.0, -0.3, -47.1}, {7.7f, 2.7f, 7.8f}, 90.0f, 0.1f},
+                                         Volume{"Volume du cockpit", {0.0, 0.9, -58.7}, {5.4f, 5.0f, 5.9f}, 110.0f, 0.3f},
+                                         Volume{"Volume du nez", {0.0, 0.6, -63.9}, {3.4f, 2.6f, 4.5f}, 110.0f, 0.3f}}) {
+                const Entity entity = scene.CreateEntity(volume.name, freighter);
+                scene.Get<TransformComponent>(entity).position = volume.position;
+                InteriorComponent& interior = scene.Add<InteriorComponent>(entity);
+                interior.size = volume.size;
+                interior.luminance = volume.luminance;
+                interior.fade = volume.fade;
+                interior.maxEv100 = 14.0f; // on voit dehors par les vitres : l'œil doit pouvoir s'y habituer
+            }
+            // Neuf lampes, portées courtes : elles traversent les cloisons et chacune compte pour chaque pixel éclairé.
+            struct Lamp { const char* name; Math::Vector3d position; float lumens; float range; };
+            for (const Lamp& lamp : {Lamp{"Lampe du couloir, près du sas", {0.0, 0.75, -43.6}, 30000.0f, 4.5f},
+                                     Lamp{"Lampe du couloir, au milieu", {0.0, 0.75, -48.4}, 30000.0f, 4.5f},
+                                     Lamp{"Lampe du couloir, près du cockpit", {0.0, 0.75, -53.2}, 30000.0f, 4.5f},
+                                     Lamp{"Lampe de la cabine", {-2.2, 0.7, -45.8}, 32000.0f, 4.0f},
+                                     Lamp{"Lampe de la douche", {-2.2, 0.7, -49.7}, 22000.0f, 3.0f},
+                                     Lamp{"Lampe du local technique", {2.2, 0.7, -45.8}, 32000.0f, 4.0f},
+                                     Lamp{"Lampe du vestiaire", {2.2, 0.7, -49.7}, 22000.0f, 3.0f},
+                                     Lamp{"Lampe du cockpit", {0.0, 2.7, -59.6}, 45000.0f, 6.0f},
+                                     Lamp{"Lampe des pilotes", {0.0, 2.1, -63.6}, 9000.0f, 4.0f}}) {
+                const Entity entity = scene.CreateEntity(lamp.name, freighter);
+                scene.Get<TransformComponent>(entity).position = lamp.position;
+                LightComponent& light = scene.Add<LightComponent>(entity);
+                light.color = {1.0f, 0.93f, 0.84f};
+                light.lumens = lamp.lumens;
+                light.range = lamp.range;
+            }
+
+            // Assise à 52 cm du plancher (assis, les fesses sont 0,43 m au-dessus de l'origine du siège). On se relève dans
+            // l'allée, derrière les pilotes et devant les postes de fret, tournés vers les flancs.
+            constexpr float Quarter = std::numbers::pi_v<float> / 2.0f;
+            struct Post { const char* name; Math::Vector3d position; float yaw; Math::Vector3f exit; bool pilot; };
+            for (const Post& post : {Post{"Poste de pilotage", {-0.85, -0.16, -63.0}, 0.0f, {0.85f, -0.08f, 1.5f}, true},
+                                     Post{"Siège du copilote", {0.85, -0.16, -63.0}, 0.0f, {-0.85f, -0.08f, 1.5f}, false},
+                                     Post{"Poste de fret gauche", {-1.77, -0.16, -59.6}, Quarter, {0.0f, -0.08f, 1.5f}, false},
+                                     Post{"Poste de fret droit", {1.77, -0.16, -59.6}, -Quarter, {0.0f, -0.08f, 1.5f}, false}}) {
+                const Entity entity = scene.CreateEntity(post.name, freighter);
+                TransformComponent& transform = scene.Get<TransformComponent>(entity);
+                transform.position = post.position;
+                transform.rotation = Math::Quaternionf::FromAxisAngle({0.0f, 1.0f, 0.0f}, post.yaw);
+                SeatComponent& seat = scene.Add<SeatComponent>(entity);
+                seat.pilot = post.pilot;
+                seat.reach = 1.8f;
+                seat.eye = {0.0f, 1.21f, -0.15f}; // comme le Manta : sur les yeux du personnage assis
+                seat.exit = post.exit;
+            }
+        }
+
         // Cargo « Drover » (nom provisoire ; modèle du projet, dans Modeles/Cargo, scripts Blender dans
-        // Modeles/Cargo/modele-v2 des fichiers du projet) : 134 x 53 m, extérieur seulement, donc sans siège. Origine
+        // Modeles/Cargo/modele-v2 des fichiers du projet) : 134 x 53 m. Origine
         // entre les deux étages de conteneurs, l'avant vers -z ; les patins touchent le sol 16 m plus bas. Les 32
         // conteneurs sont des entités à part (à décharger à quai), sans points de vie : un tir sur eux abîme le cargo, la
         // cargaison n'est perdue qu'avec lui (choix de Bruno).
@@ -609,6 +670,7 @@ namespace Game {
                 scene.Add<ColliderComponent>(container).size = {6.5f, 6.05f, 6.35f};
             }
             AddDroverLift(scene, freighter);
+            AddDroverInterior(scene, freighter);
 
             const Entity engines = scene.CreateEntity("Moteurs", freighter);
             scene.Get<TransformComponent>(engines).position = {0.0, 0.0, 60.0};
@@ -960,8 +1022,8 @@ namespace Game {
         extensions.AddPlaceItem({.category = "Physique (en mode Jouer)", .label = "Cargo Drover", .name = "Drover",
                                  .icon = UI::Icon::Ship, .distance = FreighterDistance, .level = true, .below = 10.0, .foot = FreighterFoot,
                                  .build = [](Scene& scene, Entity entity) {
-                                     // Lent et très long à virer. Sans pilote pour l'instant : il se pose sur ses
-                                     // pieds, ou reste où il est dans l'espace.
+                                     // Lent et très long à virer. Sans pilote, il se pose sur ses pieds, ou reste où il
+                                     // est dans l'espace.
                                      ShipComponent& ship = scene.Add<ShipComponent>(entity);
                                      ship.maxSpeed = 50.0f;
                                      ship.acceleration = 2.5f;

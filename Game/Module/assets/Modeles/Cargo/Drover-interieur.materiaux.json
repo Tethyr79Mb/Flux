@@ -1,0 +1,11 @@
+{
+  "format": "flux.materials",
+  "version": 1,
+  "materials": {
+    "Verre": "Materiaux/Verres/Verre-ambre.fluxmat",
+    "Cargo-Blanc": "Materiaux/Cargo-coque.fluxmat",
+    "Cargo-Anthracite": "Materiaux/Cargo-coque.fluxmat",
+    "Cargo-Gris": "Materiaux/Cargo-coque.fluxmat",
+    "Cargo-Orange": "Materiaux/Cargo-coque.fluxmat"
+  }
+}
