@@ -404,18 +404,25 @@ GrassBlade MakeGrassBlade(uint draw, uint firstVertex, uint seed, uint index, fl
     return blade;
 }
 
-// Le brin vu au pixel : position, normale (arrondie sur la largeur, comme une feuille pliée), hauteur relative (0 au
-// pied) pour l'ombre de ses voisins.
+// Un brin est plat, en gouttière : deux moitiés planes de part et d'autre de sa nervure, un peu tournées l'une vers
+// l'autre (GrassFold), que fragmentGrass sépare d'une arête nette. Une normale interpolée d'un bord à l'autre l'éclairait
+// en dégradé, comme une tige ronde.
+static const float GrassFold = 0.3;      // pente de chaque moitié (tangente de son angle)
+static const float GrassMidrib = 0.12;   // demi-largeur de la nervure (part de la demi-largeur du brin)
+
+// Le brin vu au pixel : position, normale, hauteur relative (0 au pied) pour l'ombre de ses voisins.
 struct GrassVertexOutput
 {
     float4 position : SV_Position;
     float3 worldPosition : POSITION; // relatif à la caméra
-    float3 normal : NORMAL;
+    // xyz : normale du ruban, la même sur tout le brin (ou celle du pétale) ; w : place sur la largeur, de -1 à 1 (0 : la
+    // nervure ; une fleur y reste). Les places de libre des vecteurs : pas de sortie de plus.
+    float4 normalAcross : NORMAL;
     // rgb : teinte du brin (GrassBlade::tint), ou couleur des pétales d'une fleur ; a : hauteur relative, + 2 pour une
     // fleur (pas de sortie de plus : les mesh shaders gardent leurs sommets petits).
     float4 tintHeight : TINT;
     nointerpolation float3 rim : RIM;
-    nointerpolation uint planet : PLANET;
+    nointerpolation float4 sidePlanet : PLANET; // xyz : direction de la largeur du brin ; w : planète
 };
 
 // Sommet k du brin en `segments` segments : deux par étage (gauche, droite) du pied vers la pointe, puis la pointe.
@@ -432,11 +439,11 @@ GrassVertexOutput GrassVertex(GrassBlade blade, uint k, uint segments)
     GrassVertexOutput output;
     output.position = Transform(frame[0].viewProjection, position);
     output.worldPosition = position;
-    const float3 sideDirection = normalize(blade.side);
-    output.normal = normalize(blade.facing + sideDirection * (across * 0.5));
+    // Une fleur garde sa tige et sa tête sans pli. La pointe est sur la nervure.
+    output.normalAcross = float4(blade.facing, blade.petals.a > 0.0 ? 0.0 : across);
     output.tintHeight = blade.petals.a > 0.0 ? float4(blade.petals.rgb, t + 2.0) : float4(blade.tint, t);
     output.rim = blade.rim;
-    output.planet = blade.planet;
+    output.sidePlanet = float4(normalize(blade.side), float(blade.planet));
     return output;
 }
 
@@ -488,7 +495,7 @@ GrassVertexOutput GrassCorollaVertex(GrassBlade blade, uint k)
     float3 position;
     if (k < 3) {
         position = k == 2 ? blade.tip : blade.root + blade.side * (k == 0 ? -0.35 : 0.35);
-        output.normal = blade.facing;
+        output.normalAcross = float4(blade.facing, 0.0);
         // Sous GrassFlowerHead : couleur de tige dans fragmentGrass.
         output.tintHeight = float4(blade.petals.rgb, 2.0 + (k == 2 ? 0.9 * GrassFlowerHead : 0.0));
     } else {
@@ -504,13 +511,13 @@ GrassVertexOutput GrassCorollaVertex(GrassBlade blade, uint k)
         const float3 radial = across * cos(angle) + other * sin(angle);
         position = blade.tip + (radial * radius + up * (shape.w * radius * radius * 0.6)) * blade.corolla;
         // Normale penchée vers le cœur dans une coupe : la facette s'éclaire comme une surface arrondie.
-        output.normal = normalize(up - radial * (shape.w * radius * 1.2));
+        output.normalAcross = float4(normalize(up - radial * (shape.w * radius * 1.2)), 0.0);
         output.tintHeight = float4(blade.petals.rgb, 4.0 + 2.0 * float(kind) + radius);
     }
     output.position = Transform(frame[0].viewProjection, position);
     output.worldPosition = position;
     output.rim = blade.rim;
-    output.planet = blade.planet;
+    output.sidePlanet = float4(normalize(blade.side), float(blade.planet));
     return output;
 }
 
@@ -544,10 +551,10 @@ GrassVertexOutput vertexGrass(uint vertex : SV_VulkanVertexID, uint instance : S
         GrassVertexOutput empty;
         empty.position = float4(0.0, 0.0, 0.0, 1.0);
         empty.worldPosition = float3(0.0);
-        empty.normal = float3(0.0, 1.0, 0.0);
+        empty.normalAcross = float4(0.0, 1.0, 0.0, 0.0);
         empty.tintHeight = float4(0.0);
         empty.rim = float3(0.0);
-        empty.planet = 0;
+        empty.sidePlanet = float4(0.0);
         return empty;
     }
     return GrassVertex(blade, inCluster % verticesPerBlade, GrassVertexSegments);
@@ -558,8 +565,8 @@ GrassVertexOutput vertexGrass(uint vertex : SV_VulkanVertexID, uint instance : S
 [shader("fragment")]
 GBufferOutput fragmentGrassGeometry(GrassVertexOutput input)
 {
-    const float unused = dot(input.worldPosition + input.normal + input.tintHeight.rgb + input.rim, float3(1.0))
-                       + input.tintHeight.a + float(input.planet);
+    const float unused = dot(input.worldPosition + input.normalAcross.xyz + input.tintHeight.rgb + input.rim, float3(1.0))
+                       + input.normalAcross.w + input.tintHeight.a + dot(input.sidePlanet, float4(1.0));
     return GBufferUnlit(float3(0.2, 0.35, 0.1) * (0.3 + 0.7 * input.tintHeight.a) + unused * 1.0e-30);
 }
 
@@ -569,10 +576,17 @@ GBufferOutput fragmentGrassGeometry(GrassVertexOutput input)
 [shader("fragment")]
 GBufferOutput fragmentGrass(GrassVertexOutput input)
 {
-    const PlanetData planet = frame[0].planets[input.planet];
+    const PlanetData planet = frame[0].planets[uint(input.sidePlanet.w)];
     const float3 grass = GrassBaseColor(planet);
-    float3 normal = normalize(input.normal);
+    float3 normal = normalize(input.normalAcross.xyz);
     normal = dot(normal, -input.worldPosition) < 0.0 ? -normal : normal;
+    // Les deux moitiés du brin : l'arête s'étale sur un pixel, et le pli s'efface avec elle quand le brin devient plus
+    // fin que lui (au loin, il scintillerait).
+    const float across = input.normalAcross.w;
+    const float pixel = max(fwidth(across), 1.0e-3);
+    const float facet = clamp(across / max(pixel, 0.05), -1.0, 1.0);
+    const float detail = saturate(2.0 - pixel);
+    normal = normalize(normal - input.sidePlanet.xyz * (GrassFold * facet * detail));
     // Pied sombre (les voisins lui cachent ciel et soleil), pointe claire et un peu sèche : en moyenne
     // GrassMeadowShade, la couleur que le sol prend sous l'herbe (PlanetGBuffer).
     // Ciel compté moins fort que sur le sol (occlusion 0,85 en haut) : sinon, à l'ombre, les brins bleuissent.
@@ -594,6 +608,11 @@ GBufferOutput fragmentGrass(GrassVertexOutput input)
     const float3 tint = flower ? float3(0.85) : input.tintHeight.rgb;
     float3 diffuse = grass * tint * lerp(0.2, 1.0, height * (2.0 - height))
                    * lerp(float3(1.0), float3(1.2, 1.15, 0.85), height * height);
+    // Nervure : un trait plus clair au milieu, de près seulement.
+    if (!flower) {
+        const float midrib = 1.0 - smoothstep(GrassMidrib, GrassMidrib + max(pixel, 0.05), abs(across));
+        diffuse *= 1.0 + 0.25 * midrib * saturate(1.0 - 2.0 * pixel);
+    }
     // Tête d'une fleur : ses pétales, au-dessus des brins voisins (presque pas d'ombre d'eux).
     if (flower && height > GrassFlowerHead) {
         diffuse = input.tintHeight.rgb;

@@ -318,8 +318,10 @@ Surface RayGroundSurface(PlanetVertexOutput input, float3 toEye)
     const float3 localNormal = float3(dot(normal, draw.normal[0].xyz), dot(normal, draw.normal[1].xyz), dot(normal, draw.normal[2].xyz));
     const float flatness = dot(localNormal, up);
     const float distance = length(v.worldPosition);
-    const GroundCover cover = GetGroundCover(planet, local, flatness, altitude, float3(input.climate, input.geology.w), input.riverBed,
-                                             input.forest, distance);
+    GroundCover cover = GetGroundCover(planet, local, flatness, altitude, float3(input.climate, input.geology.w), input.riverBed,
+                                       input.forest, distance);
+    const float cliff = CliffShare(input.geology.xyz, flatness, cover);
+    BareCliff(cover, cliff);
     // Sans dérivées : les bancs fondus en leur teinte moyenne (un demi-banc par pixel), les groupes et formations gardés.
     const Strata strata = RockStrataAt(planet, StrataPosition(input.strata, local, distance), 0.5, input.geology.xyz, distance);
     Surface surface;
@@ -333,7 +335,6 @@ Surface RayGroundSurface(PlanetVertexOutput input, float3 toEye)
         CoverGround(weights, GroundLitter, cover.litter);
         CoverGround(weights, GroundSoil, cover.foot);
         CoverGround(weights, planet.beach.z > 0.0 ? GroundMoon : GroundRock, cover.rock);
-        const float cliff = CliffShare(input.geology.xyz, flatness);
         weights[GroundCliff] = weights[GroundRock] * cliff;
         weights[GroundRock] *= 1.0 - cliff;
         CoverGround(weights, GroundScree, cover.scree);

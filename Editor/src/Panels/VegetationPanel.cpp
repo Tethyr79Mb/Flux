@@ -504,6 +504,12 @@ namespace FluxEditor {
                               "voisins restent à 40 % de l'espacement au moins");
             changed |= ui.DragFloat("Écart de teinte", species.tint, 0.005f, 0.0, 0.5, 3);
             ui.SetItemTooltip("D'un arbre à l'autre (0 : tous pareils)");
+            ui.BeginDisabled(species.plant);
+            changed |= ui.DragFloat("Écart de largeur", species.widthVariation, 0.005f, 0.0, 0.5, 3);
+            ui.SetItemTooltip("Arbres plus étroits ou plus larges que le modèle, à hauteur égale (0,2 : de 80 à 120 %)");
+            changed |= ui.DragFloat("Inclinaison (°)", species.lean, 0.1f, 0.0, 15.0, 1);
+            ui.SetItemTooltip("La plus forte ; la plupart des arbres restent presque droits");
+            ui.EndDisabled();
             changed |= ui.ColorEdit3("Couleur des cimes", species.canopyColor);
             ui.SetItemTooltip("Couleur des forêts vues de loin, sur le sol");
             changed |= ui.Checkbox("Plante", species.plant);

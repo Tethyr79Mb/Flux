@@ -237,6 +237,8 @@ namespace Flux::Planetology {
             std::array<float, 4> distances;
             std::array<std::array<float, 4>, MaxSpecies> spheres;
             std::array<float, MaxSpecies> tints;
+            std::array<float, MaxSpecies> widths; // TreeSpecies::widthVariation
+            std::array<float, MaxSpecies> leans;  // TreeSpecies::lean, en radians
             std::array<float, 4> rotation;
             std::array<Math::Matrix4f, ShadowCascadeCount> cascades;
             std::array<std::array<float, 4>, ShadowCascadeCount> cascadeLimits;
@@ -312,6 +314,7 @@ namespace Flux::Planetology {
         TreeJob m_job{};
         SowVegetation m_sowVegetation{};
         std::array<float, MaxSpecies> m_tints{}; // TreeSpecies::tint de chaque espèce
+        std::array<float, MaxSpecies> m_widths{}, m_leans{}; // VegetationSet::Species::widthVariation et lean
         std::uint32_t m_plants = 0;              // TreeSpecies::plant : bit de chaque espèce
         std::array<float, 11> m_signature{};
         Math::Quaternionf m_rotation;

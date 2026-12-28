@@ -93,7 +93,8 @@ namespace Flux::Planetology {
             std::uint32_t firstIndex;
             std::uint32_t indexCount;
             TileKey key; // la tuile, ou l'enfant dont elle tient la place (un quart)
-            // Hors du champ : gardée seulement pour l'ombre qu'elle porte dans le champ (Collect, castsShadow).
+            // Son sol est hors du champ : gardée pour l'ombre qu'elle y porte (Collect, castsShadow) ou pour la mer
+            // au-dessus d'elle.
             bool shadowOnly = false;
             // Profondeur de ses jupes (TileBounds::skirt) : l'eau les remonte à la surface (vertexOcean).
             float skirt = 0.0f;
@@ -123,11 +124,13 @@ namespace Flux::Planetology {
         // celles à moins de `plainRange` de la caméra ou de là où elle va, en vue ou non. Avec `castsShadow`, les tuiles
         // hors du champ dont l'ombre peut y tomber sont ajoutées aussi (Tile::shadowOnly), sans plaines : une montagne
         // derrière la caméra, soleil dans le dos ; près de la caméra, leurs tuiles fines sont calculées en avance.
+        // Une tuile hors du champ est gardée aussi quand la surface de la mer au-dessus d'elle y est (caméra sous l'eau
+        // qui regarde vers le haut, ou au ras d'une mer profonde). `waveMargin` : ce que les vagues la soulèvent (m).
         void Collect(Entity entity, const PlanetComponent& planet, const CraterComponent* craters, const ErosionComponent* erosion,
                      const Math::Vector3d& position,
                      const Math::Quaternionf& rotation, const ViewTest& inView, std::vector<Tile>& tiles,
                      std::vector<Plain>* plains = nullptr, std::uint32_t plainLevel = 0, double plainRange = 0.0,
-                     const ViewTest* castsShadow = nullptr, const ShadowSpacing* shadowSpacing = nullptr);
+                     const ViewTest* castsShadow = nullptr, const ShadowSpacing* shadowSpacing = nullptr, double waveMargin = 0.0);
         // Détail du sol (DefaultGroundDetail par défaut) : pris en compte au prochain Collect, les tuiles déjà calculées
         // restent bonnes.
         void SetGroundDetail(GroundDetail detail) {
@@ -200,7 +203,7 @@ namespace Flux::Planetology {
             std::uint32_t tile = NoTile; // sa case dans les pages ; NoTile : pas encore calculée
             double lowest = 0.0;   // au plus bas possible tant que le GPU n'a pas rendu le sien
             double highest = 0.0;  // plus grande distance d'un sommet au centre de la planète, une fois mesurée
-            float lake = 0.0f;     // PlanetTileCompute::Stats::lake, une fois mesurée
+            float lake = 0.0f;     // PlanetTileCompute::Stats::lake, une fois mesurée ; avant, celui de la parente
             float error = 0.0f;    // PlanetTileCompute::Stats::error, une fois mesurée
             float parentFactor = 1.0f; // ReliefFactor de la parente : sa distance de coupe règle le glissement de celle-ci
             std::uint64_t lastUsed = 0;
@@ -250,14 +253,18 @@ namespace Flux::Planetology {
             double plainRange;
             const ViewTest* castsShadow;
             const ShadowSpacing* shadowSpacing;
+            double seaRadius;     // 0 sans mer
+            double waveMargin;
         };
 
         Node& GetNode(PlanetState& state, TileKey key, const Node* parent = nullptr);
-        bool IsCulled(const Visit& visit, const TileBounds& bounds) const;
-        bool IsCulled(const Visit& visit, const Node& node) const { return IsCulled(visit, node.bounds); }
+        bool IsCulled(const Visit& visit, const TileBounds& bounds) const; // son sol seul
+        bool IsCulled(const Visit& visit, const Node& node) const;         // son sol et la mer au-dessus
         // Dans le champ de la caméra (pas seulement pour son ombre) ; à appeler sur une tuile que IsCulled garde.
         bool IsBehindHorizon(const Visit& visit, const TileBounds& bounds) const;
         bool InView(const Visit& visit, const TileBounds& bounds) const;
+        // La surface de la mer ou d'un lac au-dessus de cette tuile, que l'eau dessine avec ses sommets, est dans le champ.
+        bool IsWaterInView(const Visit& visit, const Node& node) const;
         // Facteur de la distance de coupe d'un nœud selon son relief (GetSplitDistance x ce facteur) : voir le .cpp.
         static double ReliefFactor(std::uint32_t level, const Node& node);
         double GetNodeSplit(const Terrain& terrain, TileKey key, const Node& node) const;
