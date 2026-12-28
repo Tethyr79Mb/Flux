@@ -212,13 +212,12 @@ namespace Game {
 
             std::optional<MissionObjective> Describe(const Scene& scene, const ActiveMission& mission, const MissionStepState& state,
                                                      const Math::WorldPosition& eye) const override {
-                if (!scene.IsValid(state.place)) {
+                if (!scene.IsValid(state.place) || !scene.IsValid(mission.giver)) {
                     return std::nullopt;
                 }
-                const double center = Math::Length(Math::Delta(eye, scene.GetWorldPosition(state.place)));
-                return MissionObjective{.text = "posez-vous",
-                                        .distance = std::max(center - static_cast<double>(scene.Get<PlanetComponent>(state.place).radius), 0.0),
-                                        .marker = GetWarpPoint(scene, mission, state)};
+                // Au sol, et non au point de warp, qui est dans l'espace.
+                const Math::WorldPosition ground = Missions::GetLandingPoint(scene, state.place, Missions::GetStation(scene, mission.giver));
+                return MissionObjective{.text = "posez-vous", .distance = Math::Length(Math::Delta(eye, ground)), .marker = ground};
             }
 
             std::optional<Math::WorldPosition> GetWarpPoint(const Scene& scene, const ActiveMission& mission,

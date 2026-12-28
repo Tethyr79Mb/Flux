@@ -177,7 +177,7 @@ namespace Game::Weapons {
                 }
                 continue;
             }
-            if (!inRange || !InGroups(weapon, input.active) || weapon.kind != WeaponKind::Gun || weapon.fireRate <= 0.0f || weapon.projectileSpeed <= 0.0f) {
+            if (!(inRange || (input.unguided && !locked)) || !InGroups(weapon, input.active) || weapon.kind != WeaponKind::Gun || weapon.fireRate <= 0.0f || weapon.projectileSpeed <= 0.0f) {
                 continue;
             }
             // Tourelle : pas de tir pendant qu'elle tourne encore, ni si une partie de son vaisseau est devant.

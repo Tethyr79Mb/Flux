@@ -34,7 +34,7 @@ namespace {
     void BindKeys(InputActions& actions) {
         // Comme Star Citizen : Espace monte, Ctrl descend, X freine ; Maj boost et Tab mode voyage, comme X4.
         // Manette (son bouton à part du clavier) : sticks pour avancer, glisser et tourner ; A/B monter/descendre, LB/RB
-        // roulis, X frein, Y mode voyage, LT boost, RT et la croix pour les groupes d'armes 1 à 5.
+        // roulis, X frein, Y mode voyage, LT boost, RT tire, la croix active les groupes d'armes 1 à 4.
         actions.Add(std::string(Piloting::Brake), "Vaisseau", Key::X, Key::Unknown, Key::GamepadX);
         actions.Add(std::string(Piloting::Boost), "Vaisseau", Key::LeftShift, Key::Unknown, Key::GamepadLeftTrigger);
         actions.Add(std::string(Piloting::Travel), "Vaisseau", Key::Tab, Key::Unknown, Key::GamepadY);
@@ -50,8 +50,8 @@ namespace {
         actions.Add(std::string(LandingGear::Action), "Vaisseau", Key::G);
         constexpr std::array GroupKeys{Key::Digit1, Key::Digit2, Key::Digit3, Key::Digit4, Key::Digit5,
                                        Key::Digit6, Key::Digit7, Key::Digit8, Key::Digit9, Key::Digit0};
-        constexpr std::array GroupPadKeys{Key::GamepadRightTrigger, Key::GamepadUp, Key::GamepadRight, Key::GamepadDown,
-                                          Key::GamepadLeft};
+        constexpr std::array GroupPadKeys{Key::GamepadUp, Key::GamepadRight, Key::GamepadDown, Key::GamepadLeft};
+        actions.Add(std::string(PlayerWeapons::FireAction), "Vaisseau", Key::MouseLeft, Key::Unknown, Key::GamepadRightTrigger);
         for (std::size_t group = 0; group < GroupKeys.size(); ++group) {
             actions.Add(std::string(PlayerWeapons::GroupActions[group]), "Vaisseau", GroupKeys[group], Key::Unknown,
                         group < GroupPadKeys.size() ? GroupPadKeys[group] : Key::Unknown);
@@ -73,6 +73,7 @@ namespace {
         for (const std::string_view name : PlayerWeapons::GroupActions) {
             actions.Remove(name);
         }
+        actions.Remove(PlayerWeapons::FireAction);
         actions.Remove(HandWeapons::DrawAction);
         actions.Remove(HandWeapons::AimAction);
         actions.Remove(HandWeapons::FireAction);
@@ -115,6 +116,7 @@ namespace Game {
         RegisterAttributesHud(engine);
         RegisterPlayerWeaponsHud(engine);
         RegisterLiftHud(engine);
+        RegisterTerminalHud(engine);
         RegisterServerConnection(engine);
         RegisterCharacterCreation(engine);
         RegisterPlaceItems(engine.GetEditorExtensions()); // retirés par le moteur au déchargement
@@ -138,6 +140,7 @@ namespace Game {
         UnregisterAttributesHud(engine);
         UnregisterPlayerWeaponsHud(engine);
         UnregisterLiftHud(engine);
+        UnregisterTerminalHud(engine);
         UnregisterServerConnection(engine);
         UnregisterCharacterCreation(engine);
         UnregisterFlightInfo(engine);

@@ -71,6 +71,8 @@ namespace Game {
         Flux::Entity FindPlanet(const Flux::Scene& scene, std::string_view name);
         // Où mène le warp vers cette planète : à 15 km au-dessus de ses plus hautes montagnes, du côté de la station.
         Flux::Math::WorldPosition GetApproach(const Flux::Scene& scene, Flux::Entity planet, Flux::Entity station);
+        // Le sol (ou la mer) sous ce point : la marque de l'objectif. Refait le relief à chaque appel, environ 30 µs.
+        Flux::Math::WorldPosition GetLandingPoint(const Flux::Scene& scene, Flux::Entity planet, Flux::Entity station);
         // Le joueur est posé sur la planète (son vaisseau au sol, ou lui à pied, près du relief).
         bool HasLanded(const Flux::Scene& scene, Flux::Entity player, Flux::Entity planet);
 

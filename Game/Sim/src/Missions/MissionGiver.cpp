@@ -3,6 +3,7 @@
 #include "Combat/CombatAI.hpp"
 #include "Combat/Weapons.hpp"
 
+#include <Flux/Planetology/Planet.hpp>
 #include <Flux/Scene/ComponentRegistry.hpp>
 #include <Flux/Scene/Components/Physics.hpp>
 #include <Flux/Scene/Components/Planet.hpp>
@@ -195,6 +196,21 @@ namespace Game::Missions {
         const double length = Math::Length(toStation);
         const Math::Vector3d up = length > 1.0 ? toStation / length : Math::Vector3d{0.0, 1.0, 0.0};
         point += up * (static_cast<double>(body.radius) + static_cast<double>(std::max(body.relief, 0.0f)) + 15000.0);
+        return point;
+    }
+
+    Math::WorldPosition GetLandingPoint(const Scene& scene, Entity planet, Entity station) {
+        const PlanetComponent& body = scene.Get<PlanetComponent>(planet);
+        Math::WorldPosition point = scene.GetWorldPosition(planet);
+        const Math::Vector3d up = Math::Normalize(Math::Delta(point, GetApproach(scene, planet, station)));
+        // Comme l'altitude affichée en vol (FlightSurroundings) : le même relief, et la mer là où elle le couvre.
+        const auto terrain = Planetology::MakeTerrain(body, scene.TryGet<CraterComponent>(planet), scene.TryGet<ErosionComponent>(planet), false);
+        const Math::Vector3d direction = scene.GetWorldRotation(planet).Conjugate().Rotate(up);
+        double ground = terrain->GetHeight(direction, terrain->GetOctaves(terrain->GetMaxLevel()));
+        if (body.ocean) {
+            ground = std::max(ground, body.seaLevel * 0.01 * body.relief);
+        }
+        point += up * (static_cast<double>(body.radius) + ground);
         return point;
     }
 

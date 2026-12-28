@@ -36,6 +36,10 @@ namespace Game {
             constexpr Math::LinearColor DestinationColor{0.55f, 0.8f, 1.0f, 0.85f};
             constexpr Math::LinearColor AimColor{0.75f, 0.95f, 1.0f, 1.0f};
             const ScreenProjection projection(camera, view.min, view.max);
+            // Dans l'air d'une planète, pas de warp : la mission ne garde que la marque de son objectif (MissionsHud), sans
+            // un second cercle resté dans l'espace au point de sortie du warp.
+            const FlightState flight = engine.GetFlightState(ship);
+            const bool inAir = flight.nearPlanet && flight.boundary <= 0.0;
             for (int i = 0; i < static_cast<int>(state.destinations.size()); ++i) {
                 const Warp::Destination& destination = state.destinations[static_cast<std::size_t>(i)];
                 const bool aimed = i == state.aim;
@@ -43,6 +47,10 @@ namespace Game {
                     continue;
                 }
                 const Math::Vector3d offset = Math::Delta(camera.position, destination.position);
+                if (stage == WarpStage::Off && destination.entity == NullEntity
+                    && (inAir || Math::Length(offset) - destination.exit < Warp::MinDistance)) {
+                    continue;
+                }
                 const auto point = projection.ToScreen(offset);
                 if (!point) {
                     continue;
