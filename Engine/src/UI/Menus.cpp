@@ -234,9 +234,19 @@ namespace Flux::UI {
         ui.contextWidth = ui.lastItemMax.x - ui.lastItemMin.x;
     }
 
+    void Context::OpenPopupMenu(std::string_view id, Vector2f position) {
+        Impl& ui = *m_impl;
+        if (ui.menuParent) {
+            return;
+        }
+        ui.openMenu = Hash(ui.GetId(id), "#menu programme");
+        ui.contextPosition = position;
+        ui.contextWidth = 0.0f;
+    }
+
     bool Context::BeginPopupMenu(std::string_view id) {
         Impl& ui = *m_impl;
-        if (!ui.panel || ui.menuParent) {
+        if (ui.menuParent) {
             return false;
         }
         const WidgetId popupId = Hash(ui.GetId(id), "#menu programme");

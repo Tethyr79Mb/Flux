@@ -17,8 +17,16 @@ namespace Flux {
         return found != m_mountRules.end() ? &*found : nullptr;
     }
 
+    void EditorExtensions::AddGraphKind(GraphKind kind) { m_graphKinds.push_back(std::move(kind)); }
+
+    const GraphKind* EditorExtensions::FindGraphKind(std::string_view fileName) const {
+        const auto found = std::ranges::find_if(m_graphKinds, [&](const GraphKind& kind) { return fileName.ends_with(kind.extension); });
+        return found != m_graphKinds.end() ? &*found : nullptr;
+    }
+
     void EditorExtensions::Clear() {
         m_placeItems.clear();
         m_mountRules.clear();
+        m_graphKinds.clear();
     }
 }

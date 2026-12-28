@@ -95,6 +95,7 @@ ICONS = [
     "circle-dot",            # Crater
     "droplets",              # Erosion
     "flask-conical",         # Experiment
+    "workflow",              # Graph
 ]
 
 FIRST = 0xE000

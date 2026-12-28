@@ -1124,10 +1124,10 @@ namespace {
         auto font = UI::Font::Load(fonts / "Arimo.ttf", {.icons = fonts / "Icons.ttf"});
         CHECK(font.has_value());
         CHECK((*font)->FindIcon(static_cast<int>(UI::Icon::None)) == nullptr);
-        for (int icon = static_cast<int>(UI::Icon::Folder); icon <= static_cast<int>(UI::Icon::Experiment); ++icon) {
+        for (int icon = static_cast<int>(UI::Icon::Folder); icon <= static_cast<int>(UI::Icon::Graph); ++icon) {
             CHECK((*font)->FindIcon(icon) != nullptr);
         }
-        CHECK((*font)->FindIcon(static_cast<int>(UI::Icon::Experiment) + 1) == nullptr); // icône ajoutée sans la police
+        CHECK((*font)->FindIcon(static_cast<int>(UI::Icon::Graph) + 1) == nullptr); // icône ajoutée sans la police
         UI::DrawList list(**font);
         UI::DrawIcon(list, UI::Icon::Ship, {10.0f, 20.0f}, 16.0f);
         CHECK(list.GetVertices().size() == 6);

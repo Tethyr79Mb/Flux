@@ -96,6 +96,7 @@ namespace Flux::UI {
         Crater,      // disque marqué en son centre : cratères
         Erosion,     // gouttes d'eau : érosion
         Experiment,  // fiole : réglage à l'essai
+        Graph,       // deux cases reliées : fichier en graphe de nœuds (mission)
     };
 
     // Couleur propre à l'icône (famille d'objets, état d'une commande), ou neutral pour une icône sans famille.

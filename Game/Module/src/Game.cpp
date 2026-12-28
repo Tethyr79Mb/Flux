@@ -5,6 +5,7 @@
 #include "Ship/FlightInfo.hpp"
 #include "GameSim.hpp"
 #include "Hud.hpp"
+#include "Missions/MissionEditor.hpp"
 #include "PlaceItems.hpp"
 #include "ServerConnection.hpp"
 
@@ -118,6 +119,7 @@ namespace Game {
         RegisterCharacterCreation(engine);
         RegisterPlaceItems(engine.GetEditorExtensions()); // retirés par le moteur au déchargement
         RegisterWeaponMount(engine.GetEditorExtensions());
+        RegisterMissionEditor(engine.GetEditorExtensions());
         // Exemple d'action « Fonction C++ » d'un bouton d'interface (cible : « Exemple »).
         engine.RegisterInterfaceFunction("Exemple", [](Engine&) { Log::Info("bouton d'interface : fonction Exemple appelée"); });
         // Exemple de liaison : un curseur lié à « Vitesse de la démo » la change, un texte ou une barre l'affiche.

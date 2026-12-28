@@ -142,6 +142,10 @@ namespace Game {
         // Ajoute une étape de cette sorte, qui doit exister ; rend son indice.
         int AddStep(std::string id, std::string_view type);
         int CountLinksTo(int step) const;
+        // Retire l'étape et les liens qui y mènent ; les indices des suivantes baissent d'un.
+        void RemoveStep(int step);
+        // Un chemin mène de from à to (vrai aussi si c'est la même étape).
+        bool Leads(int from, int to) const;
     };
 
     // Défaut d'une mission lisible mais pas jouable ; step -1 : la mission entière.

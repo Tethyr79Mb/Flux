@@ -39,6 +39,38 @@ namespace Game {
         return static_cast<int>(count);
     }
 
+    void MissionGraph::RemoveStep(int step) {
+        steps.erase(steps.begin() + step);
+        for (MissionStep& from : steps) {
+            for (std::vector<int>& targets : from.next) {
+                std::erase(targets, step);
+                for (int& target : targets) {
+                    target -= target > step ? 1 : 0;
+                }
+            }
+        }
+    }
+
+    bool MissionGraph::Leads(int from, int to) const {
+        std::vector<bool> seen(steps.size(), false);
+        std::vector<int> pending{from};
+        while (!pending.empty()) {
+            const int step = pending.back();
+            pending.pop_back();
+            if (step == to) {
+                return true;
+            }
+            if (seen[static_cast<std::size_t>(step)]) {
+                continue;
+            }
+            seen[static_cast<std::size_t>(step)] = true;
+            for (const std::vector<int>& targets : steps[static_cast<std::size_t>(step)].next) {
+                pending.insert(pending.end(), targets.begin(), targets.end());
+            }
+        }
+        return false;
+    }
+
     namespace {
         using Json = nlohmann::ordered_json; // les clés restent dans l'ordre où on les lit
 
@@ -238,6 +270,13 @@ namespace Game {
             }
             if (graph.steps[i].type->family == MissionFamily::Start && graph.CountLinksTo(index) > 0) {
                 problems.push_back({index, "aucun lien ne doit mener au départ"});
+            }
+            // Une étape ne sert qu'une fois : revenir sur elle bloquerait celles qui attendent tous leurs liens.
+            const bool loops = std::ranges::any_of(graph.steps[i].next, [&](const std::vector<int>& targets) {
+                return std::ranges::any_of(targets, [&](int target) { return graph.Leads(target, index); });
+            });
+            if (loops) {
+                problems.push_back({index, "un chemin revient sur elle : pas de boucle"});
             }
             if (std::string problem = graph.steps[i].node->FindProblem(graph); !problem.empty()) {
                 problems.push_back({index, std::move(problem)});

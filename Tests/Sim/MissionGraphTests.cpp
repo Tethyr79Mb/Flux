@@ -89,6 +89,16 @@ namespace {
         CHECK(problem(R"({"id": "x", "type": "start", "next": {"done": ["y"]}}, {"id": "y", "type": "success"}, {"id": "z", "type": "message"})", "z"));
         CHECK(problem(R"({"id": "x", "type": "start", "next": {"done": ["y"]}}, {"id": "y", "type": "destroy", "settings": {"group": "nul"},
                           "next": {"done": ["z"]}}, {"id": "z", "type": "success"})", "y"));
+        CHECK(problem(R"({"id": "x", "type": "start", "next": {"done": ["y"]}}, {"id": "y", "type": "message", "next": {"done": ["w", "z"]}},
+                          {"id": "w", "type": "all", "next": {"done": ["y"]}}, {"id": "z", "type": "success"})", "w")); // boucle
+
+        // Étape retirée (éditeur) : ses liens partent, les autres visent toujours la bonne étape.
+        auto edited = Game::MissionFile::Parse(Wrap(TwoGroups));
+        CHECK(edited.has_value());
+        const auto leads = [&](std::string_view from, std::string_view to) { return edited->Leads(edited->FindStep(from), edited->FindStep(to)); };
+        CHECK(leads("s1", "d1") && leads("a", "d1") && !leads("d1", "s1") && leads("a", "a"));
+        edited->RemoveStep(edited->FindStep("s1"));
+        CHECK(edited->steps.size() == 9 && edited->FindStep("s1") < 0 && !leads("a", "d1") && leads("a", "s2"));
         return true;
     }
 

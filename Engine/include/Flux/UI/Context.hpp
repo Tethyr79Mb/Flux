@@ -281,6 +281,8 @@ namespace Flux::UI {
         //     if (ui.BeginPopupMenu("ajouter")) { if (ui.MenuItem(...)) ...; ui.EndMenu(); }
         void OpenPopupMenu(std::string_view id);
         bool BeginPopupMenu(std::string_view id);
+        // Idem à cette position (sous la souris), aussi hors de tout panneau : un menu sur la vue centrale.
+        void OpenPopupMenu(std::string_view id, Math::Vector2f position);
         // Vrai au clic, qui referme le menu. shortcut n'est qu'affiché : le raccourci reste à gérer par l'appelant.
         bool MenuItem(std::string_view label, std::string_view shortcut = {}, bool enabled = true, Icon icon = Icon::None);
         // Bouton dans la barre de menus (après les menus, ou à la position donnée par SetMenuBarCursor) ;
