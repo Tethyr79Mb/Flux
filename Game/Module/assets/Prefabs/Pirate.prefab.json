@@ -30,6 +30,14 @@
       "health": {
         "health": 500.0,
         "maxHealth": 500.0
+      },
+      "combatAI": {
+        "detectionRange": 6000.0,
+        "preferredRange": 800.0,
+        "aggression": 0.5,
+        "inaccuracy": 1.0,
+        "fleeHealth": 0.0,
+        "patrolRadius": 300.0
       }
     },
     {

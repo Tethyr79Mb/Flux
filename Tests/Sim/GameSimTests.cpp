@@ -5,6 +5,7 @@
 #include "Player/Appearance.hpp"
 #include "Player/Attributes.hpp"
 #include "GameSim.hpp"
+#include "Combat/CombatAI.hpp"
 #include "Combat/HandWeapons.hpp"
 #include "Ship/LandingGear.hpp"
 #include "Missions/MissionGiver.hpp"
@@ -471,6 +472,7 @@ namespace {
             bool armed = false;
             scene.ForEachChild(pirate, [&](Entity child) { armed = armed || scene.TryGet<Game::HardpointComponent>(child); });
             CHECK(armed && scene.Get<Game::HealthComponent>(pirate).health == 500.0f);
+            CHECK(scene.Get<Game::CombatAIComponent>(pirate).fleeHealth == 0.0f); // se bat jusqu'au bout (Bruno)
         }
         // Le terminal du hangar sert le vaisseau garé (le Manta).
         int terminals = 0;
