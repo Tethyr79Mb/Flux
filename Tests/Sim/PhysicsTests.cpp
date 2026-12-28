@@ -1496,7 +1496,7 @@ namespace {
         std::ofstream(assets / "Vegetation" / "Foret.biome.json")
             << R"({"cover": 1, "density": 0.03, "species": [{"species": "Vegetation/Arbre.espece.json", "share": 1}]})";
         std::ofstream(assets / "Vegetation" / "Arbre.espece.json")
-            << R"({"variants": [{"model": "a.glb"}], "minScale": 1, "maxScale": 1, "maxSlope": 90, "trunkRadius": 0.5, "trunkHeight": 12})";
+            << R"({"variants": [{"model": "a.glb"}], "minScale": 1, "maxScale": 1, "maxSlope": 90, "widthVariation": 0.3, "lean": 10, "trunkRadius": 0.5, "trunkHeight": 12})";
 
         Scene scene;
         const Entity planet = scene.CreateEntity("Planète");
@@ -1510,7 +1510,7 @@ namespace {
         const Planetology::VegetationSet& set = library.Get(assets, vegetation);
         CHECK(set.biomes.size() == 1 && set.species.size() == 1 && set.species[0].trunkRadius == 0.5f);
 
-        // Un arbre à plus de 8 m de tout autre, sur une plaine qui en a.
+        // Un arbre penché à plus de 8 m de tout autre, sur une plaine qui en a.
         const std::uint32_t level = Planetology::GetPlainLevel(terrain);
         std::vector<Planetology::SownTree> trees;
         std::optional<Planetology::SownTree> lonely;
@@ -1524,7 +1524,7 @@ namespace {
                 const bool alone = std::ranges::none_of(trees, [&](const Planetology::SownTree& other) {
                     return &other != &tree && Math::Length(other.position - tree.position) < 8.0;
                 });
-                if (alone) {
+                if (alone && Planetology::GetTreeShape(set.species[0], tree.angle).trunk.y < 0.995f) {
                     lonely = tree;
                     break;
                 }
@@ -1534,13 +1534,21 @@ namespace {
         const Math::Vector3d up = Math::Normalize(lonely->position);
         const Math::Vector3d side = Math::Normalize(Math::Cross(up, Math::Vector3d{0.0, 1.0, 0.0}));
 
+        // Le tronc penché, en haut duquel on tire (il y est à plus d'un mètre de la verticale du pied) : la plus courte
+        // rotation qui amène +y sur le haut de la planète (Align, shaders/Vegetation.slang).
+        const Planetology::TreeShape shape = Planetology::GetTreeShape(set.species[0], lonely->angle);
+        const Math::Vector3d leaned{shape.trunk.x, shape.trunk.y, shape.trunk.z};
+        const Math::Vector3d turn = Math::Cross(Math::Vector3d{0.0, 1.0, 0.0}, up);
+        const Math::Vector3d turned = Math::Cross(turn, leaned);
+        const Math::Vector3d trunk = leaned + turned + Math::Cross(turn, turned) * (1.0 / (1.0 + up.y));
+
         // Un vaisseau (sans coque) 30 m au-dessus : le sol et les arbres autour de lui.
         const Entity ship = scene.CreateEntity("Vaisseau");
         scene.Get<TransformComponent>(ship).position = lonely->position + up * 30.0;
         scene.Add<ShipComponent>(ship);
         const auto shoot = [&](PhysicsWorld& world) {
             Math::WorldPosition from{};
-            from += lonely->position + up * 2.0 + side * 6.0;
+            from += lonely->position + trunk * 10.0 + side * 6.0;
             return world.CastRay(scene, from, Math::Vector3f(side * -12.0));
         };
         {
@@ -1550,8 +1558,8 @@ namespace {
             CHECK(world.GetGroundTreeCount() > 0);
             const auto hit = shoot(world);
             CHECK(hit && hit->entity == planet);
-            // Le tronc (0,5 m de rayon) à 6 m.
-            CHECK(std::abs(hit->fraction * 12.0f - 5.5f) < 0.05f);
+            // Le tronc (0,5 m de rayon, x sa largeur) à 6 m.
+            CHECK(std::abs(hit->fraction * 12.0f - (6.0f - 0.5f * shape.width)) < 0.05f);
         }
         {
             PhysicsWorld world;

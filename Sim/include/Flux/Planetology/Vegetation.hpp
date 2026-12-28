@@ -24,6 +24,9 @@ namespace Flux::Planetology {
         float minScale = 0.7f, maxScale = 1.3f; // x le modèle
         float maxSlope = 30.0f;                 // degrés
         float tint = 0.1f;                      // écart de teinte d'un arbre à l'autre (0 : aucun)
+        // Forme propre à chaque arbre (Planetology::GetTreeShape), pas pour une plante : écart de largeur (0,2 : de 80 à
+        // 120 % de celle du modèle, à hauteur égale) et inclinaison la plus forte (degrés ; la plupart restent presque droits).
+        float widthVariation = 0.0f, lean = 0.0f;
         // Tronc pour la collision (capsule droite du pied jusqu'à trunkHeight), en mètres à la taille du modèle.
         float trunkRadius = 0.35f, trunkHeight = 20.0f;
         // Tronc couché (bois mort au sol) : la capsule, de longueur trunkHeight, est posée sur le sol le long de l'axe x
