@@ -485,7 +485,7 @@ namespace Game {
             component.speed = 2.0f;
             component.width = 3.2f;
             component.depth = 3.2f;
-            component.thickness = 0.36f; // lampes de dessous comprises
+            component.thickness = 0.33f; // lampes de dessous comprises
             component.reach = 5.0f;
             const Entity platform = scene.CreateEntity("Plateforme", lift);
             scene.Add<ModelComponent>(platform).model = "Modeles/Cargo/Drover-plateforme.glb";
@@ -541,23 +541,29 @@ namespace Game {
             rim.intensity = 0.6f;
             rim.sharpness = 4.0f;
 
-            // Quatre pieds, sortis pour l'instant : ils sont modelés pour rentrer tout droit dans la coque.
+            // Quatre pieds qui sortent de leur soute, sous deux trappes. Rentrent et sortent avec G comme le train du Manta
+            // (LandingGear), qui mène l'animation : elle n'avance pas seule.
             const Entity gear = scene.CreateEntity("Pieds", freighter);
-            ModelComponent& feet = scene.Add<ModelComponent>(gear);
-            feet.model = "Modeles/Cargo/Drover-pieds.glb";
-            feet.farModel = "Modeles/Cargo/Drover-pieds-loin.glb";
-            feet.farDistance = 600.0f;
-            for (const Math::Vector3d& foot : {Math::Vector3d{-9.0, -16.0, -29.5}, Math::Vector3d{9.0, -16.0, -29.5},
-                                               Math::Vector3d{-5.0, -16.0, 43.5}, Math::Vector3d{5.0, -16.0, 43.5}}) {
-                const Entity pad = scene.CreateEntity("Patin", gear);
-                scene.Get<TransformComponent>(pad).position = foot;
+            scene.Add<ModelComponent>(gear).model = "Modeles/Cargo/Drover-pieds.glb";
+            AnimatorComponent& animator = scene.Add<AnimatorComponent>(gear);
+            animator.animation = "Rentrer";
+            animator.loop = false;
+            animator.speed = 0.0f;
+            scene.Add<LandingGearComponent>(gear).duration = 6.0f;
+            // Une boîte pour la semelle et une pour les deux vérins, enfants des pieds : sans collision une fois rentrés.
+            struct Foot { Math::Vector3d position; float length; float struts; };
+            for (const Foot& foot : {Foot{{-7.95, -16.0, -29.5}, 8.7f, 4.8f}, Foot{{7.95, -16.0, -29.5}, 8.7f, 4.8f},
+                                     Foot{{-5.35, -16.0, 42.6}, 5.9f, 3.3f}, Foot{{5.35, -16.0, 42.6}, 5.9f, 3.3f}}) {
+                const Entity pad = scene.CreateEntity("Semelle", gear);
+                scene.Get<TransformComponent>(pad).position = foot.position;
                 ColliderComponent& sole = scene.Add<ColliderComponent>(pad);
-                sole.size = {3.6f, 0.95f, 9.2f};
-                sole.center = {0.0f, 0.475f, 0.0f};
-                const Entity legs = scene.CreateEntity("Vérins", pad);
+                sole.size = {2.52f, 0.48f, foot.length};
+                sole.center = {0.0f, 0.24f, 0.0f};
+                const Entity legs = scene.CreateEntity("Vérins", gear);
+                scene.Get<TransformComponent>(legs).position = foot.position;
                 ColliderComponent& struts = scene.Add<ColliderComponent>(legs);
-                struts.size = {1.8f, 4.6f, 6.6f};
-                struts.center = {0.0f, 3.2f, 0.0f};
+                struts.size = {1.2f, 5.8f, foot.struts};
+                struts.center = {0.0f, 3.4f, 0.0f};
             }
 
             // Réacteurs pivotants, à la verticale (jet vers le bas) : une rotation de 90° autour de leur x donne la croisière.
