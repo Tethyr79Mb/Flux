@@ -109,6 +109,10 @@ namespace Game {
         // Étape Interaction, pour chaque joueur : fait ce qu'il demande, avance ses missions ; Interagir près d'un donneur
         // ouvre ou ferme la discussion.
         void Interact(Flux::Simulation& simulation, double deltaSeconds);
+        // Réponse du joueur dans la fenêtre du donneur, faite au pas suivant. Joué ici, la fenêtre reste ouverte jusqu'à ce pas :
+        // Accepter ne vaut que devant un donneur. Chez le client d'un serveur (replicated), qui a la sienne, elle se ferme aussitôt.
+        void AnswerWindow(MissionState& state, const MissionRequest& request, bool replicated);
+
         // Le joueur accepte la mission du donneur : ses premières étapes s'activent ; elle est suivie s'il n'en suivait
         // aucune. En cas d'échec, rien ne change.
         std::expected<void, std::string> Accept(Flux::Simulation& simulation, Flux::Entity player, Flux::Entity giver);

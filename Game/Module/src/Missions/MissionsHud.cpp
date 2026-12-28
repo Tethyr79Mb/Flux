@@ -76,6 +76,9 @@ namespace Game {
         }
 
         void DrawWindow(Engine& engine, MissionState& missions, Entity player, const HudView& view) {
+            if (missions.request) {
+                return; // déjà répondu, fait au pas suivant
+            }
             Scene& scene = engine.GetScene();
             // Chez le client d'un serveur, c'est lui qui dit si le joueur est à portée : sa place affichée a du retard.
             if (missions.window == NullEntity || !scene.IsValid(missions.window) || !scene.TryGet<MissionGiverComponent>(missions.window)
@@ -129,8 +132,7 @@ namespace Game {
             }
             ui.EndPanel();
             if (!open) {
-                missions.request = request; // fait au pas suivant, ici ou sur le serveur
-                missions.window = NullEntity;
+                Missions::AnswerWindow(missions, request, engine.GetSimulation().IsReplicated());
             }
         }
 

@@ -278,7 +278,21 @@ namespace {
         missions = {};
         CHECK(Missions::ReadUpdate(world.scene, world.player, *window));
         CHECK(missions.window == world.giver && missions.offer && missions.offer->title == "Essai" && !missions.GetTracked());
-        missions.request = Game::MissionRequest{Game::MissionRequest::Kind::Accept};
+        // Joué ici : la réponse de la fenêtre doit trouver le donneur encore ouvert au pas suivant.
+        Missions::AnswerWindow(missions, {Game::MissionRequest::Kind::Accept}, false);
+        world.Step();
+        CHECK(missions.GetTracked() && missions.window == NullEntity);
+        // Abandonner depuis la fenêtre la ferme aussi ; puis la mission se reprend.
+        open();
+        Missions::AnswerWindow(missions, {Game::MissionRequest::Kind::Abandon, missions.tracked}, false);
+        world.Step();
+        CHECK(missions.active.empty() && missions.window == NullEntity);
+        open();
+        Missions::AnswerWindow(missions, {Game::MissionRequest::Kind::Accept}, true); // client : fermée sans attendre le serveur
+        CHECK(missions.request && missions.window == NullEntity);
+        missions.request.reset();
+        open();
+        Missions::AnswerWindow(missions, {Game::MissionRequest::Kind::Accept}, false);
         world.Step();
         CHECK(missions.GetTracked() && missions.window == NullEntity);
 
@@ -287,8 +301,9 @@ namespace {
         const std::string saved = Missions::Save(world.scene, missions);
         const auto running = Missions::TakeUpdate(world.scene, missions);
         CHECK(running.has_value() && !Missions::TakeUpdate(world.scene, missions));
+        const std::uint32_t id = missions.tracked;
         missions = {};
-        missions.request = Game::MissionRequest{Game::MissionRequest::Kind::Abandon, 1}; // demandé pendant que la copie arrivait : gardé
+        missions.request = Game::MissionRequest{Game::MissionRequest::Kind::Abandon, id}; // demandé pendant que la copie arrivait : gardé
         CHECK(Missions::ReadUpdate(world.scene, world.player, *running));
         CHECK(missions.request && missions.GetTracked() && Missions::Save(world.scene, missions) == saved);
         const Game::ActiveMission& copy = *missions.GetTracked();

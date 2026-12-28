@@ -201,7 +201,10 @@ namespace Game::Missions {
                     CloseGiver(state.missions);
                     break;
                 case CloseWindow: CloseGiver(state.missions); break;
-                case Abandon: Missions::Abandon(simulation, player, request.mission); break;
+                case Abandon:
+                    Missions::Abandon(simulation, player, request.mission);
+                    CloseGiver(state.missions);
+                    break;
                 case Track: Missions::Track(simulation.GetScene(), state, request.mission); break;
             }
         }
@@ -308,6 +311,13 @@ namespace Game::Missions {
             } else if (giver != missions.window) {
                 CloseGiver(missions); // parti, ou donneur disparu
             }
+        }
+    }
+
+    void AnswerWindow(MissionState& state, const MissionRequest& request, bool replicated) {
+        state.request = request;
+        if (replicated) {
+            state.window = NullEntity;
         }
     }
 
