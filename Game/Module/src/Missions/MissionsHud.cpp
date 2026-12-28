@@ -100,7 +100,7 @@ namespace Game {
                     ui.Text(line);
                 }
                 ui.Separator();
-                if (const ActiveMission* mission = missions.FindFrom(giver)) {
+                if (const ActiveMission* mission = Missions::FindRunning(scene, missions, giver)) {
                     ui.Text("Mission en cours");
                     ForEachObjective(engine, *mission, [&](const MissionObjective& objective) { ui.Text("Objectif : " + objective.text); });
                     ui.TextDisabled("M : toutes vos missions.");

@@ -113,6 +113,8 @@ namespace Game {
         // Accepter ne vaut que devant un donneur. Chez le client d'un serveur (replicated), qui a la sienne, elle se ferme aussitôt.
         void AnswerWindow(MissionState& state, const MissionRequest& request, bool replicated);
 
+        // Mission du joueur qui empêche de prendre celle de ce donneur : la sienne, ou le même fichier pris chez un autre.
+        const ActiveMission* FindRunning(const Flux::Scene& scene, const MissionState& state, Flux::Entity giver);
         // Le joueur accepte la mission du donneur : ses premières étapes s'activent ; elle est suivie s'il n'en suivait
         // aucune. En cas d'échec, rien ne change.
         std::expected<void, std::string> Accept(Flux::Simulation& simulation, Flux::Entity player, Flux::Entity giver);

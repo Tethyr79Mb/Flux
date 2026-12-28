@@ -321,6 +321,23 @@ namespace Game::Missions {
         }
     }
 
+    const ActiveMission* FindRunning(const Scene& scene, const MissionState& state, Entity giver) {
+        if (const ActiveMission* own = state.FindFrom(giver)) {
+            return own;
+        }
+        const std::string& file = scene.Get<MissionGiverComponent>(giver).mission;
+        if (file.empty()) {
+            return nullptr; // mission faite de ses champs : à lui seul
+        }
+        for (const ActiveMission& mission : state.active) {
+            const auto* other = scene.IsValid(mission.giver) ? scene.TryGet<MissionGiverComponent>(mission.giver) : nullptr;
+            if (other && other->mission == file) {
+                return &mission;
+            }
+        }
+        return nullptr;
+    }
+
     std::expected<void, std::string> Accept(Simulation& simulation, Entity player, Entity giver) {
         Scene& scene = simulation.GetScene();
         if (!scene.IsValid(giver) || !scene.TryGet<MissionGiverComponent>(giver)) {
@@ -330,7 +347,7 @@ namespace Game::Missions {
             return std::unexpected("joueur introuvable");
         }
         PlayerStateComponent& state = GetPlayerState(scene, player);
-        if (state.missions.FindFrom(giver)) {
+        if (FindRunning(scene, state.missions, giver)) {
             return std::unexpected("cette mission est déjà en cours");
         }
         if (state.missions.active.size() >= MaxActive) {

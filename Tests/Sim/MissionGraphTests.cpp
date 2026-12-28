@@ -156,6 +156,10 @@ namespace {
         world.Write(TwoGroups);
         CHECK(Missions::Accept(world.simulation, world.player, world.giver));
         CHECK(world.GetGroup("un").size() == 2 && world.GetGroup("deux").size() == 1);
+        // Le même fichier chez un autre donneur : pas deux fois dans la liste.
+        const Entity twin = world.scene.CreateEntity("Jumeau", world.scene.GetParent(world.giver));
+        world.scene.Add<Game::MissionGiverComponent>(twin).mission = "essai.fluxmission";
+        CHECK(!Missions::Accept(world.simulation, world.player, twin) && world.GetMissions().active.size() == 1);
         world.scene.DestroyEntity(world.GetGroup("deux")[0]);
         world.Step();
         CHECK(world.GetMissions().GetTracked() && Game::Wallet::GetCredits(world.scene, world.player) == 0);
