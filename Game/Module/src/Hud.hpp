@@ -21,4 +21,7 @@ namespace Game {
     void UnregisterPlayerWeaponsHud(Flux::Engine& engine);
     void RegisterLiftHud(Flux::Engine& engine);
     void UnregisterLiftHud(Flux::Engine& engine);
+    // Fenêtre du terminal de service (réparer, réarmer, améliorer).
+    void RegisterTerminalHud(Flux::Engine& engine);
+    void UnregisterTerminalHud(Flux::Engine& engine);
 }
