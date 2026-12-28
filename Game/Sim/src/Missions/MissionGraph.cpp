@@ -51,6 +51,34 @@ namespace Game {
         }
     }
 
+    std::vector<int> MissionGraph::GetOrder() const {
+        std::vector<int> missing(steps.size(), 0); // liens pas encore passés
+        for (std::size_t i = 0; i < steps.size(); ++i) {
+            missing[i] = CountLinksTo(static_cast<int>(i));
+        }
+        std::vector<int> order;
+        order.reserve(steps.size());
+        std::vector<bool> taken(steps.size(), false);
+        while (order.size() < steps.size()) {
+            const auto ready = [&](std::size_t i) { return !taken[i] && missing[i] <= 0; };
+            std::size_t next = 0;
+            while (next < steps.size() && !ready(next)) {
+                ++next;
+            }
+            if (next == steps.size()) { // boucle, dans une mission en chantier : le reste tel quel
+                next = static_cast<std::size_t>(std::ranges::find(taken, false) - taken.begin());
+            }
+            taken[next] = true;
+            order.push_back(static_cast<int>(next));
+            for (const std::vector<int>& targets : steps[next].next) {
+                for (const int target : targets) {
+                    --missing[static_cast<std::size_t>(target)];
+                }
+            }
+        }
+        return order;
+    }
+
     bool MissionGraph::Leads(int from, int to) const {
         std::vector<bool> seen(steps.size(), false);
         std::vector<int> pending{from};
