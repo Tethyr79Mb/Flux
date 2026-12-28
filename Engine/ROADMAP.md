@@ -531,7 +531,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   fixe ; elles suivent la cible verrouillée en avance, se lèvent par-dessus la coque (dégagement mesuré sur la collision) et ne
   tirent ni avant d'être alignées, ni si une partie du vaisseau est devant. Limites : seules celles du vaisseau piloté tournent,
   les canons n'ont pas de collision ; pas de poste de tireur.
-- ✅ Armes, étape 3 : missiles guidés. Verrouillage de la cible au centre de la vue à l'appui sur une touche de tir, gardé hors du viseur tant qu'elle est à portée ; les tourelles visent la cible en avance ; tir automatique (un appui active le groupe, ses armes tirent seules à portée, un nouvel appui l'arrête) (marque à quatre
+- ✅ Armes, étape 3 : missiles guidés. Verrouillage de la cible au centre de la vue à l'appui sur une touche de tir, gardé hors du viseur tant qu'elle est à portée ; les tourelles visent la cible en avance ; touche du groupe pour l'activer ou le ranger, clic gauche tenu pour tirer (un clic, un missile), à vue sans cible (Bruno, 2026-12-28) (marque à quatre
   coins et distance à l'écran), un missile par appui sur la touche de son groupe, ailes à tour de rôle,
   4 missiles par lance-missiles (champ « Missiles emportés »), poursuite en avance sur un vaisseau qui vole,
   explosion plus grande à l'impact, missiles restants dans les infos de vol.

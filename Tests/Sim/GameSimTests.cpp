@@ -11,6 +11,7 @@
 #include "Missions/Missions.hpp"
 #include "Navigation/Docking.hpp"
 #include "Player/Rescue.hpp"
+#include "Combat/PlayerWeapons.hpp"
 #include "Combat/Weapons.hpp"
 #include "Combat/Turrets.hpp"
 #include "Player/SpawnPoint.hpp"
@@ -469,7 +470,7 @@ namespace {
         for (const Entity pirate : *pirates) {
             bool armed = false;
             scene.ForEachChild(pirate, [&](Entity child) { armed = armed || scene.TryGet<Game::HardpointComponent>(child); });
-            CHECK(armed && scene.Get<Game::HealthComponent>(pirate).health == 150.0f);
+            CHECK(armed && scene.Get<Game::HealthComponent>(pirate).health == 500.0f);
         }
         // Le terminal du hangar sert le vaisseau garé (le Manta).
         int terminals = 0;
@@ -776,7 +777,8 @@ namespace {
 
         std::size_t shots = 0;
         float fastest = 0.0f;
-        // Cible verrouillée au premier pas (touche 1), puis suivie : le regard du pilote reste sur elle.
+        bool trigger = true; // clic tenu
+        // Armes activées et cible verrouillée au premier pas (touche 1), puis suivie : le regard du pilote reste sur elle.
         const auto run = [&](double seconds, bool fire) {
             shots = 0;
             for (double time = 0.0; time < seconds; time += SimulationClock::StepSeconds) {
@@ -786,6 +788,7 @@ namespace {
                 if (std::exchange(fire, false)) {
                     command.pressed.set(state->weapons.groupActions[0]);
                 }
+                command.held.set(state->weapons.fire, trigger);
                 simulation.SetLocalCommand(command);
                 const float yaw = turret.yaw;
                 const float pitch = turret.pitch;
@@ -814,6 +817,17 @@ namespace {
         run(6.0, false);
         CHECK(turret.aligned && shots > 0);
         CHECK(fastest <= 40.0f * static_cast<float>(SimulationClock::StepSeconds) * 1.01f);
+
+        // Clic relâché : plus de tir, les armes restent activées. Sans cible, elles tirent vers le point regardé.
+        trigger = false;
+        run(1.0, false);
+        CHECK(shots == 0 && Game::PlayerWeapons::FindState(scene, pilot)->activeGroups == 1);
+        scene.Get<Game::HealthComponent>(target).health = 0.0f;
+        trigger = true;
+        run(1.0, false);
+        CHECK(Game::PlayerWeapons::FindState(scene, pilot)->lockTarget == NullEntity && shots > 0);
+        run(1.0, true); // touche 1 de nouveau : armes rangées
+        CHECK(shots == 0);
 
         // Tir de la tourelle vers la tour, puis vers l'avant.
         const Entity gun = scene.GetRegistry().view<Game::WeaponComponent>().front();
