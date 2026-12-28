@@ -1,6 +1,7 @@
 #include "ServerConnection.hpp"
 
 #include "GameProtocol.hpp"
+#include "GameSim.hpp"
 #include "Player/PlayerProfile.hpp"
 
 #include <Flux/Core/ByteStream.hpp>
@@ -77,6 +78,8 @@ namespace Game {
                 std::string text;
             };
             std::vector<Spawn> spawns;
+            std::string mission;       // dernier MissionUpdate, relu si la scène est rechargée
+            bool missionStale = false; // pas encore appliqué au personnage
             std::vector<Uuid> pendingSpawns; // créées après l'instantané affiché : DestroyMissing les garde
         };
 
@@ -175,6 +178,8 @@ namespace Game {
             connection.fullSync = true;
             connection.spawns.clear();
             connection.player = {};
+            connection.mission.clear();
+            connection.missionStale = false;
             connection.commandCount = 0;
             // Rejoindre la zone : un personnage au point d'apparition (celui du point : pas encore de choix), avec
             // son apparence.
@@ -213,6 +218,28 @@ namespace Game {
                 WriteCommand(connection.message, connection.commands[i]);
             }
             connection.client.Send(connection.message.GetBytes(), Net::Delivery::Unreliable);
+        }
+
+        // Mission du joueur : celle du serveur copiée sur son personnage, où l'affichage la lit comme en solo, et ce qu'il
+        // vient de demander dans la fenêtre du donneur.
+        void SyncMission(Engine& engine, ServerConnection& connection) {
+            Scene& scene = engine.GetScene();
+            const Entity player = engine.GetSimulation().GetPlayer();
+            if (player == NullEntity) {
+                return; // personnage pas encore arrivé
+            }
+            if (std::exchange(connection.missionStale, false)) {
+                if (auto read = Missions::ReadUpdate(scene, player, connection.mission); !read) {
+                    Log::Warning("Mission envoyée par le serveur : {}", read.error());
+                }
+            }
+            PlayerStateComponent* state = FindPlayerState(scene, player);
+            if (state && state->missions.request) {
+                connection.message.Clear();
+                connection.message.Write(MessageType::MissionRequest);
+                connection.message.Write(*std::exchange(state->missions.request, std::nullopt));
+                connection.client.Send(connection.message.GetBytes(), Net::Delivery::Reliable);
+            }
         }
 
         void ServeConnection(Engine& engine, ServerLink& link) {
@@ -272,13 +299,22 @@ namespace Game {
                                 connection.spawns.push_back({.id = id, .step = step, .text = std::move(text)});
                                 break;
                             }
-                            default: break; // message du client (SnapshotAck, Join, Command) ou inconnu : ignoré
+                            case MessageType::MissionUpdate: {
+                                std::string text = reader.ReadString();
+                                if (reader.IsValid()) {
+                                    connection.mission = std::move(text);
+                                    connection.missionStale = true;
+                                }
+                                break;
+                            }
+                            default: break; // message du client (SnapshotAck, Join, Command, MissionRequest) ou inconnu : ignoré
                         }
                         break;
                     }
                 }
             }
             SendCommand(engine, connection);
+            SyncMission(engine, connection);
             connection.client.Flush();
 
             if (!connection.sceneReady) {
@@ -316,6 +352,7 @@ namespace Game {
         void SceneReset(Engine& engine, ServerConnection& connection) {
             connection.sceneReady = IsServerScene(engine, connection);
             connection.fullSync = true;
+            connection.missionStale = !connection.mission.empty();
             if (!connection.sceneReady) {
                 return;
             }
