@@ -24,6 +24,7 @@
 #include "Planetology/TreeRenderer.hpp"
 #include "Flux/Renderer/RHI/RHI.hpp"
 #include "Renderer/SkyRenderer.hpp"
+#include "Renderer/SunShadows.hpp"
 #include "Renderer/TemporalView.hpp"
 #include "Renderer/DecalRenderer.hpp"
 #include "Renderer/ThrusterRenderer.hpp"
@@ -194,10 +195,6 @@ namespace Flux {
         // Écrans de la scène (WorldScreenComponent), dessinés comme des modèles ; nul : pas dessinés. Doit vivre
         // jusqu'au dernier Prepare.
         void SetWorldScreens(WorldScreenRenderer* screens) { m_worldScreens = screens; }
-        // Passe de la carte d'ombres, hors de la passe principale et avant elle ; à chaque image, GetShadowMap déjà
-        // cible (le graphe de rendu la rend ensuite lisible pour la scène). Une étape par cascade, chacune
-        // enregistrable dans sa liste : elle pose son viewport et ses liaisons.
-        RHI::RenderPassDesc GetShadowPassDesc() const;
         // Temps CPU du dernier Prepare, par partie (millisecondes), pour le panneau Moteur.
         struct PrepareTimes
         {
@@ -209,12 +206,12 @@ namespace Flux {
             double uploads = 0.0;  // envois au GPU, lots, tri des transparents
         };
         const PrepareTimes& GetPrepareTimes() const { return m_prepareTimes; }
-        bool IsCascadeDrawn(std::uint32_t cascade) const { return m_drawCascade[cascade]; }
+        // Cartes d'ombres du soleil : ce qu'elles couvrent, lesquelles sont à redessiner, leurs passes.
+        const SunShadows& GetShadows() const { return *m_shadows; }
+        // Une cascade proche, dans la passe SunShadows::GetPassDesc : hors de la passe principale et avant elle, une étape
+        // par cascade, chacune enregistrable dans sa liste (elle pose son viewport et ses liaisons).
         void DrawShadowCascade(RHI::CommandList& commands, std::uint32_t frameIndex, std::uint32_t cascade) const;
-        const RHI::Texture& GetShadowMap() const { return *m_shadowMap; }
-        // Ombres du relief au loin : leur carte n'est redessinée que de temps en temps (ChooseTerrainCascades). Rien à
-        // faire à cette image si TerrainShadowsPending est faux.
-        bool TerrainShadowsPending() const;
+        // Ombres du relief au loin ; rien à faire à cette image si SunShadows::IsTerrainPending est faux.
         void DrawTerrainShadows(RHI::CommandList& commands, std::uint32_t frameIndex) const;
         // Ray tracing (RHI::Device::HasRayTracing) : la scène des rayons préparée par Prepare (RayTracingScene), à
         // construire avant les passes qui y lancent des rayons. Nuls sans ray tracing.
@@ -222,7 +219,6 @@ namespace Flux {
         void BuildRayTracingModels(RHI::CommandList& commands, std::uint32_t frameIndex);
         void BuildRayTracingScene(RHI::CommandList& commands, std::uint32_t frameIndex);
         RayTracingScene::Stats GetRayTracingStats() const { return m_rayTracing ? m_rayTracing->GetStats() : RayTracingScene::Stats{}; }
-        const RHI::Texture& GetTerrainShadowMap() const { return *m_terrainShadowMap; }
         // Ombres des forêts au loin : les arbres seuls (imposteurs vus du soleil), de la fin des cascades proches à leur
         // portée, refaites à chaque image où il y a des arbres (TreeRenderer::ForestShadowsPending).
         void DrawForestShadows(RHI::CommandList& commands, std::uint32_t frameIndex) const;
@@ -299,7 +295,6 @@ namespace Flux {
         static constexpr std::size_t OceanPass = Planetology::PlanetTileDraws::OceanPass;
         static constexpr std::size_t OceanSkirtPass = Planetology::PlanetTileDraws::OceanSkirtPass;
         static constexpr std::size_t FirstTerrainShadowPass = Planetology::PlanetTileDraws::FirstTerrainShadowPass;
-        static constexpr std::size_t TilePassCount = Planetology::PlanetTileDraws::TilePassCount;
 
         // Doit correspondre à DrawData dans shaders/Mesh.slang : matrices d'une entité, relatives à la caméra.
         struct DrawData
@@ -533,19 +528,6 @@ namespace Flux {
         void PoseModels(const Scene& scene);
         void Upload(const Camera& camera, float aspect, const SkyLighting& sky, const TemporalView& temporal, std::uint32_t frameIndex);
         static bool IsTransparent(const MeshDraw& draw, const GpuMaterial& material);
-        // Choisit les cascades à redessiner ; les autres gardent leur carte de l'image d'avant, recalée sur la caméra.
-        void ChooseShadowCascades(const Camera& camera, const Math::Vector3f& toSun);
-        bool InCascade(const Math::Vector3f& center, float radius, std::size_t cascade) const;
-        // `beyond` : mètres de plus vers le soleil (obstacles aplatis, CastsShadow).
-        static bool InShadowVolume(const ShadowCascade& cascade, const Math::Vector3f& center, float radius, float beyond = 0.0f);
-        // Choisit les cascades du relief à redessiner (rarement : seulement le sol, gardé plusieurs images).
-        void ChooseTerrainCascades(const Camera& camera, float aspect, const Math::Vector3f& toSun);
-        // La tuile (sa sphère) porte une ombre dans la carte de la passe `pass` (une passe d'ombres), redessinée à
-        // cette image.
-        // drawnOnly faux : même si la carte est gardée à cette image.
-        bool TileCastsShadow(const Math::Vector3f& center, float radius, std::size_t pass, bool drawnOnly = true) const;
-        bool CastsShadow(const Math::Vector3f& center, float radius, std::size_t cascade) const;
-        bool CastsAnyShadow(const Math::Vector3f& center, float radius) const;
         // Sphère englobant `box` du modèle de l'entité, relative à la caméra.
         static std::pair<Math::Vector3f, float> SphereOf(const RelativeTransform& transform, const Math::Box3f& box);
         void ComputeEntity(const Scene& scene, const ViewCone& view, const TemporalView& temporal, Entity hidden, EntityDraw& draw);
@@ -661,39 +643,8 @@ namespace Flux {
         std::array<const RHI::Texture*, RHI::FramesInFlight> m_boundEnvironment{};
         std::array<const RHI::Texture*, RHI::FramesInFlight> m_boundAir{}; // table de l'air du ciel (SkyLighting::airRayleigh)
         std::array<const RHI::Texture*, RHI::FramesInFlight> m_boundMultiple{}; // SkyLighting::atmosphereMultiple
-        // Une seule carte pour les deux images en vol : la passe d'ombres d'une image attend (même file) que la
-        // précédente ait fini de la lire.
-        std::unique_ptr<RHI::Texture> m_shadowMap;
-        std::unique_ptr<RHI::Sampler> m_shadowSampler;
-        std::unique_ptr<RHI::Sampler> m_shadowDepthSampler; // sans comparaison : profondeur des obstacles (pénombre)
-        std::uint32_t m_shadowTaps = 16;                    // lectures de la pénombre par pixel (ShadowTaps)
-        std::array<ShadowCascade, ShadowCascadeCount> m_cascades{};
-        ShadowReceivers m_shadowReceivers;
-        // Les deux cascades lointaines sont refaites à tour de rôle, une image sur deux : celle qui attend garde sa
-        // carte (passe à profondeur gardée), sa matrice suit la caméra (MoveShadowCascade). Telles que dessinées, avec
-        // la caméra et le soleil d'alors.
-        struct DrawnCascade
-        {
-            bool valid = false;
-            ShadowCascade cascade;
-            Math::WorldPosition eye;
-            Math::Vector3f toSun;
-            std::uint64_t computedTiles = 0; // m_computedTiles quand elle a été dessinée
-        };
-        std::array<DrawnCascade, ShadowCascadeCount> m_drawnCascades{};
+        std::unique_ptr<SunShadows> m_shadows;
         PrepareTimes m_prepareTimes;
-        std::array<bool, ShadowCascadeCount> m_drawCascade{}; // dessinée à cette image
-        bool m_keepShadows = false;                            // au moins une gardée : la carte n'est pas effacée
-        // Relief au loin : 2 cascades côte à côte, de m_terrainShadowResolution texels de côté chacune. Gardées tant
-        // que la caméra et le soleil n'ont presque pas bougé, et refaites à tour de rôle toutes les
-        // m_terrainRefreshFrames images (tuiles arrivées entre-temps).
-        std::unique_ptr<RHI::Texture> m_terrainShadowMap;
-        std::uint32_t m_terrainShadowResolution = 0;
-        std::uint32_t m_terrainRefreshFrames = 0;
-        std::array<ShadowCascade, TerrainShadowCascadeCount> m_terrainCascades{};
-        std::array<DrawnCascade, TerrainShadowCascadeCount> m_drawnTerrain{};
-        std::array<bool, TerrainShadowCascadeCount> m_drawTerrain{};
-        bool m_keepTerrainShadows = false;
         // Tuiles de planète demandées depuis le lancement : une carte du relief n'est rafraîchie que s'il en est arrivé
         // depuis son dessin.
         std::uint64_t m_computedTiles = 0;

@@ -143,7 +143,7 @@ bool InView(float3 center, float radius)
         && (abs(dot(center, frame.up.xyz)) - depth * frame.right.w) * frame.distances.w <= radius;
 }
 
-// Comme MeshRenderer::CastsShadow.
+// Comme SunShadows::CastsShadow.
 bool InCascade(float3 p, float radius, uint c)
 {
     const float4 limits = frame.cascadeLimits[c];

@@ -503,7 +503,7 @@ namespace Flux::Planetology {
         data.rotation = {m_rotation.x, m_rotation.y, m_rotation.z, m_rotation.w};
         for (std::size_t c = 0; c < ShadowCascadeCount; ++c) {
             data.cascades[c] = cascades[c].lightViewProjection;
-            // Comme MeshRenderer::CastsShadow : pas plus petit que 1,5 texel de la carte.
+            // Comme SunShadows::CastsShadow : pas plus petit que 1,5 texel de la carte.
             data.cascadeLimits[c] = {1.0f / std::max(cascades[c].radius, 1.0e-3f), 1.0f / std::max(cascades[c].depthRange, 1.0e-3f),
                                      1.5f * cascades[c].texelSize, ShadowCascadeEnds[c]};
         }
