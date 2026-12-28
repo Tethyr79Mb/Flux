@@ -33,6 +33,7 @@ int main(int argc, char** argv) {
         {"spectre des vagues de l'océan", RunOceanWavesTests},
         {"simulation sans rendu", RunSimulationTests},
         {"jeu simulé (GameSim)", RunGameSimTests},
+        {"missions en graphe", RunMissionGraphTests},
         {"réseau (FluxNet)", RunNetTests},
         {"réplication", RunReplicationTests},
         {"journal et rapports de plantage", RunDiagnosticsTests},

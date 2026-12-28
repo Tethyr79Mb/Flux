@@ -33,6 +33,7 @@ bool RunTileErosionTests();
 bool RunOceanWavesTests();
 bool RunSimulationTests();
 bool RunGameSimTests();
+bool RunMissionGraphTests();
 bool RunNetTests();
 bool RunReplicationTests();
 bool RunDiagnosticsTests();

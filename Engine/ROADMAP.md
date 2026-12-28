@@ -244,12 +244,14 @@ transfert d'autorité entre zones, shards, GameNetworkingSockets, PostgreSQL plu
 - ⬜ 10. Envoi selon la distance, test de charge avec des bots.
 - Planètes en réseau (Bruno, 2026-11-08) : relief et décor générés par le client depuis la graine, le serveur ne calcule que la collision autour des joueurs (CPU, double) ; la persistance ne garde que les différences (bases, objets, ressources). Relief CPU et GPU strictement égaux (`PlanetGpuTests` les compare déjà).
 
-### Missions en graphe de nœuds (Bruno, 2026-11-08 ; après tout le multijoueur)
-Référence : Subsumption de Star Citizen (éditeur visuel, logique en C++).
-- ⬜ Mission décrite en JSON (`.fluxmission`) : étapes, déclencheurs, conditions, récompenses, reliés en graphe.
-- ⬜ Exécution par le serveur (`ZoneServer`), état de chaque mission par joueur ou groupe ; nœuds écrits en C++ dans le jeu.
-- ⬜ Éditeur visuel du graphe dans FluxEditor (voir `Editor/ROADMAP.md`).
-- ⬜ Plus tard : scripts Luau en complément, pour les cas spéciaux.
+### Missions en graphe de nœuds (Bruno, 2026-11-08 ; lancé le 2026-12-28)
+Référence : Subsumption de Star Citizen (éditeur visuel, logique en C++). Plan : https://claude.ai/artifact/Viv42qvSnei3rXwCih5WoN
+- 🔧 1. Moteur du graphe : fichier `.fluxmission` (étapes reliées par leurs sorties), exécuté par la simulation du jeu ; objectifs (détruire, atteindre, se poser), actions (faire apparaître, message, payer), attendre toutes, la première, minuterie, réussite, échec ; champ « Mission (fichier) » du donneur, sans fichier ses réglages font un petit graphe ; sauvegarde rapide. Exemple : `Missions/Patrouille.fluxmission`. Limites : une mission à la fois, fichier écrit à la main.
+- ⬜ 2. Éditeur visuel du graphe dans FluxEditor (voir `Editor/ROADMAP.md`).
+- ⬜ 3. Réseau : accepter, abandonner et suivre une mission sur un serveur (aujourd'hui en solo seulement).
+- ⬜ 4. Suivi en jeu : liste des objectifs, étape active visible dans l'éditeur pendant Jouer.
+- ⬜ 5. Mission du convoi : escorter, protéger, parler à un PNJ.
+- ⬜ Plus tard : missions de groupe ; scripts Luau en complément, pour les cas spéciaux.
 
 ### Graphe de génération procédurale (Bruno, 2026-11-25 ; plus tard, après le graphe de missions)
 Référence : PCG d'Unreal. But : régler sans code le placement du décor des planètes, aujourd'hui écrit dans `SowPlace` et `SowPlain`.

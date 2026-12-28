@@ -6,9 +6,9 @@
 
 #include <cstdint>
 #include <expected>
-#include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Flux {
@@ -26,10 +26,12 @@ namespace Game {
     //  - Deliver (livraison) : se poser sur la planète nommée destination (vaisseau au sol, ou à pied sur elle).
     enum class MissionKind : std::uint8_t { Destroy, Reach, Deliver };
 
-    // Donneur de missions (un personnage non joueur) : à moins de reach mètres, F ouvre sa fenêtre de mission. reward
-    // crédits versés au portefeuille du joueur quand la mission est accomplie.
+    // Donneur de missions (un personnage non joueur) : à moins de reach mètres, F ouvre sa fenêtre de mission. Sa mission
+    // est le graphe du fichier mission ; sans fichier, un petit graphe fait des autres champs (MissionNodes.hpp,
+    // MakeGraph), dont reward crédits versés au portefeuille du joueur à la fin.
     struct MissionGiverComponent
     {
+        std::string mission;         // .fluxmission, relatif aux assets
         MissionKind kind = MissionKind::Destroy;
         std::string title = "Chasse aux pirates";
         std::string briefing = "Des pirates rôdent près de la station. Détruisez tout le groupe.";
@@ -46,28 +48,37 @@ namespace Game {
     // Enregistre MissionGiverComponent (« missionGiver », même nom qu'au temps du moteur : les scènes se relisent).
     void RegisterMissionGiver(Flux::ComponentRegistry& registry);
 
-    // Missions données par un PNJ (MissionGiverComponent). Une seule sorte pour l'instant : détruire un groupe
-    // d'ennemis. Le déroulement (mission en cours, fenêtre) est dans Missions.cpp ; ces fonctions font le travail sur la scène.
+    // Groupe d'ennemis à faire apparaître : count exemplaires de prefab (vide : des drones) à distance mètres devant une
+    // station, sur un cercle de spread mètres.
+    struct EnemyGroup
+    {
+        std::string prefab;
+        std::int32_t count = 3;
+        float distance = 500000.0f;
+        float spread = 60.0f;
+    };
+
+    // Briques des missions sur la scène ; leur déroulement est dans Missions.cpp, les étapes dans MissionNodes.cpp.
     namespace Missions {
         // Donneur de missions à portée du personnage (le plus proche), NullEntity sinon.
         Flux::Entity FindGiver(const Flux::Scene& scene, Flux::Entity player);
+        // Station du donneur (son vaisseau), ou lui-même hors de tout vaisseau : les lieux se comptent devant elle.
+        Flux::Entity GetStation(const Flux::Scene& scene, Flux::Entity giver);
+        // Point à distance mètres devant (-z) cette entité.
+        Flux::Math::WorldPosition GetPointAhead(const Flux::Scene& scene, Flux::Entity frame, float distance);
 
-        // Centre de la zone où apparaissent les ennemis de la mission de ce donneur (Destroy), ou à atteindre (Reach).
-        Flux::Math::WorldPosition GetTargetArea(const Flux::Scene& scene, Flux::Entity giver);
-
-        // Deliver : la planète (PlanetComponent) qui porte le nom destination ; NullEntity si aucune.
-        Flux::Entity FindDestination(const Flux::Scene& scene, const MissionGiverComponent& mission);
-        // Où mène le warp vers la mission : la zone de GetTargetArea, ou pour une livraison un point à 15 km au-dessus
-        // des plus hautes montagnes de la planète, du côté de la station. nullopt : planète introuvable.
-        std::optional<Flux::Math::WorldPosition> GetObjective(const Flux::Scene& scene, Flux::Entity giver);
-        // Deliver : le joueur est posé sur la planète (son vaisseau au sol, ou lui à pied, près du relief).
+        // La planète (PlanetComponent) de ce nom ; NullEntity si aucune.
+        Flux::Entity FindPlanet(const Flux::Scene& scene, std::string_view name);
+        // Où mène le warp vers cette planète : à 15 km au-dessus de ses plus hautes montagnes, du côté de la station.
+        Flux::Math::WorldPosition GetApproach(const Flux::Scene& scene, Flux::Entity planet, Flux::Entity station);
+        // Le joueur est posé sur la planète (son vaisseau au sol, ou lui à pied, près du relief).
         bool HasLanded(const Flux::Scene& scene, Flux::Entity player, Flux::Entity planet);
 
-        // Fait apparaître le groupe d'ennemis, à la racine de la scène, tournés vers la station ; rend leurs racines.
+        // Fait apparaître le groupe devant frame, à la racine de la scène, tourné vers elle ; rend leurs racines.
         // Un prefab illisible : rien n'apparaît, et le message d'erreur.
         std::expected<std::vector<Flux::Entity>, std::string> SpawnEnemies(Flux::Scene& scene, const Flux::ComponentRegistry& components,
-                                                                            const Flux::SceneSerializer::PrefabReader& prefabs,
-                                                                     Flux::Entity giver);
+                                                                           const Flux::SceneSerializer::PrefabReader& prefabs,
+                                                                           Flux::Entity frame, const EnemyGroup& group);
 
         // Ennemis encore là (pas détruits).
         int CountAlive(const Flux::Scene& scene, std::span<const Flux::Entity> enemies);
