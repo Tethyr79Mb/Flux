@@ -244,12 +244,14 @@ transfert d'autorité entre zones, shards, GameNetworkingSockets, PostgreSQL plu
 - ⬜ 10. Envoi selon la distance, test de charge avec des bots.
 - Planètes en réseau (Bruno, 2026-11-08) : relief et décor générés par le client depuis la graine, le serveur ne calcule que la collision autour des joueurs (CPU, double) ; la persistance ne garde que les différences (bases, objets, ressources). Relief CPU et GPU strictement égaux (`PlanetGpuTests` les compare déjà).
 
-### Missions en graphe de nœuds (Bruno, 2026-11-08 ; après tout le multijoueur)
-Référence : Subsumption de Star Citizen (éditeur visuel, logique en C++).
-- ⬜ Mission décrite en JSON (`.fluxmission`) : étapes, déclencheurs, conditions, récompenses, reliés en graphe.
-- ⬜ Exécution par le serveur (`ZoneServer`), état de chaque mission par joueur ou groupe ; nœuds écrits en C++ dans le jeu.
-- ⬜ Éditeur visuel du graphe dans FluxEditor (voir `Editor/ROADMAP.md`).
-- ⬜ Plus tard : scripts Luau en complément, pour les cas spéciaux.
+### Missions en graphe de nœuds (Bruno, 2026-11-08 ; lancé le 2026-12-28)
+Référence : Subsumption de Star Citizen (éditeur visuel, logique en C++). Plan : https://claude.ai/artifact/Viv42qvSnei3rXwCih5WoN
+- 🔧 1. Moteur du graphe : fichier `.fluxmission` (étapes reliées par leurs sorties), exécuté par la simulation du jeu ; objectifs (détruire, atteindre, se poser), actions (faire apparaître, message, payer), attendre toutes, la première, minuterie, réussite, échec ; champ « Mission (fichier) » du donneur, sans fichier ses réglages font un petit graphe ; sauvegarde rapide. Exemple : `Missions/Patrouille.fluxmission`. Limites : une mission à la fois, fichier écrit à la main.
+- ⬜ 2. Éditeur visuel du graphe dans FluxEditor (voir `Editor/ROADMAP.md`).
+- ⬜ 3. Réseau : accepter, abandonner et suivre une mission sur un serveur (aujourd'hui en solo seulement).
+- ⬜ 4. Suivi en jeu : liste des objectifs, étape active visible dans l'éditeur pendant Jouer.
+- ⬜ 5. Mission du convoi : escorter, protéger, parler à un PNJ.
+- ⬜ Plus tard : missions de groupe ; scripts Luau en complément, pour les cas spéciaux.
 
 ### Graphe de génération procédurale (Bruno, 2026-11-25 ; plus tard, après le graphe de missions)
 Référence : PCG d'Unreal. But : régler sans code le placement du décor des planètes, aujourd'hui écrit dans `SowPlace` et `SowPlain`.
@@ -290,6 +292,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
 - 🔨 Écorces scannées (Bruno, 2026-11-23) : pin en écorce « Pine Bark » de Poly Haven (CC0) : couleur, normales, rugosité et occlusion en 1K. Relief creusé (parallax occlusion mapping, `ParallaxUv`) jusqu'à 25 m : hauteur dans l'alpha de la carte de normales (intégrée depuis les normales), profondeur dans les extras du matériau glTF (`parallaxDepth`). Limites : contour du tronc lisse, ombres sans le relief. Les autres arbres gardent leur écorce dessinée par le script.
 - ✅ Feuillus variés (Bruno, 2026-12-04) : trois feuillus verts (Feuillu) et quatre d'automne, orangés et rouges (Feuillu-automne, gardés pour d'autres planètes : aucun biome livré ne les emploie depuis le 2026-12-07) (`tree.py`, palette et forme en arguments). Poids par variante (`weight`, panneau Végétation).
 - ✅ Sapins refaits (Bruno, 2026-12-06) : tronc plus épais, couronne plus large ; Sapin-1 aux branches hautes, Sapin-2 aux branches presque jusqu'au sol.
+- 🔧 Arbres moins semblables (Bruno, 2026-12-28) : chaque arbre a sa largeur (« Écart de largeur »), son inclinaison (« Inclinaison ») et deux écarts de couleur (clair ou sombre, froid ou roux), jusque dans l'imposteur, les ombres et la collision ; rien de plus en mémoire vidéo. Limites : deux silhouettes par conifère seulement (nouveaux modèles à venir), troncs droits (pas de courbure).
 - 🔧 Bois mort (Bruno, 2026-12-06) : épicéas et pins morts debout (cime cassée, branches nues, ≈ 5 % par le poids de leur variante, avec collision) ; au sol, dans le sous-bois de la taïga, de la pinède et de la plaine : troncs couchés (collision couchée qui suit la pente, `lying`), tas de branches (sans collision, `collision` par variante), souches (`bois_mort.py`). Limites : troncs couchés sur les pentes douces seulement (10°, le plaquage du bas des modèles s'arrête à 1,5 m), ils peuvent traverser un arbre voisin, écorce des morts non grisée.
 - ⬜ Forêts jusqu'à l'horizon (Bruno, 2026-11-22) : arbres visibles à 6-8 km (imposteurs plus légers au loin), puis la couleur des forêts sur le sol.
 - ⬜ Arbres en mesh shaders (Bruno, 2026-10-22, à voir après la mesure du sol) : modèles découpés en paquets à l'import (meshoptimizer), paquets cachés écartés par le GPU et détail choisi paquet par paquet (façon Nanite) au lieu des 3 niveaux fixes : plus de détail de près pour le même temps GPU, transitions moins visibles.
@@ -436,7 +439,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   en mémoire. Mesh shaders : une tâche par tuile écarte ses 64 carrés de 4 x 4 mailles hors champ, cachés ou sans
   herbe, puis chaque brin hors champ avant la couverture du sol (herbe au bord de l'image : 0,32 → 0,07 ms), 3 à 1 segments
   selon la distance ; au loin il en reste une part, élargie pour couvrir autant de sol (200/m², triplée sur 10 m, toute jusqu'à 20 m, puis en
-  distance^-1,5, élargie jusqu'à x8, fondue sur les 15 derniers % de la portée de 150 m : vue d'altitude, avant le 2026-12-09, elle disparaissait), sur les tuiles jusqu'à 320 m de côté, quarts de tuile et glissement vers la parente compris (avant : 80 m, l'herbe s'arrêtait vers 50 m). Vraies touffes (24 rangs autour d'un pied, 25 % de brins seuls), plages, brins secs, pied sombre ; le sol prend
+  distance^-1,5, élargie jusqu'à x8, fondue sur les 15 derniers % de la portée de 150 m : vue d'altitude, avant le 2026-12-09, elle disparaissait), sur les tuiles jusqu'à 320 m de côté, quarts de tuile et glissement vers la parente compris (avant : 80 m, l'herbe s'arrêtait vers 50 m). Brins plats, pliés en gouttière sur leur nervure (2026-12-28 ; avant, éclairés en dégradé comme des tiges rondes). Vraies touffes (24 rangs autour d'un pied, 25 % de brins seuls), plages, brins secs, pied sombre ; le sol prend
   sous l'herbe la couleur du pré à toute distance, avec le motif de l'image d'herbe (plus d'anneau de terre marron autour de la caméra, 2026-11-22). Vent par vagues, lumière translucide. Repli sans mesh shaders :
   par les sommets, 4 fois moins dense, 60 % de la portée. Air et ombre des nuages calculés une fois par paquet, ombre
   du soleil simple sur les brins (sans recherche d'obstacles, 4 lectures), 3 segments sous 8 m. Coût : 1,90 → 0,99 ms

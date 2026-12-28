@@ -1,0 +1,246 @@
+// Missions en graphe : lecture du fichier, défauts signalés, déroulement (chemins en parallèle, attente, minuterie,
+// échec) et reprise d'une sauvegarde.
+#include "Check.hpp"
+
+#include "GameSim.hpp"
+#include "Missions/MissionGiver.hpp"
+#include "Missions/MissionNodes.hpp"
+#include "Missions/Missions.hpp"
+#include "Player/Wallet.hpp"
+
+#include "Flux/Core/Project.hpp"
+#include "Flux/Core/Simulation.hpp"
+#include "Flux/Scene/Components/Character.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
+#include "Flux/Scene/Scene.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <filesystem>
+#include <format>
+#include <fstream>
+#include <iterator>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+using namespace Flux;
+namespace Missions = Game::Missions;
+
+namespace {
+    std::string Wrap(std::string_view steps) {
+        return std::format(R"({{"format": "flux.mission", "version": 1, "title": "Essai", "briefing": "Ordre", "steps": [{}]}})", steps);
+    }
+
+    // Deux groupes à détruire, « Toutes », puis payer ; en parallèle, une minuterie mène à l'échec.
+    constexpr std::string_view TwoGroups = R"(
+        {"id": "a", "type": "start", "next": {"done": ["s1", "s2", "delai"]}},
+        {"id": "s1", "type": "spawn", "settings": {"group": "un", "count": 2, "distance": 4000}, "next": {"done": ["d1"]}},
+        {"id": "s2", "type": "spawn", "settings": {"group": "deux", "count": 1, "distance": 9000}, "next": {"done": ["d2"]}},
+        {"id": "d1", "type": "destroy", "settings": {"group": "un"}, "next": {"done": ["tous"]}},
+        {"id": "d2", "type": "destroy", "settings": {"group": "deux"}, "next": {"done": ["tous"]}},
+        {"id": "tous", "type": "all", "next": {"done": ["prime"]}},
+        {"id": "prime", "type": "pay", "settings": {"reward": 1200}, "next": {"done": ["fin"]}},
+        {"id": "fin", "type": "success"},
+        {"id": "delai", "type": "timer", "settings": {"seconds": 1.0}, "next": {"done": ["perdu"]}},
+        {"id": "perdu", "type": "failure"})";
+
+    bool Files() {
+        const auto graph = Game::MissionFile::Parse(Wrap(TwoGroups));
+        CHECK(graph.has_value());
+        CHECK(graph->title == "Essai" && graph->steps.size() == 10 && Game::FindMissionProblems(*graph).empty());
+        CHECK(graph->CountLinksTo(graph->FindStep("tous")) == 2 && Missions::GetReward(*graph) == 1200);
+        // Écrit puis relu : le même fichier.
+        const std::string text = Game::MissionFile::ToString(*graph);
+        const auto again = Game::MissionFile::Parse(text);
+        CHECK(again.has_value() && Game::MissionFile::ToString(*again) == text);
+        // Chaque sorte s'écrit et se relit.
+        Game::MissionGraph every;
+        for (const Game::MissionNodeType& type : Game::GetMissionNodeTypes()) {
+            every.AddStep(type.info.key, type.info.key);
+        }
+        CHECK(Game::MissionFile::Parse(Game::MissionFile::ToString(every)).has_value());
+
+        // Fichiers abîmés : refusés, et l'erreur dit où.
+        const auto refuses = [](std::string_view steps, std::string_view expected) {
+            const auto parsed = Game::MissionFile::Parse(Wrap(steps));
+            return !parsed && parsed.error().find(expected) != std::string::npos;
+        };
+        CHECK(!Game::MissionFile::Parse("{").has_value() && !Game::MissionFile::Parse("{}").has_value());
+        CHECK(refuses(R"({"id": "x", "type": "vol"})", "vol"));
+        CHECK(refuses(R"({"id": "x", "type": "start", "next": {"done": ["y"]}})", "absente"));
+        CHECK(refuses(R"({"id": "x", "type": "start", "next": {"fini": []}})", "fini"));
+        CHECK(refuses(R"({"id": "x", "type": "pay", "settings": {"prime": 3}})", "prime"));
+        CHECK(refuses(R"({"id": "x", "type": "start"}, {"id": "x", "type": "success"})", "déjà"));
+
+        // Lisibles mais pas jouables : l'étape en cause est nommée.
+        const auto problem = [](std::string_view steps, std::string_view step) {
+            const auto parsed = Game::MissionFile::Parse(Wrap(steps));
+            if (!parsed) {
+                return false;
+            }
+            const auto problems = Game::FindMissionProblems(*parsed);
+            return std::ranges::any_of(problems, [&](const Game::MissionProblem& found) { return found.step == parsed->FindStep(step); });
+        };
+        CHECK(problem(R"({"id": "x", "type": "start"})", "")); // pas de fin
+        CHECK(problem(R"({"id": "x", "type": "success"})", "")); // pas de départ
+        CHECK(problem(R"({"id": "x", "type": "start", "next": {"done": ["y"]}}, {"id": "y", "type": "success"}, {"id": "z", "type": "message"})", "z"));
+        CHECK(problem(R"({"id": "x", "type": "start", "next": {"done": ["y"]}}, {"id": "y", "type": "destroy", "settings": {"group": "nul"},
+                          "next": {"done": ["z"]}}, {"id": "z", "type": "success"})", "y"));
+        return true;
+    }
+
+    // Une station, un donneur dont la mission est un fichier du dossier temporaire, un joueur.
+    struct World
+    {
+        std::filesystem::path folder = std::filesystem::temp_directory_path() / "flux-missions";
+        Simulation simulation;
+        std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
+        Scene& scene = simulation.GetScene();
+        Entity giver = NullEntity;
+        Entity player = NullEntity;
+
+        World() {
+            std::filesystem::create_directories(folder);
+            Project project;
+            project.assetsDirectory = folder;
+            simulation.SetProject(project);
+            const Entity station = scene.CreateEntity("Station");
+            scene.Add<ShipComponent>(station, ShipComponent{.maxSpeed = 0.0f, .fallsWithoutPilot = false});
+            giver = scene.CreateEntity("Donneur", station);
+            scene.Add<Game::MissionGiverComponent>(giver).mission = "essai.fluxmission";
+            player = scene.CreateEntity("Joueur", station);
+            scene.Add<CharacterComponent>(player);
+            simulation.Start();
+        }
+        ~World() {
+            simulation.Stop();
+            Game::UnregisterSimulation(simulation);
+            std::error_code ignored;
+            std::filesystem::remove_all(folder, ignored);
+        }
+
+        void Write(std::string_view steps) const {
+            std::ofstream(folder / "essai.fluxmission", std::ios::binary) << Wrap(steps);
+        }
+        void Step(int count = 1) {
+            for (int i = 0; i < count; ++i) {
+                simulation.Step(SimulationClock::StepSeconds);
+            }
+        }
+        Game::MissionState& GetMissions() { return Game::GetPlayerState(scene, player).missions; }
+        std::vector<Entity> GetGroup(std::string_view name) { return GetMissions().mission->FindGroup(name)->members; }
+        int CountShips() { return static_cast<int>(scene.GetRegistry().view<const ShipComponent>().size()); }
+    };
+
+    bool Course() {
+        World world;
+        // Fichier absent ou abîmé : refusé avec un message, rien n'apparaît.
+        CHECK(!Missions::Accept(world.simulation, world.player, world.giver) && !world.GetMissions().message.empty());
+        world.Write(R"({"id": "x", "type": "start"})");
+        CHECK(!Missions::Accept(world.simulation, world.player, world.giver) && !world.GetMissions().mission);
+
+        // Les deux groupes, dans n'importe quel ordre, puis la prime.
+        world.Write(TwoGroups);
+        CHECK(Missions::Accept(world.simulation, world.player, world.giver));
+        CHECK(world.GetGroup("un").size() == 2 && world.GetGroup("deux").size() == 1);
+        world.scene.DestroyEntity(world.GetGroup("deux")[0]);
+        world.Step();
+        CHECK(world.GetMissions().mission && Game::Wallet::GetCredits(world.scene, world.player) == 0);
+        const std::optional<Math::WorldPosition> warp = Game::GetPlayerState(world.scene, world.player).navigation.objective;
+        CHECK(warp && std::abs(Math::Length(Math::Delta(*warp, Math::WorldPosition{})) - 4000.0) < 1.0); // vers celui qui reste
+        for (const Entity enemy : world.GetGroup("un")) {
+            world.scene.DestroyEntity(enemy);
+        }
+        world.Step();
+        CHECK(!world.GetMissions().mission && Game::Wallet::GetCredits(world.scene, world.player) == 1200);
+        CHECK(!Game::GetPlayerState(world.scene, world.player).navigation.objective);
+
+        // Trop tard : échec, les ennemis repartent, rien n'est payé.
+        const int before = world.CountShips();
+        CHECK(Missions::Accept(world.simulation, world.player, world.giver) && world.CountShips() == before + 3);
+        world.Step(70);
+        CHECK(!world.GetMissions().mission && world.CountShips() == before);
+        CHECK(world.GetMissions().message.find("échouée") != std::string::npos);
+        CHECK(Game::Wallet::GetCredits(world.scene, world.player) == 1200);
+
+        // La première arrivée arrête l'autre branche : seule la minuterie courte paie.
+        world.Write(R"({"id": "a", "type": "start", "next": {"done": ["court", "long"]}},
+            {"id": "court", "type": "timer", "settings": {"seconds": 0.1}, "next": {"done": ["un"]}},
+            {"id": "long", "type": "timer", "settings": {"seconds": 0.3}, "next": {"done": ["un"]}},
+            {"id": "un", "type": "first", "next": {"done": ["paye"]}},
+            {"id": "paye", "type": "pay", "settings": {"reward": 100}, "next": {"done": ["repos"]}},
+            {"id": "repos", "type": "timer", "settings": {"seconds": 0.5}, "next": {"done": ["fin"]}},
+            {"id": "fin", "type": "success"})");
+        CHECK(Missions::Accept(world.simulation, world.player, world.giver));
+        world.Step(12);
+        CHECK(world.GetMissions().mission);
+        const Game::ActiveMission& mission = *world.GetMissions().mission;
+        CHECK(mission.steps[static_cast<std::size_t>(mission.graph->FindStep("long"))].status == Game::MissionStepState::Status::Done);
+        world.Step(40);
+        CHECK(!world.GetMissions().mission && Game::Wallet::GetCredits(world.scene, world.player) == 1300);
+        return true;
+    }
+
+    bool Saves() {
+        World world;
+        world.Write(TwoGroups);
+        CHECK(Missions::Accept(world.simulation, world.player, world.giver));
+        world.scene.DestroyEntity(world.GetGroup("un")[0]);
+        world.Step(10);
+        const std::string saved = Missions::Save(world.scene, world.GetMissions());
+        const auto reload = [&](std::string_view data) {
+            world.GetMissions() = {};
+            Missions::Load(world.simulation, world.player, data);
+            return world.GetMissions().mission.has_value();
+        };
+        CHECK(reload(saved));
+        const Game::MissionGroup* group = world.GetMissions().mission->FindGroup("un");
+        CHECK(group && group->total == 2 && group->members.size() == 1);
+        CHECK(Missions::Save(world.scene, world.GetMissions()) == saved);
+        CHECK(Game::GetPlayerState(world.scene, world.player).navigation.objective.has_value());
+
+        // Textes abîmés : la mission est oubliée, sans rien casser.
+        CHECK(!reload("{") && !reload("rien") && !reload(R"({"giver": 3})"));
+        CHECK(!reload(R"({"giver": ")" + world.scene.GetId(world.giver).ToString() + R"(", "steps": {"a": 1}})"));
+        // Étapes toutes renommées depuis : oubliée, ses ennemis repartent.
+        world.Write(R"({"id": "z", "type": "start", "next": {"done": ["y"]}}, {"id": "y", "type": "success"})");
+        const int before = world.CountShips();
+        CHECK(!reload(saved) && world.CountShips() == before - 2);
+
+        // Sauvegarde d'avant les graphes : le donneur et ses ennemis.
+        world.scene.Get<Game::MissionGiverComponent>(world.giver).mission.clear();
+        const Entity enemy = world.scene.CreateEntity("Pirate");
+        CHECK(reload(world.scene.GetId(world.giver).ToString() + " " + world.scene.GetId(enemy).ToString()));
+        CHECK(world.GetGroup("ennemis").size() == 1);
+        world.Step();
+        CHECK(world.GetMissions().mission);
+        world.scene.DestroyEntity(enemy);
+        world.Step();
+        CHECK(!world.GetMissions().mission && Game::Wallet::GetCredits(world.scene, world.player) == 5000);
+        return true;
+    }
+
+    // Les missions du projet se lisent et peuvent se jouer.
+    bool ProjectMissions() {
+        int count = 0;
+        for (const auto& entry : std::filesystem::directory_iterator(std::filesystem::path(FLUX_GAME_ASSETS) / "Missions")) {
+            if (entry.path().extension() != ".fluxmission") {
+                continue;
+            }
+            std::ifstream file(entry.path(), std::ios::binary);
+            const std::string text{std::istreambuf_iterator<char>(file), {}};
+            const auto graph = Game::MissionFile::Parse(text);
+            CHECK(graph.has_value() && Game::FindMissionProblems(*graph).empty());
+            ++count;
+        }
+        CHECK(count > 0);
+        return true;
+    }
+}
+
+bool RunMissionGraphTests() {
+    return Files() && Course() && Saves() && ProjectMissions();
+}

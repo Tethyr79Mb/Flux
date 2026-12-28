@@ -9,6 +9,7 @@ add_library(GameSim STATIC)
 flux_add_sources(GameSim Sim/src)
 target_include_directories(GameSim PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/Sim/src)
 target_link_libraries(GameSim PUBLIC Flux::Sim)
+target_link_libraries(GameSim PRIVATE nlohmann_json::nlohmann_json) # missions (.fluxmission) et leur sauvegarde
 # Liée dans GameModule.dll (et un jour dans un module .so) : code relogeable.
 set_target_properties(GameSim PROPERTIES POSITION_INDEPENDENT_CODE ON)
 flux_set_warnings(GameSim)

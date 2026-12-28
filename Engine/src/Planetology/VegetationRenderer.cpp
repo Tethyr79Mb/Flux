@@ -240,10 +240,12 @@ namespace Flux::Planetology {
                     m_sowVegetation.biomes[b].soil[2] = 0.0f; // sans ses espèces, pas de sous-bois
                 }
             }
-            m_tints = {};
+            m_tints = m_widths = m_leans = {};
             m_plants = 0;
             for (std::size_t s = 0; s < std::min<std::size_t>(biomes.species.size(), MaxSpecies); ++s) {
                 m_tints[s] = biomes.species[s].tint;
+                m_widths[s] = biomes.species[s].widthVariation;
+                m_leans[s] = biomes.species[s].lean;
                 m_plants |= biomes.species[s].plant ? 1u << s : 0u;
             }
         }
@@ -496,6 +498,8 @@ namespace Flux::Planetology {
             }
         }
         data.tints = m_tints;
+        data.widths = m_widths;
+        data.leans = m_leans;
         data.rotation = {m_rotation.x, m_rotation.y, m_rotation.z, m_rotation.w};
         for (std::size_t c = 0; c < ShadowCascadeCount; ++c) {
             data.cascades[c] = cascades[c].lightViewProjection;

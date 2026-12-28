@@ -89,6 +89,24 @@ bool RunVegetationTests() {
             CHECK(std::filesystem::exists(assets / Platform::PathFromUtf8(variant.model)));
         }
     }
+    // Forme propre à chaque arbre : dans les bornes de son espèce, variée, et aucune pour une plante.
+    for (const Planetology::VegetationSet::Species& tree : set.species) {
+        float narrowest = 2.0f, widest = 0.0f, lowest = 2.0f;
+        for (int i = 0; i < 1000; ++i) {
+            const Planetology::TreeShape shape = Planetology::GetTreeShape(tree, static_cast<float>(i) * 0.0062831853f);
+            narrowest = std::min(narrowest, shape.width);
+            widest = std::max(widest, shape.width);
+            lowest = std::min(lowest, shape.trunk.y);
+        }
+        if (tree.plant) {
+            CHECK(narrowest == 1.0f && widest == 1.0f && lowest == 1.0f);
+        } else {
+            const float spread = tree.widthVariation;
+            CHECK(spread > 0.0f && narrowest >= 1.0f - spread - 1e-4f && narrowest < 1.0f - 0.8f * spread);
+            CHECK(widest > 1.0f + 0.8f * spread && widest <= 1.0f + spread + 1e-4f);
+            CHECK(lowest >= std::cos(tree.lean) - 1e-4f && lowest < std::cos(0.8f * tree.lean));
+        }
+    }
     // Bois couché : troncs avec leur collision couchée, tas de branches sans collision.
     const std::size_t lying = static_cast<std::size_t>(std::ranges::count_if(set.species, [](const auto& tree) { return tree.lying; }));
     const std::size_t lyingTrunks = static_cast<std::size_t>(std::ranges::count_if(set.species, [](const auto& tree) {
@@ -156,10 +174,13 @@ bool RunVegetationTests() {
     tree.maxSlope = 42.5f;
     tree.canopyColor = {0.023f, 0.051f, 0.013f, 1.0f};
     tree.litter = "Modèles/litière.glb";
+    tree.widthVariation = 0.15f;
+    tree.lean = 3.5f;
     tree.plant = true;
     auto rereadTree = Planetology::ParseTreeSpecies(Planetology::WriteTreeSpecies(tree));
     CHECK(rereadTree && rereadTree->variants.size() == 2 && rereadTree->variants[0].farModel == "a2.glb");
     CHECK(rereadTree->maxSlope == 42.5f && rereadTree->canopyColor.g == 0.051f);
+    CHECK(rereadTree->widthVariation == 0.15f && rereadTree->lean == 3.5f);
     CHECK(rereadTree->litter == tree.litter && rereadTree->plant);
     CHECK(!Planetology::ParseTreeSpecies(R"({"variants": [{"model": "a.glb"}]})")->plant);
     CHECK(!Planetology::ParseTreeSpecies(R"({"variants": [{"model": "a.glb"}], "plant": 1})"));
