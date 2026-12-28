@@ -54,7 +54,7 @@ namespace Flux {
         float valeHeight = 140.0f;
         float valeWidth = 4500.0f;
         std::int32_t seed = 1;
-        // Sol, choisi au pixel (shaders/Mesh.slang, fragmentPlanet) : roche dans les pentes (color, roughness), plage
+        // Sol, choisi au pixel (shaders/PlanetGround.slang, fragmentPlanet) : roche dans les pentes (color, roughness), plage
         // de sable jusqu'à beachHeight mètres au-dessus du niveau de la mer (elle suit la mer), neige au-dessus de
         // snowLevel (en % du relief, au-dessus du niveau zéro : elle suit quand le relief change). Ailleurs, le climat choisit (biomes) : la température baisse vers les pôles (axe y
         // de la planète) et en altitude (6,5 °C par km) ; l'humidité (bruit à grande échelle, plus forte près de la

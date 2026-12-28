@@ -313,19 +313,23 @@ namespace {
 
 namespace {
 // Les boîtes des paquets des mesh shaders (PlanetMesh.slang) contiennent chacun de leurs sommets, dans les deux formes
-// du glissement, jupes comprises : sinon un morceau de sol visible serait écarté.
+// du glissement, jupes comprises : sinon un morceau de sol visible serait écarté. Au demi-pas près des sommets compacts
+// (TileVertex.hpp) : les boîtes viennent des positions d'avant, l'écart est bien plus petit qu'un pixel.
 bool CheckMeshlets(const Planetology::PlanetTileCompute& compute, std::uint32_t tile, const std::vector<ModelVertex>& vertices,
                    const std::vector<Planetology::MorphVertex>& morph) {
     using namespace Planetology;
     std::array<PlanetTileCompute::Meshlet, TileMeshletCount> meshlets{};
     compute.ReadMeshlets(tile, meshlets.data());
+    const TileBox tileBox = compute.ReadBox(tile);
     const auto inside = [&](const PlanetTileCompute::Meshlet& box, std::uint32_t v) {
         for (const Math::Vector3f p : {vertices[v].position, vertices[v].position + morph[v].offset}) {
             for (int axis = 0; axis < 3; ++axis) {
                 const float value = axis == 0 ? p.x : axis == 1 ? p.y : p.z;
-                const float margin = 1.0e-4f * (1.0f + std::abs(value));
+                const float step = axis == 0 ? tileBox.step.x : axis == 1 ? tileBox.step.y : tileBox.step.z;
+                const float margin = 1.0e-4f * (1.0f + std::abs(value)) + 0.5f * (step + tileBox.morphStep);
                 if (value < box.low[axis] - margin || value > box.high[axis] + margin) {
-                    std::printf("ÉCHEC sommet %u hors de la boîte de son paquet\n", v);
+                    std::printf("ÉCHEC sommet %u hors de la boîte de son paquet : %.5f m, permis %.5f m\n", v,
+                                std::max(box.low[axis] - value, value - box.high[axis]), margin);
                     return false;
                 }
             }

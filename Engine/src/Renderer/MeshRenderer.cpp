@@ -7,8 +7,6 @@
 #include "Flux/Core/Log.hpp"
 #include "Flux/Graphics/Camera.hpp"
 #include "Flux/Platform/Filesystem.hpp"
-#include "Flux/Planetology/PlanetLight.hpp"
-#include "Planetology/TreeSowing.hpp"
 #include "Renderer/LightingRenderer.hpp"
 #include "Renderer/WorldScreenRenderer.hpp"
 #include "Flux/Scene/Components/Character.hpp"
@@ -70,10 +68,10 @@ namespace Flux {
         static_assert(sizeof(ModelVertex) == 32, "ModelVertex doit correspondre à VertexInput dans shaders/Mesh.slang");
         static_assert(sizeof(ModelSkinVertex) == 24, "ModelSkinVertex doit correspondre à SkinnedVertexInput dans shaders/Mesh.slang");
         static_assert(sizeof(Planetology::PackedTileVertex) == 32, "PackedTileVertex doit correspondre à PlanetVertexInput dans shaders/Mesh.slang");
-        // Doit correspondre à NoTileCase dans shaders/Mesh.slang : boîte des sommets dans la donnée de dessin (rivières).
+        // Doit correspondre à NoTileCase dans shaders/PlanetVertex.slang : boîte des sommets dans la donnée de dessin (rivières).
         constexpr std::uint32_t NoTileCase = 0xFFFFFFFFu;
 
-        // Où les shaders trouvent la boîte des sommets compacts d'une tuile (ReadTileBox, shaders/Mesh.slang) :
+        // Où les shaders trouvent la boîte des sommets compacts d'une tuile (ReadTileBox, shaders/PlanetVertex.slang) :
         // previousWorld, que les tuiles ne lisent pas. Sa case dans PlanetTileCompute::GetBoxes, ou la boîte elle-même.
         Math::Matrix4f TileBoxColumns(std::uint32_t tileCase, const Planetology::TileBox& box = {}) {
             Math::Matrix4f columns;
@@ -221,27 +219,6 @@ namespace Flux {
         constexpr std::uint32_t MaxModelMeshPages = 64;
         // Tâches d'un appel DrawMeshTasks au plus : le minimum garanti par Vulkan (maxTaskWorkGroupCount).
         constexpr std::uint32_t MaxMeshTaskGroups = 65535;
-        // Herbe (shaders/Grass.slang) : commandes des tuiles où elle pousse, vertexOffset = case de la tuile dans sa page
-        // décalée de GrassVertexShift, firstInstance = sa DrawData décalée de GrassInstanceShift (plus le groupe de brins,
-        // chemin des sommets). Chemin des sommets : GrassClusterBlades brins de GrassVertexSegments segments par
-        // instance, moins denses et moins loin (repli des GPU sans mesh shaders).
-        constexpr std::uint32_t GrassVertexShift = 9;
-        constexpr std::uint32_t GrassInstanceShift = 12;
-        constexpr std::uint32_t GrassClusterBlades = 32;
-        constexpr std::uint32_t GrassVertexSegments = 2;
-        constexpr std::uint32_t GrassBladeVertices = 2 * GrassVertexSegments + 1;
-        constexpr std::uint32_t GrassBladeIndices = 3 * (2 * GrassVertexSegments - 1);
-        constexpr std::uint32_t GrassClusterIndices = GrassClusterBlades * GrassBladeIndices;
-        static_assert(GrassClusterBlades * GrassBladeVertices <= (1u << GrassVertexShift));
-        constexpr float GrassVertexDensity = 0.25f;
-        constexpr float GrassVertexRange = 0.6f;
-        constexpr float GrassFullDistance = 20.0f; // m, Grass.slang
-        constexpr float GrassFadeShare = 0.15f; // Grass.slang
-        // Plus grande tuile qui porte de l'herbe : 10 m entre sommets au plus. Les tuiles de 80 m au plus d'avant
-        // s'arrêtaient vers 50 m de la caméra, bien avant la portée de 150 m ; une tuile grossière à portée pendant le
-        // chargement reste bornée (GrassMaxPatchArea et GrassMaxPatchBlades dans GrassMesh.slang, clusters ici).
-        constexpr float GrassMaxTileEdge = 320.0f;
-
         // Tailles minimales des buffers de l'image : de quoi animer des dizaines de personnages et dessiner des
         // centaines d'entités sans réallouer.
         constexpr std::uint64_t MinJointBufferSize = 64 * 1024;
@@ -249,9 +226,6 @@ namespace Flux {
         constexpr std::uint64_t MinLightBufferSize = 16 * 1024;
         constexpr std::uint64_t MinInstanceBufferSize = 16 * 1024;
         constexpr std::uint64_t MinModelCommandBufferSize = 16 * 1024;
-        // Commandes des tuiles de planète : de quoi dessiner un millier de tuiles dans chaque passe sans réallouer.
-        constexpr std::uint64_t MinIndirectBufferSize = 128 * 1024;
-
         // Lumières envoyées au GPU au plus, les plus proches de la caméra parmi celles qui touchent son champ.
         // Chaque pixel les parcourt toutes : le coût croît avec leur nombre (voir SceneLights dans shaders/Mesh.slang).
         constexpr std::size_t MaxLights = 256;
@@ -470,16 +444,15 @@ namespace Flux {
             renderer->m_frameGroups[f]->SetBuffer(TreeSlot, renderer->m_vegetation->GetInstances(f));
             renderer->m_ocean->BindTextures(*renderer->m_frameGroups[f], FirstWaveDisplacementSlot, FirstWaveSlopesSlot);
         }
-        // Page de tuiles lue par les mesh shaders du sol et par l'herbe (mesh shaders ou sommets) : sommets, forme
-        // parente, boîtes des paquets.
+        // Trois buffers de sommets lus par les shaders : page de modèles.
         constexpr std::array pageBindings{RHI::Binding{0, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
                                           RHI::Binding{1, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
                                           RHI::Binding{2, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex}};
-        auto pageLayout = device.CreateBindGroupLayout({.bindings = pageBindings, .maxGroups = Planetology::PlanetTileCompute::MaxPages});
-        if (!pageLayout) {
-            return std::unexpected(pageLayout.error());
+        auto tileDraws = Planetology::PlanetTileDraws::Create(device);
+        if (!tileDraws) {
+            return std::unexpected(tileDraws.error());
         }
-        renderer->m_tileMeshLayout = std::move(*pageLayout);
+        renderer->m_tileDraws = std::move(*tileDraws);
         if (device.HasMeshShaders()) {
             // Page de modèles : sommets, paquets, leurs sommets et triangles (même forme, autre nombre de groupes).
             auto modelLayout = device.CreateBindGroupLayout({.bindings = pageBindings, .maxGroups = MaxModelMeshPages});
@@ -497,33 +470,6 @@ namespace Flux {
             }
         }
 
-        // Indices d'un groupe de brins d'herbe (chemin des sommets) : par brin, deux triangles par étage, un pour la
-        // pointe, comme GrassTriangle (shaders/Grass.slang).
-        {
-            std::array<std::uint32_t, GrassClusterIndices> indices{};
-            for (std::uint32_t blade = 0; blade < GrassClusterBlades; ++blade) {
-                const std::uint32_t v = blade * GrassBladeVertices;
-                std::uint32_t* out = indices.data() + blade * GrassBladeIndices;
-                for (std::uint32_t level = 0; level < GrassVertexSegments; ++level) {
-                    const std::uint32_t a = v + 2 * level;
-                    if (level + 1 == GrassVertexSegments) {
-                        *out++ = a;
-                        *out++ = a + 1;
-                        *out++ = a + 2;
-                    } else {
-                        for (const std::uint32_t index : {a, a + 1, a + 3, a, a + 3, a + 2}) {
-                            *out++ = index;
-                        }
-                    }
-                }
-            }
-            auto grassIndices = device.CreateBuffer({sizeof(indices), RHI::BufferUsage::Index, RHI::MemoryType::Upload});
-            if (!grassIndices) {
-                return std::unexpected(grassIndices.error());
-            }
-            (*grassIndices)->Write(indices.data(), sizeof(indices));
-            renderer->m_grassIndices = std::move(*grassIndices);
-        }
         if (auto pipelines = renderer->CreatePipelines(colorFormat, motionFormat, depthFormat); !pipelines) {
             return std::unexpected(pipelines.error());
         }
@@ -910,7 +856,7 @@ namespace Flux {
         // Sol en mesh shaders, si le GPU les a : comme m_planet.opaque et geometryOnly, plus le groupe 3. En cas d'échec
         // (pilote), le sol reste sur le chemin des sommets.
         if (m_device.HasMeshShaders()) {
-            const std::array<const RHI::BindGroupLayout*, 4> meshLayouts{layouts[0], layouts[1], layouts[2], m_tileMeshLayout.get()};
+            const std::array<const RHI::BindGroupLayout*, 4> meshLayouts{layouts[0], layouts[1], layouts[2], &m_tileDraws->GetPageLayout()};
             RHI::PipelineDesc mesh;
             // Groupes de 128 threads, ou de 64 si le pilote préfère moins (NVIDIA) : PlanetMeshSmall.slang.
             m_planetMeshThreads = m_device.GetMeshPreferredThreads() >= 128 ? 128u : 64u;
@@ -944,7 +890,7 @@ namespace Flux {
         // Herbe : mesh shaders si le GPU les a (GrassMesh.slang), sinon, ou si leur pipeline échoue, par les sommets
         // (Grass.slang). Les deux faces des brins, sans tampon de sommets : tout est lu dans la page de tuiles.
         {
-            const std::array<const RHI::BindGroupLayout*, 4> grassLayouts{layouts[0], layouts[1], layouts[2], m_tileMeshLayout.get()};
+            const std::array<const RHI::BindGroupLayout*, 4> grassLayouts{layouts[0], layouts[1], layouts[2], &m_tileDraws->GetPageLayout()};
             RHI::PipelineDesc grass;
             grass.fragmentEntryPoint = "fragmentGrass";
             grass.bindGroupLayouts = grassLayouts;
@@ -1147,7 +1093,7 @@ namespace Flux {
             }
         }
         m_vegetationComponent = nullptr;
-        m_grass = {};
+        m_tileDraws->SetGrass({});
         // Trois temps : sur ce fil, ce qui touche un état partagé (planètes, lumières, modèles cherchés dans le cache) ;
         // puis, en parallèle, le calcul de chaque entité dessinée (sphère, champ, matrices), dans sa case ; enfin, sur
         // ce fil et dans l'ordre des entités, les poses (un seul évaluateur), les blocs et les listes de l'image.
@@ -1341,11 +1287,7 @@ namespace Flux {
         }
         PrepareRayTracing(frameIndex);
         Upload(camera, aspect, sky, temporal, frameIndex);
-        if (!BuildTileCommands(frameIndex)) {
-            m_tileDraws.clear();
-            m_tilePasses = {};
-            m_grassBatches = {};
-        }
+        BuildTileDraws(frameIndex);
 
         // Transparents de l'arrière vers l'avant : chacun se mélange à ce qui est derrière lui. Trié par entité (le
         // centre de sa boîte) : deux transparents qui s'entrecroisent peuvent se superposer dans le mauvais ordre.
@@ -1408,14 +1350,14 @@ namespace Flux {
                 const auto firstTile = static_cast<std::uint32_t>(m_drawData.size());
                 // De près à loin : quand les cases ou le budget de l'image manquent, ce sont les plus lointaines qui attendent.
                 m_rayTiles.clear();
-                for (std::uint32_t t = 0; t < m_tileDraws.size(); ++t) {
-                    if (m_tileDraws[t].distance < RayGroundRange) {
+                for (std::uint32_t t = 0; t < m_tileDraws->GetTiles().size(); ++t) {
+                    if (m_tileDraws->GetTiles()[t].distance < RayGroundRange) {
                         m_rayTiles.push_back(t);
                     }
                 }
-                std::ranges::sort(m_rayTiles, {}, [this](std::uint32_t t) { return m_tileDraws[t].distance; });
+                std::ranges::sort(m_rayTiles, {}, [this](std::uint32_t t) { return m_tileDraws->GetTiles()[t].distance; });
                 for (const std::uint32_t t : m_rayTiles) {
-                    const TileDraw& tile = m_tileDraws[t];
+                    const Planetology::PlanetTileDraws::Tile& tile = m_tileDraws->GetTiles()[t];
                     const std::uint32_t entry = m_rayGround->Request(m_planets->GetTiles(), *indices, tile.tile, tile.firstIndex,
                                                                      tile.indexCount);
                     if (entry == RayGround::NoEntry) {
@@ -1674,15 +1616,9 @@ namespace Flux {
         if (const Planetology::Terrain* terrain = m_planets->FindTerrain(transform.entity); trees && terrain == known) {
             m_vegetationComponent = vegetation;
             m_vegetation->SetPlanet(transform.entity, *terrain, planet, *vegetation, biomes, transform.rotation, m_plains, rangeScale);
-            // L'herbe de la même planète. Sans mesh shaders, moins dense et moins loin (environ 10 fois moins de brins).
-            const bool vertexPath = m_grassMesh == nullptr;
-            m_grass = {.density = std::clamp(vegetation->grassDensity, 0.0f, 400.0f) * (vertexPath ? GrassVertexDensity : 1.0f),
-                       .height = std::clamp(vegetation->grassHeight, 0.02f, 3.0f),
-                       .width = std::clamp(vegetation->grassWidth, 0.005f, 0.3f),
-                       .range = std::clamp(vegetation->grassRange, 0.0f, 300.0f) * (vertexPath ? GrassVertexRange : 1.0f),
-                       .wind = std::clamp(vegetation->grassWind, 0.0f, 1.0f),
-                       .flowers = std::clamp(vegetation->grassFlowers, 0.0f, 0.3f)};
-            grass = m_grass.density > 0.0f && m_grass.range > 1.0f;
+            // L'herbe de la même planète.
+            m_tileDraws->SetGrass(Planetology::PlanetTileDraws::MakeGrass(*vegetation, m_grassMesh != nullptr));
+            grass = m_tileDraws->GetGrass().density > 0.0f && m_tileDraws->GetGrass().range > 1.0f;
         }
         const Math::Matrix4f rotation = transform.rotation.ToMatrix();
         const Math::Vector3f x = transform.rotation.Rotate(Math::Vector3f{1.0f, 0.0f, 0.0f});
@@ -1690,93 +1626,28 @@ namespace Flux {
         const Math::Vector3f z = transform.rotation.Rotate(Math::Vector3f{0.0f, 0.0f, 1.0f});
         // Même sans tuile visible (regard vers le ciel), la planète entre dans m_planetData : ses nuages, leur ombre
         // et son contour en dépendent.
-        // Son sol, lu par fragmentPlanet ; sans zones, roche partout.
-        const float roughness = std::clamp(planet.roughness, 0.0f, 1.0f);
-        // Avec les textures du sol, la teinte de chaque matière à la place de sa couleur.
-        const auto material = [&](const Math::LinearColor& color, const Math::LinearColor& tint, float materialRoughness) {
-            if (m_groundGroup) {
-                return std::array{tint.r, tint.g, tint.b, materialRoughness};
-            }
-            return planet.zones ? std::array{color.r, color.g, color.b, materialRoughness}
-                                : std::array{planet.color.r, planet.color.g, planet.color.b, roughness};
-        };
         const std::uint32_t index = static_cast<std::uint32_t>(std::min(m_planetData.size(), MaxPlanets - 1));
         const bool added = m_planetData.size() < MaxPlanets;
         if (added) {
-            m_planetData.push_back({{std::max(planet.radius, 1.0f), planet.relief, planet.snowLevel * 0.01f * planet.relief, 0.0f},
-                                    material(planet.color, planet.rockTint, roughness),
-                                    material(planet.grassColor, planet.grassTint, 0.95f),
-                                    material(planet.sandColor, planet.sandTint, 0.9f),
-                                    material(planet.snowColor, planet.snowTint, 0.55f),
-                                    {planet.waterColor.r, planet.waterColor.g, planet.waterColor.b, 0.0f},
-                                    material(planet.soilColor, planet.soilTint, 0.95f),
-                                    {planet.temperature, planet.poleTemperature, std::clamp(planet.humidity, 0.0f, 1.0f),
-                                     m_groundGroup ? 1.0f : 0.0f},
-                                    {planet.seaLevel * 0.01f * planet.relief, std::max(planet.beachHeight, 0.0f), planet.zones ? 0.0f : 1.0f,
-                                     std::clamp(planet.lithologyTint, 0.0f, 1.0f)}});
-            // Portée de l'herbe : le sol y montre de la terre sous les brins (PlanetColor).
-            m_planetData[index].shape[3] = grass ? m_grass.range : 0.0f;
-            // Strates de la roche (RockStrata dans Mesh.slang) ; pas sur les planètes sans zones (lunes : régolithe).
-            if (planet.zones && planet.strata > 0.0f) {
-                m_planetData[index].strata = {std::min(planet.strata, 1.0f), std::max(planet.strataThickness, 0.2f),
-                                              std::max(planet.strataFolds, 0.0f), 0.0f};
+            m_planetData.push_back(Planetology::MakePlanetGpu(planet, m_groundGroup != nullptr, grass ? m_tileDraws->GetGrass().range : 0.0f));
+            Planetology::PlanetGpu& data = m_planetData.back();
+            Planetology::SetPlanetLight(data, planet, craters, erosion, clouds, transform.position);
+            if (rim) {
+                Planetology::SetPlanetRim(data, planet, *rim, m_rimScale, transform.position);
             }
-            m_planetData[index].rocks = {planet.rockLine * 0.01f * planet.relief, Planetology::GetRockCosine(planet),
-                                         std::clamp(planet.litter, 0.0f, 2.0f), std::clamp(planet.dryGround, 0.0f, 2.0f)};
-            // Textures du sol à plusieurs échelles : la plus petite en puissance de 2 (de 1 à 8 m), pour que ses
-            // quatre tailles (x1 à x64) divisent GroundPeriod un nombre pair de fois (pavage sans couture entre tuiles).
-            const float groundScale = std::exp2(std::round(std::log2(std::clamp(planet.groundScale, 1.0f, 8.0f))));
-            const float scaleDistance = std::clamp(planet.groundScaleDistance, 5.0f, 500.0f);
-            m_planetData[index].ground = {groundScale, scaleDistance,
-                                          std::max(planet.groundAverageDistance, 2.0f * scaleDistance),
-                                          std::clamp(planet.groundMacroTint, 0.0f, 2.0f)};
-            // Lumière de contour sur les corps sans air seulement : une atmosphère dessine déjà son halo vu de l'espace
-            // (ciel et air du sol, diffusion multiple), un contour ajouté le doublait et brillait aussi côté nuit.
-            // Effacée sous 5 % du rayon : au sol, presque tout le terrain est vu de biais et la prenait en plein.
-            if (rim && rim->intensity > 0.0f && planet.atmosphere <= 0.0f) {
-                const double radius = std::max(static_cast<double>(planet.radius), 1.0);
-                const double rimStart = 0.05 * radius;
-                const double above = Math::Length(transform.position) - radius;
-                const double rimFade = std::clamp((above - rimStart) / rimStart, 0.0, 1.0);
-                const float intensity = rim->intensity * m_rimScale * static_cast<float>(rimFade * rimFade * (3.0 - 2.0 * rimFade));
-                if (intensity > 0.0f) {
-                    m_planetData[index].rim = {rim->color.r * intensity, rim->color.g * intensity, rim->color.b * intensity,
-                                               std::max(rim->sharpness, 0.5f)};
-                }
-            }
-            // Lumière qu'elle renvoie sur les vaisseaux et les lunes (PlanetBounce dans Mesh.slang). Le soleil caché
-            // derrière son sol le plus bas : jamais d'ombre de trop sur une plaine au couchant.
-            const double lowest = std::max(static_cast<double>(planet.radius) - planet.relief
-                                               - Planetology::GetCraterDepth(planet, craters, erosion), 1.0);
-            const Math::LinearColor albedo = Planetology::GetSpaceAlbedo(planet, clouds);
-            m_planetData[index].body = {static_cast<float>(transform.position.x), static_cast<float>(transform.position.y),
-                                        static_cast<float>(transform.position.z), static_cast<float>(lowest)};
-            m_planetData[index].light = {albedo.r, albedo.g, albedo.b,
-                                         planet.atmosphere > 0.0f ? std::max(planet.atmosphereHeight, 100.0f) : 0.0f};
-            m_planetData[index].shallowWater = {planet.shallowWaterColor.r, planet.shallowWaterColor.g, planet.shallowWaterColor.b,
-                                                std::max(planet.shallowWaterDepth, 0.5f)};
-            m_planetData[index].dry = {planet.dryClimate ? 1.0f : 0.0f, planet.frostTemperature, 0.0f, 0.0f};
             // Climat sec : pas d'arbres (GetSowSettings), donc pas de forêts sur le sol au loin non plus.
             if (vegetation && !biomes.biomes.empty() && !planet.dryClimate) {
                 // Les forêts sur le sol à partir de la moitié de la portée, entières à la portée, où les arbres
-                // finissent de rapetisser (voir computeCull) : elles prennent leur relais au loin. Selon les biomes ;
-                // elles s'arrêtent sur les pentes trop raides pour toutes les espèces.
-                float slope = 0.0f;
-                for (const Planetology::VegetationSet::Species& species : biomes.species) {
-                    slope = std::max(slope, species.maxSlope);
-                }
-                const auto count = std::min<std::size_t>(biomes.biomes.size(), Planetology::VegetationSet::MaxBiomes);
-                m_planetData[index].forest = {static_cast<float>(count), 1.0f, std::cos(slope * (std::numbers::pi_v<float> / 180.0f)),
-                                              std::max(0.5f * vegetation->range * rangeScale, 1.0f)};
-                std::copy_n(biomes.biomes.begin(), count, m_planetData[index].biomes.begin());
+                // finissent de rapetisser (voir computeCull) : elles prennent leur relais au loin.
+                Planetology::SetPlanetForests(data, biomes, std::max(0.5f * vegetation->range * rangeScale, 1.0f));
             }
             if (clouds) {
-                AddClouds(m_planetData[index], transform, planet, *clouds);
-                const Planetology::PlanetGpu& layer = m_planetData[index];
-                if (layer.clouds[3] > 0.0f) {
+                const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_start).count();
+                Planetology::SetPlanetClouds(data, planet, *clouds, transform.position, transform.rotation, seconds);
+                if (data.clouds[3] > 0.0f) {
                     m_hasClouds = true;
-                    const Math::Vector3d center{layer.clouds[0], layer.clouds[1], layer.clouds[2]};
-                    const double height = Math::Length(center) - static_cast<double>(layer.clouds[3]) - layer.cloudColor[3];
+                    const Math::Vector3d center{data.clouds[0], data.clouds[1], data.clouds[2]};
+                    const double height = Math::Length(center) - static_cast<double>(data.clouds[3]) - data.cloudColor[3];
                     m_cloudHeight = std::min(m_cloudHeight, static_cast<float>(height));
                 }
             }
@@ -1830,9 +1701,9 @@ namespace Flux {
             // pas encore calculées) n'en a pas : des kilomètres carrés de brins.
             const float distance = Math::Length(sphere) - tile.radius;
             const bool whole = tile.indexCount == 4 * Planetology::TileQuarterIndices;
-            const bool grassTile = grass && !tile.shadowOnly && (whole || m_grassMesh) && tile.edge <= GrassMaxTileEdge
-                                && distance < m_grass.range;
-            m_tileDraws.push_back({tile.tile, static_cast<std::uint32_t>(m_tileData.size()), sphere, tile.radius, tile.edge,
+            const bool grassTile = grass && !tile.shadowOnly && (whole || m_grassMesh) && tile.edge <= Planetology::PlanetTileDraws::GrassMaxTileEdge
+                                && distance < m_tileDraws->GetGrass().range;
+            m_tileDraws->Add({tile.tile, static_cast<std::uint32_t>(m_tileData.size()), sphere, tile.radius, tile.edge,
                                    distance, water, tile.firstIndex, tile.indexCount, tile.shadowOnly, grassTile});
             m_tileData.push_back({Math::Matrix4f::Translation(center) * rotation,
                                   // normal[1].w : écart entre deux sommets (m), le niveau des textures des vagues
@@ -2423,14 +2294,20 @@ namespace Flux {
                               .pending = m_planets->GetPendingTileCount(),
                               .computed = m_planets->GetScheduledTileCount(),
                               .groundLoading = m_groundGroup == nullptr && m_ground.IsLoading(),
-                              .meshThreads = m_planetMesh ? m_planetMeshThreads : 0u,
-                              .terrainShadowTiles = m_terrainShadowTiles,
-                              .terrainShadowTriangles = m_terrainShadowTriangles,
-                              .shadowTiles = m_shadowTiles,
-                              .shadowTriangles = m_shadowTriangles};
-        for (const TileDraw& draw : m_tileDraws) {
-            stats.drawn += draw.shadowOnly ? 0u : 1u;
-            stats.ocean += draw.ocean ? 1u : 0u;
+                              .meshThreads = m_planetMesh ? m_planetMeshThreads : 0u};
+        for (std::size_t t = 0; t < TerrainShadowCascadeCount; ++t) {
+            const auto& count = m_tileDraws->GetShadowCount(FirstTerrainShadowPass + t);
+            stats.terrainShadowTiles[t] = count.tiles;
+            stats.terrainShadowTriangles[t] = count.triangles;
+        }
+        for (std::size_t s = 0; s < ShadowCascadeCount; ++s) {
+            const auto& count = m_tileDraws->GetShadowCount(2 + s);
+            stats.shadowTiles[s] = count.tiles;
+            stats.shadowTriangles[s] = count.triangles;
+        }
+        for (const Planetology::PlanetTileDraws::Tile& tile : m_tileDraws->GetTiles()) {
+            stats.drawn += tile.shadowOnly ? 0u : 1u;
+            stats.ocean += tile.ocean ? 1u : 0u;
         }
         return stats;
     }
@@ -2438,198 +2315,27 @@ namespace Flux {
     void MeshRenderer::ClearDraws() {
         m_draws.clear();
         m_clusters.clear();
-        m_tileDraws.clear();
-        m_tilePasses = {};
-        m_grassBatches = {};
+        m_tileDraws->Clear();
         m_modelPasses = {};
         m_meshBatches.clear();
     }
 
-    // Commandes indirectes des tuiles de chaque passe, groupées par page (un appel par page), de près à loin dans
-    // chacune (le sol proche cache le lointain avant qu'il soit éclairé). false si le buffer ne peut grandir.
-    bool MeshRenderer::BuildTileCommands(std::uint32_t frameIndex) {
-        m_tileCommands.clear();
-        m_tileBatches.clear();
-        m_tilePasses = {};
-        m_grassBatches = {};
-        m_terrainShadowTiles = {};
-        m_terrainShadowTriangles = {};
-        m_shadowTiles = {};
-        m_shadowTriangles = {};
-        const RHI::Buffer* indices = m_planets->GetIndices();
-        if (m_tileDraws.empty() || !indices) {
-            return true;
+    void MeshRenderer::BuildTileDraws(std::uint32_t frameIndex) {
+        Planetology::PlanetTileDraws::Options options{
+            .castsShadow = [this](const Math::Vector3f& center, float radius, std::size_t pass) { return TileCastsShadow(center, radius, pass); },
+            .groundMesh = m_planetMesh != nullptr,
+            .grassMesh = m_grassMesh != nullptr,
+            .frameGroup = m_frameGroups[frameIndex].get(),
+            .commandSlot = TileCommandSlot};
+        for (std::size_t c = 0; m_lightShadowGround && c < ShadowCascadeCount; ++c) {
+            options.shadowSpacing[c] = NearShadowVertexTexels * m_cascades[c].texelSize;
         }
-        // De près à loin par bandes de distance (chacune deux fois plus loin que la précédente), puis par page : un
-        // appel par page et par bande. Trié par page d'abord, une tuile proche d'une autre page passait après des
-        // tuiles lointaines, et le GPU éclairait pour rien les pixels qu'elle cache ensuite.
-        const auto band = [](float distance) { return distance <= 16.0f ? 0 : std::ilogb(distance * (1.0f / 16.0f)) + 1; };
-        std::ranges::sort(m_tileDraws, [&band](const TileDraw& a, const TileDraw& b) {
-            const int bandA = band(a.distance);
-            const int bandB = band(b.distance);
-            const std::uint32_t pageA = Planetology::PlanetTileCompute::GetPage(a.tile);
-            const std::uint32_t pageB = Planetology::PlanetTileCompute::GetPage(b.tile);
-            return bandA != bandB ? bandA < bandB : pageA != pageB ? pageA < pageB : a.distance < b.distance;
-        });
-        const std::uint32_t firstData = static_cast<std::uint32_t>(m_drawData.size());
-        std::array<std::size_t, TilePassCount + 1> passStarts{};
-        for (std::size_t pass = 0; pass < TilePassCount; ++pass) {
-            passStarts[pass] = m_tileBatches.size();
-            for (const TileDraw& draw : m_tileDraws) {
-                const bool drawn = pass == GroundPass ? !draw.shadowOnly
-                                 : pass == OceanPass  ? draw.ocean
-                                                      : TileCastsShadow(draw.center, draw.radius, pass);
-                if (!drawn) {
-                    continue;
-                }
-                const std::uint32_t page = Planetology::PlanetTileCompute::GetPage(draw.tile);
-                if (m_tileBatches.size() == passStarts[pass] || m_tileBatches.back().page != page) {
-                    m_tileBatches.push_back({page, static_cast<std::uint32_t>(m_tileCommands.size()), 0});
-                }
-                ++m_tileBatches.back().count;
-                std::uint32_t firstIndex = draw.firstIndex;
-                std::uint32_t indexCount = draw.indexCount;
-                const bool terrainPass = pass >= FirstTerrainShadowPass;
-                if (terrainPass || (pass >= 2 && m_lightShadowGround)) {
-                    // Cartes d'ombre : un texel y couvre souvent plusieurs sommets (21 m dans celle des 40 km, 20 cm
-                    // dans la cascade proche de 200 m), la tuile y est dessinée avec un sommet sur 2 à 16 tant que
-                    // l'écart reste sous TerrainShadowVertexTexels (NearShadowVertexTexels) : les tuiles fines près de
-                    // la caméra n'y coûtent presque rien. Par le côté et pas par le rayon : celui-ci compte la hauteur
-                    // du relief, et les tuiles de montagne restaient dessinées trop finement.
-                    const float spacing = draw.edge / static_cast<float>(Planetology::TileQuads);
-                    const float reach = terrainPass ? TerrainShadowVertexTexels * m_terrainCascades[pass - FirstTerrainShadowPass].texelSize
-                                                    : NearShadowVertexTexels * m_cascades[pass - 2].texelSize;
-                    std::uint32_t step = 1;
-                    while (step < Planetology::TileQuads / 2 && spacing * static_cast<float>(2 * step) <= reach) {
-                        step *= 2;
-                    }
-                    if (step > 1) {
-                        const std::uint32_t quarter = draw.firstIndex / Planetology::TileQuarterIndices;
-                        const std::uint32_t count = Planetology::TileQuarterIndexCount(step);
-                        const bool whole = draw.indexCount == 4 * Planetology::TileQuarterIndices;
-                        firstIndex = Planetology::PlanetRenderer::GetFirstIndex(step) + (whole ? 0u : quarter * count);
-                        indexCount = whole ? 4 * count : count;
-                    }
-                }
-                if (terrainPass) {
-                    ++m_terrainShadowTiles[pass - FirstTerrainShadowPass];
-                    m_terrainShadowTriangles[pass - FirstTerrainShadowPass] += indexCount / 3;
-                } else if (pass >= 2) {
-                    ++m_shadowTiles[pass - 2];
-                    m_shadowTriangles[pass - 2] += indexCount / 3;
-                }
-                m_tileCommands.push_back({indexCount, 1, firstIndex, static_cast<std::int32_t>(Planetology::PlanetTileCompute::GetFirstVertex(draw.tile)),
-                                          firstData + draw.data});
-            }
+        for (std::size_t t = 0; t < TerrainShadowCascadeCount; ++t) {
+            options.shadowSpacing[ShadowCascadeCount + t] = TerrainShadowVertexTexels * m_terrainCascades[t].texelSize;
         }
-        passStarts[TilePassCount] = m_tileBatches.size();
-        // Jupes de la mer (vertexOcean) : la fin des indices de chaque quart (BuildTileIndices). Au-delà de la portée des
-        // vagues dessinées, la surface est lisse et les fentes plus fines qu'un pixel.
-        for (const TileDraw& draw : m_tileDraws) {
-            if (!draw.ocean || draw.distance >= Planetology::OceanSurface::DisplacementRange) {
-                continue;
-            }
-            constexpr std::uint32_t SurfaceIndices = 6 * (Planetology::TileQuads / 2) * (Planetology::TileQuads / 2);
-            const std::uint32_t page = Planetology::PlanetTileCompute::GetPage(draw.tile);
-            if (m_tileBatches.size() == passStarts[TilePassCount] || m_tileBatches.back().page != page) {
-                m_tileBatches.push_back({page, static_cast<std::uint32_t>(m_tileCommands.size()), 0});
-            }
-            for (std::uint32_t first = 0; first < draw.indexCount; first += Planetology::TileQuarterIndices) {
-                ++m_tileBatches.back().count;
-                m_tileCommands.push_back({Planetology::TileQuarterIndices - SurfaceIndices, 1, draw.firstIndex + first + SurfaceIndices,
-                                          static_cast<std::int32_t>(Planetology::PlanetTileCompute::GetFirstVertex(draw.tile)),
-                                          firstData + draw.data});
-            }
+        if (!m_tileDraws->Build(frameIndex, *m_planets, static_cast<std::uint32_t>(m_drawData.size()), options)) {
+            m_tileDraws->Clear();
         }
-        // Herbe : une commande par tuile où elle pousse, par page comme les autres (même ordre de près à loin). Chemin
-        // des sommets : autant de groupes de brins que la tuile en garde à son point le plus proche (GrassKeep dans
-        // shaders/Grass.slang) ; les mesh shaders comptent eux-mêmes, paquet par paquet.
-        const std::size_t grassStart = m_tileBatches.size();
-        for (const TileDraw& draw : m_tileDraws) {
-            if (!draw.grass) {
-                continue;
-            }
-            const float distance = std::max(draw.distance, 1.0e-3f);
-            const float keep = std::min(std::pow(GrassFullDistance / distance, 1.5f), 1.0f)
-                             * std::clamp((m_grass.range - distance) / (GrassFadeShare * m_grass.range), 0.0f, 1.0f);
-            const float blades = std::ceil(draw.edge * draw.edge * m_grass.density) * std::min(keep * 1.25f, 1.0f); // GrassKept
-            const auto clusters = std::min(static_cast<std::uint32_t>(std::ceil(blades / GrassClusterBlades)), (1u << GrassInstanceShift) - 1u);
-            if (clusters == 0) {
-                continue;
-            }
-            const std::uint32_t page = Planetology::PlanetTileCompute::GetPage(draw.tile);
-            if (m_tileBatches.size() == grassStart || m_tileBatches.back().page != page) {
-                m_tileBatches.push_back({page, static_cast<std::uint32_t>(m_tileCommands.size()), 0});
-            }
-            ++m_tileBatches.back().count;
-            const std::uint32_t tileInPage = Planetology::PlanetTileCompute::GetFirstVertex(draw.tile) / Planetology::TileVertexCount;
-            // Mesh shaders : firstIndex dit le quart dessiné (1 à 4, 0 : la tuile entière), lu par taskGrass ; les sommets
-            // lisent les indices des brins depuis 0.
-            const std::uint32_t quarter = m_grassMesh && draw.indexCount != 4 * Planetology::TileQuarterIndices
-                                        ? draw.firstIndex / Planetology::TileQuarterIndices + 1u : 0u;
-            m_tileCommands.push_back({GrassClusterIndices, clusters, quarter, static_cast<std::int32_t>(tileInPage << GrassVertexShift),
-                                      (firstData + draw.data) << GrassInstanceShift});
-        }
-
-        std::unique_ptr<RHI::Buffer>& buffer = m_indirectBuffers[frameIndex];
-        const std::uint64_t bytes = m_tileCommands.size() * sizeof(RHI::DrawIndexedCommand);
-        if (!buffer || buffer->GetSize() < bytes) {
-            // Storage : les mesh shaders du sol lisent les mêmes commandes (taskPlanet).
-            auto grown = m_device.CreateBuffer({std::max(std::bit_ceil(bytes), MinIndirectBufferSize),
-                                                RHI::BufferUsage::Indirect | RHI::BufferUsage::Storage, RHI::MemoryType::Upload});
-            if (!grown) {
-                Log::Error("{}", grown.error());
-                return false;
-            }
-            buffer = std::move(*grown);
-            m_frameGroups[frameIndex]->SetBuffer(TileCommandSlot, *buffer);
-        }
-        buffer->Write(m_tileCommands.data(), bytes);
-        // Groupe de chaque page lue par les mesh shaders ou l'herbe (ses buffers ne changent jamais).
-        if (m_planetMesh || m_tileBatches.size() > grassStart) {
-            const Planetology::PlanetTileCompute& tiles = m_planets->GetTiles();
-            for (const TileBatch& batch : m_tileBatches) {
-                if (batch.page >= m_tileMeshGroups.size()) {
-                    m_tileMeshGroups.resize(batch.page + 1);
-                }
-                std::unique_ptr<RHI::BindGroup>& group = m_tileMeshGroups[batch.page];
-                if (!group) {
-                    group = m_device.CreateBindGroup(*m_tileMeshLayout);
-                    if (!group) {
-                        Log::Error("Sol des planètes : groupe de la page {} impossible", batch.page);
-                        return false;
-                    }
-                    group->SetBuffer(0, tiles.GetVertices(batch.page));
-                    group->SetBuffer(1, tiles.GetBoxes()); // non lue (ReadTileBox passe par le groupe de l'image)
-                    group->SetBuffer(2, tiles.GetMeshlets(batch.page));
-                }
-            }
-        }
-        for (std::size_t pass = 0; pass < TilePassCount; ++pass) {
-            m_tilePasses[pass] = std::span(m_tileBatches).subspan(passStarts[pass], passStarts[pass + 1] - passStarts[pass]);
-        }
-        m_tilePasses[OceanSkirtPass] = std::span(m_tileBatches).subspan(passStarts[TilePassCount], grassStart - passStarts[TilePassCount]);
-        m_grassBatches = std::span(m_tileBatches).subspan(grassStart);
-        return true;
-    }
-
-    void MeshRenderer::AddClouds(Planetology::PlanetGpu& data, const RelativeTransform& transform, const PlanetComponent& planet,
-                                 const CloudsComponent& clouds) const {
-        const float coverage = std::clamp(clouds.coverage, 0.0f, 1.0f);
-        const float opacity = std::clamp(clouds.opacity, 0.0f, 1.0f);
-        if (coverage <= 0.0f || opacity <= 0.0f) {
-            return;
-        }
-        const double radius = std::max(planet.radius, 1.0f) + std::max(clouds.altitude, 0.0f);
-        // Dérive : l'angle parcouru depuis le lancement, en double (les secondes grandissent sans fin) et ramené à un
-        // tour pour le float. Vers l'est : autour de +y, dans le sens direct vu du pôle nord.
-        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_start).count();
-        const double drift = std::fmod(seconds * static_cast<double>(clouds.speed) / radius, 2.0 * std::numbers::pi);
-        data.clouds = {static_cast<float>(transform.position.x), static_cast<float>(transform.position.y),
-                       static_cast<float>(transform.position.z), static_cast<float>(radius)};
-        data.cloudRotation = {transform.rotation.x, transform.rotation.y, transform.rotation.z, transform.rotation.w};
-        data.cloudShape = {coverage, opacity, 1.0f / std::max(clouds.size, 100.0f), static_cast<float>(drift)};
-        data.cloudColor = {clouds.color.r, clouds.color.g, clouds.color.b, std::max(clouds.thickness, 10.0f)};
     }
 
     void MeshRenderer::BindPipeline(RHI::CommandList& commands, BindState& state, std::uint32_t frameIndex,
@@ -3029,7 +2735,7 @@ namespace Flux {
     // (PlanetData) : les paramètres sont les mêmes pour toutes.
     void MeshRenderer::DrawTiles(RHI::CommandList& commands, BindState& state, std::uint32_t frameIndex, std::size_t pass,
                                  const RHI::Pipeline& pipeline) const {
-        if (m_tilePasses[pass].empty()) {
+        if (m_tileDraws->GetPass(pass).empty()) {
             return;
         }
         BindPipeline(commands, state, frameIndex, pipeline);
@@ -3046,10 +2752,10 @@ namespace Flux {
         if (&pipeline == m_planetMesh.get() || &pipeline == m_planetMeshGeometry.get()) {
             // Mesh shaders : une tâche par commande du lot, qui lit la commande elle-même (params.draw : la première).
             DrawParams meshParams = params;
-            for (const TileBatch& batch : m_tilePasses[pass]) {
+            for (const Planetology::PlanetTileDraws::Batch& batch : m_tileDraws->GetPass(pass)) {
                 meshParams.draw = batch.first;
                 commands.PushConstants(&meshParams, sizeof(meshParams));
-                commands.SetBindGroup(3, *m_tileMeshGroups[batch.page]);
+                commands.SetBindGroup(3, m_tileDraws->GetPageGroup(batch.page));
                 commands.DrawMeshTasks(batch.count);
             }
             return;
@@ -3057,10 +2763,10 @@ namespace Flux {
         commands.PushConstants(&params, sizeof(params));
         const Planetology::PlanetTileCompute& tiles = m_planets->GetTiles();
         commands.BindIndexBuffer(*m_planets->GetIndices());
-        for (const TileBatch& batch : m_tilePasses[pass]) {
+        for (const Planetology::PlanetTileDraws::Batch& batch : m_tileDraws->GetPass(pass)) {
             const std::array<const RHI::Buffer*, 1> vertexBuffers{&tiles.GetVertices(batch.page)};
             commands.BindVertexBuffers(0, vertexBuffers);
-            commands.DrawIndexedIndirect(*m_indirectBuffers[frameIndex], batch.first * sizeof(RHI::DrawIndexedCommand), batch.count);
+            commands.DrawIndexedIndirect(m_tileDraws->GetCommands(frameIndex), batch.first * sizeof(RHI::DrawIndexedCommand), batch.count);
         }
         state.page = BindState::NoPage; // les sommets liés ne sont plus ceux d'une page de modèles
     }
@@ -3349,7 +3055,7 @@ namespace Flux {
     // réglages dans les constantes (voir shaders/Grass.slang). Le sol neutre ou ses textures au groupe 0 : la couleur
     // des brins est la moyenne de l'image de l'herbe.
     void MeshRenderer::DrawGrass(RHI::CommandList& commands, std::uint32_t frameIndex) const {
-        if (m_grassBatches.empty()) {
+        if (m_tileDraws->GetGrassBatches().empty()) {
             return;
         }
         BindState state;
@@ -3358,31 +3064,24 @@ namespace Flux {
                                                     : (m_groundGeometryOnly ? *m_grassVertexGeometry : *m_grassVertex);
         BindPipeline(commands, state, frameIndex, pipeline);
         commands.SetBindGroup(0, m_groundGroup ? *m_groundGroup : m_models->GetWhiteGroup());
-        DrawParams params{{m_grass.density, m_grass.height, m_grass.range, m_grass.width}, {m_grass.wind, m_grass.flowers, 0.0f, 0.0f},
+        const Planetology::PlanetTileDraws::Grass& grass = m_tileDraws->GetGrass();
+        DrawParams params{{grass.density, grass.height, grass.range, grass.width}, {grass.wind, grass.flowers, 0.0f, 0.0f},
                           0u, 0.0f, 0u, 0.0f, 1.0f, 0.0f, 0.0f, 0u, 0u, {}};
         if (m_grassMesh) {
-            for (const TileBatch& batch : m_grassBatches) {
+            for (const Planetology::PlanetTileDraws::Batch& batch : m_tileDraws->GetGrassBatches()) {
                 params.draw = batch.first;
                 commands.PushConstants(&params, sizeof(params));
-                commands.SetBindGroup(3, *m_tileMeshGroups[batch.page]);
+                commands.SetBindGroup(3, m_tileDraws->GetPageGroup(batch.page));
                 commands.DrawMeshTasks(batch.count);
             }
             return;
         }
         commands.PushConstants(&params, sizeof(params));
-        commands.BindIndexBuffer(*m_grassIndices);
-        for (const TileBatch& batch : m_grassBatches) {
-            commands.SetBindGroup(3, *m_tileMeshGroups[batch.page]);
-            commands.DrawIndexedIndirect(*m_indirectBuffers[frameIndex], batch.first * sizeof(RHI::DrawIndexedCommand), batch.count);
+        commands.BindIndexBuffer(m_tileDraws->GetGrassIndices());
+        for (const Planetology::PlanetTileDraws::Batch& batch : m_tileDraws->GetGrassBatches()) {
+            commands.SetBindGroup(3, m_tileDraws->GetPageGroup(batch.page));
+            commands.DrawIndexedIndirect(m_tileDraws->GetCommands(frameIndex), batch.first * sizeof(RHI::DrawIndexedCommand), batch.count);
         }
-    }
-
-    std::uint32_t MeshRenderer::GetGrassTileCount() const {
-        std::uint32_t count = 0;
-        for (const TileBatch& batch : m_grassBatches) {
-            count += batch.count;
-        }
-        return count;
     }
 
     void MeshRenderer::DrawOcean(RHI::CommandList& commands, std::uint32_t frameIndex) const {

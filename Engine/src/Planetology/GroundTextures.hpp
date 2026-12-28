@@ -14,8 +14,7 @@
 #include <vector>
 
 namespace Flux::Planetology {
-    // Matières du sol des planètes : une couche de chaque tableau de textures, dans cet ordre (fragmentPlanet dans
-    // shaders/Mesh.slang).
+    // Matières du sol des planètes : une couche de chaque tableau de textures, dans cet ordre (shaders/GroundCover.slang).
     // Moon : le sol des planètes sans zones (lunes), facultatif : sans ses images, celles de la roche (comme Scree).
     // Litter (litière des forêts) et Dry (terre sèche craquelée) : sans leurs images, celles de la terre.
     enum class GroundLayer : std::uint32_t { Rock, Grass, Soil, Sand, Snow, Moon, Scree, Litter, Dry, Cliff, Count };
