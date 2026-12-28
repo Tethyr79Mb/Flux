@@ -1,14 +1,14 @@
 {
   "variants": [
     {
-      "model": "Modeles/Coniferes/Sapin-1.glb",
-      "lodModel": "Modeles/Coniferes/Sapin-1-lod1.glb",
-      "farModel": "Modeles/Coniferes/Sapin-1-loin.glb"
+      "model": "Modeles/Coniferes/Sapin-3.glb",
+      "lodModel": "Modeles/Coniferes/Sapin-3-lod1.glb",
+      "farModel": "Modeles/Coniferes/Sapin-3-lod1.glb"
     },
     {
-      "model": "Modeles/Coniferes/Sapin-2.glb",
-      "lodModel": "Modeles/Coniferes/Sapin-2-lod1.glb",
-      "farModel": "Modeles/Coniferes/Sapin-2-loin.glb"
+      "model": "Modeles/Coniferes/Sapin-4.glb",
+      "lodModel": "Modeles/Coniferes/Sapin-4-lod1.glb",
+      "farModel": "Modeles/Coniferes/Sapin-4-lod1.glb"
     }
   ],
   "minScale": 1.2,
@@ -17,9 +17,9 @@
   "tint": 0.2,
   "widthVariation": 0.25,
   "lean": 4,
-  "trunkRadius": 0.44,
+  "trunkRadius": 0.5,
   "trunkHeight": 22,
   "spacing": 15,
-  "canopyColor": [0.016, 0.042, 0.013],
+  "canopyColor": [0.028, 0.060, 0.016],
   "litter": "Modeles/Coniferes/Litiere-Sapin.glb"
 }

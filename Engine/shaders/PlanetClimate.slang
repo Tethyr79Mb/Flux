@@ -1,4 +1,4 @@
-// Climat, forêts et biomes des planètes, partagés par le sol (shaders/Mesh.slang, fragmentPlanet) et les arbres
+// Climat, forêts et biomes des planètes, partagés par le sol (shaders/PlanetGround.slang, fragmentPlanet) et les arbres
 // (shaders/PlanetTrees.slang, computeTrees) : les arbres poussent selon les biomes, et au-delà des arbres le sol prend
 // la couleur des forêts aux mêmes endroits.
 

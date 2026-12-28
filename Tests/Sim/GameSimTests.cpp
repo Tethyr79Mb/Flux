@@ -5,15 +5,18 @@
 #include "Player/Appearance.hpp"
 #include "Player/Attributes.hpp"
 #include "GameSim.hpp"
+#include "Combat/CombatAI.hpp"
 #include "Combat/HandWeapons.hpp"
 #include "Ship/LandingGear.hpp"
 #include "Missions/MissionGiver.hpp"
 #include "Missions/Missions.hpp"
 #include "Navigation/Docking.hpp"
 #include "Player/Rescue.hpp"
+#include "Combat/PlayerWeapons.hpp"
 #include "Combat/Weapons.hpp"
 #include "Combat/Turrets.hpp"
 #include "Player/SpawnPoint.hpp"
+#include "Ship/Terminal.hpp"
 #include "Player/Wallet.hpp"
 
 #include "Flux/Animation/AnimationGraph.hpp"
@@ -468,8 +471,17 @@ namespace {
         for (const Entity pirate : *pirates) {
             bool armed = false;
             scene.ForEachChild(pirate, [&](Entity child) { armed = armed || scene.TryGet<Game::HardpointComponent>(child); });
-            CHECK(armed && scene.Get<Game::HealthComponent>(pirate).health == 150.0f);
+            CHECK(armed && scene.Get<Game::HealthComponent>(pirate).health == 500.0f);
+            CHECK(scene.Get<Game::CombatAIComponent>(pirate).fleeHealth == 0.0f); // se bat jusqu'au bout (Bruno)
         }
+        // Le terminal du hangar sert le vaisseau garé (le Manta).
+        int terminals = 0;
+        for (const auto [terminal, component] : scene.GetRegistry().view<const Game::TerminalComponent>().each()) {
+            ++terminals;
+            const Entity ship = Game::Terminals::FindShip(scene, terminal);
+            CHECK(ship != NullEntity && scene.Get<NameComponent>(ship).name == "Manta");
+        }
+        CHECK(terminals == 1);
         Game::SpawnPoints::RemovePlacedPlayers(scene);
         CHECK(scene.GetRegistry().view<const Game::MissionGiverComponent>().size() == 3);
         Game::UnregisterSimulation(simulation);
@@ -671,6 +683,11 @@ namespace {
         CHECK(Game::Missions::FindPlanet(scene, "Sol") == sol);
         const Math::WorldPosition objective = Game::Missions::GetApproach(scene, sol, station);
         CHECK(std::abs(Math::Length(Math::Delta(scene.GetWorldPosition(sol), objective)) - 35500.0) < 1.0); // au-dessus, vers la station
+        // La marque de l'objectif est au sol, juste dessous.
+        const Math::WorldPosition landing = Game::Missions::GetLandingPoint(scene, sol, station);
+        const Math::Vector3d fromCenter = Math::Delta(scene.GetWorldPosition(sol), landing);
+        CHECK(std::abs(Math::Length(fromCenter) - 20000.0) <= 500.0);
+        CHECK(Math::Length(Math::Cross(Math::Normalize(fromCenter), Math::Normalize(Math::Delta(landing, objective)))) < 1.0e-6);
         scene.Get<TransformComponent>(player).position = {0.0, -50000.0 + 21100.0, 0.0};
         CHECK(!Game::Missions::HasLanded(scene, player, sol)); // à plus de 500 m au-dessus des plus hautes montagnes
         scene.Get<TransformComponent>(player).position = {0.0, -50000.0 + 20300.0, 0.0};
@@ -767,7 +784,8 @@ namespace {
 
         std::size_t shots = 0;
         float fastest = 0.0f;
-        // Cible verrouillée au premier pas (touche 1), puis suivie : le regard du pilote reste sur elle.
+        bool trigger = true; // clic tenu
+        // Armes activées et cible verrouillée au premier pas (touche 1), puis suivie : le regard du pilote reste sur elle.
         const auto run = [&](double seconds, bool fire) {
             shots = 0;
             for (double time = 0.0; time < seconds; time += SimulationClock::StepSeconds) {
@@ -777,6 +795,7 @@ namespace {
                 if (std::exchange(fire, false)) {
                     command.pressed.set(state->weapons.groupActions[0]);
                 }
+                command.held.set(state->weapons.fire, trigger);
                 simulation.SetLocalCommand(command);
                 const float yaw = turret.yaw;
                 const float pitch = turret.pitch;
@@ -806,6 +825,17 @@ namespace {
         CHECK(turret.aligned && shots > 0);
         CHECK(fastest <= 40.0f * static_cast<float>(SimulationClock::StepSeconds) * 1.01f);
 
+        // Clic relâché : plus de tir, les armes restent activées. Sans cible, elles tirent vers le point regardé.
+        trigger = false;
+        run(1.0, false);
+        CHECK(shots == 0 && Game::PlayerWeapons::FindState(scene, pilot)->activeGroups == 1);
+        scene.Get<Game::HealthComponent>(target).health = 0.0f;
+        trigger = true;
+        run(1.0, false);
+        CHECK(Game::PlayerWeapons::FindState(scene, pilot)->lockTarget == NullEntity && shots > 0);
+        run(1.0, true); // touche 1 de nouveau : armes rangées
+        CHECK(shots == 0);
+
         // Tir de la tourelle vers la tour, puis vers l'avant.
         const Entity gun = scene.GetRegistry().view<Game::WeaponComponent>().front();
         scene.Get<TransformComponent>(mount).rotation = Math::Quaternionf::FromAxisAngle({0.0f, 1.0f, 0.0f}, 3.14159265f);
@@ -816,6 +846,60 @@ namespace {
         CHECK(Game::Turrets::HasClearShot(scene, gun, hardpoint, *simulation.GetPhysics()));
 
         simulation.Stop();
+        Game::UnregisterSimulation(simulation);
+        return true;
+    }
+
+    // Terminal de service : réparer, réarmer, améliorer le vaisseau garé à côté, payé en crédits.
+    bool ServiceTerminal() {
+        Simulation simulation;
+        const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
+        Scene& scene = simulation.GetScene();
+        const Entity station = scene.CreateEntity("Station");
+        scene.Add<ShipComponent>(station, ShipComponent{.maxSpeed = 0.0f, .fallsWithoutPilot = false});
+        scene.Add<Game::HealthComponent>(station); // une station n'est pas servie
+        const Entity terminal = scene.CreateEntity("Terminal", station);
+        scene.Add<Game::TerminalComponent>(terminal);
+        const Entity ship = scene.CreateEntity("Vaisseau", station);
+        scene.Get<TransformComponent>(ship).position = {0.0, 0.0, 60.0};
+        scene.Add<ShipComponent>(ship);
+        scene.Add<Game::HealthComponent>(ship, Game::HealthComponent{.health = 200.0f, .maxHealth = 400.0f});
+        const Entity mount = scene.CreateEntity("Emport", ship);
+        const Entity gun = scene.CreateEntity("Canon", mount);
+        scene.Add<Game::WeaponComponent>(gun).damage = 10.0f;
+        const Entity launcher = scene.CreateEntity("Lance-missiles", mount);
+        Game::WeaponComponent& missiles = scene.Add<Game::WeaponComponent>(launcher);
+        missiles.kind = Game::WeaponKind::Missile;
+        missiles.ammo = 4;
+        missiles.fired = 2;
+        missiles.damage = 50.0f;
+        const Entity player = scene.CreateEntity("Joueur", station);
+        scene.Get<TransformComponent>(player).position = {0.0, 0.0, 1.0};
+        scene.Add<CharacterComponent>(player);
+
+        CHECK(Game::Terminals::FindTerminal(scene, player) == terminal && Game::Terminals::FindShip(scene, terminal) == ship);
+        CHECK(Game::Terminals::GetRepairCost(scene, terminal, ship) == 1000 && Game::Terminals::GetRearmCost(scene, terminal, ship) == 500);
+        CHECK(!Game::Terminals::Repair(simulation, player, terminal)); // sans crédits : rien ne change
+        CHECK(scene.Get<Game::HealthComponent>(ship).health == 200.0f);
+        Game::Wallet::Add(scene, player, 40000);
+        CHECK(Game::Terminals::Repair(simulation, player, terminal) && Game::Terminals::Rearm(simulation, player, terminal));
+        CHECK(scene.Get<Game::HealthComponent>(ship).health == 400.0f && scene.Get<Game::WeaponComponent>(launcher).fired == 0);
+        CHECK(Game::Wallet::GetCredits(scene, player) == 38500);
+        CHECK(!Game::Terminals::Repair(simulation, player, terminal)); // intact
+
+        CHECK(Game::Terminals::Buy(simulation, player, terminal, Game::Upgrade::Armor));
+        const Game::HealthComponent& health = scene.Get<Game::HealthComponent>(ship);
+        CHECK(health.maxHealth == 500.0f && health.health == 500.0f && Game::Wallet::GetCredits(scene, player) == 32500);
+        CHECK(Game::Terminals::GetPrice(scene, terminal, ship, Game::Upgrade::Guns) == 8000);
+        CHECK(Game::Terminals::Buy(simulation, player, terminal, Game::Upgrade::Guns));
+        CHECK(Game::Terminals::GetPrice(scene, terminal, ship, Game::Upgrade::Guns) == 16000);
+        CHECK(Game::Terminals::Buy(simulation, player, terminal, Game::Upgrade::Guns));
+        CHECK(std::abs(scene.Get<Game::WeaponComponent>(gun).damage - 14.0f) < 1.0e-3f && std::abs(missiles.damage - 70.0f) < 1.0e-3f);
+        CHECK(Game::Wallet::GetCredits(scene, player) == 8500 && Game::Terminals::GetLevel(scene, ship, Game::Upgrade::Guns) == 2);
+        CHECK(!Game::Terminals::Buy(simulation, player, terminal, Game::Upgrade::Guns)); // 24 000 cr demandés
+        // Trop loin du terminal : refusé.
+        scene.Get<TransformComponent>(player).position = {0.0, 0.0, 10.0};
+        CHECK(!Game::Terminals::Buy(simulation, player, terminal, Game::Upgrade::Armor));
         Game::UnregisterSimulation(simulation);
         return true;
     }
@@ -870,5 +954,5 @@ bool RunGameSimTests() {
     Game::UnregisterSimulation(first);
     CHECK(state.use_count() == 1);
     return SpawnPoints() && HandWeapon() && StartupScene() && MissionReward() && TowWreck() && RetractableGear() && Lift()
-           && LiftOnSlope() && CharacterAppearance() && CharacterAttributes() && OtherMissions();
+           && LiftOnSlope() && CharacterAppearance() && CharacterAttributes() && OtherMissions() && ServiceTerminal();
 }

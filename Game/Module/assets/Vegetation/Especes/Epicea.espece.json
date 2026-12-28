@@ -1,14 +1,19 @@
 {
   "variants": [
     {
-      "model": "Modeles/Coniferes/Epicea-1.glb",
-      "lodModel": "Modeles/Coniferes/Epicea-1-lod1.glb",
-      "farModel": "Modeles/Coniferes/Epicea-1-loin.glb"
+      "model": "Modeles/Coniferes/Epicea-4.glb",
+      "lodModel": "Modeles/Coniferes/Epicea-4-lod1.glb",
+      "farModel": "Modeles/Coniferes/Epicea-4-lod1.glb"
     },
     {
-      "model": "Modeles/Coniferes/Epicea-2.glb",
-      "lodModel": "Modeles/Coniferes/Epicea-2-lod1.glb",
-      "farModel": "Modeles/Coniferes/Epicea-2-loin.glb"
+      "model": "Modeles/Coniferes/Epicea-5.glb",
+      "lodModel": "Modeles/Coniferes/Epicea-5-lod1.glb",
+      "farModel": "Modeles/Coniferes/Epicea-5-lod1.glb"
+    },
+    {
+      "model": "Modeles/Coniferes/Epicea-6.glb",
+      "lodModel": "Modeles/Coniferes/Epicea-6-lod1.glb",
+      "farModel": "Modeles/Coniferes/Epicea-6-lod1.glb"
     },
     {
       "model": "Modeles/Coniferes/Epicea-mort.glb",
@@ -23,9 +28,9 @@
   "tint": 0.2,
   "widthVariation": 0.25,
   "lean": 4,
-  "trunkRadius": 0.4,
+  "trunkRadius": 0.55,
   "trunkHeight": 25,
   "spacing": 15,
-  "canopyColor": [0.023, 0.051, 0.013],
+  "canopyColor": [0.032, 0.065, 0.017],
   "litter": "Modeles/Coniferes/Litiere-Epicea.glb"
 }

@@ -32,9 +32,8 @@ namespace Game::PlayerWeapons {
             const PlayerCommand& command = simulation.GetPlayerCommand(player);
             PilotWeaponsComponent& state = scene.GetRegistry().get_or_emplace<PilotWeaponsComponent>(player);
             WeaponInput input;
-            // Tir automatique (choix de Bruno) : un appui active le groupe, un nouvel appui l'arrête. Ses canons
-            // tirent seuls dès que la cible verrouillée est à leur portée ; ses lance-missiles en lancent un, puis
-            // le groupe s'arrête (un appui, un missile).
+            // Une touche de groupe l'active ou le range ; le clic tire avec les groupes activés (choix de Bruno,
+            // 2026-12-28, à la place du tir automatique). Un clic, un missile ; les canons tirent tant qu'il est tenu.
             std::uint16_t pressed = 0;
             for (std::size_t group = 0; group < weapons.groupActions.size(); ++group) {
                 pressed |= command.WasPressed(weapons.groupActions[group]) ? static_cast<std::uint16_t>(1u << group) : 0;
@@ -43,23 +42,24 @@ namespace Game::PlayerWeapons {
             input.aim = true;
             input.aimPoint = command.viewPosition;
             input.aimPoint += Math::Vector3d(command.viewForward * AimDistance);
-            // Verrouillage à l'appui sur une touche de tir (choix de Bruno) : la cible au centre de la vue. Rien
-            // dans le viseur : le verrou d'avant reste. Il tient ensuite hors du viseur, tant que la cible est à
-            // portée.
-            if (pressed != 0) {
+            const bool trigger = command.WasPressed(weapons.fire) && state.activeGroups != 0;
+            // Verrouillage au clic ou en activant un groupe : la cible au centre de la vue. Rien dans le viseur : le
+            // verrou d'avant reste. Il tient ensuite hors du viseur, tant que la cible est à portée.
+            if ((pressed & state.activeGroups) != 0 || trigger) {
                 if (const Entity target = Weapons::FindLockTarget(scene, ship, command.viewPosition, command.viewForward);
                     target != NullEntity) {
                     state.lockTarget = target;
                 }
             }
             if (!Weapons::KeepsLock(scene, ship, state.lockTarget, command.viewPosition)) {
-                state.lockTarget = NullEntity;
-                state.activeGroups = 0; // cible perdue ou détruite : tout s'arrête
+                state.lockTarget = NullEntity; // les groupes restent activés pour la cible suivante
             }
             input.target = state.lockTarget;
-            input.active = state.activeGroups;
+            input.active = command.IsDown(weapons.fire) || trigger ? state.activeGroups : 0;
+            input.missiles = trigger;
+            input.unguided = true;
             input.physics = simulation.GetPhysics();
-            state.activeGroups &= static_cast<std::uint16_t>(~Weapons::Update(scene, ship, deltaSeconds, input, simulation.GetProjectiles()));
+            Weapons::Update(scene, ship, deltaSeconds, input, simulation.GetProjectiles());
         }
     }
 
@@ -67,6 +67,7 @@ namespace Game::PlayerWeapons {
         for (std::size_t group = 0; group < GroupActions.size(); ++group) {
             state.groupActions[group] = actions.Declare(GroupActions[group]);
         }
+        state.fire = actions.Declare(FireAction);
     }
 
     const PilotWeaponsComponent* FindState(const Scene& scene, Entity player) {
@@ -88,7 +89,7 @@ namespace Game::PlayerWeapons {
         std::string& info = state.weapons.info;
         info.clear();
         if (activeGroups != 0) {
-            info += "Tir auto ";
+            info += "Armes actives ";
             for (int group = 0; group < 10; ++group) {
                 if (activeGroups & (1u << group)) {
                     std::format_to(std::back_inserter(info), " {}", (group + 1) % 10); // groupe 10 : touche 0
