@@ -11,6 +11,12 @@
       "farModel": "Modeles/Coniferes/Epicea-2-loin.glb"
     },
     {
+      "model": "Modeles/Coniferes/Epicea-3.glb",
+      "lodModel": "Modeles/Coniferes/Epicea-3-lod1.glb",
+      "farModel": "Modeles/Coniferes/Epicea-3-lod1.glb",
+      "weight": 0.7
+    },
+    {
       "model": "Modeles/Coniferes/Epicea-mort.glb",
       "lodModel": "Modeles/Coniferes/Epicea-mort-lod1.glb",
       "farModel": "Modeles/Coniferes/Epicea-mort-loin.glb",

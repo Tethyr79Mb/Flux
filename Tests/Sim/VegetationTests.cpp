@@ -72,7 +72,7 @@ bool RunVegetationTests() {
     const VegetationComponent vegetation;
     const Planetology::VegetationSet& set = library.Get(assets, vegetation);
     CHECK(set.biomes.size() == 6);
-    CHECK(set.species.size() == 19); // épicéa et pin (deux vivants, un mort), sapin, fougère, souche (deux chacun), feuillu (trois
+    CHECK(set.species.size() == 20); // épicéa (trois vivants, un mort), pin (deux, un mort), sapin, fougère, souche (deux chacun), feuillu (trois
                                      // verts), bois couché (deux troncs, deux tas de branches)
     // Feuillu : trois verts à parts égales ; ceux d'automne sont dans Feuillu-automne, qu'aucun biome livré n'emploie.
     const auto broadleaf = std::ranges::find(set.species, std::string("Modeles/Arbre/Arbre.glb"),
@@ -132,7 +132,7 @@ bool RunVegetationTests() {
     CHECK(set.biomes[2].zones[0] == 0.0f && set.biomes[2].zones[2] == 1.0f);
     // Sol sans borne au GPU quand le biome ne limite rien (montagne), bornée sinon.
     CHECK(set.biomes[2].soil[0] < 0.0f && set.biomes[2].soil[1] > 1.0f);
-    CHECK(set.biomeSpecies[2][0] >> 8 == 3 && set.biomeSpecies[2][1] >> 8 == 2); // épicéa : deux vivants, un mort
+    CHECK(set.biomeSpecies[2][0] >> 8 == 4 && set.biomeSpecies[2][1] >> 8 == 2); // épicéa : trois vivants, un mort
     CHECK(set.biomes[2].color[3] == 200.0f); // taille des bosquets absente du fichier : par défaut
     // Sous-bois de la montagne : des fougères seulement (plus de jeunes arbres, Bruno 2026-12-07), des plantes.
     CHECK(set.biomes[2].soil[2] > 0.0f);
