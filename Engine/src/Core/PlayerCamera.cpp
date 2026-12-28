@@ -412,7 +412,12 @@ namespace Flux {
         // Porté par un ascenseur, il va entrer dans le puits : la caméra se rapproche avant, au lieu de sauter.
         constexpr float LiftAnticipation = 0.7f; // s
         const Math::Vector3f up = m_followFrame.Rotate(Math::Vector3f{0.0f, 1.0f, 0.0f});
-        const float ahead = MeasureLift(scene, player, up, deltaSeconds) * LiftAnticipation;
+        // La vitesse de ce qui le porte, pas la sienne : en descendant une pente en courant, elle se croyait dans un
+        // ascenseur, cherchait sa place sous le sol et faisait des allers-retours. Lissée : départs et arrêts.
+        constexpr double LiftSettle = 0.08; // s
+        m_liftSpeed += ((character ? character->carrySpeed : 0.0f) - m_liftSpeed)
+                     * static_cast<float>(1.0 - std::exp(-deltaSeconds / LiftSettle));
+        const float ahead = m_liftSpeed * LiftAnticipation;
         if (std::abs(ahead) > 0.1f && m_followShown > 0.0f) {
             Math::WorldPosition next = target;
             next += Math::Vector3d(up * ahead);
@@ -442,29 +447,7 @@ namespace Flux {
         }
     }
 
-    float PlayerCamera::MeasureLift(const Scene& scene, Entity player, const Math::Vector3f& up, double deltaSeconds) {
-        // À bord, dans le repère du vaisseau : son vol ne compte pas. Dehors, depuis l'image d'avant.
-        const Entity ship = scene.GetShip(player);
-        const Math::WorldPosition place = scene.GetWorldPosition(player);
-        const double height = ship != NullEntity ? scene.Get<TransformComponent>(player).position.y
-                                                 : Math::Dot(Math::Delta(m_liftPlace, place), Math::Vector3d(up));
-        const double moved = ship != NullEntity ? height - m_liftHeight : height;
-        const auto* character = scene.TryGet<CharacterComponent>(player);
-        // Un saut ou une chute n'est pas un ascenseur ; un changement de repère ou une téléportation non plus.
-        const bool carried = character && character->airTime <= 0.0f;
-        const bool known = m_liftKnown && ship == m_liftShip && std::abs(moved) < 1.0;
-        const float speed = known && carried && deltaSeconds > 0.0 ? static_cast<float>(moved / deltaSeconds) : 0.0f;
-        constexpr double Settle = 0.08; // s : les pas de la physique ne tombent pas juste sur les images
-        m_liftSpeed += (speed - m_liftSpeed) * static_cast<float>(1.0 - std::exp(-deltaSeconds / Settle));
-        m_liftHeight = height;
-        m_liftPlace = place;
-        m_liftShip = ship;
-        m_liftKnown = true;
-        return m_liftSpeed;
-    }
-
     void PlayerCamera::Reset() {
-        m_liftKnown = false;
         m_liftSpeed = 0.0f;
         m_followShown = -1.0f;
         m_followShip = NullEntity;

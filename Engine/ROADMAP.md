@@ -554,6 +554,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
 - 🔧 Ascenseurs (`Lift.cpp`) réutilisables (vaisseau, station, bâtiment) : F sur la plateforme ou à côté, arrêt au premier
   contact du sol, attente si quelqu'un est dessous, trappes et câbles ; sous un vaisseau, ne descend que posé ou amarré et
   sans pilote, remonte seul sinon. Collision « Mobile » du moteur : tout décor déplacé par le jeu porte les personnages.
+  La caméra se rapproche avant d'entrer dans le puits, d'après la vitesse du sol qui porte (2026-12-28 : plus en pente).
   Limites : le sol est cherché en 5 points (une petite pierre entre eux est ignorée), pas de son.
 - ✅ Vaisseau sans pilote soumis à la gravité près d'une planète ou dans son atmosphère, pas dans l'espace (« Tombe
   sans pilote », décochable pour une station). Posé, il repose vraiment sur ses roues (2026-12-22 : il s'enfonçait de 28 cm pour le Manta).

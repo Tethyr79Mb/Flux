@@ -207,6 +207,7 @@ namespace Flux {
             float groundSpeed = 0.0f; // vitesse horizontale au dernier pas, pour les animations
             JPH::Vec3 walk = JPH::Vec3::sZero(); // vitesse de marche, qui rejoint la commande selon l'accélération
             float airTime = 0.0f;     // secondes sans toucher un sol où tenir debout (saut, chute, pente trop raide)
+            float carrySpeed = 0.0f;  // vitesse du sol sous ses pieds, vers le haut (CharacterComponent::carrySpeed)
             Entity seat = NullEntity; // siège où il était posé au dernier pas
         };
     }
@@ -1793,6 +1794,7 @@ namespace Flux {
             body.SetLinearVelocity(JPH::Vec3::sZero());
             character.groundSpeed = 0.0f;
             character.airTime = 0.0f;
+            character.carrySpeed = 0.0f;
             character.walk = JPH::Vec3::sZero();
             character.seat = seat;
             return true;
@@ -1891,11 +1893,14 @@ namespace Flux {
                 // Vitesse des pas : le chemin vraiment parcouru (nulle contre un mur), par rapport au sol qui peut
                 // bouger, dans le plan du sol ; nulle en l'air.
                 if (body.GetGroundState() == JPH::CharacterVirtual::EGroundState::OnGround) {
-                    const JPH::Vec3 moved = JPH::Vec3(body.GetPosition() - before) / StepSeconds - body.GetGroundVelocity();
+                    const JPH::Vec3 carried = body.GetGroundVelocity();
+                    const JPH::Vec3 moved = JPH::Vec3(body.GetPosition() - before) / StepSeconds - carried;
                     character.groundSpeed = (moved - up * moved.Dot(up)).Length();
                     character.airTime = 0.0f;
+                    character.carrySpeed = carried.Dot(up);
                 } else {
                     character.groundSpeed = 0.0f;
+                    character.carrySpeed = 0.0f;
                     character.airTime += StepSeconds;
                 }
             }
@@ -1939,6 +1944,7 @@ namespace Flux {
                 CharacterComponent& component = scene.Get<CharacterComponent>(entity);
                 component.groundSpeed = character.groundSpeed;
                 component.airTime = character.airTime;
+                component.carrySpeed = character.carrySpeed;
             }
         }
 

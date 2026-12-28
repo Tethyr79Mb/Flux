@@ -77,7 +77,8 @@ namespace {
         CHECK(engine.GetFields(engine.GetComponents()[0]).size() == 2);
         // Siège : identifiant de l'entité (8 octets) et étape (1), ni enregistrés ni montrés dans l'inspecteur.
         const auto character = engine.GetFields(engine.GetComponents()[2]);
-        CHECK(character.size() == 2 && character[0].size == sizeof(Uuid) && character[1].size == 1);
+        CHECK(character.size() == 3 && character[0].size == sizeof(Uuid) && character[1].size == 1
+              && character[2].size == sizeof(float)); // siège, étape, ascenseur
         CHECK(components.Find("character")->FindField("seat") == nullptr);
 
         RegisterGauge(components);

@@ -37,6 +37,9 @@ namespace Flux {
         bool player = true;      // dirigé par le joueur ; sinon, immobile (soumis à la gravité seulement)
         float groundSpeed = 0.0f; // vitesse horizontale mesurée pendant le jeu, m/s ; 0 en l'air (non enregistrée)
         float airTime = 0.0f;     // secondes passées en l'air (saut, chute) pendant le jeu ; 0 au sol (non enregistrée)
+        // Vitesse à laquelle ce qui le porte le monte (ascenseur), m/s ; 0 en l'air et sur un sol immobile, même en
+        // courant dans une pente (non enregistrée, répliquée : les clients n'ont pas la physique).
+        float carrySpeed = 0.0f;
         // Posés par le jeu à chaque pas (non enregistrés) : ils multiplient les vitesses réglées, sans les changer.
         float runFactor = 1.0f;
         float jumpFactor = 1.0f;
