@@ -2,7 +2,6 @@
 
 #include "Flux/Animation/Animation.hpp"
 #include "Flux/Graphics/ShadowCascades.hpp"
-#include "Flux/Planetology/VegetationDistance.hpp"
 #include "Flux/Renderer/ModelDetail.hpp"
 #include "Flux/Scene/Components/Planet.hpp"
 #include "Flux/Scene/Components/Render.hpp"
@@ -10,6 +9,7 @@
 #include "Flux/Scene/Scene.hpp"
 #include "Planetology/GroundTextures.hpp"
 #include "Planetology/OceanSurface.hpp"
+#include "Renderer/MeshPipelines.hpp"
 #include "Renderer/ModelCache.hpp"
 #include "Renderer/MorphTargets.hpp"
 #include "Renderer/OcclusionCulling.hpp"
@@ -21,13 +21,12 @@
 #include "Planetology/PlanetTileDraws.hpp"
 #include "Planetology/ErosionTestRenderer.hpp"
 #include "Planetology/RiverRenderer.hpp"
-#include "Planetology/VegetationRenderer.hpp"
+#include "Planetology/TreeRenderer.hpp"
 #include "Flux/Renderer/RHI/RHI.hpp"
 #include "Renderer/SkyRenderer.hpp"
 #include "Renderer/TemporalView.hpp"
 #include "Renderer/DecalRenderer.hpp"
 #include "Renderer/ThrusterRenderer.hpp"
-#include "Renderer/TreeImpostors.hpp"
 
 #include <array>
 #include <chrono>
@@ -86,9 +85,10 @@ namespace Flux {
             std::array<std::uint32_t, ShadowCascadeCount> shadowTriangles{};
         };
         PlanetTileStats GetPlanetTileStats() const;
-        Planetology::VegetationRenderer::Stats GetVegetationStats() const { return m_vegetation->GetStats(); }
-        // Arbres de l'image (litière : LitterRenderer).
-        const Planetology::VegetationRenderer& GetVegetation() const { return *m_vegetation; }
+        // Arbres des planètes : réglages, semis et tri par le GPU, mesures, et ce qui reste à dessiner (litière :
+        // LitterRenderer). Leur dessin, qui lit les données de l'image : BakeImpostor, DrawForestShadows, DrawVegetation.
+        Planetology::TreeRenderer& GetTrees() { return *m_trees; }
+        const Planetology::TreeRenderer& GetTrees() const { return *m_trees; }
         // Réacteurs de l'image préparée (ThrusterRenderer), leur lumière déjà comptée parmi celles de la scène.
         std::span<const ThrusterDraw> GetThrusters() const { return m_thrusters; }
         // Décalcomanies de l'image préparée (DecalRenderer), celles de l'entité cachée (Prepare) comprises.
@@ -108,10 +108,8 @@ namespace Flux {
         void Prepare(const Scene& scene, const Camera& camera, float aspect, Entity hidden, const SkyLighting& sky,
                      const TemporalView& temporal, const std::filesystem::path& assetsDirectory, std::uint32_t frameIndex);
         // Calculs sur le GPU préparés par Prepare, avant toute passe et dans cet ordre : tuiles des planètes, arbres
-        // semés, arbres triés, entités cachées écartées. Une étape chacun pour le panneau Moteur.
+        // semés puis triés (GetTrees : Sow, Cull), entités cachées écartées. Une étape chacun pour le panneau Moteur.
         void ComputeTiles(RHI::CommandList& commands, std::uint32_t frameIndex);
-        void SowTrees(RHI::CommandList& commands, std::uint32_t frameIndex);
-        void CullTrees(RHI::CommandList& commands, std::uint32_t frameIndex);
         void CullHidden(RHI::CommandList& commands, std::uint32_t frameIndex);
         // Formes des modèles animés dont les poids ont changé (MorphTargets), avant les dessins.
         void MorphModels(RHI::CommandList& commands, std::uint32_t frameIndex);
@@ -174,8 +172,6 @@ namespace Flux {
         const RayShadowView& GetRayShadowView() const { return m_rayShadowView; }
         void SetGroundDetail(GroundDetail detail) { m_planets->SetGroundDetail(detail); }
         GroundDetail GetGroundDetail() const { return m_planets->GetGroundDetail(); }
-        void SetVegetationDistance(VegetationDistance distance) { m_vegetationDistance = distance; }
-        VegetationDistance GetVegetationDistance() const { return m_vegetationDistance; }
         void SetModelDetail(ModelDetail detail) { m_modelDetail = detail; }
         ModelDetail GetModelDetail() const { return m_modelDetail; }
         // Hauteur de l'image affichée (pixels, après FSR), pour l'écart à l'écran des niveaux de détail ; avant Prepare.
@@ -213,10 +209,8 @@ namespace Flux {
         RayTracingScene::Stats GetRayTracingStats() const { return m_rayTracing ? m_rayTracing->GetStats() : RayTracingScene::Stats{}; }
         const RHI::Texture& GetTerrainShadowMap() const { return *m_terrainShadowMap; }
         // Ombres des forêts au loin : les arbres seuls (imposteurs vus du soleil), de la fin des cascades proches à leur
-        // portée, refaites à chaque image où il y a des arbres (ForestShadowsPending).
-        bool ForestShadowsPending() const { return m_forestShadows; }
+        // portée, refaites à chaque image où il y a des arbres (TreeRenderer::ForestShadowsPending).
         void DrawForestShadows(RHI::CommandList& commands, std::uint32_t frameIndex) const;
-        const RHI::Texture& GetForestShadowMap() const { return *m_forestShadowMap; }
         // Dans la passe « G-buffer » (leur surface, éclairée ensuite par LightingRenderer), dans cet ordre : modèles
         // opaques, arbres (DrawVegetation), herbe, sol (DrawGround) ; le sol en dernier, ce que les autres en cachent (un
         // vaisseau posé dessus) ne lit pas ses matières. Puis la passe principale : fond du ciel, puis l'eau (DrawOcean),
@@ -224,15 +218,14 @@ namespace Flux {
         // verrière). Séparés pour que le Renderer mesure chacun au GPU.
         void DrawOpaque(RHI::CommandList& commands, std::uint32_t frameIndex) const;
         // Capture d'un imposteur d'arbre (TreeImpostors), hors d'une passe, avant la passe principale ; rien à faire à
-        // cette image si ImpostorPending est faux.
-        bool ImpostorPending(std::uint32_t frameIndex) const { return m_impostors->GetCapture(frameIndex).has_value(); }
+        // cette image si TreeRenderer::ImpostorPending est faux.
         void BakeImpostor(RHI::CommandList& commands, std::uint32_t frameIndex);
         // Capture d'une sonde de reflets (ReflectionProbes), hors d'une passe, après les ombres et l'environnement et
         // avant la passe principale ; rien à faire à cette image si ProbeCapturePending est faux. Les objets seulement
         // (opaques), sur le ciel tel que les surfaces le reflètent.
         bool ProbeCapturePending() const { return m_probes->GetCapture().has_value() && !m_modelPasses[ProbeModelPass].empty(); }
         void CaptureProbe(RHI::CommandList& commands, std::uint32_t frameIndex);
-        // Arbres des planètes (VegetationRenderer), après les objets et avant le sol qu'ils cachent en partie.
+        // Arbres des planètes (TreeRenderer), après les objets et avant le sol qu'ils cachent en partie.
         void DrawVegetation(RHI::CommandList& commands, std::uint32_t frameIndex) const;
         // Herbe des planètes (shaders/Grass.slang), avant le sol : il n'éclaire pas ce qu'elle cache.
         void DrawGrass(RHI::CommandList& commands, std::uint32_t frameIndex) const;
@@ -496,41 +489,8 @@ namespace Flux {
             std::uint32_t primitive; // dans GpuModel::primitives
         };
 
-        // Pipelines d'un type de sommets (statique ou animé).
-        struct Pipelines
-        {
-            // Ombres : profondeur vue du soleil, sans programme de pixel sauf pour le seuil d'alpha.
-            std::unique_ptr<RHI::Pipeline> shadow;             // faces tournées vers le soleil seules
-            std::unique_ptr<RHI::Pipeline> shadowDoubleSided;  // les deux faces
-            std::unique_ptr<RHI::Pipeline> shadowMasked;       // les deux faces, pixels sous le seuil d'alpha jetés
-            std::unique_ptr<RHI::Pipeline> opaque;            // faces arrière éliminées, aucun pixel jeté
-            std::unique_ptr<RHI::Pipeline> opaqueDoubleSided;  // faces arrière gardées, aucun pixel jeté
-            std::unique_ptr<RHI::Pipeline> masked;             // seuil d'alpha, faces arrière éliminées
-            std::unique_ptr<RHI::Pipeline> maskedDoubleSided;  // seuil d'alpha, faces arrière gardées
-            std::unique_ptr<RHI::Pipeline> transparent;        // mélange alpha, profondeur lue mais pas écrite
-            std::unique_ptr<RHI::Pipeline> transparentBack;    // idem, faces arrière seules (double face : avant les faces avant)
-            std::unique_ptr<RHI::Pipeline> transparentDepth;   // eau seulement : transparent, profondeur écrite (OceanSurface::IsCrossing)
-            std::unique_ptr<RHI::Pipeline> glass;              // verre (GpuMaterial::glass) : fond filtré par sa transmittance
-            std::unique_ptr<RHI::Pipeline> glassBack;          // idem, faces arrière seules
-            std::unique_ptr<RHI::Pipeline> geometryOnly;       // sol des planètes : pixel presque vide, pour la mesure
-            // Arbres : pré-passe de profondeur du seuil d'alpha (masked n'éclaire ensuite que la même profondeur).
-            std::unique_ptr<RHI::Pipeline> depthMasked;        // faces arrière éliminées
-            std::unique_ptr<RHI::Pipeline> depthMaskedDoubleSided;
-            // Capture d'une sonde de reflets (vertexProbe, fragmentProbe), couleur et profondeur seules. Vue en miroir
-            // (faces d'une texture cube) : les faces avant d'un objet y tournent dans l'autre sens, d'où Front éliminé.
-            std::unique_ptr<RHI::Pipeline> probe;
-            std::unique_ptr<RHI::Pipeline> probeDoubleSided;
-        };
-
-        // Relie ce qui change d'un appel à l'autre (pipeline, sommets, groupes), seulement quand il le faut.
-        struct BindState
-        {
-            static constexpr std::uint32_t NoPage = ~0u;
-            const RHI::Pipeline* pipeline = nullptr;
-            std::uint32_t page = NoPage; // page de géométrie liée (NoPage : aucune, ou les sommets d'autre chose)
-            const RHI::BindGroup* group = nullptr;
-            bool frameBound = false;
-        };
+        using Pipelines = MeshPipelines;
+        using BindState = MeshBindState;
 
         explicit MeshRenderer(RHI::Device& device) : m_device(device) {}
         std::expected<void, std::string> CreatePipelines(RHI::Format colorFormat, RHI::Format motionFormat, RHI::Format depthFormat);
@@ -541,8 +501,8 @@ namespace Flux {
                        const CloudsComponent* clouds, const VegetationComponent* vegetation, const ViewCone& view,
                        const std::filesystem::path& assetsDirectory, std::uint32_t frameIndex);
         void PrepareRayTracing(std::uint32_t frameIndex);
-        void PrepareVegetation(const Camera& camera, float aspect, const std::filesystem::path& assetsDirectory,
-                               std::uint32_t frameIndex);
+        void PrepareTrees(const Camera& camera, float aspect, const std::filesystem::path& assetsDirectory,
+                          std::uint32_t frameIndex);
         void AddLight(const Camera& camera, float aspect, const RelativeTransform& transform, const LightComponent& light);
         void AddThruster(const Scene& scene, const Camera& camera, float aspect, const RelativeTransform& transform,
                          const ThrusterComponent& thruster);
@@ -580,9 +540,6 @@ namespace Flux {
         std::uint32_t ProbeLod(const MeshDraw& draw, const Math::Vector3f& capture) const;
         const ClusterDraw* FindCluster(const MeshDraw& draw, const ModelPrimitive& primitive) const; // nullptr : un bloc
         std::filesystem::path ShaderPath(std::string_view name) const;
-        static const RHI::Pipeline& ShadowPipeline(const Pipelines& pipelines, const GpuMaterial& material);
-        // fading : en fondu entre deux niveaux de détail, par le pipeline à seuil d'alpha (seul à avoir le discard).
-        static const RHI::Pipeline& OpaquePipeline(const Pipelines& pipelines, const GpuMaterial& material, bool fading = false);
         const RHI::Pipeline& ModelMeshPipeline(const GpuMaterial& material, bool fading) const;
         const RHI::BindGroup* GetModelMeshGroup(std::uint32_t page);
         bool BuildMeshTasks(std::uint32_t frameIndex);
@@ -600,8 +557,6 @@ namespace Flux {
                          std::uint32_t cascade = ~0u) const;
         void DrawTiles(RHI::CommandList& commands, BindState& state, std::uint32_t frameIndex, std::size_t pass,
                        const RHI::Pipeline& pipeline) const;
-        void DrawTrees(RHI::CommandList& commands, BindState& state, std::uint32_t frameIndex,
-                       Planetology::VegetationRenderer::List list, std::uint32_t cascade, bool depthOnly = false) const;
 
         RHI::Device& m_device;
         // Détruite après l'attente du GPU (~Renderer), avant le cache des modèles.
@@ -619,19 +574,12 @@ namespace Flux {
         std::unique_ptr<Planetology::ErosionTestRenderer> m_erosionTests; // après m_models : détruit avant (lui rend ses places)
         WorldScreenRenderer* m_worldScreens = nullptr;
         std::uint32_t m_riverData = NoRiverData;
-        std::unique_ptr<Planetology::VegetationRenderer> m_vegetation;
-        std::unique_ptr<TreeImpostors> m_impostors; // avant m_models dans la destruction : il lui rend ses cases
-        std::unique_ptr<RHI::Pipeline> m_impostorBake; // capture (vertexImpostorBake)
+        std::unique_ptr<Planetology::TreeRenderer> m_trees; // après m_models : détruit avant (lui rend ses places)
         std::unique_ptr<RHI::Pipeline> m_probeSky;     // fond de la capture d'une sonde (vertexProbeSky)
         std::unique_ptr<ReflectionProbes> m_probes;
         std::vector<ReflectionProbes::Probe> m_probeList; // sondes de l'image, les plus proches d'abord
         // Reflets liés à chaque case de sonde du groupe de chaque image (ceux du ciel tant qu'elle n'est pas prête).
         std::array<std::array<const RHI::Texture*, ReflectionProbes::MaxProbes>, RHI::FramesInFlight> m_boundProbes{};
-        std::unique_ptr<RHI::Pipeline> m_impostor;     // dessin au loin (vertexImpostor)
-        std::unique_ptr<RHI::Pipeline> m_impostorShadow; // ombre des forêts (vertexImpostorShadow)
-        std::unique_ptr<RHI::Buffer> m_impostorIndices; // un carré : 0 1 2 2 1 3
-        Planetology::VegetationLibrary m_vegetationLibrary; // biomes des planètes
-        std::vector<Planetology::VegetationRenderer::Models> m_treeModels; // de chaque espèce, à cette image
         std::unique_ptr<OcclusionCulling> m_occlusion;
         std::unique_ptr<MorphTargets> m_morphs;
         bool m_occlusionActive = false; // les entités de la passe principale de l'image sont testées
@@ -679,8 +627,6 @@ namespace Flux {
         std::vector<MeshBatch> m_meshBatches;
         // Pyramide de profondeur liée au groupe de chaque image pour les mesh shaders (celle d'OcclusionCulling).
         std::array<const RHI::Buffer*, RHI::FramesInFlight> m_boundPyramid{};
-        // Arbres des planètes : leur place et leur rotation lues dans les arbres retenus par VegetationRenderer.
-        Pipelines m_tree;
         // Océans : les mêmes tuiles, posées sur la sphère du niveau de la mer (vertexOcean, fragmentOcean).
         Pipelines m_oceanPipelines;
         std::unique_ptr<Planetology::OceanSurface> m_ocean;
@@ -728,13 +674,6 @@ namespace Flux {
         // m_terrainRefreshFrames images (tuiles arrivées entre-temps).
         std::unique_ptr<RHI::Texture> m_terrainShadowMap;
         std::uint32_t m_terrainShadowResolution = 0;
-        // Forêts au loin : deux tranches, refaites à chaque image (les arbres retenus sont ceux du champ de cette image).
-        std::unique_ptr<RHI::Texture> m_forestShadowMap;
-        std::array<ShadowCascade, 2> m_forestCascades{}; // côte à côte dans la carte
-        float m_forestStart = 0.0f; // tranches couvertes, mètres devant la caméra
-        float m_forestSplit = 0.0f;
-        float m_forestEnd = 0.0f;
-        bool m_forestShadows = false; // des arbres à cette image : la carte est dessinée et lue
         std::uint32_t m_terrainRefreshFrames = 0;
         std::array<ShadowCascade, TerrainShadowCascadeCount> m_terrainCascades{};
         std::array<DrawnCascade, TerrainShadowCascadeCount> m_drawnTerrain{};
@@ -796,10 +735,7 @@ namespace Flux {
         float m_rimScale = 1.0f; // 1 / pré-exposition de l'image en cours (lumière de contour)
         std::vector<Planetology::PlanetRenderer::Tile> m_planetTiles;
         std::vector<Planetology::PlanetRenderer::Plain> m_plains;
-        const VegetationComponent* m_vegetationComponent = nullptr; // de la planète à arbres de l'image
-        VegetationDistance m_vegetationDistance = DefaultVegetationDistance;
         ModelDetail m_modelDetail = DefaultModelDetail;
-        std::uint32_t m_treeDraw = 0; // DrawData neutre des arbres (teinte blanche, sans contour)
         std::vector<DrawData> m_tileData; // envoyées au GPU après m_drawData
         std::vector<BatchEntry> m_batchEntries; // de la passe en cours de rangement
         std::vector<BatchGroup> m_batchGroups;

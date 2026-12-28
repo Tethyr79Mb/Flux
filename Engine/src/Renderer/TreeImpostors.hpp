@@ -13,7 +13,7 @@
 #include <unordered_map>
 
 namespace Flux {
-    // Imposteurs des arbres des planètes (vertexImpostor dans shaders/Mesh.slang) : le modèle détaillé de chaque espèce
+    // Imposteurs des arbres des planètes (vertexImpostor dans shaders/TreeImpostor.slang) : le modèle détaillé de chaque espèce
     // photographié une fois par le GPU, au premier besoin, sous Grid x Grid directions de la demi-sphère du haut
     // (vertexImpostorBake), dans deux atlas à niveaux de mip rangés dans la table des images de ModelCache : couleur
     // (alpha : couverture) et normales (alpha : profondeur dans la vue, pour l'ombre de l'arbre sur lui-même). Une
@@ -21,7 +21,7 @@ namespace Flux {
     // Mémoire : 2 x Size² x 4 octets plus les mips, environ 44 Mo par espèce.
     class TreeImpostors {
         public:
-        // Doit correspondre à ImpostorGrid dans shaders/Mesh.slang.
+        // Doit correspondre à ImpostorGrid dans shaders/TreeImpostor.slang.
         static constexpr std::uint32_t Grid = 8;
         // 256 pixels par vue : un conifère de 40 m reste net dès 250 m (farDistance par défaut) sur un écran 1080p ;
         // avec 128, l'imposteur était flou en deçà de 500 m et le passage aux imposteurs repoussé là où les maillages
@@ -48,7 +48,7 @@ namespace Flux {
         // Fin de la préparation de l'image : oublie les imposteurs plus demandés, choisit la capture de l'image.
         void EndFrame(std::uint32_t frameIndex);
 
-        // Capture de l'image (MeshRenderer::BakeImpostors), dans une passe dont color, normal et depth sont les cibles.
+        // Capture de l'image (TreeRenderer::BakeImpostor), dans une passe dont color, normal et depth sont les cibles.
         // commands : une DrawIndexedCommand par primitive de model (Grid² instances, une par vue), à la suite.
         struct Capture
         {

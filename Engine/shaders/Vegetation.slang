@@ -102,7 +102,7 @@ float4 Align(float3 up)
 
 // w de la rotation d'un arbre (instances, staged) : un float de 0,5 à 2 dont les 23 bits de la mantisse et le dernier de
 // l'exposant (126 ou 127) portent l'espèce (5 bits, du bit 19 au bit 23), la teinte (5 bits, de -0,5 à 0,5) et la normale du sol dans le repère de l'arbre (x et z, 7 bits chacun, de -0,75 à
-// 0,75 : pentes jusqu'à 48°). Jamais un NaN ni un nombre dénormalisé. Lu par TreeTint et TreeGround (Mesh.slang).
+// 0,75 : pentes jusqu'à 48°). Jamais un NaN ni un nombre dénormalisé. Lu par TreeTint et TreeGround (Tree.slang).
 float PackTree(uint species, float tint, float3 ground)
 {
     const uint t = uint(saturate(tint + 0.5) * 31.0 + 0.5);
@@ -122,7 +122,7 @@ float TreeShape(uint species, float angle, out float3 trunk)
 }
 
 // Taille dont les 12 derniers bits de la mantisse portent la largeur (7 bits, de 0,5 à 1,5) et l'écart de couleur
-// (5 bits, de -0,5 à 0,5) : elle se lit toujours telle quelle, à 0,05 % près. Lus par TreeWidth et TreeTint (Mesh.slang).
+// (5 bits, de -0,5 à 0,5) : elle se lit toujours telle quelle, à 0,05 % près. Lus par TreeWidth et TreeTint (Tree.slang).
 uint PackShape(float width, float hue)
 {
     return (min(uint(saturate(width - 0.5) * 128.0 + 0.5), 127u) << 5) | uint(saturate(hue + 0.5) * 31.0 + 0.5);
@@ -278,7 +278,7 @@ void computeCull(uint thread : SV_GroupIndex, uint3 group : SV_GroupID)
         const float3 normal = Rotate(planet, localUp);
         const float4 standing = Multiply(Multiply(Align(localUp), Align(trunk)), float4(0.0, sin(angle), 0.0, cos(angle)));
         const float4 rotation = Multiply(planet, standing);
-        // Normale du sol dans le repère de l'arbre : le bas du modèle y est plaqué (TreePosition, Mesh.slang).
+        // Normale du sol dans le repère de l'arbre : le bas du modèle y est plaqué (TreePosition, Tree.slang).
         const float3 ground = Rotate(float4(-rotation.xyz, rotation.w), Rotate(planet, up.xyz));
         const float bits = PackTree(species, tint, ground);
         // Plaine tout juste semée en vue : chaque arbre apparaît à son heure (tirée de sa place), en grandissant vite,

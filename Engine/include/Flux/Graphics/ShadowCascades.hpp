@@ -61,7 +61,7 @@ namespace Flux {
                                                                                                std::uint32_t resolution,
                                                                                                float margin = 1.1f);
 
-    // Ombres des forêts au loin (MeshRenderer::DrawForestShadows) : une tranche de plus, de la fin des cascades proches
+    // Ombres des forêts au loin (TreeRenderer::DrawForestShadows) : une tranche de plus, de la fin des cascades proches
     // jusqu'à la portée des arbres, dans sa propre carte où seuls les arbres sont dessinés, refaite à chaque image.
     inline constexpr float ForestShadowCasterDistance = 300.0f;
 
