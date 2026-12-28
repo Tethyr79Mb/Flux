@@ -584,11 +584,24 @@ float2 TreeGround(float packed)
 // Hauteur (m, à la taille du modèle) sous laquelle le modèle suit la pente du sol : pied du tronc.
 static const float TreeGroundBlend = 1.5;
 
+// Largeur de l'arbre (x celle du modèle) et écart de couleur, rangés dans les derniers bits de sa taille (PackScale,
+// Vegetation.slang).
+float TreeWidth(float4 placement)
+{
+    return 0.5 + float((asuint(placement.w) >> 5) & 127u) / 128.0;
+}
+
+float TreeHue(float4 placement)
+{
+    return float(asuint(placement.w) & 31u) / 31.0 - 0.5;
+}
+
 float3 TreePosition(float4 placement, float3 position, out float4 rotation, uint instance)
 {
     // Rotation rangée sans w (positif, voir computeScatter) : w porte la teinte et la pente du sol (PackTree).
     rotation = treeInstances[instance * 2 + 1];
-    // Les arbres restent droits ; le bas du modèle descend ou monte jusqu'au plan du sol (sans quoi, sur une pente,
+    position.xz *= TreeWidth(placement);
+    // Le tronc ne suit pas la pente ; le bas du modèle descend ou monte jusqu'au plan du sol (sans quoi, sur une pente,
     // le pied du tronc flotte côté aval). Le décalage s'efface en montant le tronc.
     const float2 ground = TreeGround(rotation.w);
     const float groundY = sqrt(max(1.0 - dot(ground, ground), 0.25));
@@ -613,11 +626,12 @@ struct TreeVertexOutput
 };
 
 // Teinte d'un arbre : écart de -0,5 à 0,5 tiré par computeCull (TreeSpecies::tint) ; plus clair et plus jaune d'un
-// côté, plus sombre et plus bleu de l'autre.
+// côté, plus sombre et plus bleu de l'autre. Un second écart, à clarté presque égale, va du vert froid au vert roux.
 float3 TreeTint(uint instance)
 {
     const float v = float((asuint(treeInstances[instance * 2 + 1].w) >> 14) & 31u) / 31.0 - 0.5;
-    return float3(1.0 + 0.9 * v, 1.0 + 0.6 * v, 1.0 - 0.1 * v);
+    const float h = TreeHue(treeInstances[instance * 2]);
+    return float3(1.0 + 0.9 * v, 1.0 + 0.6 * v, 1.0 - 0.1 * v) * float3(1.0 + 0.6 * h, 1.0 - 0.1 * h, 1.0 - 0.6 * h);
 }
 
 // Position à l'écran d'un sommet d'arbre : la même suite de calculs pour la pré-passe de profondeur (vertexTreeDepth)
@@ -637,7 +651,8 @@ TreeVertexOutput vertexTree(VertexInput input, uint instance : SV_VulkanInstance
     output.draw = params.draw;
     output.material = params.material;
     output.position = TreeClipPosition(input.position, instance, output.worldPosition, rotation);
-    output.normal = TreeRotate(rotation, input.normal);
+    const float width = TreeWidth(treeInstances[instance * 2]);
+    output.normal = TreeRotate(rotation, normalize(input.normal / float3(width, 1.0, width)));
     output.uv = input.uv;
     const FrameData f = frame[0];
     output.previousClip = Transform(f.previousViewProjection, output.worldPosition + f.cameraDelta.xyz);
@@ -3748,6 +3763,7 @@ struct ImpostorVertexOutput
     nointerpolation uint3 sunViews : SUN_VIEWS;      // de même vers le soleil (ImpostorSunVisibility)
     nointerpolation float3 sunWeights : SUN_WEIGHTS;
     nointerpolation float4 rotation : ROTATION; // de l'arbre (quaternion), pour ses normales
+    nointerpolation float width : WIDTH; // TreeWidth
     nointerpolation float radius : RADIUS;
     nointerpolation float fade : FADE; // part de l'imposteur gardée (ImpostorFade)
 };
@@ -3860,16 +3876,20 @@ ImpostorVertexOutput vertexImpostor(uint vertex : SV_VulkanVertexID, uint instan
     float4 rotation = treeInstances[instance * 2 + 1];
     rotation.w = sqrt(saturate(1.0 - dot(rotation.xyz, rotation.xyz)));
     const float4 sphere = params.color;
-    const float3 center = placement.xyz + TreeRotate(rotation, sphere.xyz * placement.w);
+    // Arbre élargi : tout se passe dans le repère du modèle, où il a la forme capturée (directions divisées, points
+    // multipliés par stretch).
+    const float width = TreeWidth(placement);
+    const float3 stretch = float3(width, 1.0, width);
+    const float3 center = placement.xyz + TreeRotate(rotation, sphere.xyz * stretch * placement.w);
     const float radius = sphere.w * placement.w;
     // D'où on le regarde, dans son repère ; jamais par-dessous (vu d'en bas, la vue de l'horizon).
     const float4 inverse = float4(-rotation.xyz, rotation.w);
-    float3 toEye = TreeRotate(inverse, normalize(-center));
+    float3 toEye = TreeRotate(inverse, normalize(-center)) / stretch;
     toEye = normalize(float3(toEye.x, max(toEye.y, 0.0), toEye.z) + float3(0.0, 1.0e-4, 0.0));
     ImpostorVertexOutput output;
     ImpostorViews(toEye, output.views, output.weights);
     // Le soleil dans le même repère, pour l'ombre de l'arbre sur lui-même ; jamais par-dessous, comme vertexImpostorShadow.
-    float3 toSun = TreeRotate(inverse, frame[0].toSun.xyz);
+    float3 toSun = TreeRotate(inverse, frame[0].toSun.xyz) / stretch;
     toSun = normalize(float3(toSun.x, max(toSun.y, 0.0), toSun.z) + float3(0.0, 1.0e-4, 0.0));
     ImpostorViews(toSun, output.sunViews, output.sunWeights);
     float3 right;
@@ -3880,11 +3900,12 @@ ImpostorVertexOutput vertexImpostor(uint vertex : SV_VulkanVertexID, uint instan
     output.uv0 = ImpostorUv(output.views.x, local);
     output.uv1 = ImpostorUv(output.views.y, local);
     output.uv2 = ImpostorUv(output.views.z, local);
-    output.worldPosition = center + TreeRotate(rotation, local) * radius;
+    output.worldPosition = center + TreeRotate(rotation, local * stretch) * radius;
     output.position = Transform(frame[0].viewProjection, output.worldPosition);
     output.tint = TreeTint(instance);
     output.rotation = rotation;
-    output.radius = radius;
+    output.width = stretch.x;
+    output.radius = radius * max(stretch.x, 1.0);
     output.fade = ImpostorFade(center);
     return output;
 }
@@ -3917,7 +3938,7 @@ GBufferOutput fragmentImpostor(ImpostorVertexOutput input)
     const float3 base = color.rgb / coverage * input.tint;
     // Normales ramenées par la couverture (alpha de la couleur).
     const float3 treeNormal = normalize(packed.rgb / coverage * 2.0 - 1.0);
-    const float3 normal = TreeRotate(input.rotation, treeNormal);
+    const float3 normal = TreeRotate(input.rotation, normalize(treeNormal / float3(input.width, 1.0, input.width)));
     // Le point de l'arbre vu ici, refait de la profondeur capturée par chaque vue qui l'a (texel exact, sans mip), puis
     // son ombre sur lui-même vers le soleil.
     const uint normals = params.material + 1;
@@ -3959,10 +3980,12 @@ ImpostorShadowOutput vertexImpostorShadow(uint vertex : SV_VulkanVertexID, uint 
     float4 rotation = treeInstances[instance * 2 + 1];
     rotation.w = sqrt(saturate(1.0 - dot(rotation.xyz, rotation.xyz)));
     const float4 sphere = params.color;
-    const float3 center = placement.xyz + TreeRotate(rotation, sphere.xyz * placement.w);
+    const float width = TreeWidth(placement); // comme vertexImpostor
+    const float3 stretch = float3(width, 1.0, width);
+    const float3 center = placement.xyz + TreeRotate(rotation, sphere.xyz * stretch * placement.w);
     const float radius = sphere.w * placement.w;
     const float4 inverse = float4(-rotation.xyz, rotation.w);
-    float3 toSun = TreeRotate(inverse, f.toSun.xyz);
+    float3 toSun = TreeRotate(inverse, f.toSun.xyz) / stretch;
     toSun = normalize(float3(toSun.x, max(toSun.y, 0.0), toSun.z) + float3(0.0, 1.0e-4, 0.0));
     const uint2 nearest = uint2(round((EncodeHemiOctahedron(toSun) * 0.5 + 0.5) * float(ImpostorGrid - 1)));
     float3 right;
@@ -3975,7 +3998,7 @@ ImpostorShadowOutput vertexImpostorShadow(uint vertex : SV_VulkanVertexID, uint 
     output.uv = ImpostorUv(output.view, local);
     const uint c = params.cascade;
     float4 m[4] = {f.cascades[c * 4 + 0], f.cascades[c * 4 + 1], f.cascades[c * 4 + 2], f.cascades[c * 4 + 3]};
-    output.position = Transform(m, center + TreeRotate(rotation, local) * radius);
+    output.position = Transform(m, center + TreeRotate(rotation, local * stretch) * radius);
     return output;
 }
 
