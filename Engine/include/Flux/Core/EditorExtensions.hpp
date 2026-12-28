@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Flux/Core/GraphDocument.hpp"
 #include "Flux/Export.hpp"
 #include "Flux/Scene/Components/Core.hpp"
 #include "Flux/UI/Icons.hpp"
@@ -7,6 +8,7 @@
 #include <functional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace Flux {
@@ -54,10 +56,15 @@ namespace Flux {
         void AddMountRule(MountRule rule);
         // Règle dont `part` est une pièce, nullptr sinon.
         const MountRule* FindMountRule(const Scene& scene, Entity part) const;
+        void AddGraphKind(GraphKind kind);
+        std::span<const GraphKind> GetGraphKinds() const { return m_graphKinds; }
+        // D'après l'extension du nom de fichier ; nullptr si ce n'est pas un graphe.
+        const GraphKind* FindGraphKind(std::string_view fileName) const;
         void Clear();
 
         private:
         std::vector<PlaceItem> m_placeItems;
         std::vector<MountRule> m_mountRules;
+        std::vector<GraphKind> m_graphKinds;
     };
 }

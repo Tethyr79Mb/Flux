@@ -13,6 +13,7 @@ namespace Flux {
 }
 
 namespace FluxEditor {
+    class GraphEditor;
     class InterfaceEditor;
     class ModelViewer;
     class SceneDocument;
@@ -25,11 +26,12 @@ namespace FluxEditor {
         // Retourne la place qui reste pour la vue. Après la disposition (EditorLayout::Update), avant les panneaux. Le
         // dernier ouvert (Contenu, outils de Claude) passe devant.
         Flux::UI::Rect Draw(Flux::Engine& engine, const Flux::UI::Rect& view, SceneDocument& document,
-                            InterfaceEditor& interfaces, ModelViewer& models);
+                            InterfaceEditor& interfaces, ModelViewer& models, GraphEditor& graphs);
 
         // Sélecteur d'espace de travail dans la barre d'outils, comme 2D / 3D / Script chez Godot : Scène, Interface,
-        // Modèle. Interface et Modèle rouvrent le dernier onglet affiché de leur sorte (grisés s'il n'y en a aucun).
-        void DrawWorkspaces(Flux::UI::Context& ui, InterfaceEditor& interfaces, ModelViewer& models, bool playing);
+        // Modèle, Mission (les graphes du jeu). Les trois derniers rouvrent le dernier onglet affiché de leur sorte (grisés
+        // s'il n'y en a aucun).
+        void DrawWorkspaces(Flux::UI::Context& ui, InterfaceEditor& interfaces, ModelViewer& models, GraphEditor& graphs, bool playing);
 
         private:
         struct Tab
@@ -50,5 +52,6 @@ namespace FluxEditor {
         std::vector<Tab> m_tabs; // gardée d'une image à l'autre : pas d'allocation par image
         int m_lastInterface = 0; // dernier onglet affiché de chaque sorte (DrawWorkspaces)
         int m_lastModel = 0;
+        int m_lastGraph = 0;
     };
 }

@@ -22,6 +22,7 @@ namespace FluxEditor {
     class InterfaceEditor;
     class SceneDocument;
     class VegetationPanel;
+    class GraphEditor;
     class MaterialPanel;
     class ModelViewer;
     class ThumbnailAtlas;
@@ -41,6 +42,8 @@ namespace FluxEditor {
         void SetVegetationPanel(VegetationPanel* panel) { m_vegetation = panel; }
         // Panneau où s'ouvrent les matériaux multicouches (.fluxmat) : double-clic, « Nouveau matériau ».
         void SetMaterialPanel(MaterialPanel* panel) { m_materials = panel; }
+        // Éditeur où s'ouvrent les graphes déclarés par le jeu (.fluxmission).
+        void SetGraphEditor(GraphEditor* editor) { m_graphs = editor; }
         void SetModelViewer(ModelViewer* viewer) { m_models = viewer; }
         // Planche où prendre les aperçus des images (sinon, l'icône du système).
         void SetThumbnails(ThumbnailAtlas* thumbnails) { m_thumbnails = thumbnails; }
@@ -78,7 +81,7 @@ namespace FluxEditor {
         };
 
         // Fenêtre qui demande un nom : nouveau dossier (dans path) ou nouveau nom d'un fichier ou dossier (path).
-        enum class NameRequest { None, NewFolder, NewInterface, NewBiome, NewSpecies, NewMaterial, Rename };
+        enum class NameRequest { None, NewFolder, NewInterface, NewBiome, NewSpecies, NewMaterial, NewGraph, Rename };
 
         // Fichier ou dossier glissé vers un dossier.
         struct Drag
@@ -89,7 +92,7 @@ namespace FluxEditor {
             std::filesystem::path target; // dossier survolé cette frame (vide : aucun)
         };
 
-        void Scan(const std::filesystem::path& root);
+        void Scan(Flux::Engine& engine, const std::filesystem::path& root);
         // Fichiers et dossiers de tous les assets dont le nom contient m_search, en une liste (vignettes à plat).
         const Entry& SearchResults();
         const Entry* FindFolder(const Entry& tree, const std::filesystem::path& path) const;
@@ -109,6 +112,8 @@ namespace FluxEditor {
         bool CreateVegetationFile(Flux::Engine& engine);
         // Nouveau matériau multicouche dans m_requestPath, ouvert aussitôt ; false (avec un message) si c'est impossible.
         bool CreateMaterialFile(Flux::Engine& engine);
+        // Idem pour un graphe de la sorte m_requestExtension (une mission).
+        bool CreateGraphFile(Flux::Engine& engine);
         // Déplace ou renomme un fichier ou un dossier des assets, et met à jour ce qui le désigne : champs des scènes
         // (fichiers et scène ouverte), scène de démarrage. false (avec un message) si c'est impossible.
         bool Move(Flux::Engine& engine, SceneDocument& document, const std::filesystem::path& from, const std::filesystem::path& to);
@@ -131,6 +136,7 @@ namespace FluxEditor {
         NameRequest m_request = NameRequest::None;
         std::filesystem::path m_requestPath;
         std::string m_requestName;
+        std::string m_requestExtension; // NewGraph
         // Icônes du système par extension en minuscules (« / » : dossier) ; nullopt : pas d'icône, ne pas redemander.
         std::unordered_map<std::string, std::optional<Flux::UI::TextureInfo>> m_icons;
         std::vector<std::filesystem::path> m_scenes;
@@ -138,10 +144,12 @@ namespace FluxEditor {
         std::vector<std::filesystem::path> m_interfaceFiles; // .fluxui du projet : leurs images suivent un déplacement
         std::vector<std::filesystem::path> m_biomeFiles;     // .biome.json : leurs espèces suivent un déplacement
         std::vector<std::filesystem::path> m_speciesFiles;   // .espece.json : la première sert de modèle à une nouvelle
+        std::vector<std::filesystem::path> m_graphFiles;     // graphes du jeu : leurs prefabs suivent un déplacement
         InterfaceEditor* m_interfaces = nullptr;
         VegetationPanel* m_vegetation = nullptr;
         MaterialPanel* m_materials = nullptr;
         ModelViewer* m_models = nullptr;
+        GraphEditor* m_graphs = nullptr;
         ThumbnailAtlas* m_thumbnails = nullptr;
         double m_sinceScan = 0.0;
         std::uint64_t m_scanCount = 0; // lectures du disque : les résultats de recherche d'avant sont périmés

@@ -25,6 +25,9 @@ target_link_libraries(FluxTests PRIVATE Flux::Engine GameClient bc7enc) # GameCl
 target_link_libraries(FluxTests PRIVATE ws2_32)
 # Les tests du RHI (calculs sur le GPU) voient les en-têtes internes du moteur ; seul RHI::Device::Create* est exporté.
 target_include_directories(FluxTests PRIVATE ${PROJECT_SOURCE_DIR}/Engine/src ${PROJECT_SOURCE_DIR}/Sim/src)
+# Vue des graphes de nœuds de l'éditeur (GraphCanvasTests.cpp) : elle ne dépend ni du moteur lancé ni du reste de l'éditeur.
+target_sources(FluxTests PRIVATE ${PROJECT_SOURCE_DIR}/Editor/src/Graph/GraphCanvas.cpp ${PROJECT_SOURCE_DIR}/Editor/src/Graph/GraphSheet.cpp)
+target_include_directories(FluxTests PRIVATE ${PROJECT_SOURCE_DIR}/Editor/src)
 flux_add_shaders(FluxTestShaders shaders/ComputeTests.slang shaders/CloudNoiseTests.slang shaders/TransferTests.slang
                   shaders/EnvironmentTests.slang shaders/OceanWavesTests.slang shaders/PushedResourcesTests.slang)
 add_dependencies(FluxTests FluxTestShaders)
