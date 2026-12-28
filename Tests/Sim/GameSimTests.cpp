@@ -683,6 +683,11 @@ namespace {
         CHECK(Game::Missions::FindPlanet(scene, "Sol") == sol);
         const Math::WorldPosition objective = Game::Missions::GetApproach(scene, sol, station);
         CHECK(std::abs(Math::Length(Math::Delta(scene.GetWorldPosition(sol), objective)) - 35500.0) < 1.0); // au-dessus, vers la station
+        // La marque de l'objectif est au sol, juste dessous.
+        const Math::WorldPosition landing = Game::Missions::GetLandingPoint(scene, sol, station);
+        const Math::Vector3d fromCenter = Math::Delta(scene.GetWorldPosition(sol), landing);
+        CHECK(std::abs(Math::Length(fromCenter) - 20000.0) <= 500.0);
+        CHECK(Math::Length(Math::Cross(Math::Normalize(fromCenter), Math::Normalize(Math::Delta(landing, objective)))) < 1.0e-6);
         scene.Get<TransformComponent>(player).position = {0.0, -50000.0 + 21100.0, 0.0};
         CHECK(!Game::Missions::HasLanded(scene, player, sol)); // à plus de 500 m au-dessus des plus hautes montagnes
         scene.Get<TransformComponent>(player).position = {0.0, -50000.0 + 20300.0, 0.0};
