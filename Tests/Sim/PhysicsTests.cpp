@@ -282,6 +282,12 @@ namespace {
             Run(world, scene, 3.0);
             const double drift = Math::Length(scene.Get<TransformComponent>(hero).position - start);
             CHECK(degrees > 50.0f ? drift > 1.0 : drift < 0.01);
+            if (degrees < 50.0f) {
+                // En courant vers le bas, il descend mais rien ne le porte : la caméra ne doit pas y voir un ascenseur.
+                Run(world, scene, 0.8, Walk(-1.0f, true));
+                CHECK(scene.Get<TransformComponent>(hero).position.y < start.y - 0.3);
+                CHECK(scene.Get<CharacterComponent>(hero).carrySpeed == 0.0f);
+            }
         }
         return true;
     }
@@ -430,7 +436,12 @@ namespace {
                 scene.Get<TransformComponent>(platform).position += speed * Frame;
                 world.Update(scene, Frame, {});
             }
+            // La caméra s'en sert pour entrer dans le puits d'un ascenseur.
+            const float carried = scene.Get<CharacterComponent>(hero).carrySpeed;
             Run(world, scene, 0.5);
+            if (std::abs(carried - speed.y) > 0.05 || std::abs(scene.Get<CharacterComponent>(hero).carrySpeed) > 0.01f) {
+                return false;
+            }
             const Math::Vector3d gap = scene.Get<TransformComponent>(hero).position - scene.Get<TransformComponent>(platform).position;
             return std::abs(gap.x - 0.5) < 0.05 && std::abs(gap.y - 0.1) < 0.05 && std::abs(gap.z) < 0.05;
         };

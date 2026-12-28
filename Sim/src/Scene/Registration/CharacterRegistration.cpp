@@ -48,7 +48,9 @@ namespace Flux {
             .Field("player", "Dirigé par le joueur", &CharacterComponent::player)
             // Sur les clients : personnage assis, caméra et affichages du pilote.
             .Live("seat", &CharacterComponent::seat)
-            .Live("seatState", &CharacterComponent::seatState);
+            .Live("seatState", &CharacterComponent::seatState)
+            // Et l'ascenseur qui le porte, pour la caméra.
+            .Live("carrySpeed", &CharacterComponent::carrySpeed);
         // Anciens animateurs à sept animations nommées (avant les graphes) : le graphe du personnage du jeu, qui joue
         // les mêmes états avec les mêmes noms.
         const auto toGraph = [](AnimatorComponent& animator, const std::string& old) {
