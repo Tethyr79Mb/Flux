@@ -71,14 +71,17 @@ namespace Game {
 
         void DrawWindow(Engine& engine, MissionState& missions, Entity player, const HudView& view) {
             Scene& scene = engine.GetScene();
+            // Chez le client d'un serveur, c'est lui qui dit si le joueur est à portée : sa place affichée a du retard.
             if (missions.window == NullEntity || !scene.IsValid(missions.window) || !scene.TryGet<MissionGiverComponent>(missions.window)
-                || !missions.offer || Missions::FindGiver(scene, player) != missions.window) {
+                || !missions.offer
+                || (!engine.GetSimulation().IsReplicated() && Missions::FindGiver(scene, player) != missions.window)) {
                 missions.window = NullEntity;
                 return;
             }
             const Entity giver = missions.window;
             const MissionGraph& offer = *missions.offer;
             bool open = true;
+            MissionRequest request = MissionRequest::CloseWindow;
             UI::Context& ui = engine.GetUi();
             if (ui.BeginPanel(NameOf(scene, giver) + "###mission", {view.GetCenter().x - WindowWidth * 0.5f, view.min.y + view.GetSize().y * 0.3f}, WindowWidth,
                               0.0f, &open)) {
@@ -95,7 +98,7 @@ namespace Game {
                     });
                     ui.TextDisabled("Aux commandes : nez vers son marqueur, J pour le warp.");
                     if (ui.Button("Abandonner")) {
-                        Missions::Abandon(engine.GetSimulation(), player);
+                        request = MissionRequest::Abandon;
                         open = false;
                     }
                 } else if (missions.mission) {
@@ -111,8 +114,7 @@ namespace Game {
                         ui.Text("Récompense : " + (reward ? Wallet::Format(*reward) : std::string("selon le résultat")));
                     }
                     if (ui.Button("Accepter")) {
-                        // Un échec est annoncé en haut de l'écran.
-                        (void)Missions::Accept(engine.GetSimulation(), player, giver);
+                        request = MissionRequest::Accept;
                         open = false;
                     }
                     ui.SameLine();
@@ -123,6 +125,7 @@ namespace Game {
             }
             ui.EndPanel();
             if (!open) {
+                missions.request = request; // fait au pas suivant, ici ou sur le serveur
                 missions.window = NullEntity;
             }
         }

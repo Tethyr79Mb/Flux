@@ -249,8 +249,75 @@ namespace {
         CHECK(count > 0);
         return true;
     }
+
+    // Demandes de la fenêtre et copie envoyée au client d'un serveur (la même scène joue les deux rôles).
+    bool Network() {
+        World world;
+        world.Write(TwoGroups);
+        world.Step();
+        Game::MissionState& missions = world.GetMissions();
+        CHECK(Missions::TakeUpdate(world.scene, missions).has_value()); // le premier envoi, même sans mission
+        world.Step(3);
+        CHECK(!Missions::TakeUpdate(world.scene, missions)); // rien de neuf : rien à envoyer
+
+        // Fenêtre fermée : un client ne peut rien accepter.
+        missions.request = Game::MissionRequest::Accept;
+        world.Step();
+        CHECK(!missions.mission && !missions.request);
+
+        // Devant le donneur : la fenêtre s'ouvre, la mission s'accepte.
+        const auto open = [&] {
+            const auto offer = Missions::LoadGraph(world.simulation, world.giver);
+            missions.window = world.giver;
+            missions.offer = offer.value_or(nullptr);
+            missions.changed = true;
+        };
+        open();
+        const auto window = Missions::TakeUpdate(world.scene, missions);
+        CHECK(window.has_value());
+        missions = {};
+        CHECK(Missions::ReadUpdate(world.scene, world.player, *window));
+        CHECK(missions.window == world.giver && missions.offer && missions.offer->title == "Essai" && !missions.mission);
+        missions.request = Game::MissionRequest::Accept;
+        world.Step();
+        CHECK(missions.mission && missions.window == NullEntity);
+
+        // Mission en cours : même graphe, mêmes étapes, mêmes ennemis chez le client.
+        world.scene.DestroyEntity(world.GetGroup("un")[0]);
+        const std::string saved = Missions::Save(world.scene, missions);
+        const auto running = Missions::TakeUpdate(world.scene, missions);
+        CHECK(running.has_value() && !Missions::TakeUpdate(world.scene, missions));
+        missions = {};
+        missions.request = Game::MissionRequest::Abandon; // demandé pendant que la copie arrivait : gardé
+        CHECK(Missions::ReadUpdate(world.scene, world.player, *running));
+        CHECK(missions.request && missions.mission && Missions::Save(world.scene, missions) == saved);
+        const Game::ActiveMission& copy = *missions.mission;
+        const auto step = static_cast<std::size_t>(copy.graph->FindStep("d1"));
+        const auto objective = copy.graph->steps[step].node->Describe(world.scene, copy, copy.steps[step], {});
+        CHECK(objective && objective->text == "1/2 détruits" && objective->marker);
+
+        // Textes abîmés : la copie d'avant reste.
+        for (const std::string_view bad : {"", "{", "[]", R"({"mission": {}})", R"({"window": "x", "offer": "y"})", R"({"mission": 3})"}) {
+            CHECK(!Missions::ReadUpdate(world.scene, world.player, bad) && missions.mission);
+        }
+
+        // L'abandon demandé retire la mission et ses ennemis, et part au client.
+        const int before = world.CountShips();
+        CHECK(Missions::ReadUpdate(world.scene, world.player, *running));
+        world.Step();
+        CHECK(!missions.mission && world.CountShips() == before - 2);
+        const auto ended = Missions::TakeUpdate(world.scene, missions);
+        CHECK(ended && ended->find("mission") == std::string::npos);
+
+        // Un message ne part qu'une fois.
+        missions.message = "Bravo";
+        missions.messageSeconds = Missions::MessageSeconds;
+        const auto message = Missions::TakeUpdate(world.scene, missions);
+        CHECK(message && message->find("Bravo") != std::string::npos && !Missions::TakeUpdate(world.scene, missions));
+        return true;
+    }
 }
 
 bool RunMissionGraphTests() {
-    return Files() && Course() && Saves() && ProjectMissions();
+    return Files() && Course() && Saves() && Network() && ProjectMissions();
 }

@@ -62,11 +62,13 @@ namespace Game {
         void SendWelcome(Flux::Net::ConnectionId connection);
         void Join(Flux::Net::ConnectionId connection, Client& client, Flux::ByteReader& reader);
         void ReadCommands(Client& client, Flux::ByteReader& reader);
+        void ReadMissionRequest(const Client& client, Flux::ByteReader& reader);
         void Leave(Client& client);
         // Avant chaque pas : la commande de chaque joueur, ses actions enfoncées une seule fois.
         void ApplyCommands();
         void Step();
         void SendSpawns(Flux::Net::ConnectionId connection, Client& client, const Flux::Replication::WorldState& state);
+        void SendMission(Flux::Net::ConnectionId connection, const Client& client);
 
         Flux::Simulation m_simulation;
         Flux::Net::Server m_network;

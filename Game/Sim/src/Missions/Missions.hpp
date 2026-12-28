@@ -23,6 +23,8 @@ namespace Flux {
 // MissionGiver.hpp, les étapes dans MissionNodes.cpp ; le déroulement est ici, la fenêtre et les indications à l'écran
 // au client (MissionsHud.cpp).
 namespace Game {
+    struct PlayerStateComponent;
+
     // Entités apparues pour une mission, retrouvées par leur nom.
     struct MissionGroup
     {
@@ -51,7 +53,12 @@ namespace Game {
         }
     };
 
-    // Missions d'un joueur (PlayerStateComponent) : chacun la sienne.
+    // Ce que le joueur demande depuis la fenêtre du donneur : fait au pas suivant par Missions::Interact, ici ou sur le
+    // serveur (l'octet voyage dans MessageType::MissionRequest).
+    enum class MissionRequest : std::uint8_t { Accept, Abandon, CloseWindow };
+
+    // Missions d'un joueur (PlayerStateComponent) : chacun la sienne. Chez le client d'un serveur, une copie de celle du
+    // serveur (Missions::ReadUpdate), que l'affichage lit comme en solo.
     struct MissionState
     {
         std::optional<ActiveMission> mission;
@@ -59,6 +66,8 @@ namespace Game {
         std::shared_ptr<const MissionGraph> offer; // sa mission, lue à l'ouverture de la fenêtre
         std::string message;                       // « Mission accomplie », en haut de l'écran
         double messageSeconds = 0.0;               // temps d'affichage restant, décompté par l'affichage
+        std::optional<MissionRequest> request;
+        bool changed = true;                       // serveur : à envoyer à son client (TakeUpdate)
     };
 
     namespace Missions {
@@ -68,8 +77,8 @@ namespace Game {
         // Une erreur si elle ne peut pas se jouer.
         std::expected<std::shared_ptr<const MissionGraph>, std::string> LoadGraph(const Flux::Simulation& simulation, Flux::Entity giver);
 
-        // Étape Interaction, pour chaque joueur : fait avancer sa mission ; Interagir près d'un donneur ouvre ou ferme
-        // la discussion.
+        // Étape Interaction, pour chaque joueur : fait ce qu'il demande, avance sa mission ; Interagir près d'un donneur
+        // ouvre ou ferme la discussion.
         void Interact(Flux::Simulation& simulation, double deltaSeconds);
         // Le joueur accepte la mission du donneur : ses premières étapes s'activent. En cas d'échec, rien ne change.
         std::expected<void, std::string> Accept(Flux::Simulation& simulation, Flux::Entity player, Flux::Entity giver);
@@ -78,5 +87,13 @@ namespace Game {
         // Sauvegarde rapide : le donneur, l'état des étapes et les groupes (JSON) ; vide sans mission.
         std::string Save(const Flux::Scene& scene, const MissionState& state);
         void Load(Flux::Simulation& simulation, Flux::Entity player, std::string_view data);
+
+        // La mission ou ses étapes ont changé : destination du warp, et envoi au client.
+        void MarkChanged(const Flux::Scene& scene, PlayerStateComponent& state);
+        // Serveur : fenêtre, mission et message du joueur pour son client (JSON), nullopt si rien n'a changé depuis
+        // l'appel précédent. À envoyer après les entités que la mission a fait apparaître.
+        std::optional<std::string> TakeUpdate(const Flux::Scene& scene, MissionState& state);
+        // Client : remplace la copie du joueur par ce que dit le serveur. Un texte abîmé ne change rien.
+        std::expected<void, std::string> ReadUpdate(Flux::Scene& scene, Flux::Entity player, std::string_view text);
     }
 }

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <chrono>
 #include <format>
+#include <optional>
 #include <thread>
 #include <utility>
 
@@ -102,6 +103,7 @@ namespace Game {
                         }
                         case MessageType::Join: Join(event.connection, client->second, reader); break;
                         case MessageType::Command: ReadCommands(client->second, reader); break;
+                        case MessageType::MissionRequest: ReadMissionRequest(client->second, reader); break;
                         default: break; // message du serveur ou inconnu : ignoré
                     }
                     break;
@@ -175,9 +177,18 @@ namespace Game {
         }
     }
 
+    void GameServer::ReadMissionRequest(const Client& client, Flux::ByteReader& reader) {
+        const auto request = reader.Read<std::uint8_t>();
+        PlayerStateComponent* state = FindPlayerState(m_simulation.GetScene(), client.player);
+        if (reader.IsValid() && request <= static_cast<std::uint8_t>(MissionRequest::CloseWindow) && state) {
+            state->missions.request = static_cast<MissionRequest>(request); // vérifiée et faite au prochain pas
+        }
+    }
+
     void GameServer::Leave(Client& client) {
         Flux::Scene& scene = m_simulation.GetScene();
         if (client.player != Flux::NullEntity && scene.IsValid(client.player)) {
+            Missions::Abandon(m_simulation, client.player); // ses ennemis partent avec lui
             scene.DestroyEntity(client.player);
             Flux::Log::Info("{} a quitté la zone", client.name);
         }
@@ -224,6 +235,18 @@ namespace Game {
         }
     }
 
+    void GameServer::SendMission(Flux::Net::ConnectionId connection, const Client& client) {
+        PlayerStateComponent* state = FindPlayerState(m_simulation.GetScene(), client.player);
+        const std::optional<std::string> update = state ? Missions::TakeUpdate(m_simulation.GetScene(), state->missions) : std::nullopt;
+        if (!update) {
+            return;
+        }
+        m_message.Clear();
+        m_message.Write(MessageType::MissionUpdate);
+        m_message.WriteString(*update);
+        m_network.Send(connection, m_message.GetBytes(), Flux::Net::Delivery::Reliable);
+    }
+
     void GameServer::Replicate() {
         if (m_clients.empty()) {
             return; // personne à qui l'envoyer : pas d'instantané pris
@@ -232,6 +255,7 @@ namespace Game {
         m_capturer.Capture(m_simulation.GetScene(), m_schema, state);
         for (auto& [connection, client] : m_clients) {
             SendSpawns(connection, client, state);
+            SendMission(connection, client); // nomme des entités que SendSpawns vient d'envoyer
             // Différences depuis le dernier instantané reçu, s'il est encore dans l'historique ; sinon en entier.
             const Flux::Replication::WorldState* baseline = m_history.Find(client.acknowledged);
             m_message.Clear();

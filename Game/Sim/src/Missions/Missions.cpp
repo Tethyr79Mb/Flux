@@ -2,6 +2,7 @@
 
 #include "GameSim.hpp"
 #include "Missions/MissionGiver.hpp"
+#include "Missions/MissionJson.hpp"
 #include "Missions/MissionNodes.hpp"
 #include "Player/Wallet.hpp"
 
@@ -23,20 +24,6 @@ namespace Game::Missions {
         using Status = MissionStepState::Status;
 
         enum class Outcome { Running, Success, Failure };
-
-        // Destination du warp : le premier objectif actif qui a un lieu.
-        void UpdateWarp(const Scene& scene, PlayerStateComponent& state) {
-            const std::optional<ActiveMission>& mission = state.missions.mission;
-            std::optional<Math::WorldPosition> point;
-            if (mission) {
-                for (std::size_t i = 0; i < mission->steps.size() && !point; ++i) {
-                    if (mission->steps[i].status == Status::Active) {
-                        point = mission->graph->steps[i].node->GetWarpPoint(scene, *mission, mission->steps[i]);
-                    }
-                }
-            }
-            Navigation::SetWarpObjective(state.navigation, point ? "Mission : " + mission->graph->title : std::string{}, point);
-        }
 
         // La mission et ses groupes disparaissent : rien ne reste à abattre pour rien.
         void RemoveGroups(Scene& scene, const ActiveMission& mission) {
@@ -139,7 +126,7 @@ namespace Game::Missions {
             } else {
                 Log::Warning("{} : {}", missions.message, outcome.error());
             }
-            UpdateWarp(scene, state);
+            MarkChanged(scene, state);
         }
 
         // Mission prête à commencer : ce dont ses étapes dépendent est dans la scène.
@@ -175,46 +162,25 @@ namespace Game::Missions {
             }
             missions.window = giver;
             missions.offer = std::move(*graph);
+            missions.changed = true;
         }
 
-        constexpr std::pair<Status, std::string_view> StatusNames[] = {
-            {Status::Idle, "idle"}, {Status::Active, "active"}, {Status::Done, "done"}};
+        void CloseWindow(MissionState& missions) {
+            if (missions.window != NullEntity) {
+                missions.window = NullEntity;
+                missions.offer.reset();
+                missions.changed = true;
+            }
+        }
 
-        // Lève une exception de nlohmann sur un texte abîmé (rattrapée par Load).
-        void ReadState(const Scene& scene, const Json& data, ActiveMission& mission) {
-            mission.paid = data.value("paid", 0);
-            const Json none = Json::object();
-            const Json& steps = data.contains("steps") ? data.at("steps") : none;
-            for (const auto& [id, saved] : steps.items()) {
-                const int index = mission.graph->FindStep(id);
-                if (index < 0) {
-                    continue; // étape retirée de la mission depuis
-                }
-                MissionStepState& state = mission.steps[static_cast<std::size_t>(index)];
-                const std::string status = saved.value("status", std::string{});
-                for (const auto& [value, name] : StatusNames) {
-                    if (status == name) {
-                        state.status = value;
-                    }
-                }
-                state.arrivals = saved.value("arrivals", 0);
-                state.seconds = saved.value("seconds", 0.0);
+        // Accepter ne vaut que pour le donneur auquel le joueur parle : un client ne choisit rien de loin.
+        void Answer(Simulation& simulation, Entity player, MissionState& missions, MissionRequest request) {
+            if (request == MissionRequest::Abandon) {
+                Abandon(simulation, player);
+            } else if (request == MissionRequest::Accept && missions.window != NullEntity) {
+                (void)Accept(simulation, player, missions.window); // un échec est annoncé en haut de l'écran
             }
-            for (const Json& saved : data.value("groups", Json::array())) {
-                MissionGroup& group = mission.groups.emplace_back();
-                group.name = saved.at("name").get<std::string>();
-                group.total = saved.at("total").get<std::int32_t>();
-                const Json& sector = saved.at("sector");
-                const Json& offset = saved.at("offset");
-                group.area.sector = {sector.at(0).get<std::int64_t>(), sector.at(1).get<std::int64_t>(), sector.at(2).get<std::int64_t>()};
-                group.area.offset = {offset.at(0).get<double>(), offset.at(1).get<double>(), offset.at(2).get<double>()};
-                for (const Json& member : saved.at("members")) {
-                    const std::optional<Uuid> id = Uuid::Parse(member.get<std::string>());
-                    if (const Entity entity = id ? scene.FindById(*id) : NullEntity; entity != NullEntity) {
-                        group.members.push_back(entity);
-                    }
-                }
-            }
+            CloseWindow(missions);
         }
 
         // Sauvegarde d'avant les graphes : le donneur puis les ennemis encore en vie, séparés par des espaces. Son
@@ -268,11 +234,29 @@ namespace Game::Missions {
         return std::make_shared<const MissionGraph>(std::move(graph));
     }
 
+    void MarkChanged(const Scene& scene, PlayerStateComponent& state) {
+        state.missions.changed = true;
+        // Destination du warp : le premier objectif actif qui a un lieu.
+        const std::optional<ActiveMission>& mission = state.missions.mission;
+        std::optional<Math::WorldPosition> point;
+        if (mission) {
+            for (std::size_t i = 0; i < mission->steps.size() && !point; ++i) {
+                if (mission->steps[i].status == Status::Active) {
+                    point = mission->graph->steps[i].node->GetWarpPoint(scene, *mission, mission->steps[i]);
+                }
+            }
+        }
+        Navigation::SetWarpObjective(state.navigation, point ? "Mission : " + mission->graph->title : std::string{}, point);
+    }
+
     void Interact(Simulation& simulation, double deltaSeconds) {
         Scene& scene = simulation.GetScene();
         for (const Entity player : simulation.GetPlayers()) {
             PlayerStateComponent& state = GetPlayerState(scene, player);
             MissionState& missions = state.missions;
+            if (missions.request) {
+                Answer(simulation, player, missions, *std::exchange(missions.request, std::nullopt));
+            }
             if (missions.mission) {
                 MissionRun run{.simulation = simulation, .player = player, .mission = *missions.mission};
                 bool changed = false;
@@ -280,22 +264,22 @@ namespace Game::Missions {
                 if (!outcome || *outcome != Outcome::Running) {
                     Finish(scene, state, outcome);
                 } else if (changed) {
-                    UpdateWarp(scene, state);
+                    MarkChanged(scene, state);
                 }
             }
             if (scene.Get<CharacterComponent>(player).seat != NullEntity) {
-                missions.window = NullEntity; // assis : Interagir sert au siège
+                CloseWindow(missions); // assis : Interagir sert au siège
                 continue;
             }
             const Entity giver = FindGiver(scene, player);
             if (giver != NullEntity && simulation.ConsumeInteraction(player)) {
                 if (missions.window == giver) {
-                    missions.window = NullEntity; // encore : la referme
+                    CloseWindow(missions); // encore : la referme
                 } else {
                     OpenWindow(simulation, missions, giver);
                 }
-            } else if (missions.window != NullEntity && giver != missions.window) {
-                missions.window = NullEntity; // parti, ou donneur disparu
+            } else if (giver != missions.window) {
+                CloseWindow(missions); // parti, ou donneur disparu
             }
         }
     }
@@ -333,7 +317,7 @@ namespace Game::Missions {
         if (*outcome != Outcome::Running) {
             Finish(scene, state, outcome); // rien à attendre : finie aussitôt
         } else {
-            UpdateWarp(scene, state);
+            MarkChanged(scene, state);
         }
         return {};
     }
@@ -346,45 +330,17 @@ namespace Game::Missions {
         }
         RemoveGroups(scene, *state->missions.mission);
         state->missions.mission.reset();
-        UpdateWarp(scene, *state);
+        MarkChanged(scene, *state);
     }
 
     std::string Save(const Scene& scene, const MissionState& state) {
         if (!state.mission || !scene.IsValid(state.mission->giver)) {
             return {};
         }
-        const ActiveMission& mission = *state.mission;
         // Le graphe est relu sur le donneur ; les étapes sont retrouvées par leur nom.
-        Json steps = Json::object();
-        for (std::size_t i = 0; i < mission.steps.size(); ++i) {
-            const MissionStepState& step = mission.steps[i];
-            if (step.status == Status::Idle && step.arrivals == 0) {
-                continue;
-            }
-            const auto name = std::ranges::find(StatusNames, step.status, &std::pair<Status, std::string_view>::first);
-            steps[mission.graph->steps[i].id] = {{"status", name->second}, {"arrivals", step.arrivals}, {"seconds", step.seconds}};
-        }
-        Json groups = Json::array();
-        for (const MissionGroup& group : mission.groups) {
-            Json members = Json::array();
-            for (const Entity member : group.members) {
-                if (scene.IsValid(member)) {
-                    members.push_back(scene.GetId(member).ToString());
-                }
-            }
-            const Math::Vector3i64& sector = group.area.sector;
-            const Math::Vector3d& offset = group.area.offset;
-            groups.push_back({{"name", group.name},
-                              {"total", group.total},
-                              {"sector", {sector.x, sector.y, sector.z}},
-                              {"offset", {offset.x, offset.y, offset.z}},
-                              {"members", std::move(members)}});
-        }
-        return Json{{"giver", scene.GetId(mission.giver).ToString()},
-                    {"paid", mission.paid},
-                    {"steps", std::move(steps)},
-                    {"groups", std::move(groups)}}
-            .dump();
+        Json json = MissionJson::Write(scene, *state.mission);
+        json["giver"] = scene.GetId(state.mission->giver).ToString();
+        return json.dump();
     }
 
     void Load(Simulation& simulation, Entity player, std::string_view data) {
@@ -413,7 +369,7 @@ namespace Game::Missions {
                 return;
             }
             if (json.is_object()) {
-                ReadState(scene, json, *mission);
+                MissionJson::Read(scene, json, *mission);
             } else {
                 ReadOldState(scene, words, *mission);
             }
@@ -424,7 +380,7 @@ namespace Game::Missions {
             }
             PlayerStateComponent& state = GetPlayerState(scene, player);
             state.missions.mission = std::move(*mission);
-            UpdateWarp(scene, state);
+            MarkChanged(scene, state);
         } catch (const Json::exception& error) {
             Log::Warning("sauvegarde : mission illisible, oubliée ({})", error.what());
         }
