@@ -104,7 +104,8 @@ namespace Game {
         BindKeys(engine.GetInputActions());
         // Saut de la caméra (démo) et fenêtre des missions : propres à cet écran, leurs bits sont pris en haut de la commande (InputActions).
         const InputActionId jump = engine.GetInputActions().Add(JumpAction, "Démo", Key::T);
-        const InputActionId missions = engine.GetInputActions().Add(MissionsAction, "Partie", Key::M);
+        // La lettre M, à sa place sur un clavier AZERTY puis QWERTY.
+        const InputActionId missions = engine.GetInputActions().Add(MissionsAction, "Partie", Key::Semicolon, Key::M);
         engine.SetGameUpdate([jump](Engine& e, double) {
             if (e.GetPlayerCommand(e.GetPlayer()).WasPressed(jump)) {
                 Camera& camera = e.GetCamera(); // même point de vue, un autre secteur
