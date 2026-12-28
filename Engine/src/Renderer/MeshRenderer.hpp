@@ -16,7 +16,9 @@
 #include "Renderer/RayGround.hpp"
 #include "Renderer/RayTracingScene.hpp"
 #include "Renderer/ReflectionProbes.hpp"
+#include "Planetology/PlanetGpu.hpp"
 #include "Planetology/PlanetRenderer.hpp"
+#include "Planetology/PlanetTileDraws.hpp"
 #include "Planetology/ErosionTestRenderer.hpp"
 #include "Planetology/RiverRenderer.hpp"
 #include "Planetology/VegetationRenderer.hpp"
@@ -235,7 +237,7 @@ namespace Flux {
         // Herbe des planètes (shaders/Grass.slang), avant le sol : il n'éclaire pas ce qu'elle cache.
         void DrawGrass(RHI::CommandList& commands, std::uint32_t frameIndex) const;
         // Tuiles où pousse l'herbe à cette image (panneau Moteur) ; chemin des mesh shaders ou des sommets.
-        std::uint32_t GetGrassTileCount() const;
+        std::uint32_t GetGrassTileCount() const { return m_tileDraws->GetGrassTileCount(); }
         bool IsGrassMeshPath() const { return m_grassMesh != nullptr; }
         void DrawGround(RHI::CommandList& commands, std::uint32_t frameIndex) const;
         void DrawOcean(RHI::CommandList& commands, std::uint32_t frameIndex) const;
@@ -284,35 +286,12 @@ namespace Flux {
             bool inView;
         };
 
-        // Une tuile de planète à dessiner (toutes sont dans le champ de la caméra : PlanetRenderer::Collect).
-        struct TileDraw
-        {
-            std::uint32_t tile;    // case dans les pages de sommets
-            std::uint32_t data;    // dans m_tileData
-            Math::Vector3f center; // de sa sphère englobante, relatif à la caméra
-            float radius;
-            float edge;            // côté de la tuile (PlanetRenderer::Tile::edge)
-            float distance;        // au bord de sa sphère : ordre de près à loin
-            bool ocean;            // l'eau la recouvre en partie, et touche le champ de la caméra
-            std::uint32_t firstIndex; // toute la tuile ou un quart (PlanetRenderer::Tile)
-            std::uint32_t indexCount;
-            bool shadowOnly;          // hors du champ, seulement pour son ombre (PlanetRenderer::Tile::shadowOnly)
-            bool grass = false;       // de l'herbe y pousse (proche ; entière, ou un quart avec les mesh shaders)
-        };
-        // Appel indirect : `count` commandes de m_tileCommands à partir de `first`, toutes de la même page.
-        struct TileBatch
-        {
-            std::uint32_t page;
-            std::uint32_t first;
-            std::uint32_t count;
-        };
-        // Passes des tuiles : le sol, l'eau, une par cascade d'ombres, puis une par cascade du relief au loin.
-        static constexpr std::size_t GroundPass = 0;
-        static constexpr std::size_t OceanPass = 1;
-        static constexpr std::size_t FirstTerrainShadowPass = 2 + ShadowCascadeCount;
-        static constexpr std::size_t TilePassCount = FirstTerrainShadowPass + TerrainShadowCascadeCount;
-        // Jupes seules des tuiles de mer, avant OceanPass quand la caméra est hors de l'eau.
-        static constexpr std::size_t OceanSkirtPass = TilePassCount;
+        // Passes des tuiles, raccourcis.
+        static constexpr std::size_t GroundPass = Planetology::PlanetTileDraws::GroundPass;
+        static constexpr std::size_t OceanPass = Planetology::PlanetTileDraws::OceanPass;
+        static constexpr std::size_t OceanSkirtPass = Planetology::PlanetTileDraws::OceanSkirtPass;
+        static constexpr std::size_t FirstTerrainShadowPass = Planetology::PlanetTileDraws::FirstTerrainShadowPass;
+        static constexpr std::size_t TilePassCount = Planetology::PlanetTileDraws::TilePassCount;
 
         // Doit correspondre à DrawData dans shaders/Mesh.slang : matrices d'une entité, relatives à la caméra.
         struct DrawData
@@ -395,7 +374,7 @@ namespace Flux {
         static constexpr std::uint32_t RayGroundFlag = 0x800000u;
         // Au-delà de cet écart (en multiples de l'écart toléré), le niveau trop grossier est remplacé sans fondu.
         static constexpr float LodSnapPixels = 3.0f;
-        // Période (m) des coordonnées des textures du sol : multiple de leurs tailles (GroundScale dans Mesh.slang).
+        // Période (m) des coordonnées des textures du sol : multiple de leurs tailles (GroundPeriod dans GroundCover.slang).
         static constexpr double GroundPeriod = 1024.0;
 
         // Doit correspondre à LightData dans shaders/Mesh.slang : une lumière de la scène.
@@ -564,13 +543,11 @@ namespace Flux {
         void PrepareRayTracing(std::uint32_t frameIndex);
         void PrepareVegetation(const Camera& camera, float aspect, const std::filesystem::path& assetsDirectory,
                                std::uint32_t frameIndex);
-        // Les nuages d'une planète (ses PlanetGpu::cloud*), dans FrameData.
-        void AddClouds(Planetology::PlanetGpu& data, const RelativeTransform& transform, const PlanetComponent& planet, const CloudsComponent& clouds) const;
         void AddLight(const Camera& camera, float aspect, const RelativeTransform& transform, const LightComponent& light);
         void AddThruster(const Scene& scene, const Camera& camera, float aspect, const RelativeTransform& transform,
                          const ThrusterComponent& thruster);
         void ClearDraws();
-        bool BuildTileCommands(std::uint32_t frameIndex);
+        void BuildTileDraws(std::uint32_t frameIndex);
         void Pose(const GpuModel& model, const Scene& scene, Entity entity);
         // Matrices des nœuds d'un corps à cette image, pour ses vêtements : celles gardées par PoseModels, sinon
         // calculées ici (corps hors du champ). Valables jusqu'à la pose suivante.
@@ -634,6 +611,7 @@ namespace Flux {
         std::vector<std::uint32_t> m_rayTiles;         // tuiles à mettre dans les rayons, gardé pour ne pas allouer
         ModelCache* m_models = nullptr; // à Renderer, détruit après les vues
         std::unique_ptr<Planetology::PlanetRenderer> m_planets;
+        std::unique_ptr<Planetology::PlanetTileDraws> m_tileDraws; // tuiles de l'image, leurs données dans m_tileData
         // Eau des rivières de la première planète qui en a (ruban, dessiné avec l'eau des tuiles) ; sa case dans
         // m_tileData (NoRiverData : rien à dessiner).
         static constexpr std::uint32_t NoRiverData = ~0u;
@@ -675,31 +653,15 @@ namespace Flux {
         RayShadowView m_rayShadowView;
         // Le même sol en mesh shaders (shaders/PlanetMesh.slang), quand le GPU les a : nuls sinon. Le groupe 3 lit les
         // sommets et les boîtes des paquets d'une page de tuiles (un groupe par page, fait à sa première utilisation).
-        std::unique_ptr<RHI::BindGroupLayout> m_tileMeshLayout;
         std::unique_ptr<RHI::Pipeline> m_planetMesh;
         std::uint32_t m_planetMeshThreads = 0; // 128 (PlanetMesh.slang) ou 64 (PlanetMeshSmall.slang)
         std::unique_ptr<RHI::Pipeline> m_planetMeshGeometry; // pixel presque vide, comme Pipelines::geometryOnly
-        std::vector<std::unique_ptr<RHI::BindGroup>> m_tileMeshGroups;
         // Herbe (shaders/Grass.slang) : en mesh shaders (GrassMesh.slang) quand le GPU les a, sinon par les sommets
-        // (m_grassVertex, indices de GrassClusterBlades brins). Ses commandes sont à la suite de celles des tuiles,
-        // m_grassBatches dans m_tileBatches ; le groupe 3 est celui des pages de tuiles (m_tileMeshGroups).
+        // (m_grassVertex). Ses commandes et le groupe 3 (la page de tuiles) : PlanetTileDraws.
         std::unique_ptr<RHI::Pipeline> m_grassMesh;
         std::unique_ptr<RHI::Pipeline> m_grassVertex;
         std::unique_ptr<RHI::Pipeline> m_grassMeshGeometry;   // pixel presque vide (m_groundGeometryOnly), pour la mesure
         std::unique_ptr<RHI::Pipeline> m_grassVertexGeometry;
-        std::unique_ptr<RHI::Buffer> m_grassIndices;
-        // Réglages de l'herbe de la planète à arbres de l'image (VegetationComponent), densité 0 : aucune.
-        struct GrassSettings
-        {
-            float density = 0.0f; // brins par m²
-            float height = 0.0f;
-            float width = 0.0f;
-            float range = 0.0f;
-            float wind = 0.0f;
-            float flowers = 0.0f; // part des brins fleuris (VegetationComponent::grassFlowers)
-        };
-        GrassSettings m_grass;
-        std::span<const TileBatch> m_grassBatches;
         // Modèles fixes en mesh shaders : le groupe 3 lit les sommets et les paquets d'une page de géométrie (un groupe
         // par page, fait à sa première utilisation) ; les tâches de l'image sont au groupe 1.
         std::unique_ptr<RHI::BindGroupLayout> m_modelMeshLayout;
@@ -731,7 +693,6 @@ namespace Flux {
         std::array<std::unique_ptr<RHI::Buffer>, RHI::FramesInFlight> m_drawBuffers;
         std::array<std::unique_ptr<RHI::Buffer>, RHI::FramesInFlight> m_frameBuffers;
         std::array<std::unique_ptr<RHI::Buffer>, RHI::FramesInFlight> m_lightBuffers;
-        std::array<std::unique_ptr<RHI::Buffer>, RHI::FramesInFlight> m_indirectBuffers; // m_tileCommands
         std::array<std::unique_ptr<RHI::Buffer>, RHI::FramesInFlight> m_instanceBuffers; // m_instances
         std::array<std::unique_ptr<RHI::Buffer>, RHI::FramesInFlight> m_modelCommandBuffers; // m_modelCommands
         std::array<std::unique_ptr<RHI::BindGroup>, RHI::FramesInFlight> m_frameGroups;
@@ -782,10 +743,6 @@ namespace Flux {
         // Tuiles de planète demandées depuis le lancement : une carte du relief n'est rafraîchie que s'il en est arrivé
         // depuis son dessin.
         std::uint64_t m_computedTiles = 0;
-        std::array<std::uint32_t, TerrainShadowCascadeCount> m_terrainShadowTiles{};     // PlanetTileStats
-        std::array<std::uint32_t, TerrainShadowCascadeCount> m_terrainShadowTriangles{};
-        std::array<std::uint32_t, ShadowCascadeCount> m_shadowTiles{};
-        std::array<std::uint32_t, ShadowCascadeCount> m_shadowTriangles{};
 
         // Préparés sur le CPU avant l'enregistrement des commandes, réutilisés d'une image à l'autre.
         std::vector<RelativeTransform> m_relativeTransforms;
@@ -843,11 +800,7 @@ namespace Flux {
         VegetationDistance m_vegetationDistance = DefaultVegetationDistance;
         ModelDetail m_modelDetail = DefaultModelDetail;
         std::uint32_t m_treeDraw = 0; // DrawData neutre des arbres (teinte blanche, sans contour)
-        std::vector<TileDraw> m_tileDraws;
         std::vector<DrawData> m_tileData; // envoyées au GPU après m_drawData
-        std::vector<RHI::DrawIndexedCommand> m_tileCommands;
-        std::vector<TileBatch> m_tileBatches;
-        std::array<std::span<const TileBatch>, TilePassCount + 1> m_tilePasses; // dans m_tileBatches ; OceanSkirtPass en plus
         std::vector<BatchEntry> m_batchEntries; // de la passe en cours de rangement
         std::vector<BatchGroup> m_batchGroups;
         std::vector<BatchBucket> m_batchBuckets;

@@ -47,6 +47,7 @@ int main() {
         {"armes des vaisseaux", RunWeaponsTests},
         {"collisions des vaisseaux et amarrage", RunDockingAutopilotTests},
         {"missions", RunMissionTests},
+        {"éditeur de graphes (missions)", RunGraphCanvasTests},
         {"warp", RunWarpTests},
         {"commandes du joueur", RunPlayerCommandTests},
         {"IA de combat", RunCombatAITests},

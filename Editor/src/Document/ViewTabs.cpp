@@ -1,6 +1,7 @@
 #include "Document/ViewTabs.hpp"
 
 #include "Document/SceneDocument.hpp"
+#include "Graph/GraphEditor.hpp"
 #include "Interface/InterfaceEditor.hpp"
 #include "Panels/ModelViewer.hpp"
 
@@ -57,25 +58,31 @@ namespace FluxEditor {
         }
     }
 
-    void ViewTabs::DrawWorkspaces(UI::Context& ui, InterfaceEditor& interfaces, ModelViewer& models, bool playing) {
+    void ViewTabs::DrawWorkspaces(UI::Context& ui, InterfaceEditor& interfaces, ModelViewer& models, GraphEditor& graphs, bool playing) {
         if (interfaces.GetActiveTab() >= 0) {
             m_lastInterface = interfaces.GetActiveTab();
         }
         if (models.GetActiveTab() >= 0) {
             m_lastModel = models.GetActiveTab();
         }
+        if (graphs.GetActiveTab() >= 0) {
+            m_lastGraph = graphs.GetActiveTab();
+        }
         const int interfaceCount = static_cast<int>(interfaces.GetTabCount());
         const int modelCount = static_cast<int>(models.GetTabCount());
-        const bool sceneShown = !interfaces.IsActive() && !models.IsActive();
+        const int graphCount = static_cast<int>(graphs.GetTabCount());
+        const bool sceneShown = !interfaces.IsActive() && !models.IsActive() && !graphs.IsActive();
         if (ui.MenuBarButton("Scène##espace", sceneShown, UI::Icon::Scene)) {
             interfaces.ShowScene();
             models.ShowScene();
+            graphs.ShowScene();
         }
         ui.SetItemTooltip("Éditer la scène dans la vue 3D");
         // Pendant le jeu, la vue montre la scène jouée : pas d'autre espace.
         ui.BeginDisabled(playing || interfaceCount == 0);
         if (ui.MenuBarButton("Interface##espace", interfaces.IsActive(), UI::Icon::Window)) {
             models.ShowScene();
+            graphs.ShowScene();
             interfaces.ShowTab(std::min(m_lastInterface, interfaceCount - 1));
         }
         ui.SetItemTooltip(interfaceCount == 0 ? "Éditer une interface : en ouvrir une (.fluxui) dans Contenu"
@@ -84,21 +91,37 @@ namespace FluxEditor {
         ui.BeginDisabled(playing || modelCount == 0);
         if (ui.MenuBarButton("Modèle##espace", models.IsActive(), UI::Icon::Model)) {
             interfaces.ShowScene();
+            graphs.ShowScene();
             models.ShowTab(std::min(m_lastModel, modelCount - 1));
         }
         ui.SetItemTooltip(modelCount == 0 ? "Voir un modèle : en ouvrir un (.glb) dans Contenu"
                                           : "Voir les modèles ouverts");
         ui.EndDisabled();
+        ui.BeginDisabled(playing || graphCount == 0);
+        if (ui.MenuBarButton("Mission##espace", graphs.IsActive(), UI::Icon::Graph)) {
+            interfaces.ShowScene();
+            models.ShowScene();
+            graphs.ShowTab(std::min(m_lastGraph, graphCount - 1));
+        }
+        ui.SetItemTooltip(graphCount == 0 ? "Éditer une mission : en ouvrir une (.fluxmission) dans Contenu"
+                                          : "Éditer les missions ouvertes");
+        ui.EndDisabled();
     }
 
     UI::Rect ViewTabs::Draw(Engine& engine, const UI::Rect& view, SceneDocument& document, InterfaceEditor& interfaces,
-                            ModelViewer& models) {
-        // Le dernier ouvert passe devant : l'autre éditeur rend la vue.
+                            ModelViewer& models, GraphEditor& graphs) {
+        // Le dernier ouvert passe devant : les autres éditeurs rendent la vue.
         if (interfaces.TakeOpened()) {
             models.ShowScene();
+            graphs.ShowScene();
         }
         if (models.TakeOpened()) {
             interfaces.ShowScene();
+            graphs.ShowScene();
+        }
+        if (graphs.TakeOpened()) {
+            interfaces.ShowScene();
+            models.ShowScene();
         }
         // Une scène ouverte au moins : celle du démarrage, ou la scène sans titre.
         const std::vector<std::filesystem::path>& scenes = document.GetOpenScenes();
@@ -106,9 +129,10 @@ namespace FluxEditor {
         const int activeScene = std::max(document.GetActiveScene(), 0);
         const std::size_t interfaceCount = interfaces.GetTabCount();
         const std::size_t modelCount = models.GetTabCount();
+        const std::size_t graphCount = graphs.GetTabCount();
 
         // Libellés refaits à chaque image : le nom de la scène affichée prend une étoile quand elle est modifiée.
-        m_tabs.resize(sceneCount + interfaceCount + modelCount);
+        m_tabs.resize(sceneCount + interfaceCount + modelCount + graphCount);
         for (std::size_t i = 0; i < sceneCount; ++i) {
             const std::filesystem::path path = i < scenes.size() ? scenes[i] : document.GetPath();
             m_tabs[i] = {.label = SceneTabLabel(path, static_cast<int>(i) == activeScene && document.IsModified()),
@@ -121,10 +145,15 @@ namespace FluxEditor {
         for (std::size_t i = 0; i < modelCount; ++i) {
             m_tabs[sceneCount + interfaceCount + i] = {.label = models.GetTabLabel(i), .icon = UI::Icon::Model};
         }
+        for (std::size_t i = 0; i < graphCount; ++i) {
+            m_tabs[sceneCount + interfaceCount + modelCount + i] = {.label = graphs.GetTabLabel(i), .icon = graphs.GetTabIcon(i)};
+        }
         const int firstInterface = static_cast<int>(sceneCount);
         const int firstModel = firstInterface + static_cast<int>(interfaceCount);
+        const int firstGraph = firstModel + static_cast<int>(modelCount);
         const int active = interfaces.GetActiveTab() >= 0 ? firstInterface + interfaces.GetActiveTab()
                          : models.GetActiveTab() >= 0     ? firstModel + models.GetActiveTab()
+                         : graphs.GetActiveTab() >= 0     ? firstGraph + graphs.GetActiveTab()
                                                           : activeScene;
         UI::Rect rest = view;
         const Clicks clicks = DrawBar(engine, view, m_tabs, active, rest);
@@ -133,7 +162,8 @@ namespace FluxEditor {
         if (clicks.clicked) {
             const int tab = *clicks.clicked;
             interfaces.ShowTab(tab >= firstInterface && tab < firstModel ? tab - firstInterface : -1);
-            models.ShowTab(tab >= firstModel ? tab - firstModel : -1);
+            models.ShowTab(tab >= firstModel && tab < firstGraph ? tab - firstModel : -1);
+            graphs.ShowTab(tab >= firstGraph ? tab - firstGraph : -1);
             if (tab < firstInterface) {
                 document.ShowScene(engine, static_cast<std::size_t>(tab)); // rien si c'est déjà elle
             }
@@ -144,8 +174,10 @@ namespace FluxEditor {
                 document.CloseScene(engine, static_cast<std::size_t>(tab));
             } else if (tab < firstModel) {
                 interfaces.CloseTab(engine, static_cast<std::size_t>(tab - firstInterface));
-            } else {
+            } else if (tab < firstGraph) {
                 models.CloseTab(static_cast<std::size_t>(tab - firstModel));
+            } else {
+                graphs.CloseTab(engine, static_cast<std::size_t>(tab - firstGraph));
             }
         }
         return rest;

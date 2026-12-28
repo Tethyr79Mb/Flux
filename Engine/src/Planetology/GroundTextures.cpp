@@ -299,7 +299,7 @@ namespace Flux::Planetology {
             const std::size_t bytes = static_cast<std::size_t>(decoded.size) * decoded.size * 4 * LayerNames.size();
             decoded.pixels[0].resize(bytes);
             // Sans image d'occlusion : 255 (aucune) ; sans image de hauteur : 128 (à mi-hauteur, neutre dans le mélange
-            // des matières, voir GroundHeightBlend dans Mesh.slang).
+            // des matières, voir GroundHeightBlend dans PlanetRock.slang).
             decoded.pixels[1].resize(bytes);
             for (std::size_t i = 0; i < bytes; i += 4) {
                 decoded.pixels[1][i + 2] = 255;
