@@ -125,6 +125,16 @@ namespace FluxEditor {
             if (key == "orbit") {
                 return UI::Icon::Orbit;
             }
+            // Modificateurs du relief, sur l'entité de la planète : chacun le sien (sinon trois onglets pareils).
+            if (key == "craters") {
+                return UI::Icon::Crater;
+            }
+            if (key == "erosion") {
+                return UI::Icon::Erosion;
+            }
+            if (key == "erosionTest") {
+                return UI::Icon::Experiment;
+            }
             return UI::Icon::Component;
         }
 

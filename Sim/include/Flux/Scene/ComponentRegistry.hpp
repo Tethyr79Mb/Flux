@@ -54,6 +54,7 @@ namespace Flux {
         Species, // .espece.json (espèce d'arbre d'un biome)
         AnimationGraph, // .fluxanim
         Material, // .fluxmat (matériau multicouche)
+        Mission, // .fluxmission (mission en graphe, lue par le jeu)
     };
 
     // Réglages d'édition d'un champ numérique (inspecteur).

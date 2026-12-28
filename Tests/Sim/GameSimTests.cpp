@@ -453,13 +453,17 @@ namespace {
             CHECK(!character.player);
             CHECK(scene.GetParent(giver) == scene.GetParent(point));
             CHECK(Math::Length(Math::Delta(scene.GetWorldPosition(point), scene.GetWorldPosition(giver))) < 40.0);
-            CHECK(Game::Missions::GetObjective(scene, giver).has_value());
-            if (mission.kind == Game::MissionKind::Destroy) {
+            CHECK(Game::Missions::LoadGraph(simulation, giver).has_value());
+            if (mission.kind == Game::MissionKind::Deliver) {
+                CHECK(Game::Missions::FindPlanet(scene, mission.destination) != NullEntity);
+            } else if (mission.kind == Game::MissionKind::Destroy) {
                 destroyers.push_back(giver);
             }
         }
         CHECK(givers == 3 && destroyers.size() == 1);
-        const auto pirates = Game::Missions::SpawnEnemies(scene, simulation.GetComponents(), simulation.GetPrefabReader(), destroyers.front());
+        const Entity station = Game::Missions::GetStation(scene, destroyers.front());
+        const auto pirates = Game::Missions::SpawnEnemies(scene, simulation.GetComponents(), simulation.GetPrefabReader(), station,
+                                                          {.prefab = scene.Get<Game::MissionGiverComponent>(destroyers.front()).enemyPrefab});
         CHECK(pirates.has_value() && !pirates->empty());
         for (const Entity pirate : *pirates) {
             bool armed = false;
@@ -487,7 +491,7 @@ namespace {
 
         simulation.Start();
         CHECK(Game::Missions::Accept(simulation, player, giver));
-        const std::vector<Entity> enemies = Game::GetPlayerState(scene, player).missions.mission->enemies;
+        const std::vector<Entity> enemies = Game::GetPlayerState(scene, player).missions.mission->groups.front().members;
         CHECK(enemies.size() == 2);
         scene.DestroyEntity(enemies[0]);
         simulation.Step(SimulationClock::StepSeconds);
@@ -616,7 +620,7 @@ namespace {
         simulation.Step(SimulationClock::StepSeconds);
         Game::Wallet::Add(scene, player, 3000);
         CHECK(Game::Missions::Accept(simulation, player, giver));
-        const Entity enemy = Game::GetPlayerState(scene, player).missions.mission->enemies.front();
+        const Entity enemy = Game::GetPlayerState(scene, player).missions.mission->groups.front().members.front();
 
         // Premier coup : les points de vie du début deviennent le maximum.
         const std::array<ProjectileHit, 1> graze{ProjectileHit{.entity = ship, .damage = 100.0f}};
@@ -657,12 +661,12 @@ namespace {
         scene.Add<CharacterComponent>(player);
         simulation.Start();
         CHECK(Game::Missions::Accept(simulation, player, scout));
-        CHECK(Game::GetPlayerState(scene, player).missions.mission->enemies.empty()); // personne à abattre
+        CHECK(Game::GetPlayerState(scene, player).missions.mission->groups.empty()); // personne à abattre
         simulation.Step(SimulationClock::StepSeconds);
         CHECK(Game::GetPlayerState(scene, player).missions.mission.has_value());
         // Le personnage à la racine, à 400 m du point : arrivé.
         scene.SetParent(player, NullEntity);
-        Math::WorldPosition there = Game::Missions::GetTargetArea(scene, scout);
+        Math::WorldPosition there = Game::Missions::GetPointAhead(scene, station, 8000.0f);
         there += Math::Vector3d{400.0, 0.0, 0.0};
         scene.Get<TransformComponent>(player).position = there.offset;
         simulation.Step(SimulationClock::StepSeconds);
@@ -672,14 +676,13 @@ namespace {
         // Livraison : planète introuvable, mission refusée ; trouvée, il faut s'y poser.
         const Entity courier = scene.CreateEntity("Intendante", station);
         scene.Add<Game::MissionGiverComponent>(courier, Game::MissionGiverComponent{.kind = Game::MissionKind::Deliver, .destination = "Sol"});
-        CHECK(!Game::Missions::GetObjective(scene, courier).has_value());
+        CHECK(!Game::Missions::Accept(simulation, player, courier));
         const Entity sol = scene.CreateEntity("Sol");
         scene.Get<TransformComponent>(sol).position = {0.0, -50000.0, 0.0};
         scene.Add<PlanetComponent>(sol, PlanetComponent{.radius = 20000.0f, .relief = 500.0f});
-        CHECK(Game::Missions::FindDestination(scene, scene.Get<Game::MissionGiverComponent>(courier)) == sol);
-        const auto objective = Game::Missions::GetObjective(scene, courier);
-        CHECK(objective.has_value());
-        CHECK(std::abs(Math::Length(Math::Delta(scene.GetWorldPosition(sol), *objective)) - 35500.0) < 1.0); // au-dessus, vers la station
+        CHECK(Game::Missions::FindPlanet(scene, "Sol") == sol);
+        const Math::WorldPosition objective = Game::Missions::GetApproach(scene, sol, station);
+        CHECK(std::abs(Math::Length(Math::Delta(scene.GetWorldPosition(sol), objective)) - 35500.0) < 1.0); // au-dessus, vers la station
         scene.Get<TransformComponent>(player).position = {0.0, -50000.0 + 21100.0, 0.0};
         CHECK(!Game::Missions::HasLanded(scene, player, sol)); // à plus de 500 m au-dessus des plus hautes montagnes
         scene.Get<TransformComponent>(player).position = {0.0, -50000.0 + 20300.0, 0.0};

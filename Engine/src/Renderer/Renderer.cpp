@@ -509,7 +509,7 @@ namespace Flux {
             // rendu (1,7 fois plus petite en « Équilibré ») simplifiait les modèles trop près.
             meshes->SetViewHeight(static_cast<float>(frame.scene3d.height));
             meshes->Prepare(scene, camera, aspect, hidden, skyLighting, temporal, assetsDirectory, frameIndex);
-            sky->SetUnderwater(frameIndex, meshes->GetUnderwater());
+            sky->SetUnderwater(frameIndex, meshes->GetOcean().GetUnderwaterFrame());
             // Après les entités : elles disent quels écrans sont dans le champ.
             if (!worldScreens->Upload(frameIndex)) {
                 return false;
@@ -694,8 +694,8 @@ namespace Flux {
                 .Step("tri des arbres", [this](RHI::CommandList& commands) { meshes->CullTrees(commands, frame.index); })
                 .Step("objets cachés", [this](RHI::CommandList& commands) { meshes->CullHidden(commands, frame.index); })
                 .Step("formes des personnages", [this](RHI::CommandList& commands) { meshes->MorphModels(commands, frame.index); })
-                .Step("vagues de l'océan", [this](RHI::CommandList& commands) { meshes->SimulateOcean(commands); },
-                      [this] { return meshes->NeedsOceanStep(); });
+                .Step("vagues de l'océan", [this](RHI::CommandList& commands) { meshes->GetOcean().Simulate(commands); },
+                      [this] { return meshes->GetOcean().NeedsStep(); });
             // Structures du ray tracing : celles des modèles qui viennent d'apparaître, puis celle de la scène, refaite à
             // chaque image. Avant les passes qui y lanceront des rayons.
             const auto rayScene = graph.AddResource("scène du ray tracing");

@@ -92,6 +92,9 @@ ICONS = [
     "code",                  # Code
     "hammer",                # Build
     "list",                  # List
+    "circle-dot",            # Crater
+    "droplets",              # Erosion
+    "flask-conical",         # Experiment
 ]
 
 FIRST = 0xE000

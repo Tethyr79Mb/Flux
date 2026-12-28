@@ -108,6 +108,7 @@ namespace Flux::Planetology {
         }
         if (!ReadNumber(*document, "minScale", species.minScale, error) || !ReadNumber(*document, "maxScale", species.maxScale, error)
             || !ReadNumber(*document, "maxSlope", species.maxSlope, error) || !ReadNumber(*document, "tint", species.tint, error)
+            || !ReadNumber(*document, "widthVariation", species.widthVariation, error) || !ReadNumber(*document, "lean", species.lean, error)
             || !ReadNumber(*document, "trunkRadius", species.trunkRadius, error)
             || !ReadNumber(*document, "trunkHeight", species.trunkHeight, error)
             || !ReadNumber(*document, "spacing", species.spacing, error)
@@ -125,6 +126,8 @@ namespace Flux::Planetology {
         species.maxScale = std::clamp(species.maxScale, species.minScale, 20.0f);
         species.maxSlope = std::clamp(species.maxSlope, 0.0f, 90.0f);
         species.tint = std::clamp(species.tint, 0.0f, 0.5f);
+        species.widthVariation = std::clamp(species.widthVariation, 0.0f, 0.5f);
+        species.lean = std::clamp(species.lean, 0.0f, 15.0f);
         species.trunkRadius = std::clamp(species.trunkRadius, 0.0f, 10.0f);
         species.trunkHeight = std::clamp(species.trunkHeight, 0.0f, 200.0f);
         species.spacing = std::clamp(species.spacing, 1.0f, 100.0f);
@@ -234,9 +237,11 @@ namespace Flux::Planetology {
         }
         const Math::LinearColor& color = species.canopyColor;
         text += std::format("  ],\n  \"minScale\": {},\n  \"maxScale\": {},\n  \"maxSlope\": {},\n  \"tint\": {},\n"
+                            "  \"widthVariation\": {},\n  \"lean\": {},\n"
                             "  \"trunkRadius\": {},\n  \"trunkHeight\": {},\n  \"spacing\": {},\n  \"canopyColor\": [{}, {}, {}],\n"
                             "  \"litter\": {},\n  \"plant\": {}{}\n}}\n",
                             Number(species.minScale), Number(species.maxScale), Number(species.maxSlope), Number(species.tint),
+                            Number(species.widthVariation), Number(species.lean),
                             Number(species.trunkRadius), Number(species.trunkHeight), Number(species.spacing),
                             Number(color.r), Number(color.g), Number(color.b), String(species.litter), species.plant,
                             species.lying ? ",\n  \"lying\": true" : "");

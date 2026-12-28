@@ -43,7 +43,7 @@ bool RunMissionTests() {
     scene.Add<ShipComponent>(station, ShipComponent{.maxSpeed = 0.0f, .fallsWithoutPilot = false});
     const Entity giver = scene.CreateEntity("Marchand", station);
     scene.Get<TransformComponent>(giver).position = {0.0, 0.0, 60.0};
-    scene.Add<MissionGiverComponent>(giver, MissionGiverComponent{.enemyCount = 3, .distance = 5000.0f, .spread = 50.0f});
+    scene.Add<MissionGiverComponent>(giver, MissionGiverComponent{});
 
     // Le joueur parle au donneur seulement à portée.
     const Entity player = scene.CreateEntity("Joueur", station);
@@ -53,7 +53,7 @@ bool RunMissionTests() {
     CHECK(Missions::FindGiver(scene, player) == NullEntity);
 
     // Zone de la mission : à `distance` devant la station (pas devant le PNJ).
-    const Math::WorldPosition area = Missions::GetTargetArea(scene, giver);
+    const Math::WorldPosition area = Missions::GetPointAhead(scene, Missions::GetStation(scene, giver), 5000.0f);
     CHECK(Distance(area, Math::WorldPosition{{}, {-4000.0, 0.0, 0.0}}) < 0.1);
 
     // Sans prefab : des drones (vaisseaux cubes armés, menés par l'IA de combat), destructibles, en cercle autour de
@@ -62,7 +62,8 @@ bool RunMissionTests() {
     const SceneSerializer::PrefabReader none = [](std::string_view) -> std::expected<std::string, std::string> {
         return std::unexpected("absent");
     };
-    const auto cubes = Missions::SpawnEnemies(scene, registry, none, giver);
+    Game::EnemyGroup group{.count = 3, .distance = 5000.0f, .spread = 50.0f};
+    const auto cubes = Missions::SpawnEnemies(scene, registry, none, station, group);
     CHECK(cubes.has_value() && cubes->size() == 3);
     for (const Entity enemy : *cubes) {
         CHECK(scene.GetParent(enemy) == NullEntity);
@@ -78,8 +79,8 @@ bool RunMissionTests() {
 
     // Prefab illisible : erreur, et aucun ennemi ne reste dans la scène.
     const std::size_t before = scene.GetEntityCount();
-    scene.Get<MissionGiverComponent>(giver).enemyPrefab = "Prefabs/Pirate.prefab.json";
-    CHECK(!Missions::SpawnEnemies(scene, registry, none, giver).has_value());
+    group.prefab = "Prefabs/Pirate.prefab.json";
+    CHECK(!Missions::SpawnEnemies(scene, registry, none, station, group).has_value());
     CHECK(scene.GetEntityCount() == before);
 
     // Prefab d'un vaisseau sans points de vie : il en reçoit, et attend en place au lieu de tomber.
@@ -95,8 +96,8 @@ bool RunMissionTests() {
         const auto found = files.find(file);
         return found != files.end() ? std::expected<std::string, std::string>(found->second) : std::unexpected("absent");
     };
-    scene.Get<MissionGiverComponent>(giver).enemyCount = 1;
-    const auto ships = Missions::SpawnEnemies(scene, registry, reader, giver);
+    group.count = 1;
+    const auto ships = Missions::SpawnEnemies(scene, registry, reader, station, group);
     CHECK(ships.has_value() && ships->size() == 1);
     const Entity ship = ships->front();
     CHECK(scene.TryGet<HealthComponent>(ship) != nullptr);

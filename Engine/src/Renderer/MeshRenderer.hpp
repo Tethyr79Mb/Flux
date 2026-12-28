@@ -9,7 +9,7 @@
 #include "Flux/Scene/Components/Ship.hpp"
 #include "Flux/Scene/Scene.hpp"
 #include "Planetology/GroundTextures.hpp"
-#include "Planetology/OceanWavesGpu.hpp"
+#include "Planetology/OceanSurface.hpp"
 #include "Renderer/ModelCache.hpp"
 #include "Renderer/MorphTargets.hpp"
 #include "Renderer/OcclusionCulling.hpp"
@@ -113,13 +113,8 @@ namespace Flux {
         void CullHidden(RHI::CommandList& commands, std::uint32_t frameIndex);
         // Formes des modèles animés dont les poids ont changé (MorphTargets), avant les dessins.
         void MorphModels(RHI::CommandList& commands, std::uint32_t frameIndex);
-        // Vagues de la mer la plus proche de la caméra (OceanWavesGpu), avant la passe principale ; rien à faire à cette
-        // image si HasOceanWaves est faux : aucun océan dans la scène, ou aucune eau de cette mer dans le champ assez
-        // près pour que les shaders lisent les vagues (caméra trop haute, regard loin de la mer).
-        bool HasOceanWaves() const { return m_wavePlanetIndex >= 0 && m_wavesSeen; }
-        // SimulateOcean a encore à faire : vagues à calculer, ou textures à rendre lisibles une première fois.
-        bool NeedsOceanStep() const { return HasOceanWaves() || !m_waves->IsReady(); }
-        void SimulateOcean(RHI::CommandList& commands);
+        // Vagues de la mer la plus proche et caméra sous l'eau.
+        Planetology::OceanSurface& GetOcean() { return *m_ocean; }
         // Après la passe principale (sa profondeur lisible), de taille `size` : de quoi écarter à l'image suivante ce
         // qui sera caché (OcclusionCulling).
         void BuildDepthPyramid(RHI::CommandList& commands, std::uint32_t frameIndex, const RHI::Texture& depth, RHI::Extent size);
@@ -246,9 +241,7 @@ namespace Flux {
         void DrawOcean(RHI::CommandList& commands, std::uint32_t frameIndex) const;
         // Une planète de l'image a des nuages (dessinés par Planetology::CloudRenderer).
         // Sous la mer, les nuages ne se voient pas : la surface, qui n'écrit pas la profondeur, ne les cacherait pas.
-        bool HasClouds() const { return m_hasClouds && !m_underwater; }
-        // Caméra sous la mer : ce que le fond du ciel en reprend (SkyRenderer::SetUnderwater), FrameData::waterUp et suivants.
-        const std::array<std::array<float, 4>, 3>& GetUnderwater() const { return m_underwaterFrame; }
+        bool HasClouds() const { return m_hasClouds && (!m_ocean->IsUnderwater() || m_ocean->IsCrossing()); }
         // Hauteur de la caméra au-dessus du haut de la couche de nuages la plus proche (m), négative dedans ou dessous ;
         // très grande sans nuages (Planetology::CloudRenderer::SetCameraHeight).
         float GetCloudHeight() const { return m_cloudHeight; }
@@ -259,8 +252,6 @@ namespace Flux {
         void DrawTransparent(RHI::CommandList& commands, std::uint32_t frameIndex) const;
 
         private:
-        void PrepareWaves();
-        void PrepareUnderwater(float ambient);
         // Une entité à dessiner : son modèle et ses matrices, calculées pour l'image.
         struct MeshDraw
         {
@@ -320,6 +311,8 @@ namespace Flux {
         static constexpr std::size_t OceanPass = 1;
         static constexpr std::size_t FirstTerrainShadowPass = 2 + ShadowCascadeCount;
         static constexpr std::size_t TilePassCount = FirstTerrainShadowPass + TerrainShadowCascadeCount;
+        // Jupes seules des tuiles de mer, avant OceanPass quand la caméra est hors de l'eau.
+        static constexpr std::size_t OceanSkirtPass = TilePassCount;
 
         // Doit correspondre à DrawData dans shaders/Mesh.slang : matrices d'une entité, relatives à la caméra.
         struct DrawData
@@ -537,6 +530,7 @@ namespace Flux {
             std::unique_ptr<RHI::Pipeline> maskedDoubleSided;  // seuil d'alpha, faces arrière gardées
             std::unique_ptr<RHI::Pipeline> transparent;        // mélange alpha, profondeur lue mais pas écrite
             std::unique_ptr<RHI::Pipeline> transparentBack;    // idem, faces arrière seules (double face : avant les faces avant)
+            std::unique_ptr<RHI::Pipeline> transparentDepth;   // eau seulement : transparent, profondeur écrite (OceanSurface::IsCrossing)
             std::unique_ptr<RHI::Pipeline> glass;              // verre (GpuMaterial::glass) : fond filtré par sa transmittance
             std::unique_ptr<RHI::Pipeline> glassBack;          // idem, faces arrière seules
             std::unique_ptr<RHI::Pipeline> geometryOnly;       // sol des planètes : pixel presque vide, pour la mesure
@@ -726,39 +720,11 @@ namespace Flux {
         // Arbres des planètes : leur place et leur rotation lues dans les arbres retenus par VegetationRenderer.
         Pipelines m_tree;
         // Océans : les mêmes tuiles, posées sur la sphère du niveau de la mer (vertexOcean, fragmentOcean).
-        Pipelines m_ocean;
-        // Vagues : celles d'une seule mer à la fois, la plus proche de la caméra (AddPlanet la choisit), posées sur le plan
-        // tangent qui la suit (OceanWavePlane). Textures liées une fois pour toutes au groupe de chaque image.
-        std::unique_ptr<Planetology::OceanWavesGpu> m_waves;
-        std::unique_ptr<RHI::Sampler> m_waveSampler;
-        Planetology::OceanWavePlane m_wavePlane;
-        Entity m_wavePlanet = NullEntity;         // planète du plan (un changement le repose)
-        // La mer la plus proche de cette image, et ce qu'il en faut.
-        struct WaveCandidate
-        {
-            Entity entity = NullEntity;
-            double height = 0.0;   // m de la caméra au-dessus de la mer
-            Math::Vector3d camera; // caméra dans le repère de la planète
-            Math::Vector3d center; // centre de la planète, relatif à la caméra
-            Math::Quaternionf rotation;
-            double sea = 0.0;      // rayon de la mer (m)
-            int index = -1;        // dans m_planetData
-            Planetology::OceanWaveSettings settings;
-            float clarity = 0.0f;           // m (PlanetComponent::waterClarity)
-            Math::LinearColor tint, color;  // waterTint, waterColor
-            bool seen = false;     // une tuile de sa mer est dans le champ à moins de WaveNormalRange
-        };
-        WaveCandidate m_waveCandidate;
-        int m_wavePlanetIndex = -1;               // dans m_planetData, -1 : pas de vagues à cette image
-        bool m_wavesSeen = false;                 // les shaders liront les vagues à cette image (SimulateOcean utile)
-        float m_waveMargin = 0.0f;                // m : ce que les vagues soulèvent au plus (sphères des tuiles d'eau)
-        double m_waveTime = -1.0;                 // s, à la dernière simulation
-        std::array<std::array<float, 4>, 5> m_waveFrame{}; // FrameData::waveOrigin à waveOffsets
-        std::array<std::array<float, 4>, 3> m_underwaterFrame{}; // FrameData::waterUp à waterColor
-        bool m_underwater = false; // la caméra est sous la mer retenue (m_waveCandidate)
+        Pipelines m_oceanPipelines;
+        std::unique_ptr<Planetology::OceanSurface> m_ocean;
         bool m_hasClouds = false; // une planète de l'image a des nuages
         float m_cloudHeight = std::numeric_limits<float>::max();
-        std::chrono::steady_clock::time_point m_start = std::chrono::steady_clock::now(); // vagues
+        std::chrono::steady_clock::time_point m_start = std::chrono::steady_clock::now(); // FrameData::cameraForward.w
         // Groupe 1, un par image en vol : os, entités, données de l'image, carte d'ombres.
         std::unique_ptr<RHI::BindGroupLayout> m_frameLayout;
         std::array<std::unique_ptr<RHI::Buffer>, RHI::FramesInFlight> m_jointBuffers;
@@ -881,7 +847,7 @@ namespace Flux {
         std::vector<DrawData> m_tileData; // envoyées au GPU après m_drawData
         std::vector<RHI::DrawIndexedCommand> m_tileCommands;
         std::vector<TileBatch> m_tileBatches;
-        std::array<std::span<const TileBatch>, TilePassCount> m_tilePasses; // dans m_tileBatches
+        std::array<std::span<const TileBatch>, TilePassCount + 1> m_tilePasses; // dans m_tileBatches ; OceanSkirtPass en plus
         std::vector<BatchEntry> m_batchEntries; // de la passe en cours de rangement
         std::vector<BatchGroup> m_batchGroups;
         std::vector<BatchBucket> m_batchBuckets;

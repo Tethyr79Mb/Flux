@@ -1,0 +1,30 @@
+{
+  "format": "flux.mission",
+  "version": 1,
+  "title": "Patrouille et interception",
+  "briefing": "Rejoignez le point de contrôle devant la station. Des pirates ont été signalés dans ce secteur : s'ils se montrent, détruisez-les.",
+  "steps": [
+    { "id": "depart", "type": "start", "position": [0, 0], "next": { "done": ["controle"] } },
+    {
+      "id": "controle", "type": "reach", "position": [220, 0],
+      "settings": { "place": "", "distance": 200000, "arrival": 3000 },
+      "next": { "done": ["alerte", "pirates"] }
+    },
+    {
+      "id": "alerte", "type": "message", "position": [440, -100],
+      "settings": { "text": "Contact ! Des pirates arrivent." }
+    },
+    {
+      "id": "pirates", "type": "spawn", "position": [440, 40],
+      "settings": { "group": "pirates", "prefab": "Prefabs/Pirate.prefab.json", "count": 2, "place": "", "distance": 205000, "spread": 60 },
+      "next": { "done": ["combat"] }
+    },
+    {
+      "id": "combat", "type": "destroy", "position": [660, 40],
+      "settings": { "group": "pirates" },
+      "next": { "done": ["prime"] }
+    },
+    { "id": "prime", "type": "pay", "position": [880, 40], "settings": { "reward": 6000 }, "next": { "done": ["fin"] } },
+    { "id": "fin", "type": "success", "position": [1100, 40] }
+  ]
+}

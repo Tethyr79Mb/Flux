@@ -127,7 +127,7 @@ namespace Game {
         simulation.AddSystem(Stage::Interaction, std::string(PilotSystem),
                              [state](Simulation& s, double) { Piloting::Pilot(s, state->pilot); });
         simulation.AddSystem(Stage::Interaction, std::string(MissionSystem),
-                             [](Simulation& s, double) { Missions::Interact(s); });
+                             [](Simulation& s, double dt) { Missions::Interact(s, dt); });
         simulation.AddSystem(Stage::Interaction, std::string(LiftCallSystem), [](Simulation& s, double) { Lifts::Interact(s); });
         simulation.AddSystem(Stage::BeforePhysics, std::string(AttributesSystem), Attributes::Update);
         simulation.AddSystem(Stage::BeforePhysics, std::string(TravelSystem),

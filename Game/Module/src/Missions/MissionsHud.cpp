@@ -2,19 +2,19 @@
 
 #include "GameSim.hpp"
 #include "Missions/MissionGiver.hpp"
+#include "Missions/MissionNodes.hpp"
 #include "Player/Wallet.hpp"
 
 #include <Flux/Core/Engine.hpp>
 #include <Flux/Platform/Window.hpp>
 #include <Flux/Renderer/Renderer.hpp>
-#include <Flux/Scene/Components/Planet.hpp>
 #include <Flux/Scene/Picking.hpp>
 #include <Flux/Scene/Scene.hpp>
 #include <Flux/UI/Context.hpp>
 #include <Flux/UI/HudText.hpp>
 
-#include <algorithm>
 #include <format>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -55,32 +55,44 @@ namespace Game {
             return name ? name->name : std::string("le donneur");
         }
 
+        // Objectifs en cours, dans l'ordre du graphe.
+        template <typename Function>
+        void ForEachObjective(Engine& engine, const ActiveMission& mission, Function&& function) {
+            const Math::WorldPosition eye = engine.GetCamera().position;
+            for (std::size_t i = 0; i < mission.steps.size(); ++i) {
+                if (mission.steps[i].status != MissionStepState::Status::Active) {
+                    continue;
+                }
+                if (const auto objective = mission.graph->steps[i].node->Describe(engine.GetScene(), mission, mission.steps[i], eye)) {
+                    function(*objective);
+                }
+            }
+        }
+
         void DrawWindow(Engine& engine, MissionState& missions, Entity player, const HudView& view) {
             Scene& scene = engine.GetScene();
             if (missions.window == NullEntity || !scene.IsValid(missions.window) || !scene.TryGet<MissionGiverComponent>(missions.window)
-                || Missions::FindGiver(scene, player) != missions.window) {
+                || !missions.offer || Missions::FindGiver(scene, player) != missions.window) {
                 missions.window = NullEntity;
                 return;
             }
             const Entity giver = missions.window;
-            const MissionGiverComponent& mission = scene.Get<MissionGiverComponent>(giver);
+            const MissionGraph& offer = *missions.offer;
             bool open = true;
             UI::Context& ui = engine.GetUi();
             if (ui.BeginPanel(NameOf(scene, giver) + "###mission", {view.GetCenter().x - WindowWidth * 0.5f, view.min.y + view.GetSize().y * 0.3f}, WindowWidth,
                               0.0f, &open)) {
-                ui.Text(mission.title);
+                ui.Text(offer.title);
                 ui.Separator();
-                for (const std::string& line : WrapLines(mission.briefing)) {
+                for (const std::string& line : WrapLines(offer.briefing)) {
                     ui.Text(line);
                 }
                 ui.Separator();
                 if (missions.mission && missions.mission->giver == giver) {
-                    if (mission.kind == MissionKind::Destroy) {
-                        const int alive = Missions::CountAlive(scene, missions.mission->enemies);
-                        ui.Text(std::format("Mission en cours : {} ennemi{} restant{}", alive, alive > 1 ? "s" : "", alive > 1 ? "s" : ""));
-                    } else {
-                        ui.Text("Mission en cours");
-                    }
+                    ui.Text("Mission en cours");
+                    ForEachObjective(engine, *missions.mission, [&](const MissionObjective& objective) {
+                        ui.Text("Objectif : " + objective.text);
+                    });
                     ui.TextDisabled("Aux commandes : nez vers son marqueur, J pour le warp.");
                     if (ui.Button("Abandonner")) {
                         Missions::Abandon(engine.GetSimulation(), player);
@@ -89,21 +101,14 @@ namespace Game {
                 } else if (missions.mission) {
                     ui.TextDisabled("Une autre mission est déjà en cours.");
                 } else {
-                    const int count = std::clamp(mission.enemyCount, 1, 50);
-                    switch (mission.kind) {
-                        case MissionKind::Destroy:
-                            ui.Text(std::format("Cible : {} ennemi{}, à {} de la station", count, count > 1 ? "s" : "",
-                                                FormatDistance(mission.distance)));
-                            break;
-                        case MissionKind::Reach:
-                            ui.Text(std::format("Point à atteindre : à {} de la station", FormatDistance(mission.distance)));
-                            break;
-                        case MissionKind::Deliver:
-                            ui.Text("Destination : se poser sur " + (mission.destination.empty() ? std::string("?") : mission.destination));
-                            break;
+                    for (const MissionStep& step : offer.steps) {
+                        if (const std::string line = step.node->Summarize(offer); !line.empty()) {
+                            ui.Text(line);
+                        }
                     }
-                    if (mission.reward > 0) {
-                        ui.Text("Récompense : " + Wallet::Format(mission.reward));
+                    const std::optional<std::int32_t> reward = Missions::GetReward(offer);
+                    if (!reward || *reward > 0) {
+                        ui.Text("Récompense : " + (reward ? Wallet::Format(*reward) : std::string("selon le résultat")));
                     }
                     if (ui.Button("Accepter")) {
                         // Un échec est annoncé en haut de l'écran.
@@ -149,53 +154,32 @@ namespace Game {
                 return;
             }
             constexpr Math::LinearColor MissionColor{1.0f, 0.8f, 0.3f, 1.0f};
-            const Camera& camera = engine.GetCamera();
-            const Math::WorldPosition eye = camera.position;
-            // Reconnaissance et livraison : la distance au but et une marque sur lui.
-            if (missions.mission->kind != MissionKind::Destroy) {
-                const bool deliver = missions.mission->kind == MissionKind::Deliver;
-                const Entity planet = missions.mission->destination;
-                const Math::WorldPosition goal = deliver && scene.IsValid(planet) ? scene.GetWorldPosition(planet) : missions.mission->area;
-                double distance = Math::Length(Math::Delta(eye, goal));
-                if (deliver && scene.IsValid(planet)) {
-                    distance = std::max(distance - static_cast<double>(scene.Get<PlanetComponent>(planet).radius), 0.0);
+            const ScreenProjection projection(engine.GetCamera(), view.min, view.max);
+            const Math::WorldPosition eye = engine.GetCamera().position;
+            const std::string title = "Mission : " + missions.mission->graph->title;
+            bool any = false;
+            // Une ligne et une marque par objectif : losange sur l'ennemi le plus proche, cercle sur un lieu.
+            ForEachObjective(engine, *missions.mission, [&](const MissionObjective& objective) {
+                box(std::format("{}   {}   {}", title, objective.text, FormatDistance(objective.distance)), y, MissionColor);
+                y += 44.0f;
+                any = true;
+                const auto point = objective.marker ? projection.ToScreen(Math::Delta(eye, *objective.marker)) : std::nullopt;
+                if (!point) {
+                    return;
                 }
-                box(std::format("Mission : {}   {}   {}", missions.mission->title, deliver ? "posez-vous" : "atteindre le point",
-                                FormatDistance(distance)), y, MissionColor);
-                if (const auto point = ScreenProjection(camera, view.min, view.max).ToScreen(Math::Delta(eye, missions.mission->area))) {
+                if (!objective.enemy) {
                     list.AddCircleOutline(*point, 10.0f, MissionColor, 2.0f);
+                    return;
                 }
-                return;
-            }
-            // Destruction : ennemis restants, distance au plus proche, et une marque sur lui à l'écran.
-            Entity nearest = NullEntity;
-            double nearestDistance = 0.0;
-            int alive = 0;
-            for (const Entity enemy : missions.mission->enemies) {
-                if (!scene.IsValid(enemy)) {
-                    continue;
-                }
-                ++alive;
-                const double distance = Math::Length(Math::Delta(eye, scene.GetWorldPosition(enemy)));
-                if (nearest == NullEntity || distance < nearestDistance) {
-                    nearest = enemy;
-                    nearestDistance = distance;
-                }
-            }
-            const int total = static_cast<int>(missions.mission->enemies.size());
-            box(std::format("Mission : {}   {}/{} détruits   {}", missions.mission->title, total - alive, total, FormatDistance(nearestDistance)),
-                y, MissionColor);
-            if (nearest == NullEntity) {
-                return;
-            }
-            const Math::Vector3d offset = Math::Delta(eye, scene.GetWorldPosition(nearest));
-            if (const auto point = ScreenProjection(camera, view.min, view.max).ToScreen(offset)) {
-                constexpr float Half = 10.0f; // losange
+                constexpr float Half = 10.0f;
                 const Math::Vector2f c = *point;
                 list.AddLine({c.x, c.y - Half}, {c.x + Half, c.y}, MissionColor, 2.0f);
                 list.AddLine({c.x + Half, c.y}, {c.x, c.y + Half}, MissionColor, 2.0f);
                 list.AddLine({c.x, c.y + Half}, {c.x - Half, c.y}, MissionColor, 2.0f);
                 list.AddLine({c.x - Half, c.y}, {c.x, c.y - Half}, MissionColor, 2.0f);
+            });
+            if (!any) {
+                box(title, y, MissionColor); // une minuterie, par exemple
             }
         }
 

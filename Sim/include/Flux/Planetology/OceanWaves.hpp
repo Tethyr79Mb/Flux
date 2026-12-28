@@ -56,6 +56,39 @@ namespace Flux::Planetology {
     // significative », quatre fois plus grande (le tiers des plus hautes vagues, du creux à la crête).
     FLUX_SIM_API float OceanHeightDeviation(const OceanWaveSettings& settings);
 
+    // Hauteur des vagues en un point, calculée par le CPU depuis les mêmes ondes que le GPU : la caméra est-elle sous
+    // l'eau ? Seulement les ondes qui comptent (99,95 % de l'énergie, quelques milliers), donc à un ou deux centimètres
+    // près ; quelques dixièmes de milliseconde par lecture, à réserver à un point près de la surface.
+    class FLUX_SIM_API OceanWaveHeight {
+        public:
+        // Une cascade de plus, dans l'ordre ; Clear avant la première.
+        void Clear() { m_waves.clear(); }
+        void AddCascade(const OceanSpectrum& spectrum, std::uint32_t cascade);
+        // Hauteur (m) de la surface à la verticale du point (x, z) du plan de l'eau, au temps `time` (s) : le déplacement
+        // horizontal des crêtes pointues compris. `spacing` : écart des sommets qui dessinent l'eau (m) ; comme à
+        // l'écran, les ondes trop courtes pour eux n'y sont pas (WaveDisplacementAt, shaders/Ocean.slang). `fade` :
+        // part des vagues gardée (1 : entières, moins sur les hauts-fonds).
+        float Sample(const std::array<double, 2>& point, double time, float choppiness, float spacing, float fade);
+
+        private:
+        struct Wave
+        {
+            float kx, kz;
+            float omega;
+            std::uint32_t cascade;
+            std::array<float, 4> start; // OceanSpectrum
+        };
+        // Une onde à l'instant lu, filtrée.
+        struct Moving
+        {
+            float kx, kz;
+            float real, imaginary;
+            float side; // choppiness / |k|
+        };
+        std::vector<Wave> m_waves;
+        std::vector<Moving> m_moving; // gardé d'une lecture à l'autre : pas d'allocation par image
+    };
+
     // Plan de l'eau où se posent les cascades, tangent à la mer sous la caméra : les vagues sont des carrés qui se
     // répètent dans un plan, la mer une sphère. Le point d'ancrage suit la caméra (à la verticale, sur la mer) ; ses
     // coordonnées dans le plan avancent d'autant, en double, et ses axes sont transportés sans tourner sur eux-mêmes : un
