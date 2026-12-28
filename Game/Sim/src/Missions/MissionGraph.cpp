@@ -94,7 +94,8 @@ namespace Game {
                 step.position = {(*position)[0].get<float>(), (*position)[1].get<float>()};
             }
             if (const auto settings = entry.find("settings"); settings != entry.end()) {
-                const Json component{{step.type->info.key, *settings}};
+                Json component = Json::object();
+                component[step.type->info.key] = *settings;
                 if (auto loaded = SceneSerializer::LoadComponent(step.type->info, step.type->settings(*step.node), component.dump()); !loaded) {
                     return failStep(loaded.error());
                 }
@@ -143,7 +144,7 @@ namespace Game {
             return std::unexpected("ce n'est pas du JSON valide");
         }
         const auto format = document.find("format");
-        if (format == document.end() || *format != FormatName) {
+        if (format == document.end() || !format->is_string() || format->get<std::string>() != FormatName) {
             return std::unexpected("ce n'est pas une mission (« format » : flux.mission)");
         }
         const auto version = document.find("version");
@@ -192,7 +193,7 @@ namespace Game {
             }
             steps.push_back(std::move(entry));
         }
-        const Json document{{"format", FormatName}, {"version", FormatVersion}, {"title", graph.title},
+        const Json document{{"format", std::string(FormatName)}, {"version", FormatVersion}, {"title", graph.title},
                             {"briefing", graph.briefing}, {"steps", std::move(steps)}};
         return document.dump(2) + '\n';
     }
