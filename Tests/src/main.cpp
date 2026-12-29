@@ -53,6 +53,7 @@ int main() {
         {"commandes du joueur", RunPlayerCommandTests},
         {"IA de combat", RunCombatAITests},
         {"objets du jeu à placer (éditeur)", RunPlaceItemsTests},
+        {"menu principal", RunMainMenuTests},
         {"géométrie partagée des modèles", RunGeometryTests},
     };
 

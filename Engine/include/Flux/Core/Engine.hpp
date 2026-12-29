@@ -198,6 +198,9 @@ namespace Flux {
         void RegisterInterfaceFunction(std::string name, InterfaceFunction function);
         void UnregisterInterfaceFunction(std::string_view name);
         void ClearInterfaceFunctions();
+        // Ce que fait un bouton « Quitter le jeu », demandé par le jeu : à la fin de la frame, le mode Jouer de l'éditeur s'arrête,
+        // ou la fenêtre du jeu se ferme.
+        void RequestGameQuit();
         // Remplace la fermeture de la fenêtre pour l'action « Quitter le jeu » (l'éditeur arrête le mode Jouer).
         void SetGameQuitHandler(InterfaceFunction handler) { m_gameQuitHandler = std::move(handler); }
         // Interfaces en jeu (une copie par entité, créée quand elle est dessinée la première fois) : ouvre ou ferme

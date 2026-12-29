@@ -1060,6 +1060,10 @@ namespace Flux {
         m_closeRequestHandler = std::move(handler);
     }
 
+    void Engine::RequestGameQuit() {
+        m_interfaceBindings->QueueAction(Interface::ButtonAction::Quit, {});
+    }
+
     void Engine::RequestQuit() {
         m_quitRequested = true;
     }

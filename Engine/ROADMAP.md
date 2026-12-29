@@ -201,8 +201,8 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
 - ✅ Composant « Monde » (comme les World Settings d'Unreal) : gravité et air hors planètes, freinage par l'air des objets et des personnages (aussi dans l'atmosphère des planètes).
 
 ### Interface (FluxUI)
-- 🔧 Mode immédiat partagé éditeur/jeu, texte MSDF, formes SDF, thèmes. À améliorer : pas de DPI (mise à l'échelle 100 % seulement), police Latin-1.
-- 🔨 Style « hologramme » des fenêtres du jeu (Bruno, 2026-12-29) : dans FluxUI, relief, coins coupés, sections, cartes, police de titre, style propre à une fenêtre (`PushStyle`) ; terminal de service et fenêtre des missions faits (`HoloStyle`). Reste : carte hologramme de la mission, portrait du donneur, flou de la scène derrière les fenêtres, HUD, menus `.fluxui`.
+- 🔧 Mode immédiat partagé éditeur/jeu, texte MSDF, formes SDF, thèmes, panneaux inclinés en perspective, souris comprise (`UI::Perspective`, `DrawList::ApplyPerspective`). À améliorer : pas de DPI (mise à l'échelle 100 % seulement), police Latin-1.
+- 🔨 Style « hologramme » des fenêtres du jeu (Bruno, 2026-12-29) : dans FluxUI, relief, coins coupés, sections, cartes, police de titre, style propre à une fenêtre (`PushStyle`) ; terminal de service et fenêtre des missions faits (`HoloStyle`) ; menu principal en tuiles inclinées (`MainMenuView`). Reste : carte hologramme de la mission, portrait du donneur, flou de la scène derrière les fenêtres, HUD, menus `.fluxui`.
 - ✅ Interfaces du jeu en fichiers `.fluxui` : fenêtres, boutons à actions, liaisons de valeurs (rangées par catégorie), onglets (pages qui peuvent défiler), défilement, listes déroulantes (choix tapés ou donnés par la valeur liée, comme « Détail du sol »), champs de texte (le clavier ne va plus au jeu pendant la saisie ; liés à un texte du jeu, comme « Nom du joueur »).
 - ✅ Textes et images à l'écran, changement de scène.
 - 🔧 Polices du projet pour les textes à l'écran (`.ttf`, `.otf` du dossier `Polices/`), atlas MSDF construit sur un
@@ -482,7 +482,8 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   missiles (250 cr pièce), blindage (+100 points de vie max) et canons (+20 % de dégâts) en 3 niveaux chacun, pour le
   vaisseau garé à moins de 150 m ; niveaux gardés avec le vaisseau ; étiquettes flottantes sur les donneurs et le
   terminal. Fait (6) : menu principal (`scenes/Menu.scene.json`, scène de démarrage du projet ;
-  `Interfaces/MenuPrincipal.fluxui`, image du jeu en fond) : Continuer (la plus récente des sauvegardes automatique et rapide), Nouvelle
+  tuiles hologramme de `MainMenu.cpp` dans le cadre de `Interfaces/MenuPrincipal.fluxui`, image du jeu en fond ; souris,
+  flèches et Entrée, manette) : Continuer (la plus récente des sauvegardes automatique et rapide), Nouvelle
   partie (charge Partie ; l'ancienne reste jusqu'à la sauvegarde suivante), Options, Rejoindre un serveur, Quitter ; sauvegarde automatique (emplacement
   « auto ») à chaque changement des crédits ; plus de reprise automatique au lancement ; le serveur charge Partie par
   défaut. Limites : le client en réseau sauvegarde aussi ce qu'il voit ; pas de liste des sauvegardes. À faire : (7) objectifs guidés de la première mission. Ensuite :

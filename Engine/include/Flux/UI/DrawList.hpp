@@ -4,6 +4,7 @@
 #include "Flux/Math/Color.hpp"
 #include "Flux/Math/Vector2.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -11,6 +12,7 @@
 
 namespace Flux::UI {
     class Font;
+    class Perspective;
     struct Glyph;
 
     // Forme arrondie dessinée par le shader (champ de distance) : rectangle aux coins arrondis, cercle, contour, ombre.
@@ -34,6 +36,9 @@ namespace Flux::UI {
         // l'ombre dans le creux. Négatif : ombre portée, percée de la forme qui la fait (rien ne transparaît dessous).
         float shadowOffset = 0.0f;
         Shape shape;
+        // Profondeur (Perspective) : 1 dans le plan de l'écran. Le GPU s'en sert pour que textes et images penchés ne se plient
+        // pas le long de la diagonale de leurs deux triangles.
+        float depth = 1.0f;
     };
 
     // Texture échantillonnée par une primitive : 0 est l'atlas de la police (texte et rectangles pleins),
@@ -119,6 +124,9 @@ namespace Flux::UI {
                       Math::Vector2f uvMin = {0.0f, 0.0f}, Math::Vector2f uvMax = {1.0f, 1.0f});
         // Ajoute tels quels les sommets d'une autre liste (panneaux assemblés dans leur ordre d'affichage).
         void Append(const DrawList& other);
+        // Incline les sommets ajoutés depuis firstVertex (GetVertices().size() avant de dessiner le panneau). La découpe est
+        // faite à plat, avant : elle penche avec le panneau.
+        void ApplyPerspective(std::size_t firstVertex, const Perspective& perspective);
 
         // topLeft : coin haut-gauche de la première ligne ; '\n' passe à la ligne. Retourne la taille du texte.
         Math::Vector2f AddText(Math::Vector2f topLeft, std::string_view utf8, float pixelSize, Math::LinearColor color);

@@ -6,6 +6,7 @@
 #include "GameSession.hpp"
 #include "GameSim.hpp"
 #include "Hud.hpp"
+#include "MainMenu.hpp"
 #include "Missions/MissionEditor.hpp"
 #include "PlaceItems.hpp"
 #include "ServerConnection.hpp"
@@ -124,6 +125,7 @@ namespace Game {
         RegisterLiftHud(engine);
         RegisterTerminalHud(engine);
         RegisterGameSession(engine);
+        RegisterMainMenu(engine);
         RegisterServerConnection(engine);
         RegisterCharacterCreation(engine);
         RegisterPlaceItems(engine.GetEditorExtensions()); // retirés par le moteur au déchargement
@@ -150,6 +152,7 @@ namespace Game {
         UnregisterLiftHud(engine);
         UnregisterTerminalHud(engine);
         UnregisterGameSession(engine);
+        UnregisterMainMenu(engine);
         UnregisterServerConnection(engine);
         UnregisterCharacterCreation(engine);
         UnregisterFlightInfo(engine);
