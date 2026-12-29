@@ -3,6 +3,7 @@
 #include "Player/CharacterCreation.hpp"
 #include "Ship/CockpitScreens.hpp"
 #include "Ship/FlightInfo.hpp"
+#include "GameSession.hpp"
 #include "GameSim.hpp"
 #include "Hud.hpp"
 #include "Missions/MissionEditor.hpp"
@@ -122,6 +123,7 @@ namespace Game {
         RegisterPlayerWeaponsHud(engine);
         RegisterLiftHud(engine);
         RegisterTerminalHud(engine);
+        RegisterGameSession(engine);
         RegisterServerConnection(engine);
         RegisterCharacterCreation(engine);
         RegisterPlaceItems(engine.GetEditorExtensions()); // retirés par le moteur au déchargement
@@ -147,6 +149,7 @@ namespace Game {
         UnregisterPlayerWeaponsHud(engine);
         UnregisterLiftHud(engine);
         UnregisterTerminalHud(engine);
+        UnregisterGameSession(engine);
         UnregisterServerConnection(engine);
         UnregisterCharacterCreation(engine);
         UnregisterFlightInfo(engine);

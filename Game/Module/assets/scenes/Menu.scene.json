@@ -1,0 +1,79 @@
+{
+  "format": "flux.scene",
+  "version": 2,
+  "engine": 90,
+  "entities": [
+    {
+      "id": "84cf33416a14e256",
+      "name": "Ciel",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "sky": {
+        "image": "",
+        "luminance": 40.0,
+        "ambient": 3.0,
+        "seed": 1,
+        "nebulaColor": [1.0, 1.0, 1.0, 1.0],
+        "nebulaColor2": [0.9822506, 0.9559735, 0.23074007, 1.0],
+        "nebula": 0.2,
+        "galaxy": 0.3,
+        "stars": 0.2,
+        "starBrightness": 2.0,
+        "sunElevation": 63.0,
+        "sunAzimuth": 53.0,
+        "sunColor": [1.0, 0.5271152, 0.14412849, 1.0],
+        "sunIlluminance": 116000.0,
+        "sunSize": 3.0,
+        "autoExposure": true,
+        "exposure": 0.0,
+        "minEv100": 3.0,
+        "maxEv100": 17.0,
+        "adaptationSpeed": 3.0,
+        "spaceAdaptation": 3.0
+      }
+    },
+    {
+      "id": "54abc4776140f39d",
+      "name": "Soleil",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "sun": {
+        "color": [1.0, 0.8549927, 0.67954254, 1.0],
+        "lightColor": [1.0, 1.0, 1.0, 1.0],
+        "illuminance": 116000.0,
+        "size": 0.53,
+        "rays": "star"
+      }
+    },
+    {
+      "id": "b4204b8683ec0cb8",
+      "name": "MenuOptions",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "interface": {
+        "file": "Interfaces/MenuOptions.fluxui"
+      }
+    },
+    {
+      "id": "4e1b7c20a9d35f01",
+      "name": "Menu principal",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "interface": {
+        "file": "Interfaces/MenuPrincipal.fluxui"
+      }
+    }
+  ]
+}

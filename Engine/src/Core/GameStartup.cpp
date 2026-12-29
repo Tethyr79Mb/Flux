@@ -86,13 +86,13 @@ namespace Flux {
             }
             game->Register(engine); // enregistre les composants du jeu : la scène de démarrage peut les utiliser
 
-            // Scène absente ou refusée : le jeu démarre quand même, sur une scène vide (ou la partie sauvegardée).
+            // Scène absente ou refusée : le jeu démarre quand même, sur une scène vide.
             if (auto loaded = engine.LoadScene(project->GetStartupScenePath()); !loaded) {
                 Log::Error("Scène de démarrage : {}", loaded.error());
                 Platform::ShowError(engine.GetWindow(), "Scène de démarrage", loaded.error()); // le journal n'est pas visible
             }
-            // Partie sauvegardée (F8) : reprise là où elle était, la scène de démarrage reste si elle est illisible.
-            engine.ResumeQuickSave();
+            // Pas de reprise automatique de la partie sauvegardée : la scène de démarrage du jeu (menu principal) la
+            // propose (« Continuer »), par Engine::GetGameSaves.
             result = engine.Run();
         }
 
