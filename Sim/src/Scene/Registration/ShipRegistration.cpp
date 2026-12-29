@@ -68,6 +68,10 @@ namespace Flux {
                    {.speed = 1.0, .min = 0.0, .max = 1.0e4, .decimals = 1})
             .Field("strafeSpeed", "Glissement (m/s)", &ShipComponent::strafeSpeed,
                    {.speed = 0.1, .min = 0.0, .max = 1.0e4, .decimals = 1})
+            .Field("agileStrafe", "Glissement vif (x vitesse max)", &ShipComponent::agileStrafe,
+                   {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})
+            .Field("agileThrust", "Glissement vif : poussée (x)", &ShipComponent::agileThrust,
+                   {.speed = 0.05, .min = 1.0, .max = 20.0, .decimals = 2})
             .Field("levelAssist", "Stabiliser à plat", &ShipComponent::levelAssist)
             .Replicated()
             .Field("levelRate", "Retour à plat (1/s)", &ShipComponent::levelRate,
