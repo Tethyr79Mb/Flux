@@ -7,7 +7,7 @@ namespace Game {
     // Version du protocole réseau du jeu (messages entre Ars Solaris et ArsSolarisServer), vérifiée par FluxNet à la
     // connexion : un client d'une autre version est refusé. Incrémenter à chaque changement d'un message du jeu ou de
     // ce qu'il transporte (composants répliqués, à partir de l'étape 6).
-    inline constexpr std::uint32_t GameProtocolVersion = 14;
+    inline constexpr std::uint32_t GameProtocolVersion = 16;
 
     // Premier octet de chaque message du jeu (FluxNet réserve 0). Les nombres sont en petit-boutiste (ByteStream.hpp).
     enum class MessageType : std::uint8_t {
@@ -33,6 +33,11 @@ namespace Game {
         // les commandes (WriteCommand), de la plus récente à la plus ancienne. Les précédentes sont répétées : une
         // touche enfoncée dans un message perdu arrive par le suivant.
         Command = 7,
+        // Serveur -> client, fiable, à son joueur seulement et quand elles changent : ses missions, la fenêtre du donneur et
+        // le message à montrer (texte de Missions::TakeUpdate), après les EntitySpawn des entités qu'elle nomme.
+        MissionUpdate = 8,
+        // Client -> serveur, fiable : ce que le joueur demande dans ses fenêtres (MissionRequest : sorte u8, mission u32).
+        MissionRequest = 9,
     };
 
     inline constexpr std::size_t MaxCommandsPerMessage = 3;
