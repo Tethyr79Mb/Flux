@@ -9,6 +9,7 @@
 #include "Combat/Turrets.hpp"
 #include "Navigation/Warp.hpp"
 #include "PlaceItems.hpp"
+#include "Combat/Shield.hpp"
 #include "Combat/Weapons.hpp"
 
 #include "Flux/Core/EditorExtensions.hpp"
@@ -68,6 +69,7 @@ bool RunPlaceItemsTests() {
         CHECK(Build(extensions, "Chasseur Manta", scene, manta));
         CHECK(scene.Get<ShipComponent>(manta).turnRate.z == 130.0f);
         CHECK(scene.Get<HealthComponent>(manta).health == 400.0f);
+        CHECK(scene.Get<Game::ShieldComponent>(manta).capacity == 300.0f);
         CHECK(scene.TryGet<Game::WarpDriveComponent>(manta) != nullptr);
         CHECK(Count<HardpointComponent>(scene) == 2 && Count<WeaponComponent>(scene) == 2);
         CHECK(Count<SeatComponent>(scene) == 1);

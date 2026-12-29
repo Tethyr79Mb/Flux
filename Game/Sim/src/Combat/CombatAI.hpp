@@ -39,7 +39,7 @@ namespace Game {
         float stateTime = 0.0f;      // s dans l'état
         float clock = 0.0f;          // s depuis le début : fait varier l'erreur de visée
         float startHealth = -1.0f;   // points de vie au premier passage (-1 : pas encore lus)
-        float lastHealth = 0.0f;     // à l'image d'avant : touché s'ils baissent
+        float lastHealth = 0.0f;     // à l'image d'avant, bouclier compris : touché s'ils baissent
         float missileCooldown = 0.0f; // s avant de pouvoir lancer un missile
         Flux::Entity target = Flux::NullEntity; // vaisseau de joueur le plus proche (Steer), visé par Fire
         bool firing = false;         // la cible est devant lui : il tire (CombatAI::Fire)

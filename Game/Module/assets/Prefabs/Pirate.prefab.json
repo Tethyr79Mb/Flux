@@ -28,8 +28,13 @@
         "fallsWithoutPilot": false
       },
       "health": {
-        "health": 500.0,
-        "maxHealth": 500.0
+        "health": 300.0,
+        "maxHealth": 300.0
+      },
+      "shield": {
+        "capacity": 200.0,
+        "rechargeTime": 120.0,
+        "charge": 1.0
       },
       "combatAI": {
         "detectionRange": 6000.0,

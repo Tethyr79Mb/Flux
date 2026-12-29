@@ -499,6 +499,11 @@
       "health": {
         "health": 400.0
       },
+      "shield": {
+        "capacity": 300.0,
+        "rechargeTime": 60.0,
+        "charge": 1.0
+      },
       "warpDrive": {
         "speed": 10000000.0
       }

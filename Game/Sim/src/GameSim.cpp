@@ -6,6 +6,7 @@
 #include "Combat/CombatAI.hpp"
 #include "Navigation/Docking.hpp"
 #include "Combat/HandWeapons.hpp"
+#include "Combat/Shield.hpp"
 #include "Missions/MissionGiver.hpp"
 #include "Player/Rescue.hpp"
 #include "Player/SpawnPoint.hpp"
@@ -48,12 +49,13 @@ namespace Game {
                 });
         }
 
-        void Damage(Simulation& simulation, SimState& state) {
+        void Damage(Simulation& simulation, SimState& state, double deltaSeconds) {
             state.destroyed.clear();
             state.wrecked.clear();
             Weapons::ApplyHits(simulation.GetScene(), simulation.GetProjectileHits(), simulation.GetPlayers(), &state.destroyed,
                                &state.wrecked);
             Rescue::Tow(simulation, state.wrecked);
+            Shields::Recharge(simulation.GetScene(), deltaSeconds);
             for (const std::string& name : state.destroyed) {
                 Log::Info("« {} » détruit", name);
             }
@@ -104,6 +106,7 @@ namespace Game {
             .Field("axis", "Axe", &SpinComponent::axis, {.speed = 0.01})
             .Field("speed", "Vitesse (rad/s)", &SpinComponent::speed, {.speed = 0.01, .min = -100.0, .max = 100.0, .decimals = 2});
         RegisterWeaponComponents(components);
+        RegisterShield(components);
         RegisterTurret(components);
         RegisterDock(components);
         RegisterWarpDrive(components);
@@ -149,7 +152,7 @@ namespace Game {
         simulation.AddSystem(Stage::BeforePhysics, std::string(SteerSystem),
                              [state](Simulation& s, double dt) { Combat::Steer(s, state->combatTargets, dt); });
         // Les dégâts du pas avant les nouveaux tirs ; le joueur tire avant les ennemis.
-        simulation.AddSystem(Stage::AfterPhysics, std::string(DamageSystem), [state](Simulation& s, double) { Damage(s, *state); });
+        simulation.AddSystem(Stage::AfterPhysics, std::string(DamageSystem), [state](Simulation& s, double dt) { Damage(s, *state, dt); });
         simulation.AddSystem(Stage::AfterPhysics, std::string(FireSystem),
                              [state](Simulation& s, double dt) { PlayerWeapons::Fire(s, *state, dt); });
         // Avant l'animation du pas (Simulation::Step) : armed, aiming et fire y sont lus tout de suite.

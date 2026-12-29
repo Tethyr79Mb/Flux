@@ -1,5 +1,7 @@
 #include "Combat/CombatAI.hpp"
 
+#include "Combat/Shield.hpp"
+
 #include <Flux/Scene/ComponentRegistry.hpp>
 #include <Flux/Scene/Components/Ship.hpp>
 #include <Flux/Scene/Scene.hpp>
@@ -105,12 +107,14 @@ namespace Game::CombatAI {
             }
             const auto* health = scene.TryGet<HealthComponent>(entity);
             const float current = health ? health->health : 0.0f;
+            const auto* shield = scene.TryGet<ShieldComponent>(entity);
+            const float protectedHealth = current + (shield ? Shields::GetPoints(*shield) : 0.0f);
             if (ai.startHealth < 0.0f) {
                 ai.startHealth = current;
-                ai.lastHealth = current;
+                ai.lastHealth = protectedHealth;
             }
-            const bool hit = current < ai.lastHealth;
-            ai.lastHealth = current;
+            const bool hit = protectedHealth < ai.lastHealth;
+            ai.lastHealth = protectedHealth;
 
             ai.target = NullEntity;
             double nearest = std::numeric_limits<double>::infinity();
