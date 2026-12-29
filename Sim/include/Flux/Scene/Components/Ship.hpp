@@ -60,6 +60,11 @@ namespace Flux {
         Math::Vector3f turnRate{30.0f, 25.0f, 50.0f};
         Math::Vector3f turnAcceleration{60.0f, 50.0f, 100.0f};
         float strafeSpeed = 10.0f;     // m/s, glissement sur les côtés, montée et descente (décoller, se poser)
+        // Glissement vif (ShipInput::agile), pour esquiver : sa vitesse, en part de maxSpeed (jamais
+        // sous strafeSpeed), et la poussée des propulseurs de côté, en multiple de acceleration. Cette poussée rattrape
+        // aussi la dérive des virages.
+        float agileStrafe = 0.3f;
+        float agileThrust = 2.0f;
         // Aide au pilotage là où il y a une gravité (planète, sol) : sans roulis commandé, les ailes reviennent à plat
         // (ShipComponent::levelRate), et le lacet tourne autour de la verticale du lieu. Éteinte par défaut (le vaisseau
         // garde l'assiette qu'on lui donne) ; touche H en vol. Allumée, elle s'efface en orbite (ShipInput::level).

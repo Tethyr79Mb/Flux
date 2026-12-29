@@ -123,9 +123,10 @@ namespace {
         scene.Add<CharacterComponent>(pilot).player = true;
         CHECK(Seats::Sit(scene, pilot, seat));
 
-        const auto run = [&](double seconds, bool toggle) {
+        const auto run = [&](double seconds, bool toggle, float strafe = 0.0f) {
             for (double time = 0.0; time < seconds; time += SimulationClock::StepSeconds) {
                 PlayerCommand command;
+                command.strafe = strafe;
                 if (std::exchange(toggle, false)) {
                     command.pressed.set(state->landingGear);
                 }
@@ -153,6 +154,27 @@ namespace {
         CHECK(train.progress == 1.0f && !wheelsStop());
         const Math::Vector3f knob = scene.Get<TransformComponent>(lever).rotation.Rotate(Math::Vector3f{0.0f, 0.0f, 1.0f});
         CHECK(std::abs(knob.y - std::sin(40.0f * 3.14159265f / 180.0f)) < 1.0e-3f); // relevé
+
+        // Glissement vif train rentré (0,3 fois 100 m/s), doux dès qu'il sort.
+        run(3.0, false, 1.0f);
+        CHECK(std::abs(flight.velocity.x - 30.0f) < 0.1f);
+        run(2.5, true, 1.0f);
+        CHECK(!train.raised && std::abs(flight.velocity.x - flight.strafeSpeed) < 0.1f);
+        run(2.5, true);
+        CHECK(train.raised && std::abs(flight.velocity.x) < 0.1f);
+        // Sans train rentrant : la croisière décide (10 % de la vitesse max : doux, 30 % : vif).
+        const Game::LandingGearComponent kept = train;
+        scene.Remove<Game::LandingGearComponent>(gear);
+        run(3.0, false, 1.0f);
+        CHECK(std::abs(flight.velocity.x - flight.strafeSpeed) < 0.1f);
+        flight.cruiseSpeed = 40.0f;
+        run(3.0, false, 1.0f);
+        CHECK(std::abs(flight.velocity.x - 30.0f) < 0.1f);
+        flight.cruiseSpeed = 0.0f;
+        run(5.0, false);
+        scene.Add<Game::LandingGearComponent>(gear) = kept;
+        scene.Get<TransformComponent>(ship).position.z = 0.0;
+        scene.Get<TransformComponent>(ship).position.x = 0.0; // de retour au-dessus du sol
 
         // Descendu jusque sur le ventre : le train sort seul et le remet sur ses roues, sans le lancer en l'air.
         scene.Get<TransformComponent>(ship).position.y = 1.0;

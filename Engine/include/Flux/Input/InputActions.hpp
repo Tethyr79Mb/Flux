@@ -53,8 +53,9 @@ namespace Flux {
         bool WasPressed(const Input& input, std::string_view name) const;
         // +1 si positive est tenue, -1 si negative l'est, 0 pour les deux ou aucune.
         float GetAxis(const Input& input, std::string_view positive, std::string_view negative) const;
-        // Bits des actions tenues et enfoncées (PlayerCommand::held, pressed), pour toutes les actions déclarées.
-        void ReadKeys(const Input& input, PlayerCommand& command) const;
+        // Bits des actions tenues et enfoncées (PlayerCommand::held, pressed), pour toutes les actions déclarées ;
+        // mouse faux : sans les boutons de la souris.
+        void ReadKeys(const Input& input, PlayerCommand& command, bool mouse = true) const;
 
         // Touche choisie par le joueur (slot 0 : principale, 1 : secondaire, GamepadKeySlot : manette ; Key::Unknown
         // l'efface).

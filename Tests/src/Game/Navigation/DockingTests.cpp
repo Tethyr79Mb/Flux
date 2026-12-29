@@ -246,7 +246,7 @@ namespace {
 }
 
 namespace {
-    // Garé dans le hangar (enfant de la station) et sorti en vol sans la touche L : hors de la station, il la quitte
+    // Garé dans le hangar (enfant de la station) et sorti en vol sans la touche P : hors de la station, il la quitte
     // (racine de la scène, même place dans le monde) et peut partir en warp. Avant, il restait à bord jusque dans
     // l'espace, et le warp le refusait comme s'il était amarré.
     bool RunLeaveHangarTests() {
