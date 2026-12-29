@@ -329,6 +329,11 @@ namespace {
         Interface::Find(document, menuId)->children[0].target = "Ailleurs";
         click({50.0f, 70.0f});
         CHECK(interaction.action == Interface::ButtonAction::OpenWindow && interaction.target == "Ailleurs");
+        // Le bouton porte le nom de la fenêtre qu'il ouvre (« Options » du menu principal) : il ne se trouve pas lui-même.
+        Interface::Find(document, menuId)->children[0].name = "Ailleurs";
+        click({50.0f, 70.0f});
+        CHECK(interaction.action == Interface::ButtonAction::OpenWindow && interaction.target == "Ailleurs");
+        CHECK(!Interface::SetWindowOpen(document, "Ailleurs", true));
 
         // Éditeur : une fenêtre fermée est placée quand on la montre (elle ou un de ses enfants sélectionné).
         CHECK(std::ranges::none_of(Interface::Arrange(document, min, max),

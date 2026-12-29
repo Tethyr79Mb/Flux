@@ -401,6 +401,19 @@ namespace Flux::Interface {
             }
         }
 
+        // La fenêtre de ce nom : un bouton « Options » qui ouvre la fenêtre « Options » ne se trouve pas lui-même.
+        Element* FindWindow(std::vector<Element>& elements, std::string_view name) {
+            for (Element& element : elements) {
+                if (element.type == ElementType::Window && element.name == name) {
+                    return &element;
+                }
+                if (Element* found = FindWindow(element.children, name)) {
+                    return found;
+                }
+            }
+            return nullptr;
+        }
+
         void SetOpen(Element& element, bool open, std::vector<std::uint32_t>& raise) {
             element.visible = open;
             if (open) {
@@ -414,7 +427,7 @@ namespace Flux::Interface {
                 case ButtonAction::OpenWindow:
                 case ButtonAction::CloseWindow:
                 case ButtonAction::ToggleWindow:
-                    if (Element* window = FindByName(document, button.target)) {
+                    if (Element* window = FindWindow(document.roots, button.target)) {
                         const bool open = button.action == ButtonAction::OpenWindow
                                        || (button.action == ButtonAction::ToggleWindow && !window->visible);
                         SetOpen(*window, open, raise);
@@ -995,7 +1008,7 @@ namespace Flux::Interface {
     }
 
     bool SetWindowOpen(Document& document, std::string_view name, bool open) {
-        Element* element = FindByName(document, name);
+        Element* element = FindWindow(document.roots, name);
         if (!element) {
             return false;
         }
