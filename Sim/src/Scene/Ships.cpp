@@ -140,7 +140,10 @@ namespace Flux::Ships {
                 ship.cruiseSpeed = std::clamp(ship.cruiseSpeed + input.thrust * acceleration * (retro ? RetroFactor : 1.0f) * delta,
                                               -maxSpeed * 0.25f, maxSpeed);
             }
-            Math::Vector3f wanted{input.strafe * ship.strafeSpeed, input.lift * ship.strafeSpeed, -ship.cruiseSpeed};
+            // Un vaisseau sans glissement (strafeSpeed nul) n'en gagne pas.
+            const float agile = !ship.grounded && ship.strafeSpeed > 0.0f ? std::clamp(input.agile, 0.0f, 1.0f) : 0.0f;
+            const float strafeSpeed = std::lerp(ship.strafeSpeed, std::max(ship.strafeSpeed, ship.maxSpeed * ship.agileStrafe), agile);
+            Math::Vector3f wanted{input.strafe * strafeSpeed, input.lift * strafeSpeed, -ship.cruiseSpeed};
             if (input.brake) {
                 wanted = {};
             } else if (ship.grounded) {
@@ -148,8 +151,10 @@ namespace Flux::Ships {
             }
             // Propulseurs, plus l'air qui rattrape une part de l'écart à chaque image.
             const float step = acceleration * delta;
-            approach(ship.velocity.x, wanted.x, step + std::abs(wanted.x - ship.velocity.x) * grip);
-            approach(ship.velocity.y, wanted.y, step + std::abs(wanted.y - ship.velocity.y) * grip);
+            // Glissement vif : ne s'ajoute pas au boost ni au mode voyage, qui poussent déjà plus fort sur tous les axes.
+            const float sideStep = std::max(step, ship.acceleration * std::lerp(1.0f, ship.agileThrust, agile) * delta);
+            approach(ship.velocity.x, wanted.x, sideStep + std::abs(wanted.x - ship.velocity.x) * grip);
+            approach(ship.velocity.y, wanted.y, sideStep + std::abs(wanted.y - ship.velocity.y) * grip);
             // Ralentir (S, frein) pousse plus fort qu'accélérer : les rétrofusées arrêtent le vaisseau en un tiers du
             // temps qu'il a mis à prendre sa vitesse.
             const bool slowing = std::abs(wanted.z) < std::abs(ship.velocity.z) && wanted.z * ship.velocity.z >= 0.0f;
@@ -175,7 +180,7 @@ namespace Flux::Ships {
             // 3,5 s), vite dans l'air (moitié en 1 s). Sinon les 1 000 m/s du voyage ne fondaient qu'à
             // ShipComponent::acceleration (une minute et demie) : entré trop vite dans l'atmosphère, le vaisseau filait
             // vers le sol sans répondre.
-            const float normalSpeed = Math::Length(Math::Vector3f{ship.strafeSpeed, ship.strafeSpeed, ship.maxSpeed}) * std::max(ship.boost, 1.0f);
+            const float normalSpeed = Math::Length(Math::Vector3f{strafeSpeed, strafeSpeed, ship.maxSpeed}) * std::max(ship.boost, 1.0f);
             if (const float speed = Math::Length(ship.velocity); speed > normalSpeed * travel) {
                 const float slowdown = air > 0.0f ? AirSlowdownTime : SpaceSlowdownTime;
                 const float limit = normalSpeed * travel + (speed - normalSpeed * travel) * std::exp(-delta / slowdown);

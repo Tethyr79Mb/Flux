@@ -36,6 +36,19 @@
       }
     },
     {
+      "id": "7a30c5e81f6b2d94",
+      "name": "Image de fond",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "screenImage": {
+        "image": "Textures/Menu/Fond.jpg",
+        "fit": "cover"
+      }
+    },
+    {
       "id": "54abc4776140f39d",
       "name": "Soleil",
       "transform": {

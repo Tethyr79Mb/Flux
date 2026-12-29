@@ -86,4 +86,28 @@ namespace Game::MissionJson {
             }
         }
     }
+
+    nlohmann::json WriteHistory(std::span<const CompletedMission> history) {
+        Json json = Json::array();
+        for (const CompletedMission& mission : history) {
+            json.push_back({{"title", mission.title}, {"giver", mission.giver}, {"paid", mission.paid}, {"time", mission.time}});
+        }
+        return json;
+    }
+
+    std::vector<CompletedMission> ReadHistory(const nlohmann::json& data) {
+        std::vector<CompletedMission> history;
+        const auto saved = data.find("history");
+        if (saved == data.end()) {
+            return history;
+        }
+        for (std::size_t i = saved->size() - std::min(saved->size(), Missions::MaxHistory); i < saved->size(); ++i) {
+            const Json& mission = saved->at(i);
+            history.push_back({.title = mission.at("title").get<std::string>(),
+                               .giver = mission.value("giver", std::string{}),
+                               .paid = mission.value("paid", 0),
+                               .time = mission.value("time", std::int64_t{0})});
+        }
+        return history;
+    }
 }

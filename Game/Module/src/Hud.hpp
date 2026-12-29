@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Flux/Scene/PlayerCommand.hpp>
+#include <memory>
 
 namespace Flux {
     class Engine;
@@ -17,8 +17,11 @@ namespace Game {
     void UnregisterMissionsHud(Flux::Engine& engine);
     // Bas (y, pixels) de la liste des objectifs à gauche de l'écran : une autre ligne peut se placer dessous.
     float GetMissionListBottom(Flux::Engine& engine);
-    // Fenêtre des missions du joueur (MissionLog.cpp), ouverte et fermée par l'action toggle.
-    void RegisterMissionLog(Flux::Engine& engine, Flux::InputActionId toggle);
+    // Fenêtres du menu du jeu (GameMenu.cpp) : missions du joueur (MissionLog.cpp), feuille du personnage
+    // (Player/CharacterSheet.cpp). Rendent leur état ouvert, que le menu change et que leur croix met à faux.
+    std::shared_ptr<bool> RegisterCharacterSheet(Flux::Engine& engine);
+    void UnregisterCharacterSheet(Flux::Engine& engine);
+    std::shared_ptr<bool> RegisterMissionLog(Flux::Engine& engine);
     void UnregisterMissionLog(Flux::Engine& engine);
     // Souffle du personnage à pied.
     void RegisterAttributesHud(Flux::Engine& engine);

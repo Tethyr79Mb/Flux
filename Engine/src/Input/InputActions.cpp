@@ -52,13 +52,13 @@ namespace Flux {
         return found != m_ids.end() ? found->second : NoInputAction;
     }
 
-    void InputActions::ReadKeys(const Input& input, PlayerCommand& command) const {
+    void InputActions::ReadKeys(const Input& input, PlayerCommand& command, bool mouse) const {
         for (const InputAction& action : m_actions) {
             if (action.id == NoInputAction) {
                 continue;
             }
             for (const Key key : action.keys) {
-                if (IsValidKey(key)) {
+                if (IsValidKey(key) && (mouse || !Input::IsMouseKey(key))) {
                     command.held[action.id] = command.held[action.id] || input.IsKeyDown(key);
                     command.pressed[action.id] = command.pressed[action.id] || input.WasKeyPressed(key);
                 }
