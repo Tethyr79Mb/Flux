@@ -431,7 +431,7 @@ namespace {
         return true;
     }
 
-    // La partie que lance Ars Solaris.exe : on y trouve, près du point d'apparition et dans la même station, un donneur
+    // La partie que lance « Nouvelle partie » : on y trouve, près du point d'apparition et dans la même station, un donneur
     // de missions (pas un joueur : il reste quand le serveur retire les personnages posés).
     bool StartupScene() {
         const auto project = ProjectFile::Load(std::filesystem::path(FLUX_GAME_ASSETS).parent_path() / "Game.fluxproject");
@@ -440,7 +440,10 @@ namespace {
         const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
         simulation.SetProject(*project);
         Scene& scene = simulation.GetScene();
-        CHECK(SceneSerializer::Load(scene, simulation.GetComponents(), project->GetStartupScenePath(), simulation.GetPrefabReader()));
+        // Le projet démarre sur le menu principal ; « Nouvelle partie » mène à Partie.
+        CHECK(project->startupScene == std::filesystem::path("scenes") / "Menu.scene.json");
+        CHECK(SceneSerializer::Load(scene, simulation.GetComponents(), project->assetsDirectory / "scenes" / "Partie.scene.json",
+                                    simulation.GetPrefabReader()));
 
         Entity point = NullEntity;
         for (const auto [entity, spawn] : scene.GetRegistry().view<const Game::SpawnPointComponent>().each()) {

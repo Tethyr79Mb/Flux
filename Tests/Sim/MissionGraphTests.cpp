@@ -52,6 +52,7 @@ namespace {
         CHECK(graph.has_value());
         CHECK(graph->title == "Essai" && graph->steps.size() == 10 && Game::FindMissionProblems(*graph).empty());
         CHECK(graph->CountLinksTo(graph->FindStep("tous")) == 2 && Missions::GetReward(*graph) == 1200);
+        CHECK(Missions::CountEnemies(*graph) == 3);
         // Écrit puis relu : le même fichier.
         const std::string text = Game::MissionFile::ToString(*graph);
         const auto again = Game::MissionFile::Parse(text);
@@ -195,6 +196,39 @@ namespace {
         CHECK(mission.steps[static_cast<std::size_t>(mission.graph->FindStep("long"))].status == Game::MissionStepState::Status::Stopped);
         world.Step(40);
         CHECK(!world.GetMissions().GetTracked() && Game::Wallet::GetCredits(world.scene, world.player) == 1300);
+        return true;
+    }
+
+    // Missions accomplies : gardées par la sauvegarde et envoyées au client ; ni les échecs ni les abandons.
+    bool History() {
+        World world;
+        Game::MissionState& missions = world.GetMissions();
+        world.Write(R"({"id": "a", "type": "start", "next": {"done": ["prime"]}},
+            {"id": "prime", "type": "pay", "settings": {"reward": 700}, "next": {"done": ["fin"]}}, {"id": "fin", "type": "success"})");
+        CHECK(Missions::Accept(world.simulation, world.player, world.giver) && missions.active.empty() && missions.history.size() == 1);
+        const Game::CompletedMission done = missions.history.front();
+        CHECK(done.title == "Essai" && done.giver == "Donneur" && done.paid == 700 && done.time > 0);
+
+        const std::string saved = Missions::Save(world.scene, missions);
+        const auto update = Missions::TakeUpdate(world.scene, missions);
+        missions = {};
+        Missions::Load(world.simulation, world.player, saved);
+        CHECK(missions.history == std::vector{done});
+        missions = {};
+        CHECK(update && Missions::ReadUpdate(world.scene, world.player, *update) && missions.history == std::vector{done});
+        // Abîmé : oublié, sans rien casser.
+        missions = {};
+        Missions::Load(world.simulation, world.player, R"({"missions": [], "history": [3]})");
+        CHECK(missions.history.empty());
+
+        for (std::size_t i = 0; i < Missions::MaxHistory + 5; ++i) {
+            CHECK(Missions::Accept(world.simulation, world.player, world.giver));
+        }
+        CHECK(missions.history.size() == Missions::MaxHistory);
+        world.Write(TwoGroups);
+        CHECK(Missions::Accept(world.simulation, world.player, world.giver));
+        Missions::AbandonAll(world.simulation, world.player);
+        CHECK(missions.history.size() == Missions::MaxHistory && missions.history.back().paid == 700);
         return true;
     }
 
@@ -420,5 +454,5 @@ namespace {
 }
 
 bool RunMissionGraphTests() {
-    return Files() && Course() && Saves() && Network() && Several() && Journal() && ProjectMissions();
+    return Files() && Course() && Saves() && History() && Network() && Several() && Journal() && ProjectMissions();
 }

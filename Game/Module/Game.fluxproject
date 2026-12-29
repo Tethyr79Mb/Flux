@@ -3,6 +3,6 @@
   "version": 1,
   "name": "Flux Demo",
   "assets": "assets",
-  "startupScene": "scenes/Partie.scene.json",
+  "startupScene": "scenes/Menu.scene.json",
   "loadingInterface": "Interfaces/Chargement.fluxui"
 }

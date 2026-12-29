@@ -24,7 +24,7 @@
 
 // Serveur de jeu sans rendu : une zone d'Ars Solaris simulée à 60 pas par seconde, jusqu'à Ctrl+C, qui accueille les
 // clients sur un port UDP.
-//     ArsSolarisServer [--projet Game.fluxproject] [--scene scenes/Demo.scene.json] [--port 27015] [--pas 600]
+//     ArsSolarisServer [--projet Game.fluxproject] [--scene scenes/Partie.scene.json] [--port 27015] [--pas 600]
 namespace {
     constexpr std::string_view Usage = "ArsSolarisServer [--projet fichier.fluxproject] [--scene scène relative aux assets] "
                                        "[--port port UDP (27015 par défaut)] "
@@ -33,7 +33,8 @@ namespace {
     struct Options
     {
         std::filesystem::path project;
-        std::filesystem::path scene;
+        // Le monde du jeu par défaut (la scène de démarrage du projet est le menu principal, sans joueurs).
+        std::filesystem::path scene = "scenes/Partie.scene.json";
         std::optional<std::uint64_t> steps;
         std::uint16_t port = Game::DefaultServerPort;
     };

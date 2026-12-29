@@ -202,6 +202,7 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
 
 ### Interface (FluxUI)
 - 🔧 Mode immédiat partagé éditeur/jeu, texte MSDF, formes SDF, thèmes. À améliorer : pas de DPI (mise à l'échelle 100 % seulement), police Latin-1.
+- 🔨 Style « hologramme » des fenêtres du jeu (Bruno, 2026-12-29) : dans FluxUI, relief, coins coupés, sections, cartes, police de titre, style propre à une fenêtre (`PushStyle`) ; terminal de service et fenêtre des missions faits (`HoloStyle`). Reste : carte hologramme de la mission, portrait du donneur, flou de la scène derrière les fenêtres, HUD, menus `.fluxui`.
 - ✅ Interfaces du jeu en fichiers `.fluxui` : fenêtres, boutons à actions, liaisons de valeurs (rangées par catégorie), onglets (pages qui peuvent défiler), défilement, listes déroulantes (choix tapés ou donnés par la valeur liée, comme « Détail du sol »), champs de texte (le clavier ne va plus au jeu pendant la saisie ; liés à un texte du jeu, comme « Nom du joueur »).
 - ✅ Textes et images à l'écran, changement de scène.
 - 🔧 Polices du projet pour les textes à l'écran (`.ttf`, `.otf` du dossier `Polices/`), atlas MSDF construit sur un
@@ -250,7 +251,7 @@ Référence : Subsumption de Star Citizen (éditeur visuel, logique en C++). Pla
 - 🔧 1. Moteur du graphe : fichier `.fluxmission` (étapes reliées par leurs sorties), exécuté par la simulation du jeu ; objectifs (détruire, atteindre, se poser), actions (faire apparaître, message, payer), attendre toutes, la première, minuterie, réussite, échec ; champ « Mission (fichier) » du donneur, sans fichier ses réglages font un petit graphe ; sauvegarde rapide. Exemple : `Missions/Patrouille.fluxmission`.
 - 🔧 2. Éditeur visuel du graphe dans FluxEditor (voir `Editor/ROADMAP.md`).
 - 🔧 3. Réseau : chaque joueur d'un serveur accepte, abandonne et suit ses missions ; le serveur les joue et n'envoie que ses changements, au joueur concerné. Limites : missions perdues quand le joueur se déconnecte ; les messages brefs (warp, train) ne s'affichent toujours pas chez un client.
-- 🔧 4. Suivi en jeu : cinq missions à la fois, une suivie (objectifs à gauche de l'écran, marques, warp) ; fenêtre des missions (M) avec ordre de mission, donneur, lieu, récompense, étapes faites, en cours et à venir, suivre, abandonner ; minuterie affichée si elle a un texte ; étapes en cours, faites et arrêtées marquées dans l'éditeur pendant Jouer. Limite : une étape d'une branche qui ne peut plus arriver reste « à venir ».
+- 🔧 4. Suivi en jeu : cinq missions à la fois, une suivie (objectifs à gauche de l'écran, marques, warp) ; fenêtre des missions (M) avec ordre de mission, donneur, lieu, récompense, étapes faites, en cours et à venir, suivre, abandonner ; page des 50 dernières missions accomplies, gardée par la sauvegarde (pas par le serveur après une déconnexion) ; minuterie affichée si elle a un texte ; étapes en cours, faites et arrêtées marquées dans l'éditeur pendant Jouer. Limite : une étape d'une branche qui ne peut plus arriver reste « à venir ».
 - ⬜ 5. Mission du convoi : escorter, protéger, parler à un PNJ.
 - ⬜ Plus tard : missions de groupe ; scripts Luau en complément, pour les cas spéciaux.
 
@@ -480,7 +481,11 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   sur la console du fond du hangar de Partie) : F ouvre sa fenêtre ; réparer (5 cr par point de vie), réarmer les
   missiles (250 cr pièce), blindage (+100 points de vie max) et canons (+20 % de dégâts) en 3 niveaux chacun, pour le
   vaisseau garé à moins de 150 m ; niveaux gardés avec le vaisseau ; étiquettes flottantes sur les donneurs et le
-  terminal. À faire : (6) menu principal et sauvegarde complète ; (7) objectifs guidés de la première mission. Ensuite :
+  terminal. Fait (6) : menu principal (`scenes/Menu.scene.json`, scène de démarrage du projet ;
+  `Interfaces/MenuPrincipal.fluxui`, image du jeu en fond) : Continuer (la plus récente des sauvegardes automatique et rapide), Nouvelle
+  partie (charge Partie ; l'ancienne reste jusqu'à la sauvegarde suivante), Options, Rejoindre un serveur, Quitter ; sauvegarde automatique (emplacement
+  « auto ») à chaque changement des crédits ; plus de reprise automatique au lancement ; le serveur charge Partie par
+  défaut. Limites : le client en réseau sauvegarde aussi ce qu'il voit ; pas de liste des sauvegardes. À faire : (7) objectifs guidés de la première mission. Ensuite :
   départ dans la base de Sol quand elle sera posée sur la planète.
 - 🔧 Gameplay hors du moteur (Bruno, 2026-10-19 : « pour les missions, le jeu pourrait s'en charger » ; audit : `/mnt/project-files/Recherche/audit-moteur-2026-10-19.md`). Fait : systèmes du jeu enregistrables à une étape de l'image (`Engine::AddGameSystem` : Interaction, BeforePhysics, AfterPhysics, Hud, Reset) ; missions, choix de la cible de l'IA de combat et commandes des armes du joueur (verrou, groupes, tir auto, leur affichage) dans GameModule.dll. Socle (2026-11-01) : code du jeu en bibliothèque `GameLogic` testée par FluxTests (2026-11-08 : coupée en `GameSim`, `Game/Sim/src`, et `GameClient` ; 2026-12-26 : fichiers rangés par domaine, `Combat`, `Navigation`, `Ship`, `Missions`, `Player`), objets du jeu dans Placer déclarés par le jeu (`Engine::GetEditorExtensions`). Missions sorties : `MissionGiverComponent` et ses briques (`Game/Module/src/MissionGiver.cpp`). IA de combat sortie (`Game/Module/src/CombatAI.cpp`, `Steering.hpp` devient une brique publique du moteur). Amarrage et warp sortis (`Game/Module/src/Docking.cpp`, `Warp.cpp`, `Navigation.cpp` pour les touches L et J et leur affichage) : `ShipComponent` ne garde que deux drapeaux génériques (`autopilot` : mené par le jeu ; `passThrough` : sans collision), la vitesse de warp devient le composant « Moteur de warp » du jeu, ajouté à la lecture des anciennes scènes (`ComponentRegistry::AddMovedField`). Armes sorties : emports, armes et points de vie au jeu (`Game/Module/src/Weapons.cpp`, dégâts dans un système du jeu, aimant de l'éditeur déclaré par le jeu), le moteur garde les projectiles et leurs traçantes (`Projectiles.hpp`). Commandes du vaisseau et infos de vol sorties (choix de Bruno : le modèle de vol `Ships::Update` reste une brique du moteur, comme le personnage) : `Game/Module/src/Piloting.cpp` lit les touches et les donne au moteur (`Engine::SetPilotInput`), `FlightInfo.cpp` dessine les infos de vol (`Engine::GetFlightState`) ; l'étape `Hud` du jeu tourne aussi en pause (temps arrêté). Reste à voir : `Seats`, la caméra du joueur (touche V) et le pimpl d'`Engine`.
 - ✅ Prefabs : exemplaires qui suivent leur prefab, différences gardées champ par champ.
@@ -562,6 +567,8 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
 - 🔧 Station, étape 2 : amarrage par pilote automatique (action « Pilote automatique », L : le quai libre le plus proche
   à moins de 5 km est réservé, le vaisseau y est conduit et posé, puis devient enfant de la station ; on se lève et on
   marche dans la station ; L amarré : il ressort par l'entrée et rend la main ; L en route : coupé). Composant « Quai ». À améliorer : trajet en ligne droite (voir Pilote automatique plus bas).
+- ✅ Vaisseau posé à la main dans le hangar d'une station (2026-12-29) : il en redevient l'enfant, comme amarré ; le
+  personnage qui en sort se tient sur le pont, même près d'une planète.
 - ✅ Collision vaisseau contre vaisseau et contre station : un vaisseau à la racine bute sur la coque et le décor des
   autres (copies cinématiques dans le monde) comme sur le décor immobile.
 - ⬜ Pilote automatique : chercher un trajet libre (aujourd'hui par-dessus ou par-dessous la station, en ligne droite :
