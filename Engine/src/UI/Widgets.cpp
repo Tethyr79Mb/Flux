@@ -215,6 +215,23 @@ namespace Flux::UI {
         return interaction.clicked;
     }
 
+    bool Context::AccentButton(std::string_view label) {
+        Impl& ui = *m_impl;
+        if (!ui.panel || ui.disabledDepth > 0) {
+            return Button(label);
+        }
+        const Style& style = ui.style;
+        const std::string_view visible = VisibleLabel(label);
+        const FontRef font = ui.TitleFont();
+        const float textSize = ui.TitleTextSize();
+        const Vector2f text = DrawList::MeasureText(*font.font, visible, textSize);
+        const Vector2f size{text.x + 2.0f * style.framePadding.x, ui.FrameHeight()};
+        const Vector2f min = ui.ItemRect(size);
+        const bool clicked = ui.ButtonBox(ui.GetId(label), min, min + size, true).clicked;
+        ui.panel->content.AddText(font, {min.x + style.framePadding.x, min.y + 0.5f * (size.y - text.y)}, visible, textSize, style.accentText);
+        return clicked;
+    }
+
     void Context::BeginCard(std::string_view label, bool sunken) {
         Impl& ui = *m_impl;
         if (!ui.panel) {
@@ -274,6 +291,36 @@ namespace Flux::UI {
         const float valueX = min.x + ui.RowWidth() - valueExtent.x;
         ui.ClippedText({min.x, min.y + 0.5f * (height - ui.LineHeight())}, valueX - style.itemSpacing, label, style.textDisabled);
         ui.panel->content.AddText(font, {valueX, min.y + 0.5f * (height - valueExtent.y)}, value, valueSize, color.value_or(style.text));
+    }
+
+    void Context::StatTiles(std::span<const StatTile> tiles) {
+        Impl& ui = *m_impl;
+        if (!ui.panel || tiles.empty()) {
+            return;
+        }
+        const Style& style = ui.style;
+        const FontRef font = ui.TitleFont();
+        const float labelSize = std::round(style.fontSize * 0.87f);
+        const float valueSize = ui.TitleTextSize(1.05f);
+        const float labelHeight = ui.font.GetLineHeight() * labelSize;
+        const Vector2f padding{style.panelPadding * 0.75f, style.panelPadding * 0.6f};
+        const float height = labelHeight + font.font->GetLineHeight() * valueSize + 2.0f * padding.y;
+        const Vector2f start = ui.ItemRect({ui.RowWidth(), height});
+        const float count = static_cast<float>(tiles.size());
+        const float width = (ui.RowWidth() - (count - 1.0f) * style.itemSpacing) / count;
+        DrawList& list = ui.panel->content;
+        float x = start.x;
+        for (const StatTile& tile : tiles) {
+            const Vector2f min{x, start.y};
+            const Vector2f max{x + width, start.y + height};
+            ui.Raised(min, max, style.card);
+            list.SetClipRect({std::max(min.x + padding.x, ui.clipMin.x), std::max(min.y, ui.clipMin.y)},
+                             {std::min(max.x - padding.x * 0.5f, ui.clipMax.x), std::min(max.y, ui.clipMax.y)});
+            list.AddText(min + padding, tile.label, labelSize, style.textDisabled);
+            list.AddText(font, {min.x + padding.x, min.y + padding.y + labelHeight}, tile.value, valueSize, tile.color.value_or(style.text));
+            ui.RestorePanelClip();
+            x += width + style.itemSpacing;
+        }
     }
 
     void Context::ProgressBar(float fraction) {

@@ -196,6 +196,8 @@ namespace Flux::UI {
         bool Button(std::string_view label);
         // Bouton avec un pictogramme devant le libellé ; fullWidth : toute la largeur de la ligne, libellé centré.
         bool Button(std::string_view label, Icon icon, bool fullWidth = false);
+        // Bouton de l'action principale, de la couleur d'accent ; grisé (BeginDisabled), un bouton ordinaire. Vrai au clic.
+        bool AccentButton(std::string_view label);
         // Ligne d'une liste sur toute la largeur (un objet à poser, un élément à choisir) : pictogramme et libellé à
         // gauche, fond au survol, en couleur de sélection si selected. Vrai au clic ; IsItemActive pour un glisser.
         bool Selectable(std::string_view label, Icon icon = Icon::None, bool selected = false);
@@ -211,6 +213,14 @@ namespace Flux::UI {
         void EndCard();
         // Nom à gauche en grisé, valeur mise en avant à droite (titleFont) ; color : celle de la valeur.
         void Stat(std::string_view label, std::string_view value, std::optional<Math::LinearColor> color = {});
+        // Quelques valeurs côte à côte, chacune sur sa carte de même largeur : nom en grisé, valeur dessous.
+        struct StatTile
+        {
+            std::string_view label;
+            std::string_view value;
+            std::optional<Math::LinearColor> color = {}; // de la valeur
+        };
+        void StatTiles(std::span<const StatTile> tiles);
         // Jauge en creux sur toute la ligne, remplie de la couleur d'accent ; fraction de 0 à 1.
         void ProgressBar(float fraction);
         // Une chose et ce qu'on peut en faire : nom, détail dessous, bouton à droite (accent : de la couleur d'accent).

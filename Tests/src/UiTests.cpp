@@ -10,6 +10,7 @@
 #include "Flux/UI/DrawList.hpp"
 #include "Flux/UI/Icons.hpp"
 
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <functional>
@@ -1142,6 +1143,8 @@ namespace {
         UI::Style glass = UI::Style::ArsSolaris();
         glass.collapsible = false;
         int repairs = 0;
+        int follows = 0;
+        UI::Rect follow;
         bool disabled = false;
         bool forget = false;
         UI::Rect repair;
@@ -1157,7 +1160,11 @@ namespace {
                 ui.BeginDisabled(disabled);
                 repairs += ui.ActionRow("Vaisseau", "Abîmé", "Réparer") ? 1 : 0;
                 repair = ui.GetItemRect();
+                follows += ui.AccentButton("Suivre") ? 1 : 0;
+                follow = ui.GetItemRect();
                 ui.EndDisabled();
+                const std::array<UI::Context::StatTile, 2> tiles{{{"Donneur", "Roy"}, {"Gain", "5 cr"}}};
+                ui.StatTiles(tiles);
             }
             ui.EndPanel();
             if (!forget) {
@@ -1173,10 +1180,12 @@ namespace {
         const Vector2f button = (repair.min + repair.max) * 0.5f;
         CHECK(repair.max.x <= 390.0f && repair.min.x > 200.0f); // à droite de la ligne
         harness.Click(button, describe);
-        CHECK(repairs == 1);
+        harness.Click((follow.min + follow.max) * 0.5f, describe);
+        CHECK(repairs == 1 && follows == 1);
         disabled = true;
         harness.Click(button, describe);
-        CHECK(repairs == 1);
+        harness.Click((follow.min + follow.max) * 0.5f, describe);
+        CHECK(repairs == 1 && follows == 1);
         disabled = false;
 
         // Barre de titre d'une fenêtre qui ne se replie pas : un clic ne la ferme pas.
