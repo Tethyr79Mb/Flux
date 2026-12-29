@@ -8,7 +8,9 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
+#include <utility>
 
 namespace Game {
     namespace {
@@ -17,6 +19,8 @@ namespace Game {
         constexpr const char* ContinueFunction = "Continuer la partie";
         constexpr const char* NewGameFunction = "Nouvelle partie";
         constexpr const char* AutosaveSystem = "Partie : sauvegarde automatique";
+
+        constexpr const char* CreditsData = "Partie : crédits"; // dans la sauvegarde, pour le menu principal
 
         // Ce que le joueur avait la dernière fois qu'on l'a regardé : un changement de crédits est un progrès.
         struct Progress
@@ -51,18 +55,40 @@ namespace Game {
         }
     }
 
+    std::optional<SavedGame> FindSavedGame() {
+        std::string slot = FindLatestSave();
+        if (slot.empty()) {
+            return std::nullopt;
+        }
+        std::string credits = GameSaves::ReadData(slot, CreditsData).value_or(std::string{});
+        return SavedGame{std::move(slot), std::move(credits)};
+    }
+
+    void ContinueGame(Engine& engine) {
+        if (const std::string slot = FindLatestSave(); !slot.empty()) {
+            engine.GetGameSaves().RequestLoad(slot);
+        } else {
+            StartNewGame(engine); // rien à reprendre
+        }
+    }
+
+    void StartNewGame(Engine& engine) {
+        // L'ancienne partie reste sauvegardée jusqu'au premier progrès de la nouvelle : un clic de trop ne perd rien.
+        engine.RequestScene(std::string(NewGameScene));
+    }
+
     void RegisterGameSession(Engine& engine) {
-        engine.RegisterInterfaceFunction(ContinueFunction, [](Engine& e) {
-            if (const std::string slot = FindLatestSave(); !slot.empty()) {
-                e.GetGameSaves().RequestLoad(slot);
-            } else {
-                e.RequestScene(std::string(NewGameScene)); // rien à reprendre : une partie neuve
-            }
-        });
-        engine.RegisterInterfaceFunction(NewGameFunction, [](Engine& e) {
-            // L'ancienne partie reste sauvegardée jusqu'au premier progrès de la nouvelle : un clic de trop ne perd rien.
-            e.RequestScene(std::string(NewGameScene));
-        });
+        engine.RegisterInterfaceFunction(ContinueFunction, ContinueGame);
+        engine.RegisterInterfaceFunction(NewGameFunction, StartNewGame);
+        // La scène les garde déjà ; à part, le menu les lit sans charger la partie.
+        engine.AddGameSaveData(
+            CreditsData,
+            [](Engine& e) {
+                const Entity player = e.GetPlayer();
+                return player != NullEntity && e.GetScene().IsValid(player) ? Wallet::Format(Wallet::GetCredits(e.GetScene(), player))
+                                                                          : std::string{};
+            },
+            nullptr);
         auto progress = std::make_shared<Progress>();
         engine.AddGameSystem(Engine::GameStage::Hud, AutosaveSystem, [progress](Engine& e, double) { Autosave(e, *progress); });
     }
@@ -71,5 +97,6 @@ namespace Game {
         engine.UnregisterInterfaceFunction(ContinueFunction);
         engine.UnregisterInterfaceFunction(NewGameFunction);
         engine.RemoveGameSystem(AutosaveSystem);
+        engine.RemoveGameSaveData(CreditsData);
     }
 }

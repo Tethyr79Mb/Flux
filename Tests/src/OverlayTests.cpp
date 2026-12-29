@@ -1,6 +1,7 @@
 #include "Check.hpp"
 #include "Flux/Assets/Image.hpp"
 #include "Flux/Renderer/RHI/RHI.hpp"
+#include "Flux/UI/Perspective.hpp"
 #include "Renderer/OverlayRenderer.hpp"
 #include "Renderer/WorldScreenRenderer.hpp"
 
@@ -60,6 +61,10 @@ bool RunOverlayShadowTests() {
     list.AddDropShadow({16.0f, 16.0f}, {48.0f, 48.0f}, black, 4.0f, 8.0f, 4.0f);
     list.AddRoundedRect({60.0f, 16.0f}, {76.0f, 48.0f}, black, -6.0f); // coins coupés
     list.AddInnerShadow({80.0f, 16.0f}, {112.0f, 48.0f}, black, 4.0f, 8.0f, 2.0f);
+    // Incliné autour de son bord gauche : le droit s'éloigne, donc se rapproche du point de fuite et rapetisse.
+    const std::size_t first = list.GetVertices().size();
+    list.AddRoundedRect({116.0f, 8.0f}, {126.0f, 56.0f}, black, -2.0f);
+    list.ApplyPerspective(first, UI::Perspective({116.0f, 32.0f}, {.yaw = 0.8f}, {120.0f, 32.0f}, 20.0f));
 
     constexpr RHI::Extent Size{128, 64};
     const std::span<const UI::Vertex> vertices = list.GetVertices();
@@ -86,6 +91,7 @@ bool RunOverlayShadowTests() {
     CHECK(red(32, 50) < 200 && red(32, 50) < red(32, 13)); // l'ombre tombe vers le bas
     CHECK(red(61, 17) == 255 && red(68, 17) == 0 && red(61, 32) == 0);
     CHECK(red(96, 17) < 40 && red(96, 32) == 255);         // creux : noir en haut, rien au centre
+    CHECK(red(117, 32) == 0 && red(117, 11) == 0 && red(120, 11) == 255 && red(124, 32) == 255);
     CHECK(red(96, 12) == 255 && red(96, 46) > red(96, 17)); // rien dehors, moins d'ombre en bas
     return true;
 }

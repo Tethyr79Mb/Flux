@@ -35,6 +35,10 @@ namespace Flux {
         // Emplacements sauvegardés, le plus récent d'abord.
         static std::vector<std::string> List();
 
+        // Ce qu'un système du jeu a mis dans une sauvegarde (Engine::AddGameSaveData), sans la charger : de quoi la décrire
+        // dans un menu. Lit un fichier : à garder, pas à demander à chaque image. Vide si elle n'en a pas.
+        static std::optional<std::string> ReadData(std::string_view slot, std::string_view name);
+
         // Faits à la fin de l'image ; un nom invalide est refusé (message à l'écran). Le moteur l'annonce (« Partie
         // sauvegardée ») ; un chargement remplace la scène, comme Engine::RequestScene.
         void RequestSave(std::string slot);

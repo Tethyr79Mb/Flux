@@ -95,6 +95,7 @@ namespace Flux {
             RHI::VertexAttribute{2, 0, RHI::Format::RGBA32Float, offsetof(UI::Vertex, color)},
             RHI::VertexAttribute{3, 0, RHI::Format::RGBA32Float, offsetof(UI::Vertex, local)}, // local, feather, shadowOffset
             RHI::VertexAttribute{4, 0, RHI::Format::RGBA32Float, offsetof(UI::Vertex, shape)},
+            RHI::VertexAttribute{5, 0, RHI::Format::R32Float, offsetof(UI::Vertex, depth)},
         };
         const RHI::BindGroupLayout* layouts[] = {overlay->m_layout.get()};
         RHI::PipelineDesc desc;
