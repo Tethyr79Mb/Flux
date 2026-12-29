@@ -141,7 +141,7 @@ namespace {
             }
         }
         Game::MissionState& GetMissions() { return Game::GetPlayerState(scene, player).missions; }
-        std::vector<Entity> GetGroup(std::string_view name) { return GetMissions().mission->FindGroup(name)->members; }
+        std::vector<Entity> GetGroup(std::string_view name) { return GetMissions().GetTracked()->FindGroup(name)->members; }
         int CountShips() { return static_cast<int>(scene.GetRegistry().view<const ShipComponent>().size()); }
     };
 
@@ -150,29 +150,33 @@ namespace {
         // Fichier absent ou abîmé : refusé avec un message, rien n'apparaît.
         CHECK(!Missions::Accept(world.simulation, world.player, world.giver) && !world.GetMissions().message.empty());
         world.Write(R"({"id": "x", "type": "start"})");
-        CHECK(!Missions::Accept(world.simulation, world.player, world.giver) && !world.GetMissions().mission);
+        CHECK(!Missions::Accept(world.simulation, world.player, world.giver) && !world.GetMissions().GetTracked());
 
         // Les deux groupes, dans n'importe quel ordre, puis la prime.
         world.Write(TwoGroups);
         CHECK(Missions::Accept(world.simulation, world.player, world.giver));
         CHECK(world.GetGroup("un").size() == 2 && world.GetGroup("deux").size() == 1);
+        // Le même fichier chez un autre donneur : pas deux fois dans la liste.
+        const Entity twin = world.scene.CreateEntity("Jumeau", world.scene.GetParent(world.giver));
+        world.scene.Add<Game::MissionGiverComponent>(twin).mission = "essai.fluxmission";
+        CHECK(!Missions::Accept(world.simulation, world.player, twin) && world.GetMissions().active.size() == 1);
         world.scene.DestroyEntity(world.GetGroup("deux")[0]);
         world.Step();
-        CHECK(world.GetMissions().mission && Game::Wallet::GetCredits(world.scene, world.player) == 0);
+        CHECK(world.GetMissions().GetTracked() && Game::Wallet::GetCredits(world.scene, world.player) == 0);
         const std::optional<Math::WorldPosition> warp = Game::GetPlayerState(world.scene, world.player).navigation.objective;
         CHECK(warp && std::abs(Math::Length(Math::Delta(*warp, Math::WorldPosition{})) - 4000.0) < 1.0); // vers celui qui reste
         for (const Entity enemy : world.GetGroup("un")) {
             world.scene.DestroyEntity(enemy);
         }
         world.Step();
-        CHECK(!world.GetMissions().mission && Game::Wallet::GetCredits(world.scene, world.player) == 1200);
+        CHECK(!world.GetMissions().GetTracked() && Game::Wallet::GetCredits(world.scene, world.player) == 1200);
         CHECK(!Game::GetPlayerState(world.scene, world.player).navigation.objective);
 
         // Trop tard : échec, les ennemis repartent, rien n'est payé.
         const int before = world.CountShips();
         CHECK(Missions::Accept(world.simulation, world.player, world.giver) && world.CountShips() == before + 3);
         world.Step(70);
-        CHECK(!world.GetMissions().mission && world.CountShips() == before);
+        CHECK(!world.GetMissions().GetTracked() && world.CountShips() == before);
         CHECK(world.GetMissions().message.find("échouée") != std::string::npos);
         CHECK(Game::Wallet::GetCredits(world.scene, world.player) == 1200);
 
@@ -186,11 +190,11 @@ namespace {
             {"id": "fin", "type": "success"})");
         CHECK(Missions::Accept(world.simulation, world.player, world.giver));
         world.Step(12);
-        CHECK(world.GetMissions().mission);
-        const Game::ActiveMission& mission = *world.GetMissions().mission;
-        CHECK(mission.steps[static_cast<std::size_t>(mission.graph->FindStep("long"))].status == Game::MissionStepState::Status::Done);
+        CHECK(world.GetMissions().GetTracked());
+        const Game::ActiveMission& mission = *world.GetMissions().GetTracked();
+        CHECK(mission.steps[static_cast<std::size_t>(mission.graph->FindStep("long"))].status == Game::MissionStepState::Status::Stopped);
         world.Step(40);
-        CHECK(!world.GetMissions().mission && Game::Wallet::GetCredits(world.scene, world.player) == 1300);
+        CHECK(!world.GetMissions().GetTracked() && Game::Wallet::GetCredits(world.scene, world.player) == 1300);
         return true;
     }
 
@@ -204,10 +208,10 @@ namespace {
         const auto reload = [&](std::string_view data) {
             world.GetMissions() = {};
             Missions::Load(world.simulation, world.player, data);
-            return world.GetMissions().mission.has_value();
+            return world.GetMissions().GetTracked() != nullptr;
         };
         CHECK(reload(saved));
-        const Game::MissionGroup* group = world.GetMissions().mission->FindGroup("un");
+        const Game::MissionGroup* group = world.GetMissions().GetTracked()->FindGroup("un");
         CHECK(group && group->total == 2 && group->members.size() == 1);
         CHECK(Missions::Save(world.scene, world.GetMissions()) == saved);
         CHECK(Game::GetPlayerState(world.scene, world.player).navigation.objective.has_value());
@@ -226,10 +230,10 @@ namespace {
         CHECK(reload(world.scene.GetId(world.giver).ToString() + " " + world.scene.GetId(enemy).ToString()));
         CHECK(world.GetGroup("ennemis").size() == 1);
         world.Step();
-        CHECK(world.GetMissions().mission);
+        CHECK(world.GetMissions().GetTracked());
         world.scene.DestroyEntity(enemy);
         world.Step();
-        CHECK(!world.GetMissions().mission && Game::Wallet::GetCredits(world.scene, world.player) == 5000);
+        CHECK(!world.GetMissions().GetTracked() && Game::Wallet::GetCredits(world.scene, world.player) == 5000);
         return true;
     }
 
@@ -261,9 +265,9 @@ namespace {
         CHECK(!Missions::TakeUpdate(world.scene, missions)); // rien de neuf : rien à envoyer
 
         // Fenêtre fermée : un client ne peut rien accepter.
-        missions.request = Game::MissionRequest::Accept;
+        missions.request = Game::MissionRequest{Game::MissionRequest::Kind::Accept};
         world.Step();
-        CHECK(!missions.mission && !missions.request);
+        CHECK(!missions.GetTracked() && !missions.request);
 
         // Devant le donneur : la fenêtre s'ouvre, la mission s'accepte.
         const auto open = [&] {
@@ -277,37 +281,52 @@ namespace {
         CHECK(window.has_value());
         missions = {};
         CHECK(Missions::ReadUpdate(world.scene, world.player, *window));
-        CHECK(missions.window == world.giver && missions.offer && missions.offer->title == "Essai" && !missions.mission);
-        missions.request = Game::MissionRequest::Accept;
+        CHECK(missions.window == world.giver && missions.offer && missions.offer->title == "Essai" && !missions.GetTracked());
+        // Joué ici : la réponse de la fenêtre doit trouver le donneur encore ouvert au pas suivant.
+        Missions::AnswerWindow(missions, {Game::MissionRequest::Kind::Accept}, false);
         world.Step();
-        CHECK(missions.mission && missions.window == NullEntity);
+        CHECK(missions.GetTracked() && missions.window == NullEntity);
+        // Abandonner depuis la fenêtre la ferme aussi ; puis la mission se reprend.
+        open();
+        Missions::AnswerWindow(missions, {Game::MissionRequest::Kind::Abandon, missions.tracked}, false);
+        world.Step();
+        CHECK(missions.active.empty() && missions.window == NullEntity);
+        open();
+        Missions::AnswerWindow(missions, {Game::MissionRequest::Kind::Accept}, true); // client : fermée sans attendre le serveur
+        CHECK(missions.request && missions.window == NullEntity);
+        missions.request.reset();
+        open();
+        Missions::AnswerWindow(missions, {Game::MissionRequest::Kind::Accept}, false);
+        world.Step();
+        CHECK(missions.GetTracked() && missions.window == NullEntity);
 
         // Mission en cours : même graphe, mêmes étapes, mêmes ennemis chez le client.
         world.scene.DestroyEntity(world.GetGroup("un")[0]);
         const std::string saved = Missions::Save(world.scene, missions);
         const auto running = Missions::TakeUpdate(world.scene, missions);
         CHECK(running.has_value() && !Missions::TakeUpdate(world.scene, missions));
+        const std::uint32_t id = missions.tracked;
         missions = {};
-        missions.request = Game::MissionRequest::Abandon; // demandé pendant que la copie arrivait : gardé
+        missions.request = Game::MissionRequest{Game::MissionRequest::Kind::Abandon, id}; // demandé pendant que la copie arrivait : gardé
         CHECK(Missions::ReadUpdate(world.scene, world.player, *running));
-        CHECK(missions.request && missions.mission && Missions::Save(world.scene, missions) == saved);
-        const Game::ActiveMission& copy = *missions.mission;
+        CHECK(missions.request && missions.GetTracked() && Missions::Save(world.scene, missions) == saved);
+        const Game::ActiveMission& copy = *missions.GetTracked();
         const auto step = static_cast<std::size_t>(copy.graph->FindStep("d1"));
         const auto objective = copy.graph->steps[step].node->Describe(world.scene, copy, copy.steps[step], {});
-        CHECK(objective && objective->text == "1/2 détruits" && objective->marker);
+        CHECK(objective && objective->text == "1/2 ennemis détruits" && objective->marker);
 
         // Textes abîmés : la copie d'avant reste.
-        for (const std::string_view bad : {"", "{", "[]", R"({"mission": {}})", R"({"window": "x", "offer": "y"})", R"({"mission": 3})"}) {
-            CHECK(!Missions::ReadUpdate(world.scene, world.player, bad) && missions.mission);
+        for (const std::string_view bad : {"", "{", "[]", R"({"tracked": 1, "missions": [{}]})", R"({"window": "x", "offer": "y"})", R"({"tracked": 1, "missions": 3})"}) {
+            CHECK(!Missions::ReadUpdate(world.scene, world.player, bad) && missions.GetTracked());
         }
 
         // L'abandon demandé retire la mission et ses ennemis, et part au client.
         const int before = world.CountShips();
         CHECK(Missions::ReadUpdate(world.scene, world.player, *running));
         world.Step();
-        CHECK(!missions.mission && world.CountShips() == before - 2);
+        CHECK(!missions.GetTracked() && world.CountShips() == before - 2);
         const auto ended = Missions::TakeUpdate(world.scene, missions);
-        CHECK(ended && ended->find("mission") == std::string::npos);
+        CHECK(ended && ended->find("graph") == std::string::npos);
 
         // Un message ne part qu'une fois.
         missions.message = "Bravo";
@@ -316,8 +335,90 @@ namespace {
         CHECK(message && message->find("Bravo") != std::string::npos && !Missions::TakeUpdate(world.scene, missions));
         return true;
     }
+
+    // Sans fichier : un ennemi à détruire, à cette distance.
+    Game::MissionGiverComponent MakeGiver(float distance) {
+        Game::MissionGiverComponent giver;
+        giver.enemyCount = 1;
+        giver.distance = distance;
+        return giver;
+    }
+
+    // Plusieurs missions à la fois, une suivie : le warp mène à la sienne, et la suivante prend sa place.
+    bool Several() {
+        World world;
+        std::vector<Entity> givers{world.giver};
+        for (std::size_t i = 1; i <= Missions::MaxActive; ++i) {
+            const Entity giver = world.scene.CreateEntity("Donneur", world.scene.GetParent(world.giver));
+            world.scene.Add<Game::MissionGiverComponent>(giver) = MakeGiver(1000.0f * static_cast<float>(i));
+            givers.push_back(giver);
+        }
+        world.scene.Get<Game::MissionGiverComponent>(world.giver) = MakeGiver(9000.0f);
+        const int before = world.CountShips();
+        for (std::size_t i = 0; i < Missions::MaxActive; ++i) {
+            CHECK(Missions::Accept(world.simulation, world.player, givers[i]));
+        }
+        Game::PlayerStateComponent& state = Game::GetPlayerState(world.scene, world.player);
+        Game::MissionState& missions = state.missions;
+        const auto warp = [&] { return state.navigation.objective ? Math::Length(Math::Delta(*state.navigation.objective, {})) : 0.0; };
+        CHECK(missions.active.size() == Missions::MaxActive && missions.GetTracked()->giver == givers[0]);
+        CHECK(std::abs(warp() - 9000.0) < 1.0);
+        // La même deux fois, ou une de trop : refusées.
+        CHECK(!Missions::Accept(world.simulation, world.player, givers[1]));
+        CHECK(!Missions::Accept(world.simulation, world.player, givers.back()));
+        CHECK(world.CountShips() == before + static_cast<int>(Missions::MaxActive));
+
+        missions.request = Game::MissionRequest{Game::MissionRequest::Kind::Track, missions.active[2].id};
+        world.Step();
+        CHECK(missions.GetTracked()->giver == givers[2] && std::abs(warp() - 2000.0) < 1.0);
+
+        // Sauvegarde et réseau gardent toutes les missions et la suivie.
+        const std::string saved = Missions::Save(world.scene, missions);
+        const auto update = Missions::TakeUpdate(world.scene, missions);
+        CHECK(update.has_value());
+        missions = {};
+        CHECK(Missions::ReadUpdate(world.scene, world.player, *update) && Missions::Save(world.scene, missions) == saved);
+        CHECK(missions.GetTracked() && missions.GetTracked()->giver == givers[2]);
+        missions = {};
+        Missions::Load(world.simulation, world.player, saved);
+        CHECK(missions.active.size() == Missions::MaxActive && Missions::Save(world.scene, missions) == saved);
+
+        // Finir une mission non suivie ne change pas la suivie ; finir la suivie passe à la première qui reste.
+        world.scene.DestroyEntity(missions.FindFrom(givers[0])->groups[0].members[0]);
+        world.Step();
+        CHECK(missions.active.size() == 4 && missions.GetTracked()->giver == givers[2] && !missions.FindFrom(givers[0]));
+        world.scene.DestroyEntity(missions.GetTracked()->groups[0].members[0]);
+        world.Step();
+        CHECK(missions.active.size() == 3 && missions.GetTracked()->giver == givers[1] && std::abs(warp() - 1000.0) < 1.0);
+        // Un numéro inconnu (client malveillant ou en retard) ne fait rien.
+        missions.request = Game::MissionRequest{Game::MissionRequest::Kind::Abandon, 999};
+        world.Step();
+        missions.request = Game::MissionRequest{Game::MissionRequest::Kind::Track, 999};
+        world.Step();
+        CHECK(missions.active.size() == 3 && missions.GetTracked()->giver == givers[1]);
+        Missions::AbandonAll(world.simulation, world.player);
+        CHECK(missions.active.empty() && missions.tracked == 0 && !state.navigation.objective && world.CountShips() == before);
+        return true;
+    }
+
+    // Ce que montre le journal : étapes dans l'ordre de la partie, minuterie visible si elle a un texte.
+    bool Journal() {
+        const auto graph = Game::MissionFile::Parse(Wrap(R"({"id": "fin", "type": "success"},
+            {"id": "delai", "type": "timer", "settings": {"seconds": 75, "text": "Renforts"}, "next": {"done": ["fin"]}},
+            {"id": "cache", "type": "timer", "settings": {"seconds": 5}, "next": {"done": ["delai"]}},
+            {"id": "a", "type": "start", "next": {"done": ["cache"]}})"));
+        CHECK(graph.has_value());
+        CHECK((graph->GetOrder() == std::vector<int>{3, 2, 1, 0}));
+        Game::MissionStepState state;
+        state.seconds = 10.5;
+        const auto timer = graph->steps[1].node->Describe({}, {}, state, {});
+        CHECK(timer && timer->text == "Renforts : 1:05" && !timer->marker);
+        CHECK(graph->steps[1].node->Summarize(*graph) == "Renforts : 1:15");
+        CHECK(!graph->steps[2].node->Describe({}, {}, state, {}) && graph->steps[2].node->Summarize(*graph).empty());
+        return true;
+    }
 }
 
 bool RunMissionGraphTests() {
-    return Files() && Course() && Saves() && Network() && ProjectMissions();
+    return Files() && Course() && Saves() && Network() && Several() && Journal() && ProjectMissions();
 }

@@ -23,6 +23,7 @@ namespace Flux {
         Enter = 0x1C,
         LeftControl = 0x1D,
         A = 0x1E, S, D, F, G, H, J, K, L,
+        Semicolon = 0x27, // la touche M d'un clavier AZERTY
         LeftShift = 0x2A,
         Z = 0x2C, X, C, V, B, N, M,
         LeftAlt = 0x38,

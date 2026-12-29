@@ -33,10 +33,10 @@ namespace Game {
         // les commandes (WriteCommand), de la plus récente à la plus ancienne. Les précédentes sont répétées : une
         // touche enfoncée dans un message perdu arrive par le suivant.
         Command = 7,
-        // Serveur -> client, fiable, à son joueur seulement et quand elle change : sa mission, la fenêtre du donneur et
+        // Serveur -> client, fiable, à son joueur seulement et quand elles changent : ses missions, la fenêtre du donneur et
         // le message à montrer (texte de Missions::TakeUpdate), après les EntitySpawn des entités qu'elle nomme.
         MissionUpdate = 8,
-        // Client -> serveur, fiable : ce que le joueur demande dans la fenêtre du donneur (MissionRequest, u8).
+        // Client -> serveur, fiable : ce que le joueur demande dans ses fenêtres (MissionRequest : sorte u8, mission u32).
         MissionRequest = 9,
     };
 

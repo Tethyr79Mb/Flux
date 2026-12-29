@@ -10,6 +10,7 @@
 #include <Flux/Scene/Scene.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <limits>
 #include <type_traits>
@@ -132,7 +133,7 @@ namespace Game {
                         objective.distance = distance;
                     }
                 }
-                objective.text = std::format("{}/{} détruits", target->total - alive, target->total);
+                objective.text = std::format("{}/{} ennemis détruits", target->total - alive, target->total);
                 return objective;
             }
 
@@ -268,10 +269,25 @@ namespace Game {
         struct TimerNode final : MissionNode
         {
             float seconds = 10.0f;
+            std::string text; // montré au joueur avec le temps restant ; vide : une attente cachée
 
             Result Start(MissionRun&, MissionStepState&) const override { return Waiting; }
             Result Update(MissionRun&, MissionStepState& state) const override {
                 return state.seconds >= static_cast<double>(seconds) ? 0 : Waiting;
+            }
+
+            std::optional<MissionObjective> Describe(const Scene&, const ActiveMission&, const MissionStepState& state,
+                                                     const Math::WorldPosition&) const override {
+                if (text.empty()) {
+                    return std::nullopt;
+                }
+                const int left = static_cast<int>(std::ceil(std::max(static_cast<double>(seconds) - state.seconds, 0.0)));
+                return MissionObjective{.text = std::format("{} : {}:{:02}", text, left / 60, left % 60)};
+            }
+
+            std::string Summarize(const MissionGraph&) const override {
+                const int total = static_cast<int>(std::ceil(seconds));
+                return text.empty() ? std::string{} : std::format("{} : {}:{:02}", text, total / 60, total % 60);
             }
         };
 
@@ -327,7 +343,8 @@ namespace Game {
             Add<GateNode>(list, "all", "Attendre toutes", Logic, {{"done", "Ensuite"}}, MissionArrival::All);
             Add<GateNode>(list, "first", "La première arrivée", Logic, {{"done", "Ensuite"}}, MissionArrival::First);
             Add<TimerNode>(list, "timer", "Minuterie", Logic)
-                .Field("seconds", "Durée (s)", &TimerNode::seconds, {.speed = 0.1, .min = 0.0, .max = 86400.0, .decimals = 1});
+                .Field("seconds", "Durée (s)", &TimerNode::seconds, {.speed = 0.1, .min = 0.0, .max = 86400.0, .decimals = 1})
+                .Field("text", "Texte montré (vide : caché)", &TimerNode::text);
             Add<SuccessNode>(list, "success", "Réussite", End, {});
             Add<FailureNode>(list, "failure", "Échec", End, {});
             return list;
