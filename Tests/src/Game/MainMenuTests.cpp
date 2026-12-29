@@ -1,5 +1,5 @@
 // Menu principal : la souris trouve les tuiles là où elles sont dessinées, inclinaison comprise, et les flèches vont à la voisine.
-#include "Check.hpp"
+#include "../Check.hpp"
 
 #include "MainMenuView.hpp"
 
