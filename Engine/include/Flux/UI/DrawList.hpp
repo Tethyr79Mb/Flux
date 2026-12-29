@@ -30,7 +30,9 @@ namespace Flux::UI {
         Math::LinearColor color;
         Math::Vector2f local;    // position par rapport au centre de la forme (pixels)
         float feather = 1.0f;    // largeur du bord adouci : 1 pixel (anticrénelage) ; plus pour une ombre floue
-        float unused = 0.0f;
+        // Décalage vertical d'une ombre (0 : pas une ombre décalée). Positif : ombre intérieure, le haut de la forme fait de
+        // l'ombre dans le creux. Négatif : ombre portée, percée de la forme qui la fait (rien ne transparaît dessous).
+        float shadowOffset = 0.0f;
         Shape shape;
     };
 
@@ -95,10 +97,18 @@ namespace Flux::UI {
         void AddRoundedRect(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color, float radius);
         void AddRoundedRectOutline(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color, float radius,
                                    float thickness = 1.0f);
+        // Idem en dégradé vertical, de top à bottom.
+        void AddRoundedRect(Math::Vector2f min, Math::Vector2f max, Math::LinearColor top, Math::LinearColor bottom, float radius);
+        // Arête éclairée : un trait d'un pixel le long du bord haut, qui s'éteint sur les côtés dans l'arrondi des coins.
+        void AddTopHighlight(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color, float radius);
         void AddCircle(Math::Vector2f center, float radius, Math::LinearColor color);
         void AddCircleOutline(Math::Vector2f center, float radius, Math::LinearColor color, float thickness = 1.0f);
         // Ombre (ou halo) floue de blur pixels autour du rectangle arrondi : dessinée avant lui, elle déborde de blur.
         void AddShadow(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color, float radius, float blur);
+        // Ombre portée offset pixels plus bas, sans rien sous le rectangle : il peut être translucide.
+        void AddDropShadow(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color, float radius, float blur, float offset);
+        // Ombre dans un creux : du bord vers l'intérieur sur blur pixels, plus épaisse de offset pixels en haut.
+        void AddInnerShadow(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color, float radius, float blur, float offset);
         // Image (texture entière par défaut) étirée sur le rectangle, multipliée par tint (alpha compris) ;
         // découpée au rectangle de découpe comme un rectangle plein.
         void AddImage(Math::Vector2f min, Math::Vector2f max, TextureId texture, Math::LinearColor tint = {1.0f, 1.0f, 1.0f},
@@ -127,11 +137,24 @@ namespace Flux::UI {
         static Math::Vector2f LayoutText(const Font& font, Math::Vector2f topLeft, std::string_view utf8, float pixelSize,
                                          Emit&& emit);
 
-        void AddQuad(Math::Vector2f min, Math::Vector2f max, Math::Vector2f uvMin, Math::Vector2f uvMax, Math::LinearColor color,
-                     TextureId texture = FontTexture, const Shape& shape = {}, float feather = 1.0f);
-        // Forme centrée dans min-max ; le quad déborde de margin pixels (bord adouci, ombre).
-        void AddShape(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color, const Shape& shape, float margin,
-                      float feather);
+        struct Quad
+        {
+            Math::Vector2f min;
+            Math::Vector2f max;
+            Math::Vector2f uvMin;
+            Math::Vector2f uvMax;
+            Math::LinearColor top;
+            Math::LinearColor bottom;
+            TextureId texture = FontTexture;
+            Shape shape{};
+            Math::Vector2f center{}; // de la forme, à l'écran
+            float feather = 1.0f;
+            float shadowOffset = 0.0f;
+        };
+        void AddQuad(Quad quad);
+        // Forme qui remplit min-max ; le quad déborde de margin pixels (bord adouci, ombre).
+        void AddShape(Math::Vector2f min, Math::Vector2f max, Math::LinearColor top, Math::LinearColor bottom, const Shape& shape,
+                      float margin, float feather, float shadowOffset = 0.0f);
         // Ajoute des sommets à la commande en cours, ou en ouvre une si la texture change.
         void PushVertices(TextureId texture, std::span<const Vertex> vertices);
 

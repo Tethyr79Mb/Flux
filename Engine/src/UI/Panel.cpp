@@ -139,11 +139,10 @@ namespace Flux::UI {
         ui.panel = &panel;
         ui.panelId = id;
         ui.idStack.push_back(id);
-        const float titleHeight = ui.FrameHeight();
-
         // Ancré (DockSpace décrit dans cette frame) : place et taille de la zone, la barre d'onglets en guise de titre.
         const auto dock = ui.DockActive() ? ui.dockedPanels.find(id) : ui.dockedPanels.end();
         panel.docked = dock != ui.dockedPanels.end();
+        const float titleHeight = panel.docked ? ui.FrameHeight() : ui.TitleBarHeight();
         panel.hiddenTab = false;
         if (panel.docked) {
             DockNode& zone = ui.dockNodes[dock->second];
@@ -203,7 +202,9 @@ namespace Flux::UI {
                     ui.draggedFrame = ui.frame;
                 }
             }
-            if (titleBar.clicked && !ui.dragging) {
+            if (!ui.style.collapsible) {
+                panel.collapsed = false;
+            } else if (titleBar.clicked && !ui.dragging) {
                 panel.collapsed = !panel.collapsed;
             }
             if (ui.DockActive() && !(titleBar.held && ui.dragging)) {
@@ -278,7 +279,7 @@ namespace Flux::UI {
         scroll.scrollY = std::clamp(scroll.scrollY, 0.0f, maxScroll);
 
         if (background) {
-            ui.panel->content.AddRoundedRect(min, max, style.frame, style.frameRounding);
+            ui.Hollow(min, max, style.frame, style.frameRounding);
         }
         ui.childStack.push_back({ui.SaveLayout(), id, min, max, min.y + padding});
         ui.idStack.push_back(id);
@@ -356,7 +357,7 @@ namespace Flux::UI {
             return;
         }
         const Style& style = ui.style;
-        const float titleHeight = ui.FrameHeight();
+        const float titleHeight = panel.docked ? ui.FrameHeight() : ui.TitleBarHeight();
         const float viewTop = panel.position.y + titleHeight;
         const bool empty = ui.cursorY == ui.contentMin.y;
         if (!panel.collapsed) {
@@ -389,7 +390,12 @@ namespace Flux::UI {
             if (style.shadowSize > 0.0f) {
                 chrome.AddShadow(min + Vector2f{0.0f, 3.0f}, max + Vector2f{0.0f, 3.0f}, style.shadow, rounding, style.shadowSize);
             }
-            chrome.AddRoundedRect(min, max, style.panelBackground, rounding);
+            const Relief& relief = style.relief;
+            if (relief.panelGradient > 0.0f) {
+                chrome.AddRoundedRect(min, max, style.panelBackground, Impl::Darkened(style.panelBackground, relief.panelGradient), rounding);
+            } else {
+                chrome.AddRoundedRect(min, max, style.panelBackground, rounding);
+            }
             const bool front = ui.order.back() == ui.panelId;
             const LinearColor titleColor = front ? style.titleBackgroundActive : style.titleBackground;
             if (panel.collapsed) {
@@ -398,13 +404,21 @@ namespace Flux::UI {
                 chrome.SetClipRect(min, {max.x, viewTop});
                 chrome.AddRoundedRect(min, {max.x, viewTop + rounding}, titleColor, rounding);
                 chrome.ResetClipRect();
+                if (relief.highlight.a > 0.0f) { // rainure sous la barre : un trait d'ombre, un trait de lumière
+                    LinearColor light = relief.highlight;
+                    light.a *= 0.25f;
+                    chrome.AddRect({min.x + 1.0f, viewTop - 1.0f}, {max.x - 1.0f, viewTop}, style.separator);
+                    chrome.AddRect({min.x + 1.0f, viewTop}, {max.x - 1.0f, viewTop + 1.0f}, light);
+                }
             }
 
             // Flèche : vers le bas si déplié, vers la droite si replié.
             const float arrow = style.fontSize * 0.5f;
             const float arrowX = min.x + style.panelPadding;
             const float centerY = min.y + titleHeight * 0.5f;
-            if (panel.collapsed) {
+            if (!style.collapsible) {
+                // Pas de flèche : rien à replier.
+            } else if (panel.collapsed) {
                 chrome.AddTriangle({arrowX + arrow * 0.15f, centerY - arrow * 0.5f},
                                    {arrowX + arrow * 0.15f, centerY + arrow * 0.5f}, {arrowX + arrow * 0.95f, centerY},
                                    style.text);
@@ -412,7 +426,7 @@ namespace Flux::UI {
                 chrome.AddTriangle({arrowX, centerY - arrow * 0.35f}, {arrowX + arrow, centerY - arrow * 0.35f},
                                    {arrowX + arrow * 0.5f, centerY + arrow * 0.45f}, style.text);
             }
-            float titleX = arrowX + arrow + style.framePadding.x;
+            float titleX = style.collapsible ? arrowX + arrow + style.framePadding.x : arrowX;
             if (panel.icon != Icon::None) {
                 const float iconSize = std::round(style.fontSize);
                 DrawIcon(chrome, panel.icon, {titleX, std::round(centerY - iconSize * 0.5f)}, iconSize, style.text);
@@ -420,7 +434,8 @@ namespace Flux::UI {
             }
             const float titleMaxX = panel.closable ? max.x - titleHeight : max.x - style.framePadding.x;
             chrome.SetClipRect({titleX, min.y}, {titleMaxX, viewTop});
-            chrome.AddText({titleX, min.y + style.framePadding.y}, panel.title, style.fontSize, style.text);
+            chrome.AddText(ui.TitleFont(), {titleX, min.y + style.framePadding.y}, panel.title,
+                           style.panelTitleSize > 0.0f ? style.panelTitleSize : style.fontSize, style.text);
             chrome.ResetClipRect();
 
             // Croix de fermeture, sur un carré rouge au survol.
@@ -465,7 +480,9 @@ namespace Flux::UI {
         }
         // La barre est dessinée sous le contenu (chrome) mais à droite de celui-ci : pas de chevauchement.
         if (!panel.docked) {
-            chrome.AddRoundedRectOutline(min, max, style.panelBorder, std::min(style.panelRounding, titleHeight * 0.5f));
+            const float rounding = std::min(style.panelRounding, titleHeight * 0.5f);
+            chrome.AddRoundedRectOutline(min, max, style.panelBorder, rounding);
+            chrome.AddTopHighlight(min, max, style.relief.highlight, rounding);
         }
 
         panel.content.ResetClipRect();

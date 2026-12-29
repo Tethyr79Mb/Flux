@@ -946,6 +946,22 @@ namespace {
         list.AddShadow({0.0f, 0.0f}, {10.0f, 10.0f}, {0.0f, 0.0f, 0.0f, 0.5f}, 2.0f, 8.0f);
         CHECK(list.GetVertices()[6].position.x == -8.0f && list.GetVertices()[6].feather == 16.0f);
 
+        // Dégradé coupé à mi-hauteur : la couleur du haut de la partie gardée est celle du milieu.
+        list.Clear();
+        list.SetClipRect({0.0f, 40.0f}, {200.0f, 200.0f});
+        list.AddRoundedRect({10.5f, 20.5f}, {109.5f, 59.5f}, {1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 1.0f}, 8.0f);
+        CHECK(std::abs(list.GetVertices()[0].color.r - 0.5f) < 1e-4f && list.GetVertices()[2].color.r == 0.0f);
+        // Ombre portée : la forme qui la fait est au-dessus d'elle (décalage négatif) ; ombre intérieure : l'inverse.
+        list.Clear();
+        list.AddDropShadow({0.0f, 0.0f}, {20.0f, 20.0f}, {0.0f, 0.0f, 0.0f, 1.0f}, 2.0f, 4.0f, 3.0f);
+        CHECK(list.GetVertices()[0].shadowOffset == -3.0f && list.GetVertices()[0].position.y == -1.0f);
+        list.AddInnerShadow({0.0f, 0.0f}, {20.0f, 20.0f}, {0.0f, 0.0f, 0.0f, 1.0f}, 2.0f, 4.0f, 3.0f);
+        CHECK(list.GetVertices()[6].shadowOffset == 3.0f && list.GetVertices()[6].position.y == -0.5f);
+        // Sans relief (l'éditeur), l'arête éclairée ne coûte rien.
+        list.Clear();
+        list.AddTopHighlight({0.0f, 0.0f}, {20.0f, 20.0f}, UI::Relief{}.highlight, 4.0f);
+        CHECK(list.GetVertices().empty());
+
         // Arc d'un quart de cercle : de (110, 100) à (100, 110), y vers le bas ; deux triangles par segment.
         list.Clear();
         list.AddArc({100.0f, 100.0f}, 10.0f, 0.0f, std::numbers::pi_v<float> * 0.5f, {1.0f, 1.0f, 1.0f, 1.0f}, 2.0f);
@@ -1119,6 +1135,63 @@ namespace {
         return true;
     }
 
+    // Fenêtre du jeu habillée à part (PushStyle), cartes et lignes d'action (terminal de service).
+    bool RunCardTests(const UI::Font& font) {
+        Harness harness(font);
+        const UI::Style before = harness.GetUi().GetStyle();
+        UI::Style glass = UI::Style::ArsSolaris();
+        glass.collapsible = false;
+        int repairs = 0;
+        bool disabled = false;
+        bool forget = false;
+        UI::Rect repair;
+        bool described = false;
+        const auto describe = [&](UI::Context& ui) {
+            ui.PushStyle(glass);
+            described = ui.BeginPanel("Terminal", {0.0f, 0.0f}, 400.0f);
+            if (described) {
+                ui.BeginCard("coque");
+                ui.Stat("Coque", "80 / 100");
+                ui.ProgressBar(0.8f);
+                ui.EndCard();
+                ui.BeginDisabled(disabled);
+                repairs += ui.ActionRow("Vaisseau", "Abîmé", "Réparer") ? 1 : 0;
+                repair = ui.GetItemRect();
+                ui.EndDisabled();
+            }
+            ui.EndPanel();
+            if (!forget) {
+                ui.PopStyle();
+            }
+        };
+        harness.Move({600.0f, 600.0f}, describe);
+        const std::size_t first = harness.GetOutput().GetVertices().size();
+        harness.Move({600.0f, 600.0f}, describe);
+        CHECK(harness.GetOutput().GetVertices().size() == first + 6); // fond de la carte : hauteur connue à la 2e frame
+        CHECK(harness.GetUi().GetStyle().checkMark == before.checkMark);
+
+        const Vector2f button = (repair.min + repair.max) * 0.5f;
+        CHECK(repair.max.x <= 390.0f && repair.min.x > 200.0f); // à droite de la ligne
+        harness.Click(button, describe);
+        CHECK(repairs == 1);
+        disabled = true;
+        harness.Click(button, describe);
+        CHECK(repairs == 1);
+        disabled = false;
+
+        // Barre de titre d'une fenêtre qui ne se replie pas : un clic ne la ferme pas.
+        harness.Click({100.0f, 8.0f}, describe);
+        harness.Move({600.0f, 600.0f}, describe);
+        CHECK(described);
+
+        // PopStyle oublié : le thème de l'éditeur revient à la frame suivante.
+        forget = true;
+        harness.Move({600.0f, 600.0f}, describe);
+        harness.Move({600.0f, 600.0f}, [](UI::Context&) {});
+        CHECK(harness.GetUi().GetStyle().checkMark == before.checkMark);
+        return true;
+    }
+
     bool RunIconFontTests() {
         const std::filesystem::path fonts = Platform::GetExecutableDirectory() / "assets" / "fonts";
         auto font = UI::Font::Load(fonts / "Arimo.ttf", {.icons = fonts / "Icons.ttf"});
@@ -1148,5 +1221,5 @@ bool RunUiTests() {
     return RunRotationTests() && RunWidgetTests(**font) && RunTreeTests(**font) && RunTreeExtrasTests(**font) && RunListRowTests(**font) && RunMenuTests(**font)
         && RunChoiceTests(**font) && RunPopupTests(**font) && RunColorPickerTests(**font) && RunDockTests(**font) && RunTileTests(**font)
         && RunIconTabTests(**font) && RunIconTabStabilityTests(**font) && RunSettingsWidgetTests(**font) && RunWindowTests(**font) && RunShapeTests(**font) && RunDockFocusTests(**font) && RunHelperTests(**font)
-        && RunUnitTests(**font) && RunIconFontTests();
+        && RunUnitTests(**font) && RunCardTests(**font) && RunIconFontTests();
 }

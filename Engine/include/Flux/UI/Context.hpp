@@ -12,6 +12,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -41,6 +42,18 @@ namespace Flux::UI {
     // Thèmes de couleurs prêts à l'emploi (Style::FromTheme), dans l'ordre de GetThemeNames.
     enum class Theme : std::uint8_t { Dark, Light, Graphite, ArsSolaris, Count };
 
+    // Volume donné aux fenêtres, boutons et cartes. Tout à zéro (l'éditeur) : des aplats, sans rien de plus à dessiner.
+    struct Relief
+    {
+        Math::LinearColor highlight{0.0f, 0.0f, 0.0f, 0.0f}; // arête éclairée en haut de ce qui dépasse
+        Math::LinearColor drop{0.0f, 0.0f, 0.0f, 0.0f};      // ombre portée des boutons et des cartes
+        Math::LinearColor hollow{0.0f, 0.0f, 0.0f, 0.0f};    // ombre dans les creux (listes, jauges)
+        float dropSize = 0.0f;                               // flou de l'ombre portée, pixels
+        float hollowSize = 0.0f;                             // profondeur de l'ombre des creux, pixels
+        float gradient = 0.0f;      // boutons et cartes : part de lumière perdue du haut au bas (0 à 1)
+        float panelGradient = 0.0f; // idem pour le fond des fenêtres
+    };
+
     struct FLUX_API Style
     {
         float fontSize = 15.0f;
@@ -51,6 +64,13 @@ namespace Flux::UI {
         float panelRounding = 6.0f;          // rayon des coins des panneaux (flottants, ancrés) et des menus (0 : droits)
         float frameRounding = 4.0f;          // rayon des coins des boutons, champs et cases
         float shadowSize = 14.0f;            // flou de l'ombre (ou du halo) sous les panneaux flottants ; 0 : aucune
+
+        // Police des titres, des boutons et des nombres mis en avant (Stat) ; font nul : celle du texte.
+        FontRef titleFont{};
+        float titleScale = 1.0f;     // taille de titleFont par rapport au texte (les polices étroites paraissent plus petites)
+        float panelTitleSize = 0.0f; // taille du titre des fenêtres, donc hauteur de leur barre ; 0 : celle du texte
+        bool collapsible = true;     // un clic sur la barre de titre replie la fenêtre (une flèche le montre)
+        Relief relief{};
 
         Math::LinearColor text;
         Math::LinearColor textDisabled;
@@ -73,6 +93,8 @@ namespace Flux::UI {
         Math::LinearColor axisX;
         Math::LinearColor axisY;
         Math::LinearColor axisZ;
+        Math::LinearColor card{1.0f, 1.0f, 1.0f, 0.05f}; // fond d'une carte (BeginCard, ActionRow), posé sur celui de la fenêtre
+        Math::LinearColor accentText{0.0f, 0.0f, 0.0f};  // texte d'un bouton de la couleur d'accent
         Math::LinearColor shadow; // ombre des panneaux flottants (un halo coloré avec une couleur claire)
 
         static Style Dark();       // gris bleuté, accents bleus (le thème d'origine)
@@ -182,6 +204,19 @@ namespace Flux::UI {
         int Breadcrumb(std::string_view id, std::span<const std::string> segments);
         // Bouton à deux états (un filtre) : enfoncé tant que value est vrai, un clic l'inverse. Vrai au clic.
         bool ToggleButton(std::string_view label, Icon icon, bool& value);
+
+        // Cartes : un groupe de widgets sur son propre fond, en relief, de la hauteur de son contenu (connue à la frame
+        // suivante : le fond manque à la toute première). sunken : en creux, sur la couleur des champs.
+        void BeginCard(std::string_view id, bool sunken = false);
+        void EndCard();
+        // Nom à gauche en grisé, valeur mise en avant à droite (titleFont) ; color : celle de la valeur.
+        void Stat(std::string_view label, std::string_view value, std::optional<Math::LinearColor> color = {});
+        // Jauge en creux sur toute la ligne, remplie de la couleur d'accent ; fraction de 0 à 1.
+        void ProgressBar(float fraction);
+        // Une chose et ce qu'on peut en faire : nom, détail dessous, bouton à droite (accent : de la couleur d'accent).
+        // Sur sa propre carte, sauf dans un BeginCard. Entre BeginDisabled et EndDisabled, le bouton n'est qu'un texte.
+        // name sert aussi d'identifiant. Vrai au clic.
+        bool ActionRow(std::string_view name, std::string_view detail, std::string_view button, bool accent = false);
         // Info-bulle du dernier widget décrit : apparaît quand la souris reste un instant dessus.
         //     ui.Button("Effacer"); ui.SetItemTooltip("Vide la console");
         void SetItemTooltip(std::string_view text);
@@ -424,6 +459,10 @@ namespace Flux::UI {
         const Style& GetStyle() const;
         // Change les couleurs et les tailles (un autre thème, par exemple), dès la frame suivante ; hors des panneaux.
         void SetStyle(const Style& style);
+        // Style propre à une fenêtre : PushStyle avant son BeginPanel, PopStyle après son EndPanel. Le jeu habille ainsi ses
+        // fenêtres sans toucher au thème de l'éditeur, qui les affiche dans la même interface. style est copié.
+        void PushStyle(const Style& style);
+        void PopStyle();
 
         // Curseur voulu par l'interface pour cette frame (double flèche au bord d'un panneau ou sur un séparateur) :
         // Engine le donne à la fenêtre après EndFrame.

@@ -23,7 +23,7 @@ namespace Flux {
     // l'interface, dessinés par-dessus la scène sur toute la fenêtre.
     class OverlayRenderer {
         public:
-        // Create, CreateTexture et UpdateTexture exportés pour les tests (Tests/src/OverlayTests.cpp).
+        // Create, CreateTexture, UpdateTexture et DrawScreen exportés pour les tests (Tests/src/OverlayTests.cpp).
         // fontPath : police de l'interface ; vide ou illisible, Arimo (livrée avec le moteur).
         FLUX_API static std::expected<std::unique_ptr<OverlayRenderer>, std::string> Create(RHI::Device& device, RHI::Format colorFormat,
                                                                                     RHI::Format depthFormat,
@@ -54,7 +54,7 @@ namespace Flux {
         void Draw(RHI::CommandList& commands, std::uint32_t frameIndex, RHI::Extent extent) const;
         // Liste d'un écran de la scène dans sa texture (WorldScreenRenderer::Format, passe déjà commencée) : ses sommets
         // sont dans `vertices` à partir de `firstVertex`. Mêmes images et polices que l'overlay.
-        void DrawScreen(RHI::CommandList& commands, const RHI::Buffer& vertices, std::uint32_t firstVertex,
+        FLUX_API void DrawScreen(RHI::CommandList& commands, const RHI::Buffer& vertices, std::uint32_t firstVertex,
                         const UI::DrawList& list, RHI::Extent extent) const;
 
         private:
