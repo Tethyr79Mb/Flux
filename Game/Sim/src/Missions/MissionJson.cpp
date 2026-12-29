@@ -44,6 +44,7 @@ namespace Game::MissionJson {
             const Math::Vector3d& offset = group.area.offset;
             groups.push_back({{"name", group.name},
                               {"total", group.total},
+                              {"away", group.away},
                               {"sector", {sector.x, sector.y, sector.z}},
                               {"offset", {offset.x, offset.y, offset.z}},
                               {"members", std::move(members)}});
@@ -74,6 +75,7 @@ namespace Game::MissionJson {
             MissionGroup& group = mission.groups.emplace_back();
             group.name = saved.at("name").get<std::string>();
             group.total = saved.at("total").get<std::int32_t>();
+            group.away = std::clamp(saved.value("away", 0), 0, std::max(group.total, 0)); // absent d'une ancienne sauvegarde : tous dans la scène
             const Json& sector = saved.at("sector");
             const Json& offset = saved.at("offset");
             group.area.sector = {sector.at(0).get<std::int64_t>(), sector.at(1).get<std::int64_t>(), sector.at(2).get<std::int64_t>()};

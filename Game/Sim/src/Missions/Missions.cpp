@@ -84,6 +84,17 @@ namespace Game::Missions {
 
         // Un pas : les étapes actives seulement, sans allocation tant qu'aucune ne se termine.
         std::expected<Outcome, std::string> Advance(MissionRun& run, double deltaSeconds, bool& changed) {
+            for (MissionGroup& group : run.mission.groups) {
+                group.unchecked += deltaSeconds;
+                if (group.unchecked < GroupCheckInterval) {
+                    continue;
+                }
+                const auto updated = UpdateGroup(run, group);
+                if (!updated) {
+                    return std::unexpected(updated.error());
+                }
+                changed = changed || *updated;
+            }
             for (std::size_t i = 0; i < run.mission.steps.size(); ++i) {
                 MissionStepState& state = run.mission.steps[i];
                 if (state.status != Status::Active) {
@@ -226,7 +237,8 @@ namespace Game::Missions {
         // Sauvegarde d'avant les graphes : le donneur puis les ennemis encore en vie, séparés par des espaces. Son
         // donneur n'a pas de fichier : la mission est celle de MakeGraph, à son objectif.
         void ReadOldState(const Scene& scene, std::istringstream& words, ActiveMission& mission) {
-            MissionGroup group{.name = "ennemis", .members = {}, .total = 0, .area = {}};
+            MissionGroup group;
+            group.name = "ennemis";
             std::string word;
             while (words >> word) {
                 const std::optional<Uuid> id = Uuid::Parse(word);

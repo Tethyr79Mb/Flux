@@ -6,6 +6,7 @@
 #include "Missions/MissionGiver.hpp"
 #include "Missions/MissionNodes.hpp"
 #include "Missions/Missions.hpp"
+#include "Navigation/Warp.hpp"
 #include "Player/Wallet.hpp"
 
 #include "Flux/Core/Project.hpp"
@@ -196,6 +197,85 @@ namespace {
         CHECK(mission.steps[static_cast<std::size_t>(mission.graph->FindStep("long"))].status == Game::MissionStepState::Status::Stopped);
         world.Step(40);
         CHECK(!world.GetMissions().GetTracked() && Game::Wallet::GetCredits(world.scene, world.player) == 1300);
+        return true;
+    }
+
+    // Les ennemis n'existent que si un joueur vient : en warp vers eux ou par ses propres moyens.
+    bool Approach() {
+        World world;
+        world.Write(R"({"id": "a", "type": "start", "next": {"done": ["s"]}},
+            {"id": "s", "type": "spawn", "settings": {"group": "loin", "count": 3, "distance": 500000}, "next": {"done": ["d"]}},
+            {"id": "d", "type": "destroy", "settings": {"group": "loin"}, "next": {"done": ["fin"]}},
+            {"id": "fin", "type": "success"})");
+        Scene& scene = world.scene;
+        const Entity ship = scene.CreateEntity("Vaisseau");
+        scene.Add<ShipComponent>(ship, ShipComponent{.fallsWithoutPilot = false});
+        scene.Add<Game::WarpDriveComponent>(ship);
+        scene.SetParent(world.player, ship);
+        const int before = world.CountShips();
+        const auto present = [&] { return world.CountShips() - before; };
+        constexpr int Check = 20; // pas : un peu plus que GroupCheckInterval
+
+        CHECK(Missions::Accept(world.simulation, world.player, world.giver));
+        world.Step(Check);
+        Game::MissionState& missions = world.GetMissions();
+        const auto describe = [&] {
+            const Game::ActiveMission& mission = *missions.GetTracked();
+            const auto step = static_cast<std::size_t>(mission.graph->FindStep("d"));
+            return mission.graph->steps[step].node->Describe(scene, mission, mission.steps[step], {});
+        };
+        // Personne : la mission continue, et son repère montre déjà le lieu.
+        CHECK(present() == 0 && missions.GetTracked()->groups[0].away == 3);
+        CHECK(describe() && describe()->text == "0/3 ennemis détruits" && std::abs(describe()->distance - 500000.0) < 1.0);
+
+        // Warp lancé vers le lieu, puis annulé.
+        const Math::WorldPosition area = missions.GetTracked()->groups[0].area;
+        const auto check = [&] { // sans pas de simulation : le warp ferait partir le vaisseau
+            Game::MissionRun run{.simulation = world.simulation, .player = world.player, .mission = missions.active[0]};
+            return Missions::UpdateGroup(run, missions.active[0].groups[0]).value_or(false);
+        };
+        Game::WarpDriveComponent& warp = scene.Get<Game::WarpDriveComponent>(ship);
+        warp.target = area;
+        warp.stage = Game::WarpStage::Charging;
+        CHECK(check() && present() == 3 && !check());
+        // De loin, le repère reste sur la zone même si les ennemis bougent ; sur place, il montre le plus proche.
+        const Entity patrol = missions.active[0].groups[0].members[0];
+        scene.Get<TransformComponent>(patrol).position.z += 3000.0;
+        const auto far = describe();
+        CHECK(far && !far->enemy && far->marker && Math::Length(Math::Delta(*far->marker, area)) == 0.0
+              && std::abs(far->distance - 500000.0) < 1.0);
+        const auto near = missions.active[0].graph->steps[2].node->Describe(scene, missions.active[0], missions.active[0].steps[2],
+                                                                           scene.GetWorldPosition(patrol));
+        CHECK(near && near->enemy && near->distance < 1.0);
+        scene.Get<Game::WarpDriveComponent>(ship).stage = Game::WarpStage::Off;
+        CHECK(check() && present() == 0);
+
+        // Sur place, sans warp : un détruit, puis tout le monde repart ; il en reste deux, et la sauvegarde le sait.
+        const auto move = [&](double distance) {
+            scene.Get<TransformComponent>(ship).position = {0.0, 0.0, -distance};
+        };
+        move(470000.0);
+        world.Step(Check);
+        CHECK(present() == 3);
+        scene.DestroyEntity(world.GetGroup("loin")[0]);
+        move(430000.0); // au-delà de AppearDistance, en deçà de VanishDistance : ils restent
+        world.Step(Check);
+        CHECK(present() == 2 && describe()->text == "1/3 ennemis détruits");
+        move(0.0);
+        world.Step(Check);
+        CHECK(present() == 0 && missions.GetTracked()->groups[0].away == 2 && describe()->text == "1/3 ennemis détruits");
+        const std::string saved = Missions::Save(scene, missions);
+        world.GetMissions() = {};
+        Missions::Load(world.simulation, world.player, saved);
+        CHECK(missions.GetTracked() && missions.GetTracked()->groups[0].away == 2);
+        move(500000.0);
+        world.Step(Check);
+        CHECK(present() == 2);
+        for (const Entity enemy : world.GetGroup("loin")) {
+            scene.DestroyEntity(enemy);
+        }
+        world.Step();
+        CHECK(missions.active.empty() && missions.history.size() == 1);
         return true;
     }
 
@@ -454,5 +534,5 @@ namespace {
 }
 
 bool RunMissionGraphTests() {
-    return Files() && Course() && Saves() && History() && Network() && Several() && Journal() && ProjectMissions();
+    return Files() && Course() && Saves() && Approach() && History() && Network() && Several() && Journal() && ProjectMissions();
 }

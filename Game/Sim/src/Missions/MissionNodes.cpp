@@ -3,6 +3,7 @@
 #include "GameSim.hpp"
 #include "Missions/MissionGiver.hpp"
 #include "Missions/Missions.hpp"
+#include "Navigation/Warp.hpp"
 #include "Player/Wallet.hpp"
 
 #include <Flux/Core/Simulation.hpp>
@@ -44,7 +45,7 @@ namespace Game {
         {
         };
 
-        // Fait apparaître un groupe d'ennemis, que les autres étapes retrouvent par son nom.
+        // Un groupe d'ennemis dans l'espace, que les autres étapes retrouvent par son nom.
         struct SpawnNode final : MissionNode
         {
             std::string group = "ennemis";
@@ -68,14 +69,15 @@ namespace Game {
                 if (!scene.IsValid(state.place)) {
                     return std::unexpected(std::format("le lieu où faire apparaître « {} » n'existe plus", group));
                 }
-                const Math::WorldPosition area = Missions::GetPointAhead(scene, state.place, distance);
-                auto spawned = Missions::SpawnEnemies(scene, run.simulation.GetComponents(), run.simulation.GetPrefabReader(), state.place,
-                                                      {.prefab = prefab, .count = count, .distance = distance, .spread = spread});
-                if (!spawned) {
-                    return std::unexpected("ennemis introuvables (" + spawned.error() + ")");
+                // Le groupe existe dès maintenant pour les autres étapes ; ses vaisseaux n'apparaissent qu'à l'approche d'un joueur.
+                run.mission.groups.push_back({.name = group,
+                                              .members = {},
+                                              .away = std::clamp(count, 1, 50),
+                                              .total = std::clamp(count, 1, 50),
+                                              .area = Missions::GetPointAhead(scene, state.place, distance)});
+                if (const auto updated = Missions::UpdateGroup(run, run.mission.groups.back()); !updated) {
+                    return std::unexpected(updated.error());
                 }
-                const auto total = static_cast<std::int32_t>(spawned->size());
-                run.mission.groups.push_back({.name = group, .members = std::move(*spawned), .total = total, .area = area});
                 return 0;
             }
 
@@ -100,6 +102,8 @@ namespace Game {
             return nullptr;
         }
 
+        constexpr double EnemyMarkDistance = 20000.0; // m : plus loin, le repère montre la zone
+
         struct DestroyNode final : MissionNode
         {
             std::string group = "ennemis";
@@ -110,7 +114,7 @@ namespace Game {
                 if (!target) {
                     return std::unexpected(std::format("le groupe « {} » n'est pas apparu", group));
                 }
-                return Missions::CountAlive(run.simulation.GetScene(), target->members) == 0 ? 0 : Waiting;
+                return Missions::CountLeft(run.simulation.GetScene(), *target) == 0 ? 0 : Waiting;
             }
 
             std::optional<MissionObjective> Describe(const Scene& scene, const ActiveMission& mission, const MissionStepState&,
@@ -133,7 +137,16 @@ namespace Game {
                         objective.distance = distance;
                     }
                 }
-                objective.text = std::format("{}/{} ennemis détruits", target->total - alive, target->total);
+                const std::int32_t left = target->away + alive;
+                objective.text = std::format("{}/{} ennemis détruits", target->total - left, target->total);
+                // De loin, la zone, un point fixe : elle ne bouge pas avec leur patrouille (demande de Bruno). Sur place, ou près
+                // d'un fuyard, le plus proche, pour le trouver.
+                const double toArea = Math::Length(Math::Delta(eye, target->area));
+                if (left > 0 && (!objective.marker || std::min(toArea, objective.distance) > EnemyMarkDistance)) {
+                    objective.marker = target->area;
+                    objective.distance = toArea;
+                    objective.enemy = false;
+                }
                 return objective;
             }
 
@@ -400,6 +413,77 @@ namespace Game {
                 }
             }
             return count > 1 ? std::nullopt : std::optional{reward};
+        }
+
+        std::int32_t CountLeft(const Scene& scene, const MissionGroup& group) { return group.away + CountAlive(scene, group.members); }
+
+        std::expected<bool, std::string> UpdateGroup(MissionRun& run, MissionGroup& group) {
+            group.unchecked = 0.0;
+            Scene& scene = run.simulation.GetScene();
+            // Un joueur y est, ou son vaisseau est en warp vers là.
+            const auto isNear = [&](const Math::WorldPosition& point, double distance) {
+                const auto comes = [&](Entity player) {
+                    if (!scene.IsValid(player)) {
+                        return false;
+                    }
+                    if (Math::Length(Math::Delta(point, scene.GetWorldPosition(player))) <= distance) {
+                        return true;
+                    }
+                    const Entity ship = scene.GetShip(player);
+                    const auto* warp = ship != NullEntity ? scene.TryGet<WarpDriveComponent>(ship) : nullptr;
+                    return warp && warp->stage != WarpStage::Off && Math::Length(Math::Delta(point, warp->target)) <= distance;
+                };
+                // Le joueur de la mission d'abord : GetPlayers est encore vide avant le premier pas.
+                return comes(run.player) || std::ranges::any_of(run.simulation.GetPlayers(), comes);
+            };
+            const MissionGraph& graph = *run.mission.graph;
+            // L'étape qui l'a fait venir : deux branches peuvent donner le même nom à leur groupe, une seule est passée.
+            const SpawnNode* spawn = nullptr;
+            Entity place = NullEntity;
+            for (std::size_t i = 0; i < graph.steps.size() && !spawn; ++i) {
+                const auto* candidate = dynamic_cast<const SpawnNode*>(graph.steps[i].node.get());
+                if (candidate && candidate->group == group.name && run.mission.steps[i].status != MissionStepState::Status::Idle) {
+                    spawn = candidate;
+                    place = run.mission.steps[i].place;
+                }
+            }
+            if (!spawn) {
+                return false; // étape retirée depuis la sauvegarde : le groupe reste comme il est
+            }
+            if (group.away > 0) {
+                if (!isNear(group.area, AppearDistance)) {
+                    return false;
+                }
+                if (!scene.IsValid(place)) {
+                    return std::unexpected(std::format("le lieu où faire apparaître « {} » n'existe plus", group.name));
+                }
+                auto spawned = SpawnEnemies(scene, run.simulation.GetComponents(), run.simulation.GetPrefabReader(), place,
+                                            {.prefab = spawn->prefab, .count = group.away, .distance = spawn->distance, .spread = spawn->spread});
+                if (!spawned) {
+                    return std::unexpected("ennemis introuvables (" + spawned.error() + ")");
+                }
+                group.members = std::move(*spawned);
+                group.away = 0;
+                return true;
+            }
+            const std::int32_t alive = CountAlive(scene, group.members);
+            if (alive == 0 || isNear(group.area, VanishDistance)) {
+                return false;
+            }
+            // Un fuyard peut être loin du lieu, poursuivi par un joueur.
+            for (const Entity member : group.members) {
+                if (scene.IsValid(member) && isNear(scene.GetWorldPosition(member), VanishDistance)) {
+                    return false;
+                }
+            }
+            for (const Entity member : group.members) {
+                if (scene.IsValid(member)) {
+                    scene.DestroyEntity(member);
+                }
+            }
+            group.members.clear();
+            group.away = alive;
+            return true;
         }
 
         std::int32_t CountEnemies(const MissionGraph& graph) {

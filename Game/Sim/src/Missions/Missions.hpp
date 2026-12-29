@@ -25,13 +25,16 @@ namespace Flux {
 namespace Game {
     struct PlayerStateComponent;
 
-    // Entités apparues pour une mission, retrouvées par leur nom.
+    // Ennemis d'une mission, retrouvés par leur nom. Ils ne sont dans la scène que si un joueur est près d'eux
+    // (Missions::UpdateGroup) : le serveur ne simule pas ceux que personne ne voit.
     struct MissionGroup
     {
         std::string name;
-        std::vector<Flux::Entity> members; // certaines détruites depuis
-        std::int32_t total = 0;            // à l'apparition
+        std::vector<Flux::Entity> members; // dans la scène, certaines détruites depuis
+        std::int32_t away = 0;             // encore à détruire, mais pas dans la scène ; members est alors vide
+        std::int32_t total = 0;            // au début
         Flux::Math::WorldPosition area;    // centre, destination du warp
+        double unchecked = 0.0;            // s depuis la dernière recherche d'un joueur proche
     };
 
     // Mission acceptée auprès d'un donneur.
