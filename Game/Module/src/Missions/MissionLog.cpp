@@ -3,6 +3,7 @@
 #include "GameSim.hpp"
 #include "HoloStyle.hpp"
 #include "Missions/MissionGiver.hpp"
+#include "Missions/MissionHistory.hpp"
 #include "Missions/MissionNodes.hpp"
 #include "Player/Wallet.hpp"
 
@@ -36,12 +37,11 @@ namespace Game {
         constexpr float SideWidth = 320.0f; // récompense, danger, transmission
         constexpr float FooterHeight = 50.0f;
         constexpr const char* LogSystem = "Missions : fenêtre";
-        constexpr const char* KeySystem = "Missions : touche";
-        constexpr const char* RemoteKeySystem = "Missions : touche, monde répliqué";
 
         struct MissionLog
         {
             bool open = false;
+            bool history = false; // page « Accomplies »
             HoloStyle holo;
             double seconds = 0.0; // pour l'onde de la transmission
             std::uint32_t selected = 0; // ActiveMission::id montrée à droite ; finie : la suivie la remplace
@@ -209,7 +209,16 @@ namespace Game {
             UI::Context& ui = engine.GetUi();
             ui.PushStyle(style);
             if (ui.BeginPanel("MISSIONS###journal", corner, size.x, size.y, &log.open)) {
-                if (missions.active.empty()) {
+                if (ui.Tab("En cours###page en cours", UI::Icon::None, !log.history)) {
+                    log.history = false;
+                }
+                ui.SameLine();
+                if (ui.Tab("Accomplies###page accomplies", UI::Icon::None, log.history)) {
+                    log.history = true;
+                }
+                if (log.history) {
+                    DrawMissionHistory(ui, missions);
+                } else if (missions.active.empty()) {
                     ui.Text("Aucune mission en cours.");
                     ui.TextDisabled("Parlez à un donneur de missions (F près de lui).");
                 } else {
@@ -227,25 +236,16 @@ namespace Game {
         }
     }
 
-    void RegisterMissionLog(Engine& engine, InputActionId toggle) {
+    std::shared_ptr<bool> RegisterMissionLog(Engine& engine) {
         auto log = std::make_shared<MissionLog>();
         engine.AddGameSystem(Engine::GameStage::Hud, LogSystem, [log](Engine& e, double deltaSeconds) {
             log->seconds += deltaSeconds;
             Draw(e, *log);
         });
-        // Un pas joué ici passe par Interaction, un pas chez le client d'un serveur par Replication : jamais les deux.
-        const auto listen = [log, toggle](Engine& e, double) {
-            if (e.GetPlayerCommand(e.GetPlayer()).WasPressed(toggle)) {
-                log->open = !log->open;
-            }
-        };
-        engine.AddGameSystem(Engine::GameStage::Interaction, KeySystem, listen);
-        engine.AddGameSystem(Engine::GameStage::Replication, RemoteKeySystem, listen);
+        return {log, &log->open};
     }
 
     void UnregisterMissionLog(Engine& engine) {
-        for (const char* system : {LogSystem, KeySystem, RemoteKeySystem}) {
-            engine.RemoveGameSystem(system);
-        }
+        engine.RemoveGameSystem(LogSystem);
     }
 }

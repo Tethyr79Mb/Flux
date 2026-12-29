@@ -54,6 +54,16 @@ namespace Game {
         }
     };
 
+    // Mission accomplie, pour l'historique. Des textes, pas d'entité ni de graphe : le donneur et le fichier ont pu changer.
+    struct CompletedMission
+    {
+        std::string title;
+        std::string giver;
+        std::int32_t paid = 0;  // crédits
+        std::int64_t time = 0;  // secondes depuis 1970 (UTC)
+        bool operator==(const CompletedMission&) const = default;
+    };
+
     // Ce que le joueur demande depuis une fenêtre : fait au pas suivant par Missions::Interact, ici ou sur le serveur
     // (MessageType::MissionRequest).
     struct MissionRequest
@@ -71,6 +81,7 @@ namespace Game {
         // Mission suivie : ses objectifs, ses marques et sa destination de warp sont montrés. 0 seulement sans mission.
         std::uint32_t tracked = 0;
         std::uint32_t lastId = 0;
+        std::vector<CompletedMission> history; // de la plus ancienne à la plus récente, au plus Missions::MaxHistory
         Flux::Entity window = Flux::NullEntity;    // donneur auquel le joueur parle (fenêtre ouverte)
         std::shared_ptr<const MissionGraph> offer; // sa mission, lue à l'ouverture de la fenêtre
         std::string message;                       // « Mission accomplie », en haut de l'écran
@@ -101,6 +112,7 @@ namespace Game {
     namespace Missions {
         inline constexpr double MessageSeconds = 5.0;
         inline constexpr std::size_t MaxActive = 5; // par joueur
+        inline constexpr std::size_t MaxHistory = 50; // au-delà, la plus ancienne est oubliée : sauvegarde et réseau restent petits
 
         // Mission d'un donneur : son fichier relu (modifié entre-temps, la nouvelle version est prise), ou ses champs.
         // Une erreur si elle ne peut pas se jouer.

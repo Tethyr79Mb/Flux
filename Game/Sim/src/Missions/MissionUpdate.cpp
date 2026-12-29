@@ -59,6 +59,9 @@ namespace Game::Missions {
             missions.push_back(std::move(data));
         }
         json["missions"] = std::move(missions);
+        if (!state.history.empty()) {
+            json["history"] = MissionJson::WriteHistory(state.history);
+        }
         if (message) {
             json["message"] = state.message;
         }
@@ -101,6 +104,7 @@ namespace Game::Missions {
                 }
             }
             const auto tracked = json.at("tracked").get<std::uint32_t>();
+            std::vector<CompletedMission> history = MissionJson::ReadHistory(json);
             std::string message = json.value("message", std::string{});
 
             // Tout est lu : la demande que le joueur vient de faire, elle, reste.
@@ -109,6 +113,7 @@ namespace Game::Missions {
             state.missions.offer = std::move(offer);
             state.missions.active = std::move(active);
             state.missions.tracked = tracked;
+            state.missions.history = std::move(history);
             if (!message.empty()) {
                 state.missions.message = std::move(message);
                 state.missions.messageSeconds = MessageSeconds;

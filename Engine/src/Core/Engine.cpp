@@ -360,6 +360,7 @@ namespace Flux {
         }
         view.position = m_camera.position;
         view.forward = m_camera.GetForward();
+        view.mouseFree = !m_mouseMuted;
         m_simulation.SetLocalCommand(Flux::SampleLocalCommand(*m_stepInput, *m_inputActions, IsKeyboardFree(), view,
                                                               {m_actions.forward, m_actions.back, m_actions.left, m_actions.right},
                                                               m_simulation.GetClock().GetStep(), m_injected.get()));
@@ -557,6 +558,10 @@ namespace Flux {
             m_interfaceWantsKeyboard = std::exchange(m_interfaceKeyboardNow, false);
             m_interfacePaused = std::exchange(m_interfacePausedNow, false);
             m_interfaceCovered = std::exchange(m_interfaceCoversNow, false);
+            m_cursorHeld = std::exchange(m_cursorHeldNow, false);
+            const Input& mouse = m_window->GetInput();
+            m_mouseMuted = m_cursorHeld
+                        || (m_mouseMuted && (mouse.IsMouseButtonDown(MouseButton::Left) || mouse.IsMouseButtonDown(MouseButton::Right)));
             m_escapeUsed = false;
             m_keyCaptured = false;
             if (!m_rebindingAction.empty()) {
@@ -981,6 +986,11 @@ namespace Flux {
         return m_gameState != GameState::Stopped ? m_interfaces->FindInInstances(name) : nullptr;
     }
 
+    void Engine::HoldCursor(bool mouseOver) {
+        m_cursorHeldNow = true;
+        m_interfaceMouseNow = m_interfaceMouseNow || mouseOver;
+    }
+
     void Engine::SetGameUpdate(UpdateFunction update) {
         m_gameUpdate = std::move(update);
     }
@@ -1146,7 +1156,8 @@ namespace Flux {
                                .released = input.WasMouseButtonReleased(MouseButton::Left),
                                .enabled = !m_ui->WantsMouse() && !m_window->IsCursorLocked(),
                                // Une seule interface par Échap : la première dessinée qui s'en sert.
-                               .escape = input.WasKeyPressed(Key::Escape) && !m_ui->WantsKeyboard() && !m_escapeUsed,
+                               .escape = input.WasKeyPressed(Key::Escape) && !m_ui->WantsKeyboard() && !m_escapeUsed
+                                       && !m_cursorHeld,
                                .wheel = input.GetWheelDelta(),
                                .typed = m_ui->WantsKeyboard() ? std::string_view{} : input.GetTextInput(),
                                .backspace = input.WasKeyTyped(Key::Backspace) && !m_ui->WantsKeyboard(),
