@@ -219,7 +219,7 @@ namespace Game {
             void DrawMark(const MapMark& mark, bool goal) const {
                 const Vector2f at = ToMap(mark.position);
                 if (mark.enemy) {
-                    constexpr float Side = 34.0f;
+                    constexpr float Side = 38.0f;
                     const C red = HoloStyle::Danger();
                     std::array<Vector2f, 6> corners;
                     for (std::size_t i = 0; i < corners.size(); ++i) {
@@ -232,8 +232,8 @@ namespace Game {
                         list.AddLine(corners[i], next, red, 1.6f);
                     }
                     if (picture.enemyImage) {
-                        const Vector2f half{26.0f, 26.0f};
-                        list.AddImage(at - half, at + half, picture.enemyImage->id, C::FromSrgb8(255, 96, 84));
+                        const Vector2f half{33.0f, 33.0f};
+                        list.AddImage(at - half, at + half, picture.enemyImage->id, C::FromSrgb8(255, 132, 118));
                     } else {
                         list.AddTriangle(at + Vector2f{0.0f, -13.0f}, at + Vector2f{13.0f, 11.0f}, at + Vector2f{0.0f, 5.0f}, red);
                         list.AddTriangle(at + Vector2f{0.0f, -13.0f}, at + Vector2f{0.0f, 5.0f}, at + Vector2f{-13.0f, 11.0f}, red);
@@ -251,7 +251,7 @@ namespace Game {
 
             void DrawStation() const {
                 const Vector2f at = ToMap(picture.station);
-                constexpr float Half = 48.0f;
+                constexpr float Half = 54.0f;
                 if (picture.stationImage) {
                     list.AddImage(at - Vector2f{Half, Half}, at + Vector2f{Half, Half}, picture.stationImage->id, C::FromSrgb8(150, 236, 250));
                 } else {

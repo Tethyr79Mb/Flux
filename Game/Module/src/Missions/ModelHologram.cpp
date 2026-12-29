@@ -95,8 +95,8 @@ namespace Game {
             if (cutout) {
                 // Blanc plus ou moins transparent : la carte lui donne sa couleur (bleu-vert, rouge pour un ennemi).
                 image.rgba[i] = image.rgba[i + 1] = image.rgba[i + 2] = encode(0.35f + 0.65f * level);
-                const float alpha = std::clamp((level - 0.03f) / 0.35f, 0.0f, 1.0f);
-                image.rgba[i + 3] = static_cast<std::uint8_t>(std::lround(255.0f * std::min(alpha, 0.35f + 0.65f * level)));
+                const float alpha = std::clamp((level - 0.03f) / 0.25f, 0.0f, 1.0f);
+                image.rgba[i + 3] = static_cast<std::uint8_t>(std::lround(255.0f * std::min(alpha, 0.55f + 0.45f * level)));
             } else {
                 const float light = level * level;
                 image.rgba[i] = encode(0.012f + 0.55f * light * light + 0.16f * light);
@@ -222,15 +222,15 @@ namespace Game {
         Vector3d target = Vector3d(bounds.GetCenter());
         double radius = std::max(0.5 * Math::Length(Vector3d(bounds.GetSize())), 0.05);
         if (face) {
-            target = {0.0, 0.89 * m_height, 0.0}; // sous le menton : la tête et le haut des épaules
-            radius = 0.15 * m_height;
+            target = {0.0, 0.905 * m_height, 0.0}; // vers le menton : la tête et le haut des épaules
+            radius = 0.12 * m_height;
         }
         // Les modèles regardent vers +z : la caméra leur fait face, un peu de côté.
         m_camera = {};
         m_camera.yaw = face ? 0.28f : 0.7f;
         m_camera.pitch = face ? -0.03f : -0.3f;
         m_camera.verticalFov = face ? 0.42f : 0.6f;
-        const double distance = (face ? 1.0 : 0.86) * radius / std::sin(0.5 * static_cast<double>(m_camera.verticalFov));
+        const double distance = (face ? 1.0 : 0.76) * radius / std::sin(0.5 * static_cast<double>(m_camera.verticalFov));
         const Vector3d ahead(m_camera.GetForward());
         const Vector3d right(m_camera.GetRight());
         m_camera.position.offset = target - ahead * distance;

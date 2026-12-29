@@ -107,7 +107,7 @@ namespace Game {
         void DrawTransmission(UI::Context& ui, std::string_view giver, std::string_view place,
                               const std::optional<UI::TextureInfo>& portrait, double seconds) {
             const UI::Style& style = ui.GetStyle();
-            constexpr float Side = 124.0f;
+            constexpr float Side = 114.0f;
             UI::Rect area;
             UI::DrawList* list = ui.Canvas({0.0f, Side}, area);
             if (!list) {
@@ -123,7 +123,7 @@ namespace Game {
                 // Une bande claire descend lentement : la liaison est en direct.
                 const float sweep = picture.min.y + Side * static_cast<float>(std::fmod(seconds * 0.28, 1.0));
                 Math::LinearColor band = style.checkMark;
-                band.a = 0.10f;
+                band.a = 0.06f;
                 list->PushClipRect(picture.min, picture.max);
                 list->AddRect({picture.min.x, sweep}, {picture.max.x, sweep + 9.0f}, band);
                 list->PopClipRect();
@@ -157,6 +157,8 @@ namespace Game {
 
             DrawTitle(ui, mission.graph->title, std::format("La Concorde · {}{}", place, tracked ? " · Mission suivie" : ""));
 
+            // Demandé avant ceux de la carte : les portraits se font un à un, et on regarde d'abord qui parle.
+            const std::optional<UI::TextureInfo> portrait = log.holograms.Get(engine, mission.giver, ModelHolograms::Framing::Face);
             const float height = ui.GetAvailableHeight() - FooterHeight;
             const float mapWidth = ui.GetAvailableWidth() - SideWidth;
             if (mapWidth >= MapMinWidth && station != NullEntity) {
@@ -175,7 +177,7 @@ namespace Game {
             ui.EndSection();
             // Récompense et danger côte à côte : la transmission reste visible sans faire défiler.
             const std::int32_t enemies = Missions::CountEnemies(*mission.graph);
-            const float cards = mission.paid > 0 ? 128.0f : 98.0f;
+            const float cards = mission.paid > 0 ? 124.0f : 94.0f;
             ui.BeginChild("récompense", enemies > 0 ? 0.5f * (ui.GetAvailableWidth() - ui.GetStyle().itemSpacing) : 0.0f, cards, false);
             ui.BeginSection("RÉCOMPENSE");
             const std::optional<std::int32_t> reward = Missions::GetReward(*mission.graph);
@@ -194,8 +196,7 @@ namespace Game {
                 ui.EndChild();
             }
             ui.BeginSection("TRANSMISSION");
-            DrawTransmission(ui, NameOf(scene, mission.giver), place,
-                             log.holograms.Get(engine, mission.giver, ModelHolograms::Framing::Face), log.seconds);
+            DrawTransmission(ui, NameOf(scene, mission.giver), place, portrait, log.seconds);
             ui.EndSection();
             ui.EndChild();
 
