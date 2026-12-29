@@ -14,6 +14,7 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <chrono>
 #include <format>
 #include <sstream>
 #include <utility>
@@ -125,11 +126,24 @@ namespace Game::Missions {
             missions.active.push_back(std::move(mission));
         }
 
+        void AddToHistory(const Scene& scene, MissionState& missions, const ActiveMission& mission) {
+            const auto* giver = scene.IsValid(mission.giver) ? scene.TryGet<NameComponent>(mission.giver) : nullptr;
+            const auto now = std::chrono::system_clock::now().time_since_epoch();
+            if (missions.history.size() >= MaxHistory) {
+                missions.history.erase(missions.history.begin());
+            }
+            missions.history.push_back({.title = mission.graph->title,
+                                        .giver = giver ? giver->name : std::string{},
+                                        .paid = mission.paid,
+                                        .time = std::chrono::duration_cast<std::chrono::seconds>(now).count()});
+        }
+
         // Mission finie : son message, ses groupes s'ils ne servent plus, et le warp.
         void Finish(Scene& scene, PlayerStateComponent& state, const ActiveMission& mission, const std::expected<Outcome, std::string>& outcome) {
             MissionState& missions = state.missions;
             if (outcome && *outcome == Outcome::Success) {
                 missions.message = "Mission accomplie : " + mission.graph->title;
+                AddToHistory(scene, missions, mission);
             } else {
                 RemoveGroups(scene, mission);
                 missions.message = (outcome ? "Mission échouée : " : "Mission interrompue : ") + mission.graph->title;
@@ -431,7 +445,14 @@ namespace Game::Missions {
             json["tracked"] = mission.id == state.tracked;
             missions.push_back(std::move(json));
         }
-        return missions.empty() ? std::string{} : Json{{"missions", std::move(missions)}}.dump();
+        if (missions.empty() && state.history.empty()) {
+            return {};
+        }
+        Json json{{"missions", std::move(missions)}};
+        if (!state.history.empty()) {
+            json["history"] = MissionJson::WriteHistory(state.history);
+        }
+        return json.dump();
     }
 
     void Load(Simulation& simulation, Entity player, std::string_view data) {
@@ -482,6 +503,11 @@ namespace Game::Missions {
         } else if (const auto missions = json.find("missions"); missions != json.end()) {
             for (const Json& mission : *missions) {
                 restoreJson(mission);
+            }
+            try {
+                state.missions.history = MissionJson::ReadHistory(json);
+            } catch (const Json::exception& error) {
+                Log::Warning("sauvegarde : historique des missions illisible, oublié ({})", error.what());
             }
         } else {
             restoreJson(json); // d'avant les missions à plusieurs : la seule en cours

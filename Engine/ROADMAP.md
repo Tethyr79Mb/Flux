@@ -252,7 +252,7 @@ Référence : Subsumption de Star Citizen (éditeur visuel, logique en C++). Pla
 - 🔧 1. Moteur du graphe : fichier `.fluxmission` (étapes reliées par leurs sorties), exécuté par la simulation du jeu ; objectifs (détruire, atteindre, se poser), actions (faire apparaître, message, payer), attendre toutes, la première, minuterie, réussite, échec ; champ « Mission (fichier) » du donneur, sans fichier ses réglages font un petit graphe ; sauvegarde rapide. Exemple : `Missions/Patrouille.fluxmission`.
 - 🔧 2. Éditeur visuel du graphe dans FluxEditor (voir `Editor/ROADMAP.md`).
 - 🔧 3. Réseau : chaque joueur d'un serveur accepte, abandonne et suit ses missions ; le serveur les joue et n'envoie que ses changements, au joueur concerné. Limites : missions perdues quand le joueur se déconnecte ; les messages brefs (warp, train) ne s'affichent toujours pas chez un client.
-- 🔧 4. Suivi en jeu : cinq missions à la fois, une suivie (objectifs à gauche de l'écran, marques, warp) ; fenêtre des missions (L) avec ordre de mission, donneur, lieu, récompense, étapes faites, en cours et à venir, suivre, abandonner ; minuterie affichée si elle a un texte. À faire : étape active visible dans l'éditeur pendant Jouer. Limite : une étape d'une branche qui ne peut plus arriver reste « à venir ».
+- 🔧 4. Suivi en jeu : cinq missions à la fois, une suivie (objectifs à gauche de l'écran, marques, warp) ; fenêtre des missions (L) avec ordre de mission, donneur, lieu, récompense, étapes faites, en cours et à venir, suivre, abandonner ; page des 50 dernières missions accomplies, gardée par la sauvegarde (pas par le serveur après une déconnexion) ; minuterie affichée si elle a un texte. À faire : étape active visible dans l'éditeur pendant Jouer. Limite : une étape d'une branche qui ne peut plus arriver reste « à venir ».
 - ⬜ 5. Mission du convoi : escorter, protéger, parler à un PNJ.
 - ⬜ Plus tard : missions de groupe ; scripts Luau en complément, pour les cas spéciaux.
 
@@ -483,7 +483,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   missiles (250 cr pièce), blindage (+100 points de vie max) et canons (+20 % de dégâts) en 3 niveaux chacun, pour le
   vaisseau garé à moins de 150 m ; niveaux gardés avec le vaisseau ; étiquettes flottantes sur les donneurs et le
   terminal. Fait (6) : menu principal (`scenes/Menu.scene.json`, scène de démarrage du projet ;
-  `Interfaces/MenuPrincipal.fluxui`) : Continuer (la plus récente des sauvegardes automatique et rapide), Nouvelle
+  `Interfaces/MenuPrincipal.fluxui`, image du jeu en fond) : Continuer (la plus récente des sauvegardes automatique et rapide), Nouvelle
   partie (charge Partie ; l'ancienne reste jusqu'à la sauvegarde suivante), Options, Rejoindre un serveur, Quitter ; sauvegarde automatique (emplacement
   « auto ») à chaque changement des crédits ; plus de reprise automatique au lancement ; le serveur charge Partie par
   défaut. Limites : le client en réseau sauvegarde aussi ce qu'il voit ; pas de liste des sauvegardes. À faire : (7) objectifs guidés de la première mission. Ensuite :
@@ -567,7 +567,9 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   4 quais, couloir, deux boutiques (comptoir, place du marchand) et une salle de 4 terminaux ; gravité à bord, immobile.
 - 🔧 Station, étape 2 : amarrage par pilote automatique (action « Pilote automatique », P : le quai libre le plus proche
   à moins de 5 km est réservé, le vaisseau y est conduit et posé, puis devient enfant de la station ; on se lève et on
-  marche dans la station ; L amarré : il ressort par l'entrée et rend la main ; L en route : coupé). Composant « Quai ». À améliorer : trajet en ligne droite (voir Pilote automatique plus bas).
+  marche dans la station ; P amarré : il ressort par l'entrée et rend la main ; P en route : coupé). Composant « Quai ». À améliorer : trajet en ligne droite (voir Pilote automatique plus bas).
+- ✅ Vaisseau posé à la main dans le hangar d'une station (2026-12-29) : il en redevient l'enfant, comme amarré ; le
+  personnage qui en sort se tient sur le pont, même près d'une planète.
 - ✅ Collision vaisseau contre vaisseau et contre station : un vaisseau à la racine bute sur la coque et le décor des
   autres (copies cinématiques dans le monde) comme sur le décor immobile.
 - ⬜ Pilote automatique : chercher un trajet libre (aujourd'hui par-dessus ou par-dessous la station, en ligne droite :
