@@ -220,9 +220,9 @@ namespace Game {
             connection.client.Send(connection.message.GetBytes(), Net::Delivery::Unreliable);
         }
 
-        // Mission du joueur : celle du serveur copiée sur son personnage, où l'affichage la lit comme en solo, et ce qu'il
-        // vient de demander dans la fenêtre du donneur.
-        void SyncMission(Engine& engine, ServerConnection& connection) {
+        // Missions du joueur : celles du serveur copiées sur son personnage, où l'affichage les lit comme en solo, et ce
+        // qu'il vient de demander dans une fenêtre.
+        void SyncMission(Engine& engine, ServerConnection& connection, double deltaSeconds) {
             Scene& scene = engine.GetScene();
             const Entity player = engine.GetSimulation().GetPlayer();
             if (player == NullEntity) {
@@ -234,15 +234,20 @@ namespace Game {
                 }
             }
             PlayerStateComponent* state = FindPlayerState(scene, player);
+            if (state) {
+                Missions::AdvanceClocks(state->missions, deltaSeconds);
+            }
             if (state && state->missions.request) {
+                const MissionRequest request = *std::exchange(state->missions.request, std::nullopt);
                 connection.message.Clear();
                 connection.message.Write(MessageType::MissionRequest);
-                connection.message.Write(*std::exchange(state->missions.request, std::nullopt));
+                connection.message.Write(request.kind);
+                connection.message.Write(request.mission);
                 connection.client.Send(connection.message.GetBytes(), Net::Delivery::Reliable);
             }
         }
 
-        void ServeConnection(Engine& engine, ServerLink& link) {
+        void ServeConnection(Engine& engine, ServerLink& link, double deltaSeconds) {
             // Gardée jusqu'à la fin même si la connexion se termine en route (Leave) : les événements y vivent.
             const std::shared_ptr<ServerConnection> kept = link.connection;
             if (!kept || kept->lost) {
@@ -314,7 +319,7 @@ namespace Game {
                 }
             }
             SendCommand(engine, connection);
-            SyncMission(engine, connection);
+            SyncMission(engine, connection, deltaSeconds);
             connection.client.Flush();
 
             if (!connection.sceneReady) {
@@ -414,7 +419,7 @@ namespace Game {
             // Un relevé par pas de simulation, comme le serveur, à la seule étape qui tourne encore. En pause, les
             // messages attendent la reprise.
             engine.AddGameSystem(Engine::GameStage::Replication, ServerConnectionSystem,
-                                 [link](Engine& engine, double) { ServeConnection(engine, *link); });
+                                 [link](Engine& engine, double deltaSeconds) { ServeConnection(engine, *link, deltaSeconds); });
             engine.AddGameSystem(Engine::GameStage::Reset, ServerSceneSystem, [link](Engine& engine, double) {
                 if (link->connection) {
                     SceneReset(engine, *link->connection);

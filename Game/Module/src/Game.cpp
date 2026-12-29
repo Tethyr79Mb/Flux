@@ -28,6 +28,7 @@ namespace {
     // Environ une année-lumière (9,46e15 m) en secteurs de 1 million de km : la grille lointaine de la démo.
     constexpr std::int64_t FarSectorZ = -9'460'730;
     constexpr const char* JumpAction = "Saut d'une année-lumière";
+    constexpr const char* MissionsAction = "Missions";
     constexpr const char* SimulationInfoSystem = "Jeu : infos de la simulation";
 
     // Touches par défaut des actions de la simulation du jeu (déclarées par GameSim, même bit sur le serveur).
@@ -78,6 +79,7 @@ namespace {
         actions.Remove(HandWeapons::AimAction);
         actions.Remove(HandWeapons::FireAction);
         actions.Remove(JumpAction);
+        actions.Remove(MissionsAction);
     }
 
     // Lignes et messages que la simulation laisse pour le joueur de cet écran, passés aux infos de vol avant leur
@@ -100,8 +102,10 @@ namespace Game {
     void Register(Engine& engine) {
         const std::shared_ptr<SimState> state = RegisterSimulation(engine.GetSimulation());
         BindKeys(engine.GetInputActions());
-        // Saut de la caméra (démo) : propre à cet écran, son bit est pris en haut de la commande (InputActions).
+        // Saut de la caméra (démo) et fenêtre des missions : propres à cet écran, leurs bits sont pris en haut de la commande (InputActions).
         const InputActionId jump = engine.GetInputActions().Add(JumpAction, "Démo", Key::T);
+        // La lettre M, à sa place sur un clavier AZERTY puis QWERTY.
+        const InputActionId missions = engine.GetInputActions().Add(MissionsAction, "Partie", Key::Semicolon, Key::M);
         engine.SetGameUpdate([jump](Engine& e, double) {
             if (e.GetPlayerCommand(e.GetPlayer()).WasPressed(jump)) {
                 Camera& camera = e.GetCamera(); // même point de vue, un autre secteur
@@ -113,6 +117,7 @@ namespace Game {
         RegisterNavigationHud(engine);
         RegisterCockpitScreens(engine);
         RegisterMissionsHud(engine);
+        RegisterMissionLog(engine, missions);
         RegisterAttributesHud(engine);
         RegisterPlayerWeaponsHud(engine);
         RegisterLiftHud(engine);
@@ -137,6 +142,7 @@ namespace Game {
         UnregisterNavigationHud(engine);
         UnregisterCockpitScreens(engine);
         UnregisterMissionsHud(engine);
+        UnregisterMissionLog(engine);
         UnregisterAttributesHud(engine);
         UnregisterPlayerWeaponsHud(engine);
         UnregisterLiftHud(engine);

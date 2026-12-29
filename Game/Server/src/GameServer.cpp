@@ -178,17 +178,18 @@ namespace Game {
     }
 
     void GameServer::ReadMissionRequest(const Client& client, Flux::ByteReader& reader) {
-        const auto request = reader.Read<std::uint8_t>();
+        const auto kind = reader.Read<std::uint8_t>();
+        const auto mission = reader.Read<std::uint32_t>();
         PlayerStateComponent* state = FindPlayerState(m_simulation.GetScene(), client.player);
-        if (reader.IsValid() && request <= static_cast<std::uint8_t>(MissionRequest::CloseWindow) && state) {
-            state->missions.request = static_cast<MissionRequest>(request); // vérifiée et faite au prochain pas
+        if (reader.IsValid() && kind <= static_cast<std::uint8_t>(MissionRequest::Kind::Track) && state) {
+            state->missions.request = {static_cast<MissionRequest::Kind>(kind), mission}; // vérifiée et faite au prochain pas
         }
     }
 
     void GameServer::Leave(Client& client) {
         Flux::Scene& scene = m_simulation.GetScene();
         if (client.player != Flux::NullEntity && scene.IsValid(client.player)) {
-            Missions::Abandon(m_simulation, client.player); // ses ennemis partent avec lui
+            Missions::AbandonAll(m_simulation, client.player); // ses ennemis partent avec lui
             scene.DestroyEntity(client.player);
             Flux::Log::Info("{} a quitté la zone", client.name);
         }
