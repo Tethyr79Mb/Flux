@@ -18,7 +18,7 @@ namespace Flux::UI {
     struct Shape
     {
         Math::Vector2f halfSize; // demi-taille de la forme, pixels
-        float radius = 0.0f;     // rayon des coins (min(halfSize) : cercle ou pilule)
+        float radius = 0.0f;     // rayon des coins (min(halfSize) : cercle ou pilule) ; négatif : pans coupés de -radius
         float border = 0.0f;     // épaisseur du contour, vers l'intérieur ; 0 : plein
     };
 
@@ -80,6 +80,9 @@ namespace Flux::UI {
         // Tout ce qui est ajouté ensuite est découpé à ce rectangle (côté CPU : un seul appel de dessin reste possible).
         void SetClipRect(Math::Vector2f min, Math::Vector2f max);
         void ResetClipRect();
+        // Découpe provisoire à l'intérieur de celle en cours, que PopClipRect rétablit.
+        void PushClipRect(Math::Vector2f min, Math::Vector2f max);
+        void PopClipRect();
 
         void AddRect(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color);
         // Contour intérieur au rectangle, d'épaisseur thickness pixels.
@@ -92,7 +95,8 @@ namespace Flux::UI {
         // dans le sens des aiguilles d'une montre (y vers le bas). Triangles sans anticrénelage, un segment tous les
         // 4 pixels environ ; avec un rectangle de découpe, les morceaux qui en dépassent sont omis (AddTriangle).
         void AddArc(Math::Vector2f center, float radius, float from, float to, Math::LinearColor color, float thickness = 1.0f);
-        // Rectangle aux coins arrondis (radius pixels), bords anticrénelés ; thickness > 0 : contour seul, vers
+        // Rectangle aux coins arrondis (radius pixels ; négatif, ici et dans les suivants : coins coupés en biais), bords
+        // anticrénelés ; thickness > 0 : contour seul, vers
         // l'intérieur. Découpé au rectangle de découpe comme un rectangle plein.
         void AddRoundedRect(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color, float radius);
         void AddRoundedRectOutline(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color, float radius,
@@ -161,6 +165,13 @@ namespace Flux::UI {
         const Font* m_font;
         std::vector<Vertex> m_vertices;
         std::vector<DrawCommand> m_commands;
+        struct Clip
+        {
+            bool active = false;
+            Math::Vector2f min;
+            Math::Vector2f max;
+        };
+        std::vector<Clip> m_clipStack;
         bool m_clipping = false;
         Math::Vector2f m_clipMin;
         Math::Vector2f m_clipMax;

@@ -52,6 +52,7 @@ namespace Flux::UI {
         float hollowSize = 0.0f;                             // profondeur de l'ombre des creux, pixels
         float gradient = 0.0f;      // boutons et cartes : part de lumière perdue du haut au bas (0 à 1)
         float panelGradient = 0.0f; // idem pour le fond des fenêtres
+        Math::LinearColor outline{0.0f, 0.0f, 0.0f, 0.0f}; // contour des boutons et des cartes
     };
 
     struct FLUX_API Style
@@ -61,8 +62,9 @@ namespace Flux::UI {
         Math::Vector2f framePadding{7.0f, 5.0f}; // autour du texte dans les boutons et les champs
         float itemSpacing = 5.0f;            // entre deux widgets
         float labelFraction = 0.38f;         // part de la largeur réservée aux libellés des champs
-        float panelRounding = 6.0f;          // rayon des coins des panneaux (flottants, ancrés) et des menus (0 : droits)
-        float frameRounding = 4.0f;          // rayon des coins des boutons, champs et cases
+        // Rayon des coins ; 0 : droits, négatif : coupés en biais.
+        float panelRounding = 6.0f;          // panneaux (flottants, ancrés) et menus
+        float frameRounding = 4.0f;          // boutons, champs et cases
         float shadowSize = 14.0f;            // flou de l'ombre (ou du halo) sous les panneaux flottants ; 0 : aucune
 
         // Police des titres, des boutons et des nombres mis en avant (Stat) ; font nul : celle du texte.
@@ -71,6 +73,8 @@ namespace Flux::UI {
         float panelTitleSize = 0.0f; // taille du titre des fenêtres, donc hauteur de leur barre ; 0 : celle du texte
         bool collapsible = true;     // un clic sur la barre de titre replie la fenêtre (une flèche le montre)
         Relief relief{};
+        // Décor propre à qui fournit le style, ajouté au fond des fenêtres flottantes min-max, dont il peut déborder ; nul : aucun.
+        void (*decorate)(DrawList& list, Math::Vector2f min, Math::Vector2f max) = nullptr;
 
         Math::LinearColor text;
         Math::LinearColor textDisabled;
@@ -192,12 +196,18 @@ namespace Flux::UI {
         // Aide sous un réglage : plus petite, grisée, renvoyée à la ligne à la largeur de la zone, collée au widget
         // précédent.
         void HelpText(std::string_view text);
+        // Texte ordinaire, renvoyé à la ligne de même.
+        void Paragraph(std::string_view text);
         // Vrai au clic (bouton relâché sur le widget).
         bool Button(std::string_view label);
         // Bouton avec un pictogramme devant le libellé ; fullWidth : toute la largeur de la ligne, libellé centré.
         bool Button(std::string_view label, Icon icon, bool fullWidth = false);
         // Bouton de l'action principale, de la couleur d'accent ; grisé (BeginDisabled), un bouton ordinaire. Vrai au clic.
         bool AccentButton(std::string_view label);
+        // Bouton teinté de color : une action qui engage (rouge pour abandonner ou supprimer). Grisé, un bouton ordinaire.
+        bool TintedButton(std::string_view label, Math::LinearColor color);
+        // Onglet : bouton de la couleur d'accent s'il est choisi. Les suivants avec SameLine. Vrai au clic.
+        bool Tab(std::string_view label, Icon icon, bool selected);
         // Ligne d'une liste sur toute la largeur (un objet à poser, un élément à choisir) : pictogramme et libellé à
         // gauche, fond au survol, en couleur de sélection si selected. Vrai au clic ; IsItemActive pour un glisser.
         bool Selectable(std::string_view label, Icon icon = Icon::None, bool selected = false);
@@ -211,16 +221,17 @@ namespace Flux::UI {
         // suivante : le fond manque à la toute première). sunken : en creux, sur la couleur des champs.
         void BeginCard(std::string_view id, bool sunken = false);
         void EndCard();
+        // Section : une carte bordée, title dans son bandeau (aussi son identifiant). color : sa teinte, sinon l'accent.
+        void BeginSection(std::string_view title, std::optional<Math::LinearColor> color = {});
+        void EndSection();
+        // Ligne d'une liste de choses à faire : case, texte, valeur à droite. En cours, elle ressort en color.
+        enum class TaskState : std::uint8_t { Pending, Active, Done };
+        void TaskRow(std::string_view text, std::string_view value, TaskState state, Math::LinearColor color);
+        // Place pour un dessin de l'appelant (emblème, courbe) ; size.x <= 0 : toute la ligne. Donne le rectangle dans area ;
+        // la liste ne sert que jusqu'au prochain widget, nulle hors d'un panneau.
+        DrawList* Canvas(Math::Vector2f size, Rect& area);
         // Nom à gauche en grisé, valeur mise en avant à droite (titleFont) ; color : celle de la valeur.
         void Stat(std::string_view label, std::string_view value, std::optional<Math::LinearColor> color = {});
-        // Quelques valeurs côte à côte, chacune sur sa carte de même largeur : nom en grisé, valeur dessous.
-        struct StatTile
-        {
-            std::string_view label;
-            std::string_view value;
-            std::optional<Math::LinearColor> color = {}; // de la valeur
-        };
-        void StatTiles(std::span<const StatTile> tiles);
         // Jauge en creux sur toute la ligne, remplie de la couleur d'accent ; fraction de 0 à 1.
         void ProgressBar(float fraction);
         // Une chose et ce qu'on peut en faire : nom, détail dessous, bouton à droite (accent : de la couleur d'accent).
@@ -456,6 +467,8 @@ namespace Flux::UI {
         void SetScrollToEnd();
         // Largeur libre de la ligne en cours (panneau ou zone), pour ranger des vignettes en grille.
         float GetAvailableWidth() const;
+        // Hauteur libre sous le dernier widget jusqu'au bas du panneau ; 0 si sa hauteur suit son contenu.
+        float GetAvailableHeight() const;
 
         void Separator();
         // Le prochain widget se place à droite du précédent au lieu d'en dessous.

@@ -58,6 +58,7 @@ bool RunOverlayShadowTests() {
     UI::DrawList& list = (*overlay)->GetDrawList();
     const Math::LinearColor black{0.0f, 0.0f, 0.0f, 1.0f};
     list.AddDropShadow({16.0f, 16.0f}, {48.0f, 48.0f}, black, 4.0f, 8.0f, 4.0f);
+    list.AddRoundedRect({60.0f, 16.0f}, {76.0f, 48.0f}, black, -6.0f); // coins coupés
     list.AddInnerShadow({80.0f, 16.0f}, {112.0f, 48.0f}, black, 4.0f, 8.0f, 2.0f);
 
     constexpr RHI::Extent Size{128, 64};
@@ -83,6 +84,7 @@ bool RunOverlayShadowTests() {
     const auto red = [&](std::uint32_t x, std::uint32_t y) { return static_cast<int>(pixels[(y * Size.width + x) * 4]); };
     CHECK(red(32, 32) == 255 && red(32, 45) == 255); // rien sous la forme
     CHECK(red(32, 50) < 200 && red(32, 50) < red(32, 13)); // l'ombre tombe vers le bas
+    CHECK(red(61, 17) == 255 && red(68, 17) == 0 && red(61, 32) == 0);
     CHECK(red(96, 17) < 40 && red(96, 32) == 255);         // creux : noir en haut, rien au centre
     CHECK(red(96, 12) == 255 && red(96, 46) > red(96, 17)); // rien dehors, moins d'ombre en bas
     return true;

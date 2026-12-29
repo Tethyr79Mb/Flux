@@ -36,6 +36,7 @@ namespace Flux::UI {
     DrawList::DrawList(const Font& font) : m_font(&font) {}
 
     void DrawList::Clear() {
+        m_clipStack.clear();
         m_vertices.clear();
         m_commands.clear();
         ResetClipRect();
@@ -49,6 +50,26 @@ namespace Flux::UI {
 
     void DrawList::ResetClipRect() {
         m_clipping = false;
+    }
+
+    void DrawList::PushClipRect(Math::Vector2f min, Math::Vector2f max) {
+        m_clipStack.push_back({m_clipping, m_clipMin, m_clipMax});
+        if (m_clipping) {
+            min = {std::max(min.x, m_clipMin.x), std::max(min.y, m_clipMin.y)};
+            max = {std::min(max.x, m_clipMax.x), std::min(max.y, m_clipMax.y)};
+        }
+        SetClipRect(min, max);
+    }
+
+    void DrawList::PopClipRect() {
+        if (m_clipStack.empty()) {
+            return;
+        }
+        const Clip& clip = m_clipStack.back();
+        m_clipping = clip.active;
+        m_clipMin = clip.min;
+        m_clipMax = clip.max;
+        m_clipStack.pop_back();
     }
 
     void DrawList::PushVertices(TextureId texture, std::span<const Vertex> vertices) {
@@ -128,12 +149,13 @@ namespace Flux::UI {
     namespace {
         Shape RoundedShape(Math::Vector2f min, Math::Vector2f max, float radius, float border) {
             const Math::Vector2f half = (max - min) * 0.5f;
-            return {half, std::clamp(radius, 0.0f, std::min(half.x, half.y)), std::max(0.0f, border)};
+            const float largest = std::min(half.x, half.y);
+            return {half, std::clamp(radius, -largest, largest), std::max(0.0f, border)};
         }
     }
 
     void DrawList::AddRoundedRect(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color, float radius) {
-        if (radius <= 0.0f) {
+        if (radius == 0.0f) {
             AddRect(min, max, color);
             return;
         }
@@ -153,14 +175,14 @@ namespace Flux::UI {
         Math::LinearColor faded = color;
         faded.a = 0.0f;
         // Le contour entier, mais dessiné seulement sur une bande en haut.
-        const float band = std::min(std::max(radius, 1.0f), max.y - min.y);
+        const float band = std::min(std::max(std::abs(radius), 1.0f), max.y - min.y);
         AddQuad({.min = {min.x - 0.5f, min.y - 0.5f}, .max = {max.x + 0.5f, min.y + band}, .uvMin = uv, .uvMax = uv,
                  .top = color, .bottom = faded, .shape = RoundedShape(min, max, radius, 1.0f), .center = (min + max) * 0.5f});
     }
 
     void DrawList::AddRoundedRectOutline(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color, float radius,
                                          float thickness) {
-        if (radius <= 0.0f) {
+        if (radius == 0.0f) {
             AddRectOutline(min, max, color, thickness);
             return;
         }

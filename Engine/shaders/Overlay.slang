@@ -46,9 +46,15 @@ VertexOutput vertexMain(VertexInput input)
     return output;
 }
 
-// Distance signée au rectangle de demi-taille halfSize aux coins de rayon radius (négative dedans).
+// Distance signée au rectangle de demi-taille halfSize aux coins de rayon radius (négative dedans) ; radius négatif : coins
+// coupés à 45 degrés, -radius pixels de chaque côté.
 float roundedBoxDistance(float2 p, float2 halfSize, float radius)
 {
+    if (radius < 0.0)
+    {
+        const float2 d = abs(p) - halfSize;
+        return max(max(d.x, d.y), (d.x + d.y - radius) * 0.70710678);
+    }
     const float2 q = abs(p) - halfSize + radius;
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
 }

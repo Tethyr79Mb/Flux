@@ -363,6 +363,7 @@ namespace Flux::UI {
         // l'affichent en grisé après la valeur.
         std::string nextUnit;
         std::string rowUnit;
+        bool accentButton = false; // le prochain Button est de la couleur d'accent (Tab, AccentButton)
         Icon nextPanelIcon = Icon::None;
         // Info-bulle : widget survolé et depuis quand ; texte à dessiner à la fin de la frame (vide : aucune).
         WidgetId tooltipId = 0;
@@ -509,6 +510,9 @@ namespace Flux::UI {
             } else {
                 list.AddRoundedRect(min, max, color, style.frameRounding);
             }
+            if (relief.outline.a > 0.0f) {
+                list.AddRoundedRectOutline(min, max, relief.outline, style.frameRounding);
+            }
             list.AddTopHighlight(min, max, relief.highlight, style.frameRounding);
         }
 
@@ -521,9 +525,31 @@ namespace Flux::UI {
             }
         }
 
+        static LinearColor Faded(LinearColor color, float alpha) { return {color.r, color.g, color.b, color.a * alpha}; }
+
         static LinearColor Darkened(LinearColor color, float amount) {
             const float kept = 1.0f - amount;
             return {color.r * kept, color.g * kept, color.b * kept, color.a};
+        }
+
+        // Texte renvoyé à la ligne à la largeur de la zone.
+        void WrappedText(std::string_view text, float size, LinearColor color);
+
+        // Carte dont le contenu commence top pixels sous son bord ; draw(min, max) dessine son fond, dès que sa hauteur est connue.
+        template <typename Draw>
+        void OpenCard(WidgetId id, float top, Draw&& draw) {
+            const float width = RowWidth();
+            const Vector2f min = ItemRect({width, 0.0f}); // sa vraie taille est donnée par EndCard
+            if (const auto known = cardHeights.find(id); known != cardHeights.end()) {
+                draw(min, min + Vector2f{width, known->second});
+            }
+            cardStack.push_back({SaveLayout(), id, min, width});
+            idStack.push_back(id);
+            contentMin = min + Vector2f{style.panelPadding, top};
+            contentMaxX = min.x + width - style.panelPadding;
+            cursorY = contentMin.y;
+            indent = 0.0f;
+            sameLine = false;
         }
 
         // Fond et comportement d'un bouton ; l'appelant écrit dessus. accent : de la couleur d'accent.

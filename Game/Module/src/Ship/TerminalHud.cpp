@@ -1,7 +1,7 @@
 #include "Hud.hpp"
 
 #include "GameSim.hpp"
-#include "GlassStyle.hpp"
+#include "HoloStyle.hpp"
 #include "Ship/Terminal.hpp"
 #include "Player/Wallet.hpp"
 #include "Combat/Weapons.hpp"
@@ -33,7 +33,7 @@ namespace Game {
             return std::format("{} · {}", action, Wallet::Format(price));
         }
 
-        void DrawWindow(Engine& engine, PlayerStateComponent& state, Entity player, const HudView& view, const UI::Style& glass) {
+        void DrawWindow(Engine& engine, PlayerStateComponent& state, Entity player, const HudView& view, const UI::Style& style) {
             Scene& scene = engine.GetScene();
             const Entity terminal = state.terminal;
             if (terminal == NullEntity || !scene.IsValid(terminal) || Terminals::FindTerminal(scene, player) != terminal) {
@@ -43,11 +43,11 @@ namespace Game {
             bool open = true;
             UI::Context& ui = engine.GetUi();
             Simulation& simulation = engine.GetSimulation();
-            ui.PushStyle(glass);
-            if (ui.BeginPanel("Terminal de service###terminal", {view.GetCenter().x - WindowWidth * 0.5f, view.min.y + view.GetSize().y * 0.2f},
+            ui.PushStyle(style);
+            if (ui.BeginPanel("TERMINAL DE SERVICE###terminal", {view.GetCenter().x - WindowWidth * 0.5f, view.min.y + view.GetSize().y * 0.2f},
                               WindowWidth, 0.0f, &open)) {
                 ui.BeginCard("crédits", true);
-                ui.Stat("Crédits", Wallet::Format(Wallet::GetCredits(scene, player)), GlassStyle::Money());
+                ui.Stat("Crédits", Wallet::Format(Wallet::GetCredits(scene, player)), HoloStyle::Amber());
                 ui.EndCard();
                 const Entity ship = Terminals::FindShip(scene, terminal);
                 if (ship == NullEntity) {
@@ -55,7 +55,7 @@ namespace Game {
                 } else {
                     const HealthComponent& health = scene.Get<HealthComponent>(ship);
                     const float maxHealth = GetMaxHealth(health);
-                    ui.BeginCard("coque");
+                    ui.BeginSection("VAISSEAU");
                     ui.Stat(scene.Get<NameComponent>(ship).name, std::format("{:.0f} / {:.0f}", health.health, maxHealth));
                     ui.ProgressBar(maxHealth > 0.0f ? health.health / maxHealth : 0.0f);
                     if (const std::int32_t cost = Terminals::GetRepairCost(scene, terminal, ship); cost > 0) {
@@ -65,7 +65,8 @@ namespace Game {
                     } else {
                         ui.TextDisabled("Coque intacte.");
                     }
-                    ui.EndCard();
+                    ui.EndSection();
+                    ui.BeginSection("ÉQUIPEMENT");
                     if (const std::int32_t cost = Terminals::GetRearmCost(scene, terminal, ship); cost > 0) {
                         if (ui.ActionRow("Missiles", "À recharger", PriceLabel("Réarmer", cost))) {
                             Announce(state.missions, Terminals::Rearm(simulation, player, terminal), "Missiles rechargés");
@@ -82,6 +83,7 @@ namespace Game {
                         }
                         ui.EndDisabled();
                     }
+                    ui.EndSection();
                 }
             }
             ui.EndPanel();
@@ -91,8 +93,8 @@ namespace Game {
             }
         }
 
-        void DrawHud(Engine& engine, GlassStyle& glass) {
-            const UI::Style& style = glass.Get(engine); // même fenêtre fermée : la police se charge d'avance
+        void DrawHud(Engine& engine, HoloStyle& holo) {
+            const UI::Style& style = holo.Get(engine); // même fenêtre fermée : la police se charge d'avance
             const Entity player = engine.GetPlayer();
             PlayerStateComponent* state = FindPlayerState(engine.GetScene(), player);
             if (!state) {
@@ -121,7 +123,7 @@ namespace Game {
 
     void RegisterTerminalHud(Engine& engine) {
         engine.AddGameSystem(Engine::GameStage::Hud, HudSystem,
-                             [glass = std::make_shared<GlassStyle>()](Engine& e, double) { DrawHud(e, *glass); });
+                             [holo = std::make_shared<HoloStyle>()](Engine& e, double) { DrawHud(e, *holo); });
     }
 
     void UnregisterTerminalHud(Engine& engine) {

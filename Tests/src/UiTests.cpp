@@ -10,7 +10,6 @@
 #include "Flux/UI/DrawList.hpp"
 #include "Flux/UI/Icons.hpp"
 
-#include <array>
 #include <cmath>
 #include <filesystem>
 #include <functional>
@@ -941,6 +940,24 @@ namespace {
         CHECK(list.GetVertices()[0].position.x == 60.0f && list.GetVertices()[0].local.x == 0.0f); // coupé au centre
         CHECK(list.GetVertices()[0].shape.radius == 20.0f); // rayon borné à la demi-hauteur
 
+        // Découpe provisoire : dans celle en cours, puis celle-ci revient.
+        list.Clear();
+        list.SetClipRect({60.0f, 0.0f}, {200.0f, 200.0f});
+        list.PushClipRect({0.0f, 0.0f}, {80.0f, 200.0f});
+        list.AddRect({10.0f, 20.0f}, {110.0f, 60.0f}, {1.0f, 1.0f, 1.0f, 1.0f});
+        list.PopClipRect();
+        list.AddRoundedRect({10.0f, 20.0f}, {110.0f, 60.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, -30.0f);
+        CHECK(list.GetVertices().size() == 12);
+        const auto widest = [&](std::size_t first) {
+            float right = 0.0f;
+            for (const UI::Vertex& vertex : list.GetVertices().subspan(first, 6)) {
+                right = std::max(right, vertex.position.x);
+            }
+            return right;
+        };
+        CHECK(list.GetVertices()[0].position.x == 60.0f && widest(0) == 80.0f && widest(6) > 100.0f);
+        CHECK(list.GetVertices()[6].shape.radius == -20.0f); // pan coupé, borné à la demi-hauteur
+
         list.Clear();
         list.AddRoundedRect({0.0f, 0.0f}, {10.0f, 10.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, 0.0f); // rayon 0 : rectangle ordinaire
         CHECK(list.GetVertices()[0].shape.halfSize.x == 0.0f);
@@ -1144,6 +1161,10 @@ namespace {
         glass.collapsible = false;
         int repairs = 0;
         int follows = 0;
+        int abandons = 0;
+        bool canvas = false;
+        UI::Rect abandon;
+        UI::Rect area;
         UI::Rect follow;
         bool disabled = false;
         bool forget = false;
@@ -1163,8 +1184,12 @@ namespace {
                 follows += ui.AccentButton("Suivre") ? 1 : 0;
                 follow = ui.GetItemRect();
                 ui.EndDisabled();
-                const std::array<UI::Context::StatTile, 2> tiles{{{"Donneur", "Roy"}, {"Gain", "5 cr"}}};
-                ui.StatTiles(tiles);
+                abandons += ui.TintedButton("Abandonner", {1.0f, 0.0f, 0.0f}) ? 1 : 0;
+                abandon = ui.GetItemRect();
+                ui.BeginSection("OBJECTIFS");
+                ui.TaskRow("Atteindre le point", "12 km", UI::Context::TaskState::Active, {1.0f, 0.5f, 0.0f});
+                canvas = ui.Canvas({0.0f, 40.0f}, area) != nullptr && std::abs(area.GetSize().y - 40.0f) < 0.01f;
+                ui.EndSection();
             }
             ui.EndPanel();
             if (!forget) {
@@ -1174,14 +1199,17 @@ namespace {
         harness.Move({600.0f, 600.0f}, describe);
         const std::size_t first = harness.GetOutput().GetVertices().size();
         harness.Move({600.0f, 600.0f}, describe);
-        CHECK(harness.GetOutput().GetVertices().size() == first + 6); // fond de la carte : hauteur connue à la 2e frame
+        CHECK(harness.GetOutput().GetVertices().size() > first); // fonds : hauteur connue à la 2e frame
+        CHECK(canvas && area.min.y > abandon.max.y + 40.0f);
         CHECK(harness.GetUi().GetStyle().checkMark == before.checkMark);
 
         const Vector2f button = (repair.min + repair.max) * 0.5f;
         CHECK(repair.max.x <= 390.0f && repair.min.x > 200.0f); // à droite de la ligne
         harness.Click(button, describe);
         harness.Click((follow.min + follow.max) * 0.5f, describe);
-        CHECK(repairs == 1 && follows == 1);
+        harness.Click((abandon.min + abandon.max) * 0.5f, describe);
+        CHECK(repairs == 1 && follows == 1 && abandons == 1);
+        CHECK(harness.GetUi().GetStyle().button == before.button); // la teinte ne reste pas
         disabled = true;
         harness.Click(button, describe);
         harness.Click((follow.min + follow.max) * 0.5f, describe);

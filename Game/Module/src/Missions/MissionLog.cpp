@@ -1,7 +1,7 @@
 #include "Hud.hpp"
 
 #include "GameSim.hpp"
-#include "GlassStyle.hpp"
+#include "HoloStyle.hpp"
 #include "Missions/MissionGiver.hpp"
 #include "Missions/MissionNodes.hpp"
 #include "Player/Wallet.hpp"
@@ -11,27 +11,30 @@
 #include <Flux/Scene/Picking.hpp>
 #include <Flux/Scene/Scene.hpp>
 #include <Flux/UI/Context.hpp>
+#include <Flux/UI/DrawList.hpp>
 #include <Flux/UI/HudText.hpp>
 
 #include <algorithm>
-#include <array>
+#include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <format>
 #include <memory>
 #include <optional>
-#include <span>
 #include <string>
+#include <string_view>
 
-// Fenêtre des missions : à gauche celles du joueur, à droite le détail de celle qu'il choisit (ordre de mission, donneur,
-// récompense, étapes faites, en cours et à venir), avec « Suivre » et « Abandonner ».
+// Fenêtre des missions : un onglet par mission du joueur, puis le détail de celle qu'il choisit (ordre de mission, étapes
+// faites, en cours et à venir, récompense, ennemis, donneur), avec « Suivre » et « Abandonner ».
 namespace Game {
     namespace {
         using namespace Flux;
         using Status = MissionStepState::Status;
 
-        constexpr float Width = 920.0f;
-        constexpr float Height = 550.0f;
-        constexpr float ListWidth = 270.0f;
+        constexpr float Width = 940.0f;
+        constexpr float Height = 580.0f;
+        constexpr float SideWidth = 320.0f; // récompense, danger, transmission
+        constexpr float FooterHeight = 50.0f;
         constexpr const char* LogSystem = "Missions : fenêtre";
         constexpr const char* KeySystem = "Missions : touche";
         constexpr const char* RemoteKeySystem = "Missions : touche, monde répliqué";
@@ -39,7 +42,8 @@ namespace Game {
         struct MissionLog
         {
             bool open = false;
-            GlassStyle glass;
+            HoloStyle holo;
+            double seconds = 0.0; // pour l'onde de la transmission
             std::uint32_t selected = 0; // ActiveMission::id montrée à droite ; finie : la suivie la remplace
         };
 
@@ -57,68 +61,142 @@ namespace Game {
                 const MissionStepState& state = mission.steps[static_cast<std::size_t>(index)];
                 // Une étape sans résumé (payer, attendre...) ne regarde pas le joueur.
                 const std::string summary = node.Summarize(graph);
+                using Task = UI::Context::TaskState;
                 if (state.status == Status::Active) {
-                    // L'étape en cours ressort sur sa carte, les autres restent de simples lignes.
-                    const auto objective = node.Describe(engine.GetScene(), mission, state, eye);
-                    if (!objective && summary.empty()) {
-                        continue;
+                    if (auto objective = node.Describe(engine.GetScene(), mission, state, eye); objective && !objective->text.empty()) {
+                        char& first = objective->text[0]; // « atteindre le point »
+                        first = static_cast<char>(std::toupper(static_cast<unsigned char>(first)));
+                        ui.TaskRow(objective->text, objective->marker ? FormatDistance(objective->distance) : std::string{}, Task::Active,
+                                   HoloStyle::Amber());
+                        if (!summary.empty()) {
+                            ui.HelpText(summary);
+                        }
+                    } else if (!summary.empty()) {
+                        ui.TaskRow(summary, {}, Task::Active, HoloStyle::Amber());
                     }
-                    ui.PushId(static_cast<std::uint64_t>(index));
-                    ui.BeginCard("étape");
-                    if (objective) {
-                        ui.Text("En cours - " + objective->text
-                                + (objective->marker ? ", à " + FormatDistance(objective->distance) : std::string{}));
-                    }
-                    if (!summary.empty()) {
-                        ui.TextDisabled(summary);
-                    }
-                    ui.EndCard();
-                    ui.PopId();
                 } else if (!summary.empty() && state.status != Status::Stopped) {
-                    ui.TextDisabled((state.status == Status::Done ? "Fait - " : "À venir - ") + summary);
+                    ui.TaskRow(summary, {}, state.status == Status::Done ? Task::Done : Task::Pending, HoloStyle::Amber());
                 }
             }
         }
 
-        void DrawDetails(Engine& engine, MissionState& missions, const ActiveMission& mission) {
+        // Emblème de la faction, titre de la mission, et d'où elle vient dessous.
+        void DrawTitle(UI::Context& ui, std::string_view title, std::string_view origin) {
+            const UI::Style& style = ui.GetStyle();
+            constexpr float Side = 56.0f;
+            UI::Rect area;
+            UI::DrawList* list = ui.Canvas({0.0f, Side}, area);
+            if (!list) {
+                return;
+            }
+            HoloStyle::DrawEmblem(*list, {area.min, area.min + Math::Vector2f{Side, Side}}, style.checkMark);
+            const Math::Vector2f text = area.min + Math::Vector2f{Side + 14.0f, 0.0f};
+            list->PushClipRect(area.min, area.max);
+            const UI::FontRef font = style.titleFont.font ? style.titleFont : UI::FontRef{&list->GetFont()};
+            list->AddText(font, text, title, 27.0f, style.checkMark);
+            list->AddText(text + Math::Vector2f{0.0f, 33.0f}, origin, style.fontSize, style.textDisabled);
+            list->PopClipRect();
+        }
+
+        // Le donneur qui « appelle » : emblème, nom, lieu et onde. La voix viendra peut-être plus tard ; l'onde n'est qu'un décor.
+        void DrawTransmission(UI::Context& ui, std::string_view giver, std::string_view place, double seconds) {
+            const UI::Style& style = ui.GetStyle();
+            constexpr float Side = 76.0f;
+            UI::Rect area;
+            UI::DrawList* list = ui.Canvas({0.0f, Side}, area);
+            if (!list) {
+                return;
+            }
+            const UI::Rect picture{area.min, area.min + Math::Vector2f{Side, Side}};
+            list->AddRect(picture.min, picture.max, style.frame);
+            list->AddRectOutline(picture.min, picture.max, style.relief.outline);
+            const Math::Vector2f inset{12.0f, 12.0f};
+            HoloStyle::DrawEmblem(*list, {picture.min + inset, picture.max - inset}, style.checkMark);
+            const float x = picture.max.x + 14.0f;
+            list->PushClipRect(area.min, area.max);
+            list->AddText({x, area.min.y}, giver, style.fontSize, style.text);
+            list->AddText({x, area.min.y + 21.0f}, place, 14.0f, style.textDisabled);
+            list->PopClipRect();
+            const float base = area.max.y - 14.0f;
+            const int bars = std::max(0, static_cast<int>((area.max.x - x) / 6.0f));
+            for (int i = 0; i < bars; ++i) {
+                const float t = static_cast<float>(seconds);
+                const float wave = std::sin(static_cast<float>(i) * 0.9f + t * 5.0f) * std::sin(static_cast<float>(i) * 0.37f - t * 2.3f);
+                const float half = 1.5f + 11.0f * std::abs(wave);
+                const float left = x + static_cast<float>(i) * 6.0f;
+                list->AddRect({left, base - half}, {left + 2.0f, base + half}, style.checkMark);
+            }
+        }
+
+        void DrawDetails(Engine& engine, MissionState& missions, const ActiveMission& mission, double seconds) {
             UI::Context& ui = engine.GetUi();
             const Scene& scene = engine.GetScene();
-            ui.Heading(mission.graph->title);
-            ui.HelpText(mission.graph->briefing);
             const Entity station = scene.IsValid(mission.giver) ? Missions::GetStation(scene, mission.giver) : Entity{NullEntity};
-            const std::string giver = NameOf(scene, mission.giver);
             const std::string place = NameOf(scene, station);
-            const std::optional<std::int32_t> amount = Missions::GetReward(*mission.graph);
-            const std::string reward = amount ? Wallet::Format(*amount) : std::string("selon le résultat");
-            const std::string paid = Wallet::Format(mission.paid);
-            std::array<UI::Context::StatTile, 4> tiles;
-            std::size_t count = 0;
-            tiles[count++] = {"Donneur", giver};
-            if (station != mission.giver) {
-                tiles[count++] = {"Lieu", place};
-            }
-            tiles[count++] = {"Récompense", reward, GlassStyle::Money()};
-            if (mission.paid > 0) {
-                tiles[count++] = {"Déjà versé", paid, GlassStyle::Money()};
-            }
-            ui.StatTiles(std::span(tiles).first(count));
-            ui.SectionTitle("Étapes");
-            DrawSteps(engine, mission);
-            ui.Separator();
             const bool tracked = missions.tracked == mission.id;
+
+            DrawTitle(ui, mission.graph->title, std::format("La Concorde · {}{}", place, tracked ? " · Mission suivie" : ""));
+
+            const float height = ui.GetAvailableHeight() - FooterHeight;
+            ui.BeginChild("mission", ui.GetAvailableWidth() - SideWidth, height, false);
+            ui.BeginSection("RÉSUMÉ");
+            ui.Paragraph(mission.graph->briefing);
+            ui.EndSection();
+            ui.BeginSection("OBJECTIFS");
+            DrawSteps(engine, mission);
+            ui.EndSection();
+            ui.EndChild();
+            ui.SameLine();
+            ui.BeginChild("côté", 0.0f, height, false);
+            ui.BeginSection("RÉCOMPENSE");
+            const std::optional<std::int32_t> reward = Missions::GetReward(*mission.graph);
+            ui.Stat("À gagner", reward ? Wallet::Format(*reward) : std::string("selon le résultat"), HoloStyle::Amber());
+            if (mission.paid > 0) {
+                ui.Stat("Déjà versé", Wallet::Format(mission.paid), HoloStyle::Amber());
+            }
+            ui.EndSection();
+            if (const std::int32_t enemies = Missions::CountEnemies(*mission.graph); enemies > 0) {
+                ui.BeginSection("DANGER", HoloStyle::Danger());
+                ui.Stat("Ennemis signalés", std::to_string(enemies), HoloStyle::Danger());
+                ui.EndSection();
+            }
+            ui.BeginSection("TRANSMISSION");
+            DrawTransmission(ui, NameOf(scene, mission.giver), place, seconds);
+            ui.EndSection();
+            ui.EndChild();
+
             ui.BeginDisabled(tracked);
             if (ui.AccentButton(tracked ? "Mission suivie" : "Suivre")) {
                 missions.request = {MissionRequest::Kind::Track, mission.id}; // fait au pas suivant, ici ou sur le serveur
             }
             ui.EndDisabled();
             ui.SameLine();
-            if (ui.Button("Abandonner")) {
+            if (ui.TintedButton("Abandonner", HoloStyle::Danger())) {
                 missions.request = {MissionRequest::Kind::Abandon, mission.id};
             }
         }
 
+        void DrawTabs(UI::Context& ui, const MissionState& missions, std::uint32_t& selected) {
+            const float right = ui.GetAvailableWidth();
+            float used = 0.0f;
+            for (const ActiveMission& mission : missions.active) {
+                // L'œil marque la mission suivie, celle dont l'écran montre les objectifs.
+                const UI::Icon icon = mission.id == missions.tracked ? UI::Icon::Eye : UI::Icon::None;
+                const float width = ui.MeasureText(mission.graph->title).x + 60.0f; // titre, marges et œil
+                if (used > 0.0f && used + width <= right) {
+                    ui.SameLine();
+                } else {
+                    used = 0.0f; // à la ligne
+                }
+                if (ui.Tab(std::format("{}###{}", mission.graph->title, mission.id), icon, mission.id == selected)) {
+                    selected = mission.id;
+                }
+                used += ui.GetItemRect().GetSize().x + ui.GetStyle().itemSpacing;
+            }
+        }
+
         void Draw(Engine& engine, MissionLog& log) {
-            const UI::Style& glass = log.glass.Get(engine); // même fenêtre fermée : la police se charge d'avance
+            const UI::Style& style = log.holo.Get(engine); // même fenêtre fermée : la police se charge d'avance
             PlayerStateComponent* state = log.open ? FindPlayerState(engine.GetScene(), engine.GetPlayer()) : nullptr;
             if (!state) {
                 return;
@@ -129,8 +207,8 @@ namespace Game {
             const Math::Vector2f size{std::min(Width, view.GetSize().x), std::min(Height, view.GetSize().y)};
             const Math::Vector2f corner = view.GetCenter() - size * 0.5f;
             UI::Context& ui = engine.GetUi();
-            ui.PushStyle(glass);
-            if (ui.BeginPanel("Missions###journal", corner, size.x, size.y, &log.open)) {
+            ui.PushStyle(style);
+            if (ui.BeginPanel("MISSIONS###journal", corner, size.x, size.y, &log.open)) {
                 if (missions.active.empty()) {
                     ui.Text("Aucune mission en cours.");
                     ui.TextDisabled("Parlez à un donneur de missions (F près de lui).");
@@ -138,21 +216,10 @@ namespace Game {
                     if (!missions.Find(log.selected)) {
                         log.selected = missions.tracked;
                     }
-                    ui.BeginChild("liste", ListWidth, 0.0f);
-                    for (const ActiveMission& mission : missions.active) {
-                        // L'œil marque la mission suivie, celle dont l'écran montre les objectifs.
-                        const UI::Icon icon = mission.id == missions.tracked ? UI::Icon::Eye : UI::Icon::None;
-                        if (ui.Selectable(std::format("{}###{}", mission.graph->title, mission.id), icon, mission.id == log.selected)) {
-                            log.selected = mission.id;
-                        }
-                    }
-                    ui.EndChild();
-                    ui.SameLine();
-                    ui.BeginChild("détail", 0.0f, 0.0f, false);
+                    DrawTabs(ui, missions, log.selected);
                     if (const ActiveMission* mission = missions.Find(log.selected)) {
-                        DrawDetails(engine, missions, *mission);
+                        DrawDetails(engine, missions, *mission, log.seconds);
                     }
-                    ui.EndChild();
                 }
             }
             ui.EndPanel();
@@ -162,7 +229,10 @@ namespace Game {
 
     void RegisterMissionLog(Engine& engine, InputActionId toggle) {
         auto log = std::make_shared<MissionLog>();
-        engine.AddGameSystem(Engine::GameStage::Hud, LogSystem, [log](Engine& e, double) { Draw(e, *log); });
+        engine.AddGameSystem(Engine::GameStage::Hud, LogSystem, [log](Engine& e, double deltaSeconds) {
+            log->seconds += deltaSeconds;
+            Draw(e, *log);
+        });
         // Un pas joué ici passe par Interaction, un pas chez le client d'un serveur par Replication : jamais les deux.
         const auto listen = [log, toggle](Engine& e, double) {
             if (e.GetPlayerCommand(e.GetPlayer()).WasPressed(toggle)) {

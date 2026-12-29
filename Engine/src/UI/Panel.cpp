@@ -343,6 +343,14 @@ namespace Flux::UI {
         return std::max(0.0f, ui.contentMaxX - left);
     }
 
+    float Context::GetAvailableHeight() const {
+        const Impl& ui = *m_impl;
+        if (!ui.panel || ui.panel->fixedHeight <= 0.0f) {
+            return 0.0f;
+        }
+        return std::max(0.0f, ui.panel->position.y + ui.panel->fixedHeight - ui.style.panelPadding - ui.cursorY);
+    }
+
     void Context::EndPanel() {
         Impl& ui = *m_impl;
         if (!ui.panel) {
@@ -381,7 +389,7 @@ namespace Flux::UI {
             background.a = 1.0f;
             const float rounding = std::min(style.panelRounding, 0.5f * (max.y - viewTop));
             chrome.SetClipRect({min.x, viewTop}, max);
-            chrome.AddRoundedRect({min.x, viewTop - rounding}, max, background, rounding);
+            chrome.AddRoundedRect({min.x, viewTop - std::abs(rounding)}, max, background, rounding);
             chrome.ResetClipRect();
         } else {
             // Ombre (ou halo), fond et barre de titre aux coins arrondis : la barre garde les coins du haut seulement,
@@ -402,7 +410,7 @@ namespace Flux::UI {
                 chrome.AddRoundedRect(min, max, titleColor, rounding);
             } else {
                 chrome.SetClipRect(min, {max.x, viewTop});
-                chrome.AddRoundedRect(min, {max.x, viewTop + rounding}, titleColor, rounding);
+                chrome.AddRoundedRect(min, {max.x, viewTop + std::abs(rounding)}, titleColor, rounding);
                 chrome.ResetClipRect();
                 if (relief.highlight.a > 0.0f) { // rainure sous la barre : un trait d'ombre, un trait de lumière
                     LinearColor light = relief.highlight;
@@ -483,6 +491,9 @@ namespace Flux::UI {
             const float rounding = std::min(style.panelRounding, titleHeight * 0.5f);
             chrome.AddRoundedRectOutline(min, max, style.panelBorder, rounding);
             chrome.AddTopHighlight(min, max, style.relief.highlight, rounding);
+            if (style.decorate) {
+                style.decorate(chrome, min, max);
+            }
         }
 
         panel.content.ResetClipRect();
