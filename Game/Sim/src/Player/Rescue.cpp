@@ -52,12 +52,12 @@ namespace Game::Rescue {
                 Evacuate(simulation, ship);
                 continue;
             }
-            // Les joueurs à bord perdent leur mission (son groupe repart) et paient le remorquage.
+            // Les joueurs à bord perdent la mission suivie (son groupe repart) et paient le remorquage.
             for (const Entity player : simulation.GetPlayers()) {
                 if (scene.GetShip(player) != ship && Ships::GetPilotedShip(scene, player) != ship) {
                     continue;
                 }
-                Missions::Abandon(simulation, player);
+                Missions::Abandon(simulation, player, GetPlayerState(scene, player).missions.tracked);
                 const std::int32_t before = Wallet::GetCredits(scene, player);
                 const std::int32_t paid = before - Wallet::Add(scene, player, -TowFee);
                 MissionState& missions = GetPlayerState(scene, player).missions;
@@ -86,7 +86,7 @@ namespace Game::Rescue {
         if (!scene.IsValid(player)) {
             return;
         }
-        Missions::Abandon(simulation, player);
+        Missions::Abandon(simulation, player, GetPlayerState(scene, player).missions.tracked);
         const std::int32_t before = Wallet::GetCredits(scene, player);
         const std::int32_t paid = before - Wallet::Add(scene, player, -MedicalFee);
         MissionState& missions = GetPlayerState(scene, player).missions;

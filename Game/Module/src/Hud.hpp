@@ -1,5 +1,7 @@
 #pragma once
 
+#include <Flux/Scene/PlayerCommand.hpp>
+
 namespace Flux {
     class Engine;
 }
@@ -10,9 +12,14 @@ namespace Flux {
 namespace Game {
     void RegisterNavigationHud(Flux::Engine& engine);
     void UnregisterNavigationHud(Flux::Engine& engine);
-    // Aussi la mission en cours dans la sauvegarde rapide.
+    // Aussi les missions en cours dans la sauvegarde rapide.
     void RegisterMissionsHud(Flux::Engine& engine);
     void UnregisterMissionsHud(Flux::Engine& engine);
+    // Bas (y, pixels) de la liste des objectifs à gauche de l'écran : une autre ligne peut se placer dessous.
+    float GetMissionListBottom(Flux::Engine& engine);
+    // Fenêtre des missions du joueur (MissionLog.cpp), ouverte et fermée par l'action toggle.
+    void RegisterMissionLog(Flux::Engine& engine, Flux::InputActionId toggle);
+    void UnregisterMissionLog(Flux::Engine& engine);
     // Souffle du personnage à pied.
     void RegisterAttributesHud(Flux::Engine& engine);
     void UnregisterAttributesHud(Flux::Engine& engine);

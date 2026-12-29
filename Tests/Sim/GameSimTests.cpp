@@ -520,7 +520,7 @@ namespace {
 
         simulation.Start();
         CHECK(Game::Missions::Accept(simulation, player, giver));
-        const std::vector<Entity> enemies = Game::GetPlayerState(scene, player).missions.mission->groups.front().members;
+        const std::vector<Entity> enemies = Game::GetPlayerState(scene, player).missions.GetTracked()->groups.front().members;
         CHECK(enemies.size() == 2);
         scene.DestroyEntity(enemies[0]);
         simulation.Step(SimulationClock::StepSeconds);
@@ -529,7 +529,7 @@ namespace {
         simulation.Step(SimulationClock::StepSeconds);
         CHECK(Game::Wallet::GetCredits(scene, player) == 1500);
         const Game::MissionState& missions = Game::GetPlayerState(scene, player).missions;
-        CHECK(!missions.mission && missions.message.find("1\u00a0500\u00a0cr") != std::string::npos);
+        CHECK(!missions.GetTracked() && missions.message.find("1\u00a0500\u00a0cr") != std::string::npos);
 
         // Le solde ne passe ni sous 0 ni au-delà d'un int32.
         CHECK(Game::Wallet::Add(scene, player, -5000) == 0);
@@ -637,7 +637,7 @@ namespace {
         simulation.Step(SimulationClock::StepSeconds);
         Game::Wallet::Add(scene, player, 3000);
         CHECK(Game::Missions::Accept(simulation, player, giver));
-        const Entity enemy = Game::GetPlayerState(scene, player).missions.mission->groups.front().members.front();
+        const Entity enemy = Game::GetPlayerState(scene, player).missions.GetTracked()->groups.front().members.front();
 
         // Premier coup : les points de vie du début deviennent le maximum.
         const std::array<ProjectileHit, 1> graze{ProjectileHit{.entity = ship, .damage = 100.0f}};
@@ -654,7 +654,7 @@ namespace {
         CHECK(scene.Get<Game::HealthComponent>(ship).health == 400.0f);
         CHECK(Math::Length(scene.Get<ShipComponent>(ship).velocity) == 0.0f);
         CHECK(Game::Wallet::GetCredits(scene, player) == 3000 - Game::Rescue::TowFee);
-        CHECK(!Game::GetPlayerState(scene, player).missions.mission && !scene.IsValid(enemy));
+        CHECK(!Game::GetPlayerState(scene, player).missions.GetTracked() && !scene.IsValid(enemy));
         // Sans assez de crédits : tout ce qu'il a, jamais en dessous de 0.
         Game::Wallet::Add(scene, player, -3000);
         Game::Rescue::Tow(simulation, wrecked);
@@ -678,16 +678,16 @@ namespace {
         scene.Add<CharacterComponent>(player);
         simulation.Start();
         CHECK(Game::Missions::Accept(simulation, player, scout));
-        CHECK(Game::GetPlayerState(scene, player).missions.mission->groups.empty()); // personne à abattre
+        CHECK(Game::GetPlayerState(scene, player).missions.GetTracked()->groups.empty()); // personne à abattre
         simulation.Step(SimulationClock::StepSeconds);
-        CHECK(Game::GetPlayerState(scene, player).missions.mission.has_value());
+        CHECK(Game::GetPlayerState(scene, player).missions.GetTracked() != nullptr);
         // Le personnage à la racine, à 400 m du point : arrivé.
         scene.SetParent(player, NullEntity);
         Math::WorldPosition there = Game::Missions::GetPointAhead(scene, station, 8000.0f);
         there += Math::Vector3d{400.0, 0.0, 0.0};
         scene.Get<TransformComponent>(player).position = there.offset;
         simulation.Step(SimulationClock::StepSeconds);
-        CHECK(!Game::GetPlayerState(scene, player).missions.mission && Game::Wallet::GetCredits(scene, player) == 700);
+        CHECK(!Game::GetPlayerState(scene, player).missions.GetTracked() && Game::Wallet::GetCredits(scene, player) == 700);
         simulation.Stop();
 
         // Livraison : planète introuvable, mission refusée ; trouvée, il faut s'y poser.
@@ -1041,16 +1041,16 @@ namespace {
         CHECK(Game::Missions::Accept(simulation, player, captain));
         simulation.Step(SimulationClock::StepSeconds);
         const Game::MissionState& missions = Game::GetPlayerState(scene, player).missions;
-        CHECK(missions.mission && missions.mission->groups.empty()); // pas encore là
-        const auto objective = missions.mission->graph->steps[1].node->Describe(scene, *missions.mission, missions.mission->steps[1],
+        CHECK(missions.active.size() == 1 && missions.active[0].groups.empty()); // pas encore là
+        const auto objective = missions.active[0].graph->steps[1].node->Describe(scene, missions.active[0], missions.active[0].steps[1],
                                                                                 scene.GetWorldPosition(player));
         CHECK(objective && objective->marker);
         // Au-dessus du lieu, à 2 km du relief : ils apparaissent, au sol, autour de la marque.
         scene.SetParent(player, NullEntity);
         scene.Get<TransformComponent>(player).position = {100.0, -50000.0 + 22300.0, 0.0};
         simulation.Step(SimulationClock::StepSeconds);
-        CHECK(missions.mission && missions.mission->groups.size() == 1 && missions.mission->groups[0].members.size() == 4);
-        const std::vector<Entity> raiders = missions.mission->groups[0].members;
+        CHECK(missions.active.size() == 1 && missions.active[0].groups.size() == 1 && missions.active[0].groups[0].members.size() == 4);
+        const std::vector<Entity> raiders = missions.active[0].groups[0].members;
         const auto heightOf = [&](Entity entity) {
             return Math::Length(Math::Delta(scene.GetWorldPosition(sol), scene.GetWorldPosition(entity))) - 20000.0;
         };
@@ -1075,7 +1075,7 @@ namespace {
             scene.DestroyEntity(raider);
         }
         simulation.Step(SimulationClock::StepSeconds);
-        CHECK(!Game::GetPlayerState(scene, player).missions.mission && Game::Wallet::GetCredits(scene, player) == 900);
+        CHECK(Game::GetPlayerState(scene, player).missions.active.empty() && Game::Wallet::GetCredits(scene, player) == 900);
         simulation.Stop();
         std::filesystem::remove_all(assets);
         Game::UnregisterSimulation(simulation);
