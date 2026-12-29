@@ -4,12 +4,16 @@
 
 #include "Graph/GraphCanvas.hpp"
 #include "Graph/GraphSheet.hpp"
+#include "GameSim.hpp"
 #include "Missions/MissionEditor.hpp"
+#include "Missions/MissionGiver.hpp"
 
 #include "Flux/Core/EditorExtensions.hpp"
+#include "Flux/Core/Simulation.hpp"
 #include "Flux/Graphics/Font.hpp"
 #include "Flux/Platform/Filesystem.hpp"
 #include "Flux/Platform/Input.hpp"
+#include "Flux/Scene/Scene.hpp"
 #include "Flux/UI/Context.hpp"
 #include "Flux/UI/DrawList.hpp"
 
@@ -17,8 +21,10 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <memory>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace Flux;
@@ -171,6 +177,38 @@ namespace {
         return true;
     }
 
+    // Pendant Jouer : l'état des étapes de la mission du joueur, retrouvées par leur nom.
+    bool Watching(const GraphKind& kind) {
+        Simulation simulation;
+        const std::shared_ptr<Game::SimState> game = Game::RegisterSimulation(simulation);
+        Scene& scene = simulation.GetScene();
+        const Entity giver = scene.CreateEntity("Donneur");
+        scene.Add<Game::MissionGiverComponent>(giver).mission = "Missions/Essai.fluxmission";
+        const Entity player = scene.CreateEntity("Joueur");
+        const auto document = kind.create();
+        auto graph = Game::MissionFile::Parse(document->Write());
+        CHECK(graph.has_value());
+        std::vector<GraphNodeState> states;
+        const auto watch = [&](std::string_view asset) { return kind.watch(scene, player, asset, *document, states); };
+        CHECK(!watch("Missions/Essai.fluxmission")); // pas encore acceptée
+
+        Game::ActiveMission mission;
+        mission.id = 1;
+        mission.giver = giver;
+        mission.graph = std::make_shared<const Game::MissionGraph>(std::move(*graph));
+        mission.steps.resize(2);
+        mission.steps[static_cast<std::size_t>(mission.graph->FindStep("start"))].status = Game::MissionStepState::Status::Done;
+        mission.steps[static_cast<std::size_t>(mission.graph->FindStep("success"))].status = Game::MissionStepState::Status::Active;
+        Game::GetPlayerState(scene, player).missions.active.push_back(std::move(mission));
+        document->AddNode(document->GetNodeType(1), {}); // ajoutée depuis : inconnue de la partie en cours
+        const bool watched = watch("Missions/Essai.fluxmission");
+        const bool other = watch("Missions/Autre.fluxmission");
+        Game::UnregisterSimulation(simulation);
+        const std::vector expected{GraphNodeState::Done, GraphNodeState::Active, GraphNodeState::Idle};
+        CHECK(watched && !other && states == expected);
+        return true;
+    }
+
     // Une boucle et un deuxième départ : refusés par la mission, quelle que soit la vue.
     bool Links(const GraphKind& kind) {
         const auto document = kind.create();
@@ -195,5 +233,5 @@ bool RunGraphCanvasTests() {
     Game::RegisterMissionEditor(extensions);
     const GraphKind* kind = extensions.FindGraphKind("Patrouille.fluxmission");
     CHECK(kind != nullptr && !extensions.FindGraphKind("Partie.scene.json"));
-    return Links(*kind) && Editing(**font, *kind);
+    return Links(*kind) && Watching(*kind) && Editing(**font, *kind);
 }

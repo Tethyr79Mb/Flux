@@ -289,6 +289,7 @@ namespace FluxEditor {
         engine.SetCameraInputEnabled(false);
         engine.GetRenderer().SetSceneVisible(false);
         ReloadIfChanged(*open);
+        WatchGame(engine, *open);
         // Le panneau d'abord : un champ en saisie est validé pour son nœud avant qu'un clic en choisisse un autre.
         DrawPanel(engine, *open);
         UI::DrawList& list = engine.GetRenderer().GetOverlay();
@@ -297,11 +298,23 @@ namespace FluxEditor {
             list.AddText(view.min + Math::Vector2f{16.0f, 16.0f}, open->error, ui.GetStyle().fontSize, ui.GetStyle().text);
             return;
         }
+        open->canvas.SetStates(m_states);
         if (open->canvas.Update(open->sheet.GetKind(), open->sheet.GetDocument(), ui, engine.GetWindow().GetInput(), list, view)) {
             open->sheet.MarkChanged();
         }
         if (!ui.IsInteracting() && !open->canvas.IsInteracting()) {
             open->sheet.Commit();
+        }
+    }
+
+    void GraphEditor::WatchGame(Engine& engine, OpenGraph& open) {
+        const Project* project = engine.GetProject();
+        const bool playing = engine.GetGameState() != GameState::Stopped && project && !open.path.empty() && open.sheet.IsReady();
+        if (!playing || !open.sheet.GetKind().watch
+            || !open.sheet.GetKind().watch(engine.GetScene(), engine.GetPlayer(),
+                                           Platform::ToGenericUtf8(open.path.lexically_normal().lexically_relative(project->assetsDirectory.lexically_normal())),
+                                           open.sheet.GetDocument(), m_states)) {
+            m_states.clear();
         }
     }
 
@@ -323,6 +336,14 @@ namespace FluxEditor {
 
             // « Étape » dans les textes : la police de l'interface n'a pas le « œ » de nœud.
             ui.TitleLine(open.GetName(), open.icon, kind.name);
+            if (kind.watch && engine.GetGameState() != GameState::Stopped) {
+                if (m_states.empty()) {
+                    ui.TextDisabled("En jeu : pas en cours pour le joueur.");
+                } else {
+                    ui.Text(std::format("En jeu : {} en cours, {} sur {} faites", std::ranges::count(m_states, GraphNodeState::Active),
+                                        std::ranges::count(m_states, GraphNodeState::Done), m_states.size()));
+                }
+            }
             drawFields(document.GetSettingsInfo(), document.GetSettings());
 
             const std::vector<int>& selection = open.canvas.GetSelection();

@@ -3,6 +3,7 @@
 #include "Flux/Math/Color.hpp"
 #include "Flux/Math/Vector2.hpp"
 #include "Flux/Scene/ComponentRegistry.hpp"
+#include "Flux/Scene/Components/Core.hpp"
 #include "Flux/UI/Icons.hpp"
 
 #include <expected>
@@ -17,6 +18,8 @@
 // déclare une GraphKind (EditorExtensions::AddGraphKind) et un GraphDocument, l'éditeur fait le reste (dessin, liens,
 // réglages, annulation, enregistrement).
 namespace Flux {
+    class Scene;
+
     // Sorte de nœud.
     struct GraphNodeType
     {
@@ -68,6 +71,9 @@ namespace Flux {
         virtual std::vector<GraphProblem> FindProblems() const = 0;
     };
 
+    // Où en est un nœud du graphe que le jeu déroule pendant Jouer.
+    enum class GraphNodeState { Idle, Active, Done, Stopped };
+
     // Sorte de fichier.
     struct GraphKind
     {
@@ -77,5 +83,9 @@ namespace Flux {
         UI::Icon icon = UI::Icon::File;
         std::vector<GraphNodeType> nodeTypes;
         std::function<std::unique_ptr<GraphDocument>()> create; // graphe neuf, de quoi commencer
+        // Pendant Jouer : l'état de chaque nœud de document pour ce joueur, si le jeu déroule asset (chemin dans les
+        // assets) ; false sinon. Facultatif. states garde sa mémoire d'une image à l'autre.
+        std::function<bool(Scene& scene, Entity player, std::string_view asset, const GraphDocument& document,
+                           std::vector<GraphNodeState>& states)> watch;
     };
 }

@@ -148,7 +148,7 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
 - ⬜ Panneau du graphe d'animation : états et transitions en nœuds, aperçu du personnage, paramètres réglables pendant l'aperçu ; même widget de nœuds que le graphe de missions.
 
 ### Missions (Bruno, 2026-11-08 ; étape 2 du plan de `Engine/ROADMAP.md`)
-- 🔧 Éditeur de missions en nœuds : `.fluxmission` ouvert d'un double-clic dans le Contenu (ou « Nouvelle mission »), dans un onglet au-dessus de la vue ; ajouter, relier, insérer sur un lien, déplacer, supprimer, annuler, Ctrl+S ; réglages de l'étape dans le panneau « Mission », défauts écrits sur l'étape et listés. Sortes d'étapes déclarées par le jeu (`EditorExtensions::AddGraphKind`), vue réutilisable pour d'autres graphes. Limites : groupes et lieux tapés à la main, ordre de mission sur une seule ligne, ni copier-coller ni étape en cours allumée pendant Jouer.
+- 🔧 Éditeur de missions en nœuds : `.fluxmission` ouvert d'un double-clic dans le Contenu (ou « Nouvelle mission »), dans un onglet au-dessus de la vue ; ajouter, relier, insérer sur un lien, déplacer, supprimer, annuler, Ctrl+S ; réglages de l'étape dans le panneau « Mission », défauts écrits sur l'étape et listés. Sortes d'étapes déclarées par le jeu (`EditorExtensions::AddGraphKind`), vue réutilisable pour d'autres graphes. Limites : groupes et lieux tapés à la main, ordre de mission sur une seule ligne, pas de copier-coller. Pendant Jouer, étapes en cours, faites et arrêtées marquées sur le graphe de la mission du joueur ; une mission finie ne montre plus rien.
 
 ## Plus tard
 - ⬜ Mise à l'échelle DPI (écrans 125 %, 150 %).
