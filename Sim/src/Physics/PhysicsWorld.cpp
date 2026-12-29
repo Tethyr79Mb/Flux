@@ -311,6 +311,7 @@ namespace Flux {
         std::unordered_set<Entity> disabledColliders; // ColliderComponent::enabled à false, déjà sans corps
         std::vector<Entity> pilotedShips; // MoveShips : ceux des joueurs aux commandes (pas d'allocation par image)
         std::vector<Entity> leavingShips; // LeaveCarriers, gardé d'une image à l'autre : pas d'allocation
+        std::vector<std::pair<Entity, Entity>> boardingShips; // MoveShips : vaisseau posé dans un porteur, et ce porteur
         // Réglages du monde (WorldComponent) : densité de l'air hors planètes, et freinage k de l'air (dv/dt = -k ·
         // densité · |v| · v), tiré de la vitesse de chute limite sur Terre (g = k · v²).
         float worldAir = 0.0f;
@@ -964,8 +965,9 @@ namespace Flux {
 
         // Dans un autre vaisseau à la racine (le hangar d'une station, d'un porte-vaisseaux : dans la boîte de son
         // enveloppe), la gravité de son pont : un vaisseau garé sans pilote s'y pose sur ses roues, même loin de
-        // toute planète. Parcourt les vaisseaux de la scène : seulement pour ceux qui tombent, peu nombreux.
-        bool FindCarrierGravity(const Scene& scene, Entity self, const Math::WorldPosition& at, JPH::Vec3& gravity) {
+        // toute planète. Rend ce porteur, ou NullEntity. Parcourt les vaisseaux de la scène : seulement pour ceux qui
+        // tombent ou se posent, peu nombreux.
+        Entity FindCarrierGravity(const Scene& scene, Entity self, const Math::WorldPosition& at, JPH::Vec3& gravity) {
             for (const auto [other, carrier] : scene.GetRegistry().view<const ShipComponent>().each()) {
                 if (other == self || carrier.gravity <= 0.0f || scene.GetParent(other) != NullEntity) {
                     continue;
@@ -978,10 +980,21 @@ namespace Flux {
                 const Math::Vector3f local = rotation.Conjugate().Rotate(Math::Vector3f(Math::Delta(scene.GetWorldPosition(other), at)));
                 if (hull->GetLocalBounds().Contains(ToJolt(local))) {
                     gravity = ToJolt(rotation.Rotate(Math::Vector3f{0.0f, -carrier.gravity, 0.0f}));
-                    return true;
+                    return other;
                 }
             }
-            return false;
+            return NullEntity;
+        }
+
+        // Le premier sol sous ce vaisseau, vers le bas du pont (gravity), est celui du porteur : il est dans son hangar, pas
+        // posé sur une planète entre ses pieds ou sous son aile.
+        bool IsAboveDeck(const Grid& grid, Entity self, Entity carrier, JPH::RVec3Arg position, JPH::Vec3Arg gravity) const {
+            constexpr float Reach = 100.0f; // m : plus haut qu'un hangar
+            const ShipFilter filter(grid, self);
+            const JPH::RRayCast ray(position, UpFrom(gravity) * -Reach);
+            JPH::RayCastResult hit;
+            return grid.system->GetNarrowPhaseQuery().CastRay(ray, hit, {}, {}, filter)
+                   && static_cast<Entity>(static_cast<entt::id_type>(grid.system->GetBodyInterfaceNoLock().GetUserData(hit.mBodyID))) == carrier;
         }
 
         // Vaisseau sans pilote qui touche le sol autrement que sur ses roues (sur le nez, une aile, le dos) : il bascule
@@ -1072,6 +1085,16 @@ namespace Flux {
             }
         }
 
+        // L'inverse : un vaisseau de la racine posé dans le hangar d'une station, ou qui y tombe sans pilote, redevient son
+        // enfant. À la racine, son « dehors » est le monde, où la gravité est celle de la planète, même à 200 km : le
+        // pont n'était pas « en bas », et le personnage qui sortait du siège passait au travers.
+        void BoardCarriers(Scene& scene) {
+            for (const auto& [entity, carrier] : boardingShips) {
+                scene.SetParentKeepingWorld(entity, carrier);
+            }
+            boardingShips.clear();
+        }
+
         void MoveShips(Scene& scene, double deltaSeconds) {
             LeaveCarriers(scene);
             // Vaisseaux aux commandes d'un joueur, quel qu'il soit : ils ne tombent pas (quelques-uns, cherchés un par un).
@@ -1159,9 +1182,15 @@ namespace Flux {
                     const float delta = static_cast<float>(deltaSeconds);
                     JPH::Vec3 gravity = JPH::Vec3::sZero();
                     bool tipping = false;
+                    const Entity carrier = root && !ship.autopilot && (falls || ship.grounded) ? FindCarrierGravity(scene, entity, place, gravity)
+                                                                                              : NullEntity;
+                    if (carrier != NullEntity && IsAboveDeck(*grid, entity, carrier, start, gravity)) {
+                        boardingShips.emplace_back(entity, carrier);
+                    }
                     if (falls) {
-                        gravity = grid->system->GetGravity(); // dans un hangar : celle du pont
-                        if (root && !FindCarrierGravity(scene, entity, place, gravity)) {
+                        if (!root) {
+                            gravity = grid->system->GetGravity(); // dans un hangar : celle du pont
+                        } else if (carrier == NullEntity) {
                             gravity = hasPlanets ? ToJolt(grid->region->ground.GetGravity({start.GetX(), start.GetY(), start.GetZ()}, Math::Vector3f{}))
                                                  : grid->system->GetGravity();
                         }
@@ -1251,6 +1280,7 @@ namespace Flux {
                     scene.Remove<SectorComponent>(entity);
                 }
             }
+            BoardCarriers(scene);
         }
 
         void CreateBody(const Scene& scene, Grid& grid, Entity entity, const ColliderComponent& collider,

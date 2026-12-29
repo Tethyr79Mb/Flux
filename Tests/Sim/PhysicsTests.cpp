@@ -157,6 +157,75 @@ namespace {
         return true;
     }
 
+    // Revenu à la main dans le hangar d'une station, loin au-dessus d'une planète qui tire sur le côté : le chasseur
+    // redevient l'enfant de la station, et le personnage qui en sort se tient sur le pont. Resté à la racine, il
+    // cherchait le sol vers la planète et passait à travers le pont.
+    bool RunCarrierReturnTests() {
+        for (const bool landed : {true, false}) { // sorti posé, ou encore en l'air
+            Scene scene;
+            const Entity planet = scene.CreateEntity("Planète");
+            scene.Get<TransformComponent>(planet).position = {-1.3 * static_cast<double>(scene.Add<PlanetComponent>(planet).radius), 0.0, 0.0};
+            const Entity station = scene.CreateEntity("Station");
+            scene.Add<ShipComponent>(station).fallsWithoutPilot = false;
+            for (const double height : {-0.1, 20.0}) { // pont (dessus à y = 0) et plafond : la boîte du hangar
+                const Entity slab = scene.CreateEntity("Dalle", station);
+                scene.Get<TransformComponent>(slab).position = {0.0, height, 0.0};
+                scene.Get<TransformComponent>(slab).scale = {60.0f, 0.2f, 60.0f};
+                scene.Add<ColliderComponent>(slab);
+            }
+            const Entity fighter = scene.CreateEntity("Chasseur");
+            scene.Get<TransformComponent>(fighter).position = {0.0, 3.0, 0.0};
+            scene.Add<ShipComponent>(fighter);
+            const Entity hull = scene.CreateEntity("Coque", fighter);
+            scene.Get<TransformComponent>(hull).scale = {4.0f, 2.0f, 6.0f};
+            scene.Add<ColliderComponent>(hull);
+            const Entity seat = scene.CreateEntity("Siège", fighter);
+            SeatComponent& settings = scene.Add<SeatComponent>(seat);
+            settings.pilot = true;
+            settings.exit = {-3.0f, -1.0f, 0.0f};
+            const Entity hero = scene.CreateEntity("Joueur", fighter);
+            scene.Add<CharacterComponent>(hero);
+            PhysicsWorld world;
+            world.Prepare(scene);
+            CHECK(Seats::Sit(scene, hero, seat));
+            Run(world, scene, 0.5);
+            CHECK(scene.GetParent(fighter) == NullEntity); // en vol dans le hangar : à la racine
+            if (landed) {
+                scene.Get<ShipComponent>(fighter).velocity = {0.0f, -4.0f, 0.0f};
+                Run(world, scene, 1.0);
+                CHECK(scene.Get<ShipComponent>(fighter).grounded);
+                CHECK(scene.GetParent(fighter) == station);
+            }
+            Seats::StandUp(scene, hero);
+            Run(world, scene, 3.0);
+            CHECK(scene.GetParent(fighter) == station && scene.GetParent(hero) == station);
+            const Math::Vector3d feet = scene.Get<TransformComponent>(hero).position;
+            CHECK(std::abs(feet.y) < 0.05 && std::abs(feet.x + 3.0) < 0.5);
+            CHECK(std::abs(scene.Get<TransformComponent>(fighter).position.y - 1.0) < 0.05);
+        }
+        // Posé sur le sol du monde, sous l'aile d'un grand vaisseau : ce n'est pas son pont, il reste à la racine.
+        Scene scene;
+        AddFloor(scene);
+        const Entity large = scene.CreateEntity("Grand vaisseau");
+        scene.Add<ShipComponent>(large).fallsWithoutPilot = false;
+        for (const Math::Vector3d& place : {Math::Vector3d{0.0, 6.0, 0.0}, Math::Vector3d{8.0, 0.5, 0.0}}) { // aile, pied
+            const Entity part = scene.CreateEntity("Pièce", large);
+            scene.Get<TransformComponent>(part).position = place;
+            scene.Get<TransformComponent>(part).scale = {place.x == 0.0 ? 18.0f : 1.0f, 1.0f, 18.0f};
+            scene.Add<ColliderComponent>(part);
+        }
+        const Entity small = scene.CreateEntity("Petit vaisseau");
+        scene.Get<TransformComponent>(small).position = {0.0, 2.0, 0.0};
+        scene.Add<ShipComponent>(small);
+        const Entity hull = scene.CreateEntity("Coque", small);
+        scene.Get<TransformComponent>(hull).scale = {2.0f, 2.0f, 2.0f};
+        scene.Add<ColliderComponent>(hull);
+        PhysicsWorld world;
+        Run(world, scene, 2.0);
+        CHECK(scene.Get<ShipComponent>(small).grounded && scene.GetParent(small) == NullEntity);
+        return true;
+    }
+
     // Réglages absurdes (tailles nulles, rotation nulle, rebond parfait) : la simulation reste finie.
     bool RunDegenerateTests() {
         Scene scene;
@@ -1680,5 +1749,5 @@ bool RunPhysicsTests() {
         && RunBoardingTests() && RunCameraTests() && RunSeatTests() && RunSeatSitTests() && RunSeatBoardingTests() && RunSeatMoundTests()
         && RunMeshTests() && RunShipCollisionTests() && RunShipFallTests() && RunShipNoseTests() && RunShipRestingTests() && RunPlanetSurfaceTests()
         && RunPlanetRampTests() && RunPlanetSeatTests() && RunFarPlanetTests() && RunPlanetTreeTests() && RunPlanetLogTests() && RunWorldTests()
-        && RunCarriedOutsideGravityTests() && RunMovablePlatformTests() && RunEngineThrottleTests();
+        && RunCarriedOutsideGravityTests() && RunCarrierReturnTests() && RunMovablePlatformTests() && RunEngineThrottleTests();
 }

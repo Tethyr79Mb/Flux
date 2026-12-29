@@ -270,7 +270,7 @@ namespace Flux {
         std::expected<void, std::string> LoadScene(const std::filesystem::path& path);
         // Fichier de la scène chargée en dernier (LoadScene, changement de scène, reprise), vide sinon.
         const std::filesystem::path& GetScenePath() const { return m_scenePath; }
-        // Sauvegarde rapide (F8) : reprise à la fin de l'image au lancement du jeu, joueur remis sur son siège ; false
+        // Sauvegarde rapide (F8) : reprise à la fin de l'image (si le jeu la demande), joueur remis sur son siège ; false
         // sans sauvegarde. Si la scène a été modifiée dans l'éditeur depuis, c'est sa version actuelle qui est chargée,
         // avec ce que la partie y avait changé (vaisseaux, joueur ; voir SceneMerge). Effacée par DeleteQuickSave (F7).
         bool ResumeQuickSave();
