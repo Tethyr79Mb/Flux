@@ -567,6 +567,8 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
 - 🔧 Station, étape 2 : amarrage par pilote automatique (action « Pilote automatique », L : le quai libre le plus proche
   à moins de 5 km est réservé, le vaisseau y est conduit et posé, puis devient enfant de la station ; on se lève et on
   marche dans la station ; L amarré : il ressort par l'entrée et rend la main ; L en route : coupé). Composant « Quai ». À améliorer : trajet en ligne droite (voir Pilote automatique plus bas).
+- ✅ Vaisseau posé à la main dans le hangar d'une station (2026-12-29) : il en redevient l'enfant, comme amarré ; le
+  personnage qui en sort se tient sur le pont, même près d'une planète.
 - ✅ Collision vaisseau contre vaisseau et contre station : un vaisseau à la racine bute sur la coque et le décor des
   autres (copies cinématiques dans le monde) comme sur le décor immobile.
 - ⬜ Pilote automatique : chercher un trajet libre (aujourd'hui par-dessus ou par-dessous la station, en ligne droite :
