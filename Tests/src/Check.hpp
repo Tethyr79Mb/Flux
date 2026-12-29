@@ -59,6 +59,7 @@ bool RunMissionMapTests();
 bool RunGraphCanvasTests();
 bool RunWarpTests();
 bool RunPlayerCommandTests();
+bool RunMenuBarTests();
 bool RunCombatAITests();
 bool RunPlaceItemsTests(); // Game/ : code du jeu (GameLogic)
 bool RunGeometryTests();

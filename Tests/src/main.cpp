@@ -52,6 +52,7 @@ int main() {
         {"éditeur de graphes (missions)", RunGraphCanvasTests},
         {"warp", RunWarpTests},
         {"commandes du joueur", RunPlayerCommandTests},
+        {"menu du jeu", RunMenuBarTests},
         {"IA de combat", RunCombatAITests},
         {"objets du jeu à placer (éditeur)", RunPlaceItemsTests},
         {"géométrie partagée des modèles", RunGeometryTests},

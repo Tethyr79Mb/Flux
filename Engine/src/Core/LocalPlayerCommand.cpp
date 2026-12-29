@@ -10,7 +10,7 @@ namespace Flux {
         PlayerCommand command;
         command.step = step;
         if (keyboardFree) {
-            actions.ReadKeys(input, command);
+            actions.ReadKeys(input, command, view.mouseFree);
         }
         const bool injecting = injected && injected->steps > 0;
         if (injecting) {

@@ -476,7 +476,7 @@ namespace Game {
         // Station orbitale (modèle du projet, dans Modeles/Station), 4 km de haut. Son origine est le seuil de la porte
         // du hangar du joueur, qui regarde vers -z ; la tour est derrière, vers +z. Derrière le sas de cette porte et
         // son champ bleu (qui se traverse), le hangar du joueur est une pièce de la station, sans chargement (choix de
-        // Bruno du 2026-10-27) ; sa plateforme est le quai du pilote automatique (L), qui y pose le vaisseau.
+        // Bruno du 2026-10-27) ; sa plateforme est le quai du pilote automatique (P), qui y pose le vaisseau.
         // Chasseur : vire bien plus vite qu'un transport (30 °/s par défaut), roulis rapide, lacet plus lent que le
         // tangage comme un avion ; chaque axe prend sa vitesse en 0,8 s.
         void AddFighterAgility(ShipComponent& ship) {

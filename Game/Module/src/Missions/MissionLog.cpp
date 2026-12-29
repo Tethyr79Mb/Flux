@@ -39,8 +39,6 @@ namespace Game {
         constexpr float MapMinWidth = 420.0f; // fenêtre plus étroite (petite vue) : sans la carte
         constexpr float FooterHeight = 50.0f;
         constexpr const char* LogSystem = "Missions : fenêtre";
-        constexpr const char* KeySystem = "Missions : touche";
-        constexpr const char* RemoteKeySystem = "Missions : touche, monde répliqué";
 
         struct MissionLog
         {
@@ -273,26 +271,17 @@ namespace Game {
         }
     }
 
-    void RegisterMissionLog(Engine& engine, InputActionId toggle) {
+    std::shared_ptr<bool> RegisterMissionLog(Engine& engine) {
         auto log = std::make_shared<MissionLog>();
         engine.AddGameSystem(Engine::GameStage::Hud, LogSystem, [log](Engine& e, double deltaSeconds) {
             log->seconds += deltaSeconds;
             Draw(e, *log);
             log->holograms.Update(e);
         });
-        // Un pas joué ici passe par Interaction, un pas chez le client d'un serveur par Replication : jamais les deux.
-        const auto listen = [log, toggle](Engine& e, double) {
-            if (e.GetPlayerCommand(e.GetPlayer()).WasPressed(toggle)) {
-                log->open = !log->open;
-            }
-        };
-        engine.AddGameSystem(Engine::GameStage::Interaction, KeySystem, listen);
-        engine.AddGameSystem(Engine::GameStage::Replication, RemoteKeySystem, listen);
+        return {log, &log->open};
     }
 
     void UnregisterMissionLog(Engine& engine) {
-        for (const char* system : {LogSystem, KeySystem, RemoteKeySystem}) {
-            engine.RemoveGameSystem(system);
-        }
+        engine.RemoveGameSystem(LogSystem);
     }
 }

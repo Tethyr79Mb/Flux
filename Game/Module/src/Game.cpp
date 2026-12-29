@@ -3,6 +3,7 @@
 #include "Player/CharacterCreation.hpp"
 #include "Ship/CockpitScreens.hpp"
 #include "Ship/FlightInfo.hpp"
+#include "GameMenu.hpp"
 #include "GameSession.hpp"
 #include "GameSim.hpp"
 #include "Hud.hpp"
@@ -29,7 +30,6 @@ namespace {
     // Environ une année-lumière (9,46e15 m) en secteurs de 1 million de km : la grille lointaine de la démo.
     constexpr std::int64_t FarSectorZ = -9'460'730;
     constexpr const char* JumpAction = "Saut d'une année-lumière";
-    constexpr const char* MissionsAction = "Missions";
     constexpr const char* SimulationInfoSystem = "Jeu : infos de la simulation";
 
     // Touches par défaut des actions de la simulation du jeu (déclarées par GameSim, même bit sur le serveur).
@@ -46,7 +46,7 @@ namespace {
         actions.Add(std::string(Piloting::RollRight), "Vaisseau", Key::E, Key::Unknown, Key::GamepadRightShoulder);
         actions.Add(std::string(Piloting::Level), "Vaisseau", Key::H, Key::Unknown, Key::GamepadLeftThumb);
         // Près d'une station : se faire conduire au quai libre le plus proche ; amarré : repartir (choix de Bruno).
-        actions.Add(std::string(Navigation::AutopilotAction), "Vaisseau", Key::L);
+        actions.Add(std::string(Navigation::AutopilotAction), "Vaisseau", Key::P);
         // Vers la destination que vise le nez (station, planète, objectif de mission) ; en warp : le couper.
         actions.Add(std::string(Navigation::WarpAction), "Vaisseau", Key::J);
         actions.Add(std::string(LandingGear::Action), "Vaisseau", Key::G);
@@ -80,7 +80,6 @@ namespace {
         actions.Remove(HandWeapons::AimAction);
         actions.Remove(HandWeapons::FireAction);
         actions.Remove(JumpAction);
-        actions.Remove(MissionsAction);
     }
 
     // Lignes et messages que la simulation laisse pour le joueur de cet écran, passés aux infos de vol avant leur
@@ -103,10 +102,8 @@ namespace Game {
     void Register(Engine& engine) {
         const std::shared_ptr<SimState> state = RegisterSimulation(engine.GetSimulation());
         BindKeys(engine.GetInputActions());
-        // Saut de la caméra (démo) et fenêtre des missions : propres à cet écran, leurs bits sont pris en haut de la commande (InputActions).
+        // Saut de la caméra (démo) : propre à cet écran, son bit est pris en haut de la commande (InputActions).
         const InputActionId jump = engine.GetInputActions().Add(JumpAction, "Démo", Key::T);
-        // La lettre M, à sa place sur un clavier AZERTY puis QWERTY.
-        const InputActionId missions = engine.GetInputActions().Add(MissionsAction, "Partie", Key::Semicolon, Key::M);
         engine.SetGameUpdate([jump](Engine& e, double) {
             if (e.GetPlayerCommand(e.GetPlayer()).WasPressed(jump)) {
                 Camera& camera = e.GetCamera(); // même point de vue, un autre secteur
@@ -118,11 +115,11 @@ namespace Game {
         RegisterNavigationHud(engine);
         RegisterCockpitScreens(engine);
         RegisterMissionsHud(engine);
-        RegisterMissionLog(engine, missions);
         RegisterAttributesHud(engine);
         RegisterPlayerWeaponsHud(engine);
         RegisterLiftHud(engine);
         RegisterTerminalHud(engine);
+        RegisterGameMenu(engine); // après les autres : dessiné dessus
         RegisterGameSession(engine);
         RegisterServerConnection(engine);
         RegisterCharacterCreation(engine);
@@ -144,11 +141,11 @@ namespace Game {
         UnregisterNavigationHud(engine);
         UnregisterCockpitScreens(engine);
         UnregisterMissionsHud(engine);
-        UnregisterMissionLog(engine);
         UnregisterAttributesHud(engine);
         UnregisterPlayerWeaponsHud(engine);
         UnregisterLiftHud(engine);
         UnregisterTerminalHud(engine);
+        UnregisterGameMenu(engine);
         UnregisterGameSession(engine);
         UnregisterServerConnection(engine);
         UnregisterCharacterCreation(engine);
