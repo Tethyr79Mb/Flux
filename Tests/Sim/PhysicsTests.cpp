@@ -619,6 +619,15 @@ namespace {
         frames(1.0, {});
         CHECK(std::abs(shipComponent.velocity.x) < 1.0e-3f && std::abs(shipComponent.velocity.y) < 1.0e-3f
               && std::abs(shipComponent.velocity.z + 20.0f) < 0.5f);
+        // Glissement vif : 0,3 fois la vitesse max (100 m/s), pris et perdu deux fois plus vite.
+        frames(0.5, {.strafe = 1.0f, .agile = 1.0f});
+        CHECK(std::abs(shipComponent.velocity.x - 10.0f) < 1.0e-2f);
+        frames(1.2, {.strafe = 1.0f, .agile = 1.0f});
+        CHECK(std::abs(shipComponent.velocity.x - 30.0f) < 1.0e-2f && std::abs(shipComponent.velocity.z + 20.0f) < 0.5f);
+        // Retour au doux, touche toujours tenue : il ralentit jusqu'au glissement doux.
+        frames(2.1, {.strafe = 1.0f});
+        CHECK(std::abs(shipComponent.velocity.x - shipComponent.strafeSpeed) < 1.0e-3f);
+        frames(1.1, {});
         // Espace : il freine jusqu'à l'arrêt (20 m/s, rétrofusées à 30 m/s² : 0,67 s), et ne repart pas.
         frames(0.5, {.brake = true});
         CHECK(std::abs(shipComponent.velocity.z + 5.0f) < 0.5f);
