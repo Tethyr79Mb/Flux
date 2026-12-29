@@ -3,6 +3,7 @@
 #include "Combat/CombatAI.hpp"
 #include "GameSim.hpp"
 #include "HudBar.hpp"
+#include "Combat/Shield.hpp"
 #include "Combat/Weapons.hpp"
 
 #include <Flux/Core/Engine.hpp>
@@ -28,7 +29,9 @@ namespace Game {
             return max > 0.0f ? health.health / max : 0.0f;
         }
 
-        // Coque du vaisseau piloté, en bas au centre : rouge sous un quart.
+        constexpr Math::LinearColor ShieldColor{0.25f, 0.5f, 1.0f, 0.95f};
+
+        // Coque du vaisseau piloté, en bas au centre : rouge sous un quart. Son bouclier au-dessus.
         void DrawHull(Engine& engine, const HudView& view) {
             const Scene& scene = engine.GetScene();
             const Entity ship = Ships::GetPilotedShip(scene, engine.GetPlayer());
@@ -38,6 +41,9 @@ namespace Game {
             }
             const float fraction = GetFraction(*health);
             DrawBottomBar(engine, view, "Coque", fraction, fraction < 0.25f);
+            if (const auto* shield = scene.TryGet<ShieldComponent>(ship); shield && shield->capacity > 0.0f) {
+                DrawBottomBar(engine, view, "Bouclier", shield->charge, false, 1, ShieldColor);
+            }
         }
 
         // Vaisseaux ennemis proches, aux commandes : à 1 km, un chasseur ne fait qu'une trentaine de pixels. Un triangle et
@@ -115,6 +121,9 @@ namespace Game {
             list.AddText({point->x - labelExtent.x * 0.5f, point->y + Half + 4.0f}, label, LabelSize, LockColor);
             if (const auto* health = scene.TryGet<HealthComponent>(lockTarget)) {
                 DrawBar(list, {point->x - Half, point->y - Half - 10.0f}, {2.0f * Half, 4.0f}, GetFraction(*health), LockColor);
+                if (const auto* shield = scene.TryGet<ShieldComponent>(lockTarget); shield && shield->capacity > 0.0f) {
+                    DrawBar(list, {point->x - Half, point->y - Half - 16.0f}, {2.0f * Half, 4.0f}, shield->charge, ShieldColor);
+                }
             }
         }
 

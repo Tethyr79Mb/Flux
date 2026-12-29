@@ -1,5 +1,6 @@
 #include "Combat/Weapons.hpp"
 
+#include "Combat/Shield.hpp"
 #include "Combat/Turrets.hpp"
 
 #include <Flux/Scene/ComponentRegistry.hpp>
@@ -313,7 +314,11 @@ namespace Game::Weapons {
             if (health.maxHealth <= 0.0f) {
                 health.maxHealth = health.health; // intacte jusqu'ici
             }
-            health.health = std::max(health.health - std::max(hit.damage, 0.0f), 0.0f);
+            float damage = std::max(hit.damage, 0.0f);
+            if (auto* shield = scene.TryGet<ShieldComponent>(target)) {
+                damage = Shields::Absorb(*shield, damage);
+            }
+            health.health = std::max(health.health - damage, 0.0f);
             if (health.health > 0.0f) {
                 continue;
             }

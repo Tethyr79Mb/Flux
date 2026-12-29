@@ -13,6 +13,7 @@
 #include "Navigation/Docking.hpp"
 #include "Player/Rescue.hpp"
 #include "Combat/PlayerWeapons.hpp"
+#include "Combat/Shield.hpp"
 #include "Combat/Weapons.hpp"
 #include "Combat/Turrets.hpp"
 #include "Player/SpawnPoint.hpp"
@@ -471,7 +472,8 @@ namespace {
         for (const Entity pirate : *pirates) {
             bool armed = false;
             scene.ForEachChild(pirate, [&](Entity child) { armed = armed || scene.TryGet<Game::HardpointComponent>(child); });
-            CHECK(armed && scene.Get<Game::HealthComponent>(pirate).health == 500.0f);
+            CHECK(armed && scene.Get<Game::HealthComponent>(pirate).health == 300.0f);
+            CHECK(Game::Shields::GetPoints(scene.Get<Game::ShieldComponent>(pirate)) == 200.0f);
             CHECK(scene.Get<Game::CombatAIComponent>(pirate).fleeHealth == 0.0f); // se bat jusqu'au bout (Bruno)
         }
         // Le terminal du hangar sert le vaisseau garé (le Manta).
@@ -632,7 +634,9 @@ namespace {
         Game::Weapons::ApplyHits(scene, kill, simulation.GetPlayers(), nullptr, &wrecked);
         CHECK(scene.IsValid(ship) && wrecked.size() == 1 && wrecked.front() == ship); // une fois
 
+        scene.Add<Game::ShieldComponent>(ship, Game::ShieldComponent{.charge = 0.0f});
         Game::Rescue::Tow(simulation, wrecked);
+        CHECK(scene.Get<Game::ShieldComponent>(ship).charge == 1.0f);
         CHECK(scene.GetParent(ship) == station && Game::Docking::IsDocked(scene, ship));
         CHECK(scene.Get<Game::HealthComponent>(ship).health == 400.0f);
         CHECK(Math::Length(scene.Get<ShipComponent>(ship).velocity) == 0.0f);
@@ -850,6 +854,51 @@ namespace {
         return true;
     }
 
+    // Bouclier : encaisse avant la coque, laisse passer le reste, remonte seul (la coque non), le plus vite à un quart.
+    bool ShieldRecharge() {
+        Simulation simulation;
+        const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
+        Scene& scene = simulation.GetScene();
+        const Entity ship = scene.CreateEntity("Vaisseau");
+        scene.Add<Game::HealthComponent>(ship, Game::HealthComponent{.health = 400.0f});
+        scene.Add<Game::ShieldComponent>(ship, Game::ShieldComponent{.capacity = 300.0f, .rechargeTime = 60.0f});
+
+        const std::array<ProjectileHit, 1> graze{ProjectileHit{.entity = ship, .damage = 75.0f}};
+        Game::Weapons::ApplyHits(scene, graze, {});
+        CHECK(scene.Get<Game::HealthComponent>(ship).health == 400.0f);
+        CHECK(std::abs(scene.Get<Game::ShieldComponent>(ship).charge - 0.75f) < 1.0e-5f);
+        const std::array<ProjectileHit, 1> heavy{ProjectileHit{.entity = ship, .damage = 250.0f}};
+        Game::Weapons::ApplyHits(scene, heavy, {}); // 225 arrêtés, 25 pour la coque
+        CHECK(scene.Get<Game::ShieldComponent>(ship).charge == 0.0f);
+        CHECK(std::abs(scene.Get<Game::HealthComponent>(ship).health - 375.0f) < 1.0e-2f);
+
+        // Vide, il repart seul pendant le jeu.
+        simulation.Start();
+        simulation.Step(SimulationClock::StepSeconds);
+        const float started = scene.Get<Game::ShieldComponent>(ship).charge;
+        CHECK(started > 0.0f && started < 0.01f);
+
+        const auto recharge = [&](float charge, double seconds) {
+            scene.Get<Game::ShieldComponent>(ship).charge = charge;
+            Game::Shields::Recharge(scene, seconds);
+            return scene.Get<Game::ShieldComponent>(ship).charge;
+        };
+        CHECK(recharge(0.0f, 60.0) > 0.985f && recharge(0.0f, 60.0) < 1.0f && recharge(0.0f, 120.0) == 1.0f);
+        CHECK(std::abs(scene.Get<Game::HealthComponent>(ship).health - 375.0f) < 1.0e-2f); // la coque ne remonte pas
+        const auto gain = [&](float charge) { return recharge(charge, 0.1) - charge; };
+        CHECK(gain(0.25f) > gain(0.05f) && gain(0.25f) > gain(0.6f) && gain(0.6f) > gain(0.95f));
+
+        // Même résultat en un pas ou en cent.
+        const float once = recharge(0.1f, 10.0);
+        float stepped = 0.1f;
+        for (int step = 0; step < 100; ++step) {
+            stepped = recharge(stepped, 0.1);
+        }
+        CHECK(std::abs(stepped - once) < 1.0e-3f);
+        Game::UnregisterSimulation(simulation);
+        return true;
+    }
+
     // Terminal de service : réparer, réarmer, améliorer le vaisseau garé à côté, payé en crédits.
     bool ServiceTerminal() {
         Simulation simulation;
@@ -954,5 +1003,6 @@ bool RunGameSimTests() {
     Game::UnregisterSimulation(first);
     CHECK(state.use_count() == 1);
     return SpawnPoints() && HandWeapon() && StartupScene() && MissionReward() && TowWreck() && RetractableGear() && Lift()
-           && LiftOnSlope() && CharacterAppearance() && CharacterAttributes() && OtherMissions() && ServiceTerminal();
+           && LiftOnSlope() && CharacterAppearance() && CharacterAttributes() && OtherMissions() && ServiceTerminal()
+           && ShieldRecharge();
 }

@@ -4,6 +4,7 @@
 #include "GameSim.hpp"
 #include "Player/Wallet.hpp"
 #include "Navigation/Warp.hpp"
+#include "Combat/Shield.hpp"
 #include "Combat/Weapons.hpp"
 
 #include <Flux/Core/Log.hpp>
@@ -69,6 +70,9 @@ namespace Game::Rescue {
             }
             if (auto* health = scene.TryGet<HealthComponent>(ship)) {
                 health->health = GetMaxHealth(*health);
+            }
+            if (auto* shield = scene.TryGet<ShieldComponent>(ship)) {
+                shield->charge = 1.0f;
             }
             Log::Info("« {} » remorqué{}", scene.Get<NameComponent>(ship).name, docked ? " à quai" : " (aucun quai : réparé sur place)");
         }

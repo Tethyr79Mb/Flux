@@ -8,6 +8,7 @@
 #include "Missions/MissionGiver.hpp"
 #include "Combat/Turrets.hpp"
 #include "Navigation/Warp.hpp"
+#include "Combat/Shield.hpp"
 #include "Combat/Weapons.hpp"
 
 #include <Flux/Core/EditorExtensions.hpp>
@@ -745,6 +746,7 @@ namespace Game {
                                  .icon = UI::Icon::Ship, .distance = FighterDistance, .build = [](Scene& scene, Entity entity) {
                                      AddFighterAgility(scene.Add<ShipComponent>(entity));
                                      scene.Add<HealthComponent>(entity, HealthComponent{.health = 500.0f});
+                                     scene.Add<ShieldComponent>(entity, ShieldComponent{.capacity = 300.0f});
                                      scene.Add<WarpDriveComponent>(entity);
                                      AddFighter(scene, entity);
                                  }});
@@ -752,6 +754,7 @@ namespace Game {
                                  .icon = UI::Icon::Ship, .distance = FighterDistance, .build = [](Scene& scene, Entity entity) {
                                      AddFighterAgility(scene.Add<ShipComponent>(entity));
                                      scene.Add<HealthComponent>(entity, HealthComponent{.health = 400.0f});
+                                     scene.Add<ShieldComponent>(entity, ShieldComponent{.capacity = 300.0f});
                                      scene.Add<WarpDriveComponent>(entity);
                                      AddManta(scene, entity, Manta);
                                  }});
@@ -759,6 +762,7 @@ namespace Game {
                                  .icon = UI::Icon::Ship, .distance = FighterDistance, .build = [](Scene& scene, Entity entity) {
                                      AddFighterAgility(scene.Add<ShipComponent>(entity));
                                      scene.Add<HealthComponent>(entity, HealthComponent{.health = 400.0f});
+                                     scene.Add<ShieldComponent>(entity, ShieldComponent{.capacity = 300.0f});
                                      scene.Add<WarpDriveComponent>(entity);
                                      AddManta(scene, entity, MantaMk7);
                                      AddMantaScreens(scene, entity);
@@ -773,6 +777,7 @@ namespace Game {
                                      ship.turnRate = {25.0f, 20.0f, 35.0f};
                                      ship.turnAcceleration = {25.0f, 20.0f, 35.0f};
                                      scene.Add<HealthComponent>(entity, HealthComponent{.health = 2000.0f});
+                                     scene.Add<ShieldComponent>(entity, ShieldComponent{.capacity = 1000.0f});
                                      scene.Add<WarpDriveComponent>(entity);
                                      AddBulwark(scene, entity);
                                  }});

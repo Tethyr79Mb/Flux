@@ -63,7 +63,7 @@ namespace Game {
     };
 
     // Points de vie d'une cible (vaisseau, décor) : les projectiles qui touchent ses corps de collision, ou ceux de
-    // ses enfants, les retirent ; à 0, elle est détruite avec ses enfants (sauf si elle porte le joueur : elle est
+    // ses enfants, les retirent (son bouclier d'abord, voir Shield.hpp) ; à 0, elle est détruite avec ses enfants (sauf si elle porte le joueur : elle est
     // remorquée à la station, voir Rescue). Pendant le jeu, sur la copie de la scène : le fichier garde la valeur
     // de départ. maxHealth sert aux barres de vie et aux réparations ; 0 : les points de vie du début, retenus au
     // premier coup (les scènes d'avant ce champ restent justes).
