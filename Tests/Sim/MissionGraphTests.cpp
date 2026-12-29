@@ -52,6 +52,7 @@ namespace {
         CHECK(graph.has_value());
         CHECK(graph->title == "Essai" && graph->steps.size() == 10 && Game::FindMissionProblems(*graph).empty());
         CHECK(graph->CountLinksTo(graph->FindStep("tous")) == 2 && Missions::GetReward(*graph) == 1200);
+        CHECK(Missions::CountEnemies(*graph) == 3);
         // Écrit puis relu : le même fichier.
         const std::string text = Game::MissionFile::ToString(*graph);
         const auto again = Game::MissionFile::Parse(text);

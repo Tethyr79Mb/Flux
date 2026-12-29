@@ -20,7 +20,7 @@ struct VertexInput
     float2 position : POSITION;  // location 0, pixels, origine en haut à gauche
     float2 uv       : TEXCOORD0; // location 1
     float4 color    : COLOR;     // location 2, linéaire
-    float4 local    : TEXCOORD1; // location 3 : position par rapport au centre de la forme, largeur du fondu, inutilisé
+    float4 local    : TEXCOORD1; // location 3 : position par rapport au centre de la forme, largeur du fondu, décalage de l'ombre
     float4 shape    : TEXCOORD2; // location 4 : demi-taille, rayon des coins, épaisseur du contour (0 : plein)
 };
 
@@ -46,9 +46,15 @@ VertexOutput vertexMain(VertexInput input)
     return output;
 }
 
-// Distance signée au rectangle de demi-taille halfSize aux coins de rayon radius (négative dedans).
+// Distance signée au rectangle de demi-taille halfSize aux coins de rayon radius (négative dedans) ; radius négatif : coins
+// coupés à 45 degrés, -radius pixels de chaque côté.
 float roundedBoxDistance(float2 p, float2 halfSize, float radius)
 {
+    if (radius < 0.0)
+    {
+        const float2 d = abs(p) - halfSize;
+        return max(max(d.x, d.y), (d.x + d.y - radius) * 0.70710678);
+    }
     const float2 q = abs(p) - halfSize + radius;
     return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - radius;
 }
@@ -67,8 +73,23 @@ float shapeCoverage(VertexOutput input)
         distance = abs(distance + border * 0.5) - border * 0.5; // contour vers l'intérieur
     }
     const float feather = max(input.local.z, 1.0);
+    const float shadowOffset = input.local.w;
+    if (shadowOffset > 0.0)
+    {
+        // Ombre intérieure : pleine au bord de la même forme descendue de shadowOffset, éteinte feather pixels plus loin.
+        const float shifted = roundedBoxDistance(input.local.xy - float2(0.0, shadowOffset), input.shape.xy, input.shape.z);
+        const float depth = saturate(1.0 + shifted / feather);
+        return saturate(0.5 - distance) * depth * depth * (3.0 - 2.0 * depth);
+    }
     const float t = saturate(0.5 - distance / feather);
-    return feather > 1.5 ? t * t * (3.0 - 2.0 * t) : t; // ombre : fondu adouci
+    const float coverage = feather > 1.5 ? t * t * (3.0 - 2.0 * t) : t; // ombre : fondu adouci
+    if (shadowOffset < 0.0)
+    {
+        // Ombre portée : percée de la forme qui la fait, plus haut de -shadowOffset.
+        const float caster = roundedBoxDistance(input.local.xy - float2(0.0, shadowOffset), input.shape.xy, input.shape.z);
+        return coverage * saturate(0.5 + caster);
+    }
+    return coverage;
 }
 
 float median(float3 v)

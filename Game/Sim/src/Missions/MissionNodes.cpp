@@ -491,5 +491,15 @@ namespace Game {
             }
             return count > 1 ? std::nullopt : std::optional{reward};
         }
+
+        std::int32_t CountEnemies(const MissionGraph& graph) {
+            std::int32_t count = 0;
+            for (const MissionStep& step : graph.steps) {
+                if (const auto* spawn = dynamic_cast<const SpawnNode*>(step.node.get())) {
+                    count += spawn->count;
+                }
+            }
+            return count;
+        }
     }
 }

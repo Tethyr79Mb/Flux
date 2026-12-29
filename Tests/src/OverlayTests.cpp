@@ -2,6 +2,7 @@
 #include "Flux/Assets/Image.hpp"
 #include "Flux/Renderer/RHI/RHI.hpp"
 #include "Renderer/OverlayRenderer.hpp"
+#include "Renderer/WorldScreenRenderer.hpp"
 
 #include <cmath>
 #include <cstdio>
@@ -39,6 +40,53 @@ bool RunOverlayGpuTests() {
     ImageData broken = Plain(8, 8);
     broken.rgba.resize(10);
     CHECK(!(*overlay)->UpdateTexture(created->id, broken));
+    return true;
+}
+
+// Ombres portée et intérieure du shader de l'interface : la première ne passe pas sous la forme (cartes translucides), la
+// seconde part du bord haut et s'éteint avant le centre.
+bool RunOverlayShadowTests() {
+    auto device = RHI::Device::CreateHeadless();
+    if (!device) {
+        return GpuMissing("ombres de l'interface", device.error().c_str());
+    }
+    auto overlay = OverlayRenderer::Create(**device, RHI::Format::BGRA8Srgb, RHI::Format::D32Float);
+    if (!overlay) {
+        std::printf("ÉCHEC %s\n", overlay.error().c_str());
+        return false;
+    }
+    UI::DrawList& list = (*overlay)->GetDrawList();
+    const Math::LinearColor black{0.0f, 0.0f, 0.0f, 1.0f};
+    list.AddDropShadow({16.0f, 16.0f}, {48.0f, 48.0f}, black, 4.0f, 8.0f, 4.0f);
+    list.AddRoundedRect({60.0f, 16.0f}, {76.0f, 48.0f}, black, -6.0f); // coins coupés
+    list.AddInnerShadow({80.0f, 16.0f}, {112.0f, 48.0f}, black, 4.0f, 8.0f, 2.0f);
+
+    constexpr RHI::Extent Size{128, 64};
+    const std::span<const UI::Vertex> vertices = list.GetVertices();
+    auto target = (**device).CreateRenderTarget(WorldScreenRenderer::Format, Size, true, false, 1, true);
+    auto buffer = (**device).CreateBuffer({vertices.size_bytes(), RHI::BufferUsage::Vertex, RHI::MemoryType::Upload});
+    auto result = (**device).CreateBuffer({.size = Size.width * Size.height * 4, .usage = RHI::BufferUsage::Storage, .memory = RHI::MemoryType::Readback});
+    if (!target || !buffer || !result) {
+        std::printf("ÉCHEC cible ou buffers des ombres de l'interface\n");
+        return false;
+    }
+    (*buffer)->Write(vertices.data(), vertices.size_bytes(), 0);
+    CHECK((**device).Submit([&](RHI::CommandList& commands) {
+        commands.Use(**target, RHI::TextureAccess::ColorTarget, true);
+        commands.BeginRenderPass({.clearColor = {1.0f, 1.0f, 1.0f, 1.0f}, .colorTarget = target->get()});
+        (*overlay)->DrawScreen(commands, **buffer, 0, list, Size);
+        commands.EndRenderPass();
+        commands.Use(**target, RHI::TextureAccess::Sampled);
+        commands.CopyTextureToBuffer(**target, **result);
+    }));
+    std::vector<std::uint8_t> pixels(Size.width * Size.height * 4);
+    (*result)->Read(pixels.data(), pixels.size());
+    const auto red = [&](std::uint32_t x, std::uint32_t y) { return static_cast<int>(pixels[(y * Size.width + x) * 4]); };
+    CHECK(red(32, 32) == 255 && red(32, 45) == 255); // rien sous la forme
+    CHECK(red(32, 50) < 200 && red(32, 50) < red(32, 13)); // l'ombre tombe vers le bas
+    CHECK(red(61, 17) == 255 && red(68, 17) == 0 && red(61, 32) == 0);
+    CHECK(red(96, 17) < 40 && red(96, 32) == 255);         // creux : noir en haut, rien au centre
+    CHECK(red(96, 12) == 255 && red(96, 46) > red(96, 17)); // rien dehors, moins d'ombre en bas
     return true;
 }
 
