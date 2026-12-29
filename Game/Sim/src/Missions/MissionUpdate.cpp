@@ -1,4 +1,4 @@
-// Mission d'un joueur envoyée par le serveur à son client, qui l'affiche avec le même code qu'en solo.
+// Missions d'un joueur envoyées par le serveur à son client, qui les affiche avec le même code qu'en solo.
 #include "GameSim.hpp"
 #include "Missions/MissionJson.hpp"
 #include "Missions/Missions.hpp"
@@ -39,9 +39,11 @@ namespace Game::Missions {
             json["window"] = scene.GetId(state.window).ToString();
             json["offer"] = MissionFile::ToString(*state.offer);
         }
-        if (state.mission) {
-            const ActiveMission& mission = *state.mission;
+        json["tracked"] = state.tracked;
+        Json missions = Json::array();
+        for (const ActiveMission& mission : state.active) {
             Json data = MissionJson::Write(scene, mission);
+            data["id"] = mission.id;
             // Le graphe lui-même, pas le nom de son fichier : celui du client peut être d'une autre version.
             data["graph"] = MissionFile::ToString(*mission.graph);
             if (scene.IsValid(mission.giver)) {
@@ -54,8 +56,9 @@ namespace Game::Missions {
                 }
             }
             data["places"] = std::move(places);
-            json["mission"] = std::move(data);
+            missions.push_back(std::move(data));
         }
+        json["missions"] = std::move(missions);
         if (message) {
             json["message"] = state.message;
         }
@@ -80,30 +83,32 @@ namespace Game::Missions {
                 offer = std::move(*graph);
                 window = FindEntity(scene, json, "window");
             }
-            std::optional<ActiveMission> mission;
-            if (json.contains("mission")) {
-                const Json& data = json.at("mission");
+            std::vector<ActiveMission> active;
+            for (const Json& data : json.at("missions")) {
                 auto graph = ReadGraph(data.at("graph"));
                 if (!graph) {
                     return std::unexpected(std::move(graph.error()));
                 }
-                mission.emplace();
-                mission->giver = FindEntity(scene, data, "giver");
-                mission->graph = std::move(*graph);
-                mission->steps.resize(mission->graph->steps.size());
-                MissionJson::Read(scene, data, *mission);
+                ActiveMission& mission = active.emplace_back();
+                mission.id = data.at("id").get<std::uint32_t>();
+                mission.giver = FindEntity(scene, data, "giver");
+                mission.graph = std::move(*graph);
+                mission.steps.resize(mission.graph->steps.size());
+                MissionJson::Read(scene, data, mission);
                 const Json& places = data.at("places");
-                for (std::size_t i = 0; i < mission->steps.size(); ++i) {
-                    mission->steps[i].place = FindEntity(scene, places, mission->graph->steps[i].id);
+                for (std::size_t i = 0; i < mission.steps.size(); ++i) {
+                    mission.steps[i].place = FindEntity(scene, places, mission.graph->steps[i].id);
                 }
             }
+            const auto tracked = json.at("tracked").get<std::uint32_t>();
             std::string message = json.value("message", std::string{});
 
             // Tout est lu : la demande que le joueur vient de faire, elle, reste.
             PlayerStateComponent& state = GetPlayerState(scene, player);
             state.missions.window = window;
             state.missions.offer = std::move(offer);
-            state.missions.mission = std::move(mission);
+            state.missions.active = std::move(active);
+            state.missions.tracked = tracked;
             if (!message.empty()) {
                 state.missions.message = std::move(message);
                 state.missions.messageSeconds = MessageSeconds;

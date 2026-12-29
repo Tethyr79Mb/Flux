@@ -19,7 +19,7 @@ namespace Game::MissionJson {
         using Status = MissionStepState::Status;
 
         constexpr std::pair<Status, std::string_view> StatusNames[] = {
-            {Status::Idle, "idle"}, {Status::Active, "active"}, {Status::Done, "done"}};
+            {Status::Idle, "idle"}, {Status::Active, "active"}, {Status::Done, "done"}, {Status::Stopped, "stopped"}};
     }
 
     nlohmann::json Write(const Scene& scene, const ActiveMission& mission) {

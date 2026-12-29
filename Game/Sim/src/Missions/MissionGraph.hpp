@@ -49,7 +49,8 @@ namespace Game {
     // État d'une étape pendant la partie.
     struct MissionStepState
     {
-        enum class Status : std::uint8_t { Idle, Active, Done };
+        // Stopped : arrêtée avant sa fin, une autre branche étant arrivée la première.
+        enum class Status : std::uint8_t { Idle, Active, Done, Stopped };
         Status status = Status::Idle;
         std::int32_t arrivals = 0;                // liens arrivés jusqu'à elle
         double seconds = 0.0;                     // temps passé active
@@ -59,8 +60,8 @@ namespace Game {
     // Objectif en cours, pour l'affichage.
     struct MissionObjective
     {
-        std::string text;                                 // « 1/3 détruits »
-        double distance = 0.0;                            // m, de l'œil au but
+        std::string text;                                 // « 1/3 ennemis détruits »
+        double distance = 0.0;                            // m, de l'œil au but ; vaut avec marker
         std::optional<Flux::Math::WorldPosition> marker;  // marque à l'écran
         bool enemy = false;                               // losange d'un ennemi, sinon cercle d'un lieu
     };
@@ -90,7 +91,7 @@ namespace Game {
         virtual std::optional<Flux::Math::WorldPosition> GetWarpPoint(const Flux::Scene&, const ActiveMission&, const MissionStepState&) const {
             return std::nullopt;
         }
-        // Ligne de la fenêtre du donneur avant d'accepter ; vide : rien.
+        // Ce que l'étape demande, sans la scène (fenêtre du donneur, étapes faites ou à venir du journal) ; vide : rien.
         virtual std::string Summarize(const MissionGraph&) const { return {}; }
         // Réglage impossible, vu sans la scène ; vide : rien à dire.
         virtual std::string FindProblem(const MissionGraph&) const { return {}; }
@@ -144,6 +145,8 @@ namespace Game {
         int CountLinksTo(int step) const;
         // Retire l'étape et les liens qui y mènent ; les indices des suivantes baissent d'un.
         void RemoveStep(int step);
+        // Étapes dans l'ordre de la partie : chacune après toutes celles qui y mènent, sinon dans l'ordre du fichier.
+        std::vector<int> GetOrder() const;
         // Un chemin mène de from à to (vrai aussi si c'est la même étape).
         bool Leads(int from, int to) const;
     };

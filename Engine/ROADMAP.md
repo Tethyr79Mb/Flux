@@ -248,10 +248,10 @@ transfert d'autorité entre zones, shards, GameNetworkingSockets, PostgreSQL plu
 
 ### Missions en graphe de nœuds (Bruno, 2026-11-08 ; lancé le 2026-12-28)
 Référence : Subsumption de Star Citizen (éditeur visuel, logique en C++). Plan : https://claude.ai/artifact/Viv42qvSnei3rXwCih5WoN
-- 🔧 1. Moteur du graphe : fichier `.fluxmission` (étapes reliées par leurs sorties), exécuté par la simulation du jeu ; objectifs (détruire, atteindre, se poser), actions (faire apparaître, message, payer), attendre toutes, la première, minuterie, réussite, échec ; champ « Mission (fichier) » du donneur, sans fichier ses réglages font un petit graphe ; sauvegarde rapide. Exemple : `Missions/Patrouille.fluxmission`. Limite : une mission à la fois.
+- 🔧 1. Moteur du graphe : fichier `.fluxmission` (étapes reliées par leurs sorties), exécuté par la simulation du jeu ; objectifs (détruire, atteindre, se poser), actions (faire apparaître, message, payer), attendre toutes, la première, minuterie, réussite, échec ; champ « Mission (fichier) » du donneur, sans fichier ses réglages font un petit graphe ; sauvegarde rapide. Exemple : `Missions/Patrouille.fluxmission`.
 - 🔧 2. Éditeur visuel du graphe dans FluxEditor (voir `Editor/ROADMAP.md`).
-- 🔧 3. Réseau : chaque joueur d'un serveur accepte, abandonne et suit sa mission ; le serveur la joue et n'envoie que ses changements, au joueur concerné. Limites : une mission par joueur, perdue quand il se déconnecte ; les messages brefs (warp, train) ne s'affichent toujours pas chez un client.
-- ⬜ 4. Suivi en jeu : liste des objectifs, étape active visible dans l'éditeur pendant Jouer.
+- 🔧 3. Réseau : chaque joueur d'un serveur accepte, abandonne et suit ses missions ; le serveur les joue et n'envoie que ses changements, au joueur concerné. Limites : missions perdues quand le joueur se déconnecte ; les messages brefs (warp, train) ne s'affichent toujours pas chez un client.
+- 🔧 4. Suivi en jeu : cinq missions à la fois, une suivie (objectifs à gauche de l'écran, marques, warp) ; fenêtre des missions (M) avec ordre de mission, donneur, lieu, récompense, étapes faites, en cours et à venir, suivre, abandonner ; minuterie affichée si elle a un texte. À faire : étape active visible dans l'éditeur pendant Jouer. Limite : une étape d'une branche qui ne peut plus arriver reste « à venir ».
 - ⬜ 5. Mission du convoi : escorter, protéger, parler à un PNJ.
 - ⬜ Plus tard : missions de groupe ; scripts Luau en complément, pour les cas spéciaux.
 
