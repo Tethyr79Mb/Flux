@@ -25,7 +25,8 @@ namespace Game {
     // Dessin du menu en bas de la vue, sans état : une rangée de cases à icône dans un cadre de métal, la dernière à part
     // (options), et l'infobulle de celle que montre la souris.
     namespace MenuBar {
-        // Une case de 128 px par entrée, dans l'ordre des cases : blanc, la forme est dans l'alpha.
+        // Une case de 96 px par entrée, dans l'ordre des cases : blanc, la forme est dans l'alpha. Le double de la taille à
+        // l'écran en 1080p : l'interface n'a pas de mips, une image plus grande scintillerait.
         inline constexpr const char* IconsFile = "Interfaces/Menu/Icones.png";
 
         struct Layout

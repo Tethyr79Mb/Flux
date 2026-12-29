@@ -14,15 +14,15 @@ namespace Game::MenuBar {
     namespace {
         // Tailles pour une vue de 1080 pixels de haut.
         constexpr float ReferenceHeight = 1080.0f;
-        constexpr float TileSide = 128.0f;
-        constexpr float TileGap = 16.0f;
-        constexpr float LastGap = 36.0f; // la dernière case est à part, derrière un trait
-        constexpr float TileCut = 20.0f;
-        constexpr float IconSide = 88.0f;
-        constexpr float LabelHeight = 34.0f;
-        constexpr float KeySize = 19.0f;
-        constexpr Vector2f Padding{40.0f, 20.0f};
-        constexpr float BottomMargin = 26.0f;
+        constexpr float TileSide = 72.0f;
+        constexpr float TileGap = 10.0f;
+        constexpr float LastGap = 24.0f; // la dernière case est à part, derrière un trait
+        constexpr float TileCut = 12.0f;
+        constexpr float IconSide = 48.0f;
+        constexpr float LabelHeight = 22.0f;
+        constexpr float KeySize = 13.0f;
+        constexpr Vector2f Padding{24.0f, 13.0f};
+        constexpr float BottomMargin = 20.0f;
         constexpr float MaxWidth = 0.94f; // de la largeur de la vue
 
         float GetWidth(std::size_t count) {
@@ -70,19 +70,19 @@ namespace Game::MenuBar {
 
         // Touche directe, dans le coin bas gauche ; plus large pour un nom long (« Espace »).
         UI::Rect GetKeyBox(const UI::FontRef& font, const UI::Rect& tile, const std::string& key, float s) {
-            const float side = 28.0f * s;
-            const float width = std::max(side, UI::DrawList::MeasureText(*font.font, key, KeySize * s).x + 12.0f * s);
+            const float side = 18.0f * s;
+            const float width = std::max(side, UI::DrawList::MeasureText(*font.font, key, KeySize * s).x + 8.0f * s);
             return {Round({tile.min.x, tile.max.y - side}), Round({tile.min.x + width, tile.max.y})};
         }
 
-        Vector2f GetBadgeCenter(const UI::Rect& tile, float s) { return Round({tile.max.x - 6.0f * s, tile.min.y + 4.0f * s}); }
+        Vector2f GetBadgeCenter(const UI::Rect& tile, float s) { return Round({tile.max.x - 4.0f * s, tile.min.y + 3.0f * s}); }
 
         void DrawTileShapes(UI::DrawList& list, const UI::Style& style, const UI::FontRef& font, const UI::Rect& tile, const MenuTile& entry,
                             bool lit, float s) {
             const TileColors colors = GetColors(entry, lit);
             if (lit) {
                 const C accent = style.checkMark;
-                list.AddShadow(tile.min, tile.max, {accent.r, accent.g, accent.b, 0.4f}, TileCut * s, 16.0f * s);
+                list.AddShadow(tile.min, tile.max, {accent.r, accent.g, accent.b, 0.4f}, TileCut * s, 10.0f * s);
             }
             ForTileCorners(list, tile, TileCut * s, [&](float radius) {
                 list.AddRoundedRect(tile.min, tile.max, colors.top, colors.bottom, radius);
@@ -94,7 +94,7 @@ namespace Game::MenuBar {
                 list.AddRectOutline(box.min, box.max, colors.border);
             }
             if (entry.badge > 0) {
-                const Vector2f half{15.0f * s, 14.0f * s};
+                const Vector2f half{10.0f * s, 9.0f * s};
                 const Vector2f center = GetBadgeCenter(tile, s);
                 list.AddRoundedRect(center - half, center + half, HoloStyle::Amber(), -4.0f * s);
             }
@@ -103,26 +103,26 @@ namespace Game::MenuBar {
         void DrawTileTexts(UI::DrawList& list, const UI::Style& style, const UI::FontRef& font, const UI::Rect& tile, const MenuTile& entry,
                            float s) {
             const C color = entry.available ? style.text : C{style.textDisabled.r, style.textDisabled.g, style.textDisabled.b, 0.7f};
-            AddCentered(list, font, {0.5f * (tile.min.x + tile.max.x), tile.max.y + 0.6f * LabelHeight * s}, entry.label, 21.0f * s, color);
+            AddCentered(list, font, {0.5f * (tile.min.x + tile.max.x), tile.max.y + 0.6f * LabelHeight * s}, entry.label, 14.0f * s, color);
             if (!entry.key.empty()) {
                 const UI::Rect box = GetKeyBox(font, tile, entry.key, s);
                 AddCentered(list, font, (box.min + box.max) * 0.5f, entry.key, KeySize * s, color);
             }
             if (entry.badge > 0) {
-                AddCentered(list, font, GetBadgeCenter(tile, s), std::to_string(entry.badge), 21.0f * s, C::FromSrgb8(32, 20, 0));
+                AddCentered(list, font, GetBadgeCenter(tile, s), std::to_string(entry.badge), 14.0f * s, C::FromSrgb8(32, 20, 0));
             }
         }
 
         void DrawTooltip(UI::DrawList& list, const UI::Style& style, const UI::FontRef& font, const Layout& layout, const UI::Rect& tile,
                          const MenuTile& entry) {
             const float s = layout.scale;
-            const float titleSize = 28.0f * s;
-            const float textSize = 19.0f * s;
-            const Vector2f padding{20.0f * s, 13.0f * s};
+            const float titleSize = 21.0f * s;
+            const float textSize = 16.0f * s;
+            const Vector2f padding{15.0f * s, 10.0f * s};
             std::string title(entry.label);
             const std::string key = entry.key.empty() ? std::string{} : " [" + entry.key + "]";
             const float titleWidth = UI::DrawList::MeasureText(*font.font, title, titleSize).x;
-            float width = std::max(titleWidth + UI::DrawList::MeasureText(*font.font, key, titleSize).x, 200.0f * s);
+            float width = std::max(titleWidth + UI::DrawList::MeasureText(*font.font, key, titleSize).x, 150.0f * s);
             float height = titleSize + 14.0f * s;
             for (const std::string* line : {&entry.detail, &entry.highlight}) {
                 if (!line->empty()) {
@@ -134,12 +134,12 @@ namespace Game::MenuBar {
             const Vector2f size{width + 2.0f * padding.x, height + 2.0f * padding.y};
             // Au bord du menu, l'infobulle ne sort pas de sa largeur.
             const float left = std::clamp(middle - 0.5f * size.x, layout.min.x, std::max(layout.min.x, layout.max.x - size.x));
-            const Vector2f min = Round({left, layout.min.y - size.y - 34.0f * s});
+            const Vector2f min = Round({left, layout.min.y - size.y - 24.0f * s});
             const Vector2f max = Round(min + size);
             list.AddShadow(min, max, style.shadow, 0.0f, 16.0f * s);
             list.AddRect(min, max, style.panelBackground);
             list.AddRectOutline(min, max, {style.panelBorder.r, style.panelBorder.g, style.panelBorder.b, 0.5f});
-            const float arm = 18.0f * s;
+            const float arm = 13.0f * s;
             for (const bool right : {false, true}) {
                 for (const bool bottom : {false, true}) {
                     const Vector2f corner{right ? max.x : min.x, bottom ? max.y : min.y};
@@ -165,8 +165,8 @@ namespace Game::MenuBar {
                     pen.y += textSize * 1.35f;
                 }
             }
-            const float tip = max.y + 8.0f * s;
-            const float half = 13.0f * s;
+            const float tip = max.y + 6.0f * s;
+            const float half = 9.0f * s;
             list.AddTriangle({middle - half, tip}, {middle + half, tip}, {middle, tip + half}, style.checkMark);
         }
     }
@@ -226,7 +226,7 @@ namespace Game::MenuBar {
         for (std::size_t i = 0; icons && i < tiles.size(); ++i) {
             const UI::Rect tile = layout.GetTile(i);
             const Vector2f half = Vector2f{IconSide, IconSide} * (0.5f * s);
-            const Vector2f center = (tile.min + tile.max) * 0.5f - Vector2f{0.0f, 5.0f * s};
+            const Vector2f center = (tile.min + tile.max) * 0.5f - Vector2f{0.0f, 3.0f * s};
             const float cell = 1.0f / static_cast<float>(tiles.size());
             const C color = tiles[i].available ? C::FromSrgb8(215, 244, 250) : C{style.textDisabled.r, style.textDisabled.g, style.textDisabled.b, 0.5f};
             list.AddImage(Round(center - half), Round(center + half), icons->id, color, {static_cast<float>(i) * cell, 0.0f},
