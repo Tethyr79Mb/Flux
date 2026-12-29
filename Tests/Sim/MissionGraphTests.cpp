@@ -199,6 +199,39 @@ namespace {
         return true;
     }
 
+    // Missions accomplies : gardées par la sauvegarde et envoyées au client ; ni les échecs ni les abandons.
+    bool History() {
+        World world;
+        Game::MissionState& missions = world.GetMissions();
+        world.Write(R"({"id": "a", "type": "start", "next": {"done": ["prime"]}},
+            {"id": "prime", "type": "pay", "settings": {"reward": 700}, "next": {"done": ["fin"]}}, {"id": "fin", "type": "success"})");
+        CHECK(Missions::Accept(world.simulation, world.player, world.giver) && missions.active.empty() && missions.history.size() == 1);
+        const Game::CompletedMission done = missions.history.front();
+        CHECK(done.title == "Essai" && done.giver == "Donneur" && done.paid == 700 && done.time > 0);
+
+        const std::string saved = Missions::Save(world.scene, missions);
+        const auto update = Missions::TakeUpdate(world.scene, missions);
+        missions = {};
+        Missions::Load(world.simulation, world.player, saved);
+        CHECK(missions.history == std::vector{done});
+        missions = {};
+        CHECK(update && Missions::ReadUpdate(world.scene, world.player, *update) && missions.history == std::vector{done});
+        // Abîmé : oublié, sans rien casser.
+        missions = {};
+        Missions::Load(world.simulation, world.player, R"({"missions": [], "history": [3]})");
+        CHECK(missions.history.empty());
+
+        for (std::size_t i = 0; i < Missions::MaxHistory + 5; ++i) {
+            CHECK(Missions::Accept(world.simulation, world.player, world.giver));
+        }
+        CHECK(missions.history.size() == Missions::MaxHistory);
+        world.Write(TwoGroups);
+        CHECK(Missions::Accept(world.simulation, world.player, world.giver));
+        Missions::AbandonAll(world.simulation, world.player);
+        CHECK(missions.history.size() == Missions::MaxHistory && missions.history.back().paid == 700);
+        return true;
+    }
+
     bool Saves() {
         World world;
         world.Write(TwoGroups);
@@ -421,5 +454,5 @@ namespace {
 }
 
 bool RunMissionGraphTests() {
-    return Files() && Course() && Saves() && Network() && Several() && Journal() && ProjectMissions();
+    return Files() && Course() && Saves() && History() && Network() && Several() && Journal() && ProjectMissions();
 }
