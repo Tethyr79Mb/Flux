@@ -15,7 +15,7 @@ namespace Flux {
     class Simulation;
 }
 
-// Navigation du vaisseau piloté : pilote automatique d'amarrage (L), warp vers la destination visée (J). Les briques
+// Navigation du vaisseau piloté : pilote automatique d'amarrage (P), warp vers la destination visée (J). Les briques
 // sont dans Docking.hpp et Warp.hpp ; l'affichage des destinations est au client (NavigationHud.cpp).
 namespace Game {
     struct SimState;

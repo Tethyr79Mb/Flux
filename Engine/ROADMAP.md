@@ -203,6 +203,7 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
 ### Interface (FluxUI)
 - 🔧 Mode immédiat partagé éditeur/jeu, texte MSDF, formes SDF, thèmes. À améliorer : pas de DPI (mise à l'échelle 100 % seulement), police Latin-1.
 - 🔨 Style « hologramme » des fenêtres du jeu (Bruno, 2026-12-29) : dans FluxUI, relief, coins coupés, sections, cartes, police de titre, style propre à une fenêtre (`PushStyle`) ; terminal de service et fenêtre des missions faits (`HoloStyle`). Reste : carte hologramme de la mission, portrait du donneur, flou de la scène derrière les fenêtres, HUD, menus `.fluxui`.
+- 🔨 Menu du jeu à icônes (Bruno, 2026-12-29) : caché en jeu, F1 l'ouvre en bas de l'écran, une touche directe par fenêtre (C personnage, L missions, O options) ; curseur libre et clics retenus tant qu'une fenêtre est ouverte (`Engine::HoldCursor`). Reste, en gris : inventaire, vaisseau, carte, marché, alliance ; pas encore à la manette ; en 720p, une fenêtre ouverte recouvre une partie du menu.
 - ✅ Interfaces du jeu en fichiers `.fluxui` : fenêtres, boutons à actions, liaisons de valeurs (rangées par catégorie), onglets (pages qui peuvent défiler), défilement, listes déroulantes (choix tapés ou donnés par la valeur liée, comme « Détail du sol »), champs de texte (le clavier ne va plus au jeu pendant la saisie ; liés à un texte du jeu, comme « Nom du joueur »).
 - ✅ Textes et images à l'écran, changement de scène.
 - 🔧 Polices du projet pour les textes à l'écran (`.ttf`, `.otf` du dossier `Polices/`), atlas MSDF construit sur un
@@ -251,7 +252,7 @@ Référence : Subsumption de Star Citizen (éditeur visuel, logique en C++). Pla
 - 🔧 1. Moteur du graphe : fichier `.fluxmission` (étapes reliées par leurs sorties), exécuté par la simulation du jeu ; objectifs (détruire, atteindre, se poser), actions (faire apparaître, message, payer), attendre toutes, la première, minuterie, réussite, échec ; champ « Mission (fichier) » du donneur, sans fichier ses réglages font un petit graphe ; sauvegarde rapide. Exemple : `Missions/Patrouille.fluxmission`.
 - 🔧 2. Éditeur visuel du graphe dans FluxEditor (voir `Editor/ROADMAP.md`).
 - 🔧 3. Réseau : chaque joueur d'un serveur accepte, abandonne et suit ses missions ; le serveur les joue et n'envoie que ses changements, au joueur concerné. Limites : missions perdues quand le joueur se déconnecte ; les messages brefs (warp, train) ne s'affichent toujours pas chez un client.
-- 🔧 4. Suivi en jeu : cinq missions à la fois, une suivie (objectifs à gauche de l'écran, marques, warp) ; fenêtre des missions (M) avec ordre de mission, donneur, lieu, récompense, étapes faites, en cours et à venir, suivre, abandonner ; minuterie affichée si elle a un texte. À faire : étape active visible dans l'éditeur pendant Jouer. Limite : une étape d'une branche qui ne peut plus arriver reste « à venir ».
+- 🔧 4. Suivi en jeu : cinq missions à la fois, une suivie (objectifs à gauche de l'écran, marques, warp) ; fenêtre des missions (L) avec ordre de mission, donneur, lieu, récompense, étapes faites, en cours et à venir, suivre, abandonner ; minuterie affichée si elle a un texte. À faire : étape active visible dans l'éditeur pendant Jouer. Limite : une étape d'une branche qui ne peut plus arriver reste « à venir ».
 - ⬜ 5. Mission du convoi : escorter, protéger, parler à un PNJ.
 - ⬜ Plus tard : missions de groupe ; scripts Luau en complément, pour les cas spéciaux.
 
@@ -564,7 +565,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   sans pilote », décochable pour une station). Posé, il repose vraiment sur ses roues (2026-12-22 : il s'enfonçait de 28 cm pour le Manta).
 - ✅ Station, étape 1 : maquette en cubes (Placer > Station) : hangar de 140 x 30 x 100 m ouvert sur l'espace avec
   4 quais, couloir, deux boutiques (comptoir, place du marchand) et une salle de 4 terminaux ; gravité à bord, immobile.
-- 🔧 Station, étape 2 : amarrage par pilote automatique (action « Pilote automatique », L : le quai libre le plus proche
+- 🔧 Station, étape 2 : amarrage par pilote automatique (action « Pilote automatique », P : le quai libre le plus proche
   à moins de 5 km est réservé, le vaisseau y est conduit et posé, puis devient enfant de la station ; on se lève et on
   marche dans la station ; L amarré : il ressort par l'entrée et rend la main ; L en route : coupé). Composant « Quai ». À améliorer : trajet en ligne droite (voir Pilote automatique plus bas).
 - ✅ Collision vaisseau contre vaisseau et contre station : un vaisseau à la racine bute sur la coque et le décor des

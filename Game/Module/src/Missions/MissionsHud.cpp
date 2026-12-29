@@ -103,13 +103,13 @@ namespace Game {
                 if (const ActiveMission* mission = Missions::FindRunning(scene, missions, giver)) {
                     ui.Text("Mission en cours");
                     ForEachObjective(engine, *mission, [&](const MissionObjective& objective) { ui.Text("Objectif : " + objective.text); });
-                    ui.TextDisabled("M : toutes vos missions.");
+                    ui.TextDisabled("L : toutes vos missions.");
                     if (ui.Button("Abandonner")) {
                         request = {MissionRequest::Kind::Abandon, mission->id};
                         open = false;
                     }
                 } else if (missions.active.size() >= Missions::MaxActive) {
-                    ui.TextDisabled(std::format("{} missions déjà en cours : finissez-en une (M).", Missions::MaxActive));
+                    ui.TextDisabled(std::format("{} missions déjà en cours : finissez-en une (L).", Missions::MaxActive));
                 } else {
                     for (const MissionStep& step : offer.steps) {
                         if (const std::string line = step.node->Summarize(offer); !line.empty()) {
