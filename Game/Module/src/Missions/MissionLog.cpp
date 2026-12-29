@@ -3,6 +3,7 @@
 #include "GameSim.hpp"
 #include "HoloStyle.hpp"
 #include "Missions/MissionGiver.hpp"
+#include "Missions/MissionMap.hpp"
 #include "Missions/MissionNodes.hpp"
 #include "Player/Wallet.hpp"
 
@@ -24,16 +25,17 @@
 #include <string>
 #include <string_view>
 
-// Fenêtre des missions : un onglet par mission du joueur, puis le détail de celle qu'il choisit (ordre de mission, étapes
-// faites, en cours et à venir, récompense, ennemis, donneur), avec « Suivre » et « Abandonner ».
+// Fenêtre des missions : un onglet par mission du joueur, puis le détail de celle qu'il choisit (carte, ordre de
+// mission, étapes faites, en cours et à venir, récompense, ennemis, donneur), avec « Suivre » et « Abandonner ».
 namespace Game {
     namespace {
         using namespace Flux;
         using Status = MissionStepState::Status;
 
-        constexpr float Width = 940.0f;
-        constexpr float Height = 580.0f;
-        constexpr float SideWidth = 320.0f; // récompense, danger, transmission
+        constexpr float Width = 1240.0f;
+        constexpr float Height = 780.0f;
+        constexpr float SideWidth = 430.0f; // sections, à droite de la carte
+        constexpr float MapMinWidth = 420.0f; // fenêtre plus étroite (petite vue) : sans la carte
         constexpr float FooterHeight = 50.0f;
         constexpr const char* LogSystem = "Missions : fenêtre";
         constexpr const char* KeySystem = "Missions : touche";
@@ -43,7 +45,9 @@ namespace Game {
         {
             bool open = false;
             HoloStyle holo;
-            double seconds = 0.0; // pour l'onde de la transmission
+            MissionMap map;
+            ModelHolograms holograms;
+            double seconds = 0.0; // pour ce qui bouge sur la carte et l'onde de la transmission
             std::uint32_t selected = 0; // ActiveMission::id montrée à droite ; finie : la suivie la remplace
         };
 
@@ -98,10 +102,12 @@ namespace Game {
             list->PopClipRect();
         }
 
-        // Le donneur qui « appelle » : emblème, nom, lieu et onde. La voix viendra peut-être plus tard ; l'onde n'est qu'un décor.
-        void DrawTransmission(UI::Context& ui, std::string_view giver, std::string_view place, double seconds) {
+        // Le donneur qui « appelle » : portrait (l'emblème en attendant), nom, lieu et onde. La voix viendra peut-être plus tard ;
+        // l'onde n'est qu'un décor.
+        void DrawTransmission(UI::Context& ui, std::string_view giver, std::string_view place,
+                              const std::optional<UI::TextureInfo>& portrait, double seconds) {
             const UI::Style& style = ui.GetStyle();
-            constexpr float Side = 76.0f;
+            constexpr float Side = 124.0f;
             UI::Rect area;
             UI::DrawList* list = ui.Canvas({0.0f, Side}, area);
             if (!list) {
@@ -109,26 +115,40 @@ namespace Game {
             }
             const UI::Rect picture{area.min, area.min + Math::Vector2f{Side, Side}};
             list->AddRect(picture.min, picture.max, style.frame);
+            if (portrait) {
+                list->AddImage(picture.min, picture.max, portrait->id);
+                for (float y = picture.min.y; y < picture.max.y; y += 3.0f) { // lignes d'un écran, comme sur la carte
+                    list->AddRect({picture.min.x, y}, {picture.max.x, y + 1.0f}, {0.0f, 0.02f, 0.03f, 0.3f});
+                }
+                // Une bande claire descend lentement : la liaison est en direct.
+                const float sweep = picture.min.y + Side * static_cast<float>(std::fmod(seconds * 0.28, 1.0));
+                Math::LinearColor band = style.checkMark;
+                band.a = 0.10f;
+                list->PushClipRect(picture.min, picture.max);
+                list->AddRect({picture.min.x, sweep}, {picture.max.x, sweep + 9.0f}, band);
+                list->PopClipRect();
+            } else {
+                const Math::Vector2f inset{26.0f, 26.0f};
+                HoloStyle::DrawEmblem(*list, {picture.min + inset, picture.max - inset}, style.checkMark);
+            }
             list->AddRectOutline(picture.min, picture.max, style.relief.outline);
-            const Math::Vector2f inset{12.0f, 12.0f};
-            HoloStyle::DrawEmblem(*list, {picture.min + inset, picture.max - inset}, style.checkMark);
             const float x = picture.max.x + 14.0f;
             list->PushClipRect(area.min, area.max);
-            list->AddText({x, area.min.y}, giver, style.fontSize, style.text);
-            list->AddText({x, area.min.y + 21.0f}, place, 14.0f, style.textDisabled);
+            list->AddText({x, area.min.y + 4.0f}, giver, 18.0f, style.text);
+            list->AddText({x, area.min.y + 28.0f}, place, 14.0f, style.textDisabled);
             list->PopClipRect();
-            const float base = area.max.y - 14.0f;
+            const float base = area.max.y - 24.0f;
             const int bars = std::max(0, static_cast<int>((area.max.x - x) / 6.0f));
             for (int i = 0; i < bars; ++i) {
                 const float t = static_cast<float>(seconds);
                 const float wave = std::sin(static_cast<float>(i) * 0.9f + t * 5.0f) * std::sin(static_cast<float>(i) * 0.37f - t * 2.3f);
-                const float half = 1.5f + 11.0f * std::abs(wave);
+                const float half = 1.5f + 17.0f * std::abs(wave);
                 const float left = x + static_cast<float>(i) * 6.0f;
                 list->AddRect({left, base - half}, {left + 2.0f, base + half}, style.checkMark);
             }
         }
 
-        void DrawDetails(Engine& engine, MissionState& missions, const ActiveMission& mission, double seconds) {
+        void DrawDetails(Engine& engine, MissionState& missions, const ActiveMission& mission, MissionLog& log) {
             UI::Context& ui = engine.GetUi();
             const Scene& scene = engine.GetScene();
             const Entity station = scene.IsValid(mission.giver) ? Missions::GetStation(scene, mission.giver) : Entity{NullEntity};
@@ -138,30 +158,44 @@ namespace Game {
             DrawTitle(ui, mission.graph->title, std::format("La Concorde · {}{}", place, tracked ? " · Mission suivie" : ""));
 
             const float height = ui.GetAvailableHeight() - FooterHeight;
-            ui.BeginChild("mission", ui.GetAvailableWidth() - SideWidth, height, false);
+            const float mapWidth = ui.GetAvailableWidth() - SideWidth;
+            if (mapWidth >= MapMinWidth && station != NullEntity) {
+                UI::Rect area;
+                if (UI::DrawList* list = ui.Canvas({mapWidth, height}, area)) {
+                    log.map.Draw(engine, *list, area, ui.GetStyle(), mission, station, log.holograms, log.seconds);
+                }
+                ui.SameLine();
+            }
+            ui.BeginChild("sections", 0.0f, height, false);
             ui.BeginSection("RÉSUMÉ");
             ui.Paragraph(mission.graph->briefing);
             ui.EndSection();
             ui.BeginSection("OBJECTIFS");
             DrawSteps(engine, mission);
             ui.EndSection();
-            ui.EndChild();
-            ui.SameLine();
-            ui.BeginChild("côté", 0.0f, height, false);
+            // Récompense et danger côte à côte : la transmission reste visible sans faire défiler.
+            const std::int32_t enemies = Missions::CountEnemies(*mission.graph);
+            const float cards = mission.paid > 0 ? 128.0f : 98.0f;
+            ui.BeginChild("récompense", enemies > 0 ? 0.5f * (ui.GetAvailableWidth() - ui.GetStyle().itemSpacing) : 0.0f, cards, false);
             ui.BeginSection("RÉCOMPENSE");
             const std::optional<std::int32_t> reward = Missions::GetReward(*mission.graph);
-            ui.Stat("À gagner", reward ? Wallet::Format(*reward) : std::string("selon le résultat"), HoloStyle::Amber());
+            ui.Stat("À gagner", reward ? Wallet::Format(*reward) : std::string("variable"), HoloStyle::Amber());
             if (mission.paid > 0) {
                 ui.Stat("Déjà versé", Wallet::Format(mission.paid), HoloStyle::Amber());
             }
             ui.EndSection();
-            if (const std::int32_t enemies = Missions::CountEnemies(*mission.graph); enemies > 0) {
+            ui.EndChild();
+            if (enemies > 0) {
+                ui.SameLine();
+                ui.BeginChild("danger", 0.0f, cards, false);
                 ui.BeginSection("DANGER", HoloStyle::Danger());
-                ui.Stat("Ennemis signalés", std::to_string(enemies), HoloStyle::Danger());
+                ui.Stat("Ennemis", std::to_string(enemies), HoloStyle::Danger());
                 ui.EndSection();
+                ui.EndChild();
             }
             ui.BeginSection("TRANSMISSION");
-            DrawTransmission(ui, NameOf(scene, mission.giver), place, seconds);
+            DrawTransmission(ui, NameOf(scene, mission.giver), place,
+                             log.holograms.Get(engine, mission.giver, ModelHolograms::Framing::Face), log.seconds);
             ui.EndSection();
             ui.EndChild();
 
@@ -218,7 +252,7 @@ namespace Game {
                     }
                     DrawTabs(ui, missions, log.selected);
                     if (const ActiveMission* mission = missions.Find(log.selected)) {
-                        DrawDetails(engine, missions, *mission, log.seconds);
+                        DrawDetails(engine, missions, *mission, log);
                     }
                 }
             }
@@ -232,6 +266,7 @@ namespace Game {
         engine.AddGameSystem(Engine::GameStage::Hud, LogSystem, [log](Engine& e, double deltaSeconds) {
             log->seconds += deltaSeconds;
             Draw(e, *log);
+            log->holograms.Update(e);
         });
         // Un pas joué ici passe par Interaction, un pas chez le client d'un serveur par Replication : jamais les deux.
         const auto listen = [log, toggle](Engine& e, double) {

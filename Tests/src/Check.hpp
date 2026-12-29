@@ -55,6 +55,7 @@ bool RunVegetationGpuTests();
 bool RunWeaponsTests();
 bool RunDockingAutopilotTests();
 bool RunMissionTests();
+bool RunMissionMapTests();
 bool RunGraphCanvasTests();
 bool RunWarpTests();
 bool RunPlayerCommandTests();

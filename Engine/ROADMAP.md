@@ -202,7 +202,7 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
 
 ### Interface (FluxUI)
 - 🔧 Mode immédiat partagé éditeur/jeu, texte MSDF, formes SDF, thèmes. À améliorer : pas de DPI (mise à l'échelle 100 % seulement), police Latin-1.
-- 🔨 Style « hologramme » des fenêtres du jeu (Bruno, 2026-12-29) : dans FluxUI, relief, coins coupés, sections, cartes, police de titre, style propre à une fenêtre (`PushStyle`) ; terminal de service et fenêtre des missions faits (`HoloStyle`). Reste : carte hologramme de la mission, portrait du donneur, flou de la scène derrière les fenêtres, HUD, menus `.fluxui`.
+- 🔨 Style « hologramme » des fenêtres du jeu (Bruno, 2026-12-29) : dans FluxUI, relief, coins coupés, sections, cartes, police de titre, style propre à une fenêtre (`PushStyle`) ; terminal de service et fenêtre des missions faits (`HoloStyle`), avec la carte hologramme de la mission (planète d'après son vrai relief, station, ennemis et portrait du donneur photographiés dans une vue à part). Reste : flou de la scène derrière les fenêtres, HUD, menus `.fluxui`.
 - ✅ Interfaces du jeu en fichiers `.fluxui` : fenêtres, boutons à actions, liaisons de valeurs (rangées par catégorie), onglets (pages qui peuvent défiler), défilement, listes déroulantes (choix tapés ou donnés par la valeur liée, comme « Détail du sol »), champs de texte (le clavier ne va plus au jeu pendant la saisie ; liés à un texte du jeu, comme « Nom du joueur »).
 - ✅ Textes et images à l'écran, changement de scène.
 - 🔧 Polices du projet pour les textes à l'écran (`.ttf`, `.otf` du dossier `Polices/`), atlas MSDF construit sur un
