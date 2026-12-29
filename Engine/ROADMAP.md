@@ -482,7 +482,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   missiles (250 cr pièce), blindage (+100 points de vie max) et canons (+20 % de dégâts) en 3 niveaux chacun, pour le
   vaisseau garé à moins de 150 m ; niveaux gardés avec le vaisseau ; étiquettes flottantes sur les donneurs et le
   terminal. Fait (6) : menu principal (`scenes/Menu.scene.json`, scène de démarrage du projet ;
-  `Interfaces/MenuPrincipal.fluxui`) : Continuer (la plus récente des sauvegardes automatique et rapide), Nouvelle
+  `Interfaces/MenuPrincipal.fluxui`, image du jeu en fond) : Continuer (la plus récente des sauvegardes automatique et rapide), Nouvelle
   partie (charge Partie ; l'ancienne reste jusqu'à la sauvegarde suivante), Options, Rejoindre un serveur, Quitter ; sauvegarde automatique (emplacement
   « auto ») à chaque changement des crédits ; plus de reprise automatique au lancement ; le serveur charge Partie par
   défaut. Limites : le client en réseau sauvegarde aussi ce qu'il voit ; pas de liste des sauvegardes. À faire : (7) objectifs guidés de la première mission. Ensuite :
