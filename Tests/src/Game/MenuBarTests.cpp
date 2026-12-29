@@ -1,5 +1,5 @@
 // Menu du jeu : place des cases et case sous la souris, sans fenêtre ni GPU.
-#include "Check.hpp"
+#include "../Check.hpp"
 
 #include "MenuBar.hpp"
 
