@@ -1100,6 +1100,28 @@ namespace {
         }
         simulation.Step(SimulationClock::StepSeconds);
         CHECK(Game::GetPlayerState(scene, player).missions.active.empty() && Game::Wallet::GetCredits(scene, player) == 900);
+        // Avec un lieu : au sol sous ce repère, pas sous la station ; sans ce repère, mission refusée.
+        std::ofstream(assets / "Camp.fluxmission") << R"({"format": "flux.mission", "version": 1, "title": "Camp", "steps": [
+            {"id": "a", "type": "start", "next": {"done": ["b"]}},
+            {"id": "b", "type": "groundSpawn", "next": {"done": ["c"]},
+             "settings": {"group": "g", "prefab": "Prefabs/Pillard.prefab.json", "count": 2, "planet": "Sol", "place": "Camp", "spread": 5}},
+            {"id": "c", "type": "destroy", "settings": {"group": "g"}, "next": {"done": ["d"]}},
+            {"id": "d", "type": "success"}]})";
+        scene.Get<Game::MissionGiverComponent>(captain).mission = "Camp.fluxmission";
+        scene.Get<TransformComponent>(player).position = {};
+        scene.SetParent(player, station);
+        CHECK(!Game::Missions::Accept(simulation, player, captain));
+        const Entity camp = scene.CreateEntity("Camp");
+        scene.Get<TransformComponent>(camp).position = {20400.0, -50000.0, 0.0};
+        CHECK(Game::Missions::Accept(simulation, player, captain));
+        scene.SetParent(player, NullEntity);
+        scene.Get<TransformComponent>(player).position = {20400.0, -50000.0 + 400.0, 0.0};
+        simulation.Step(SimulationClock::StepSeconds);
+        CHECK(missions.active.size() == 1 && missions.active[0].groups.size() == 1 && missions.active[0].groups[0].members.size() == 2);
+        for (const Entity raider : missions.active[0].groups[0].members) {
+            CHECK(Math::Length(Math::Delta(scene.GetWorldPosition(camp), scene.GetWorldPosition(raider))) < 710.0);
+            CHECK(heightOf(raider) > -310.0 && heightOf(raider) < 302.0);
+        }
         simulation.Stop();
         std::filesystem::remove_all(assets);
         Game::UnregisterSimulation(simulation);

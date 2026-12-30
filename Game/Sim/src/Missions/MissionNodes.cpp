@@ -112,8 +112,10 @@ namespace Game {
         struct GroundSpawnNode final : GroupNode
         {
             std::string planet;
+            std::string place; // repère au-dessus duquel ou sur lequel les poser ; vide : sous la station du donneur
             float spread = 25.0f;
 
+            // state.place : le repère, ou la planète sans repère.
             std::expected<Entity, std::string> Resolve(const MissionSite& site) const override {
                 if (const auto checked = CheckPrefab(site); !checked) {
                     return std::unexpected(checked.error());
@@ -122,45 +124,61 @@ namespace Game {
                 if (found == NullEntity) {
                     return std::unexpected("destination introuvable (planète « " + planet + " »)");
                 }
-                return found;
+                return place.empty() ? std::expected<Entity, std::string>(found) : FindPlace(site, place);
+            }
+
+            // Où ils sont : sur body, à la verticale de above.
+            struct Ground
+            {
+                Entity body = NullEntity;
+                Entity above = NullEntity;
+            };
+            std::optional<Ground> FindGround(const Scene& scene, const ActiveMission& mission, const MissionStepState& state) const {
+                if (!scene.IsValid(state.place) || !scene.IsValid(mission.giver)) {
+                    return std::nullopt;
+                }
+                const Entity body = place.empty() ? state.place : Missions::FindPlanet(scene, planet);
+                if (body == NullEntity) {
+                    return std::nullopt;
+                }
+                return Ground{.body = body, .above = place.empty() ? Missions::GetStation(scene, mission.giver) : state.place};
             }
 
             Result Start(MissionRun&, MissionStepState&) const override { return Waiting; }
             Result Update(MissionRun& run, MissionStepState& state) const override {
                 Scene& scene = run.simulation.GetScene();
-                if (!scene.IsValid(state.place) || !scene.IsValid(run.mission.giver)) {
+                const std::optional<Ground> ground = FindGround(scene, run.mission, state);
+                if (!ground) {
                     return std::unexpected(std::format("le lieu où faire apparaître « {} » n'existe plus", group));
                 }
-                const Entity station = Missions::GetStation(scene, run.mission.giver);
-                if (!Missions::IsNearGroundEnemies(scene, run.player, state.place, station)) {
+                if (!Missions::IsNearGroundEnemies(scene, run.player, ground->body, ground->above)) {
                     return Waiting;
                 }
-                auto spawned = Missions::SpawnGroundEnemies(scene, run.simulation.GetComponents(), run.simulation.GetPrefabReader(), state.place,
-                                                            station, {.prefab = prefab, .count = count, .spread = spread});
+                auto spawned = Missions::SpawnGroundEnemies(scene, run.simulation.GetComponents(), run.simulation.GetPrefabReader(), ground->body,
+                                                            ground->above, {.prefab = prefab, .count = count, .spread = spread});
                 if (!spawned) {
                     return std::unexpected("ennemis introuvables (" + spawned.error() + ")");
                 }
                 const auto total = static_cast<std::int32_t>(spawned->size());
                 run.mission.groups.push_back({.name = group, .members = std::move(*spawned), .total = total,
-                                              .area = Missions::GetApproach(scene, state.place, station)});
+                                              .area = Missions::GetApproach(scene, ground->body, ground->above)});
                 return 0;
             }
 
             std::optional<MissionObjective> Describe(const Scene& scene, const ActiveMission& mission, const MissionStepState& state,
                                                      const Math::WorldPosition& eye) const override {
-                if (!scene.IsValid(state.place) || !scene.IsValid(mission.giver)) {
+                const std::optional<Ground> ground = FindGround(scene, mission, state);
+                if (!ground) {
                     return std::nullopt;
                 }
-                const Math::WorldPosition ground = Missions::GetLandingPoint(scene, state.place, Missions::GetStation(scene, mission.giver));
-                return MissionObjective{.text = "rejoindre les ennemis au sol", .distance = Math::Length(Math::Delta(eye, ground)), .marker = ground};
+                const Math::WorldPosition point = Missions::GetLandingPoint(scene, ground->body, ground->above);
+                return MissionObjective{.text = "rejoindre les ennemis au sol", .distance = Math::Length(Math::Delta(eye, point)), .marker = point};
             }
 
             std::optional<Math::WorldPosition> GetWarpPoint(const Scene& scene, const ActiveMission& mission,
                                                             const MissionStepState& state) const override {
-                if (!scene.IsValid(state.place) || !scene.IsValid(mission.giver)) {
-                    return std::nullopt;
-                }
-                return Missions::GetApproach(scene, state.place, Missions::GetStation(scene, mission.giver));
+                const std::optional<Ground> ground = FindGround(scene, mission, state);
+                return ground ? std::optional{Missions::GetApproach(scene, ground->body, ground->above)} : std::nullopt;
             }
 
             std::string DescribeArea() const override { return "au sol de " + planet; }
@@ -422,6 +440,7 @@ namespace Game {
             Add<LandNode>(list, "land", "Se poser sur une planète", Objective).Field("planet", "Planète", &LandNode::planet);
             AddGroup<GroundSpawnNode>(list, "groundSpawn", "Rejoindre des ennemis au sol", Objective)
                 .Field("planet", "Planète", &GroundSpawnNode::planet)
+                .Field("place", "Lieu (vide : sous la station)", &GroundSpawnNode::place)
                 .Field("spread", "Écart (m)", &GroundSpawnNode::spread, {.speed = 0.5, .min = 0.0, .max = 1.0e4, .decimals = 1});
             AddGroup<SpawnNode>(list, "spawn", "Faire apparaître des ennemis", Action)
                 .Field("place", "Lieu (vide : la station)", &SpawnNode::place)
