@@ -27,8 +27,10 @@ namespace Flux {
         public:
         // Cases au plus : toutes les tuiles proches d'une planète, glissement et quarts compris.
         static constexpr std::uint32_t MaxEntries = 768;
-        // Tuiles nouvelles par image au plus (copie et construction) : un vol rapide en amène quelques-unes par image.
-        static constexpr std::uint32_t MaxNewPerFrame = 24;
+        // Tuiles nouvelles par image au plus (copie et construction), les plus proches d'abord : un vol rapide en amène
+        // quelques-unes par image. 24 faisait des pics de 10 ms sur la RX 7700 XT (journal de Bruno, 2026-12-30) ; les
+        // autres attendent, et un reflet montre le ciel à leur place pendant quelques images.
+        static constexpr std::uint32_t MaxNewPerFrame = 6;
         // Mots par sommet copié, comme RayGroundVertex dans shaders/RayGround.slang : position (3), normale, zones, sol.
         static constexpr std::uint32_t VertexWords = 6;
         static constexpr std::uint32_t NoEntry = ~0u;

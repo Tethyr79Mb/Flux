@@ -273,7 +273,8 @@ namespace Flux {
                             .ambientOcclusion = graph.GetTexture(targets.occlusion),
                             .contactShadows = graph.GetTexture(targets.contactShadows),
                             .reflectionRays = rayShadows ? graph.GetTexture(targets.reflectionRays) : nullptr,
-                            .reflectionWeight = rayShadows ? graph.GetTexture(targets.reflectionWeight) : nullptr});
+                            .reflectionWeight = rayShadows ? graph.GetTexture(targets.reflectionWeight) : nullptr,
+                            .motion = graph.GetTexture(targets.motion)});
             litter->Bind({.depth = graph.GetTexture(targets.sceneDepth), .normals = graph.GetTexture(targets.gbufferNormals),
                           .surface = graph.GetTexture(targets.gbufferSurface)});
             decals->Bind({.depth = graph.GetTexture(targets.sceneDepth), .base = graph.GetTexture(targets.gbufferBase),
@@ -291,6 +292,7 @@ namespace Flux {
                                   .mask = graph.GetTexture(targets.rayMask)});
                 rayReflections->Bind({.depth = graph.GetTexture(targets.sceneDepth),
                                       .normals = graph.GetTexture(targets.gbufferNormals),
+                                      .motion = graph.GetTexture(targets.motion),
                                       .rays = graph.GetTexture(targets.reflectionRays),
                                       .weight = graph.GetTexture(targets.reflectionWeight),
                                       .filtered = graph.GetTexture(targets.reflectionFiltered),
@@ -924,7 +926,8 @@ namespace Flux {
             // Les pixels du G-buffer éclairés en compute, avec le code du rendu direct (LightingRenderer).
             auto lightingPass = graph.AddPass("éclairage");
             if (rayShadows) {
-                lightingPass.Writes(targets.sceneSun, RHI::TextureAccess::Storage)
+                lightingPass.Reads(motion)
+                    .Writes(targets.sceneSun, RHI::TextureAccess::Storage)
                     .Writes(targets.reflectionRays, RHI::TextureAccess::Storage)
                     .Writes(targets.reflectionWeight, RHI::TextureAccess::Storage);
             }
@@ -973,6 +976,7 @@ namespace Flux {
                     .Reads(targets.reflectionWeight)
                     .Reads(targets.reflectionFiltered)
                     .Reads(targets.reflectionHistory)
+                    .Reads(motion)
                     .Writes(targets.reflectionHistory, RHI::TextureAccess::Storage)
                     .Writes(sceneColor, RHI::TextureAccess::Storage)
                     .Prepare([this] { frame.reflectionCopy = graph.GetWriteCopy(targets.reflectionHistory); })

@@ -30,6 +30,8 @@
 // rgb : ce qui multiplie le reflet lissé avant de l'ajouter à l'image (Fresnel, occlusion, part des rayons face à la
 // sonde, air) ; a : rugosité, -1 sans reflet en rayon.
 [[vk::binding(9, 3)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> reflectionWeight;
+// Mouvement propre des objets (Motion dans Mesh.slang), écrit par la passe « G-buffer », texel par texel.
+[[vk::binding(16, 3)]] Sampler2D reflectionMotion;
 #endif
 
 static const uint LightingGroupSize = 8; // LightingRenderer.cpp
@@ -224,6 +226,8 @@ float3 BoundRay(float3 radiance)
 
 // Le pixel vient-il d'apparaître ? Son chemin des dernières images (4 fois le dernier pas) sort de l'écran, ou passe sous un
 // objet nettement plus proche (le personnage que suit la caméra). Approché : le Resolve seul connaît l'historique.
+// Avec le mouvement propre de l'objet : sans lui, le cockpit d'un vaisseau en vol, tenu pour immobile dans le monde,
+// passait en grande partie pour une surface neuve à chaque image, avec NewPixelRays rayons par pixel (Bruno, 2026-12-30).
 bool JustRevealed(uint2 pixel, uint2 size, float3 worldPosition)
 {
     const FrameData f = frame[0];
@@ -232,9 +236,9 @@ bool JustRevealed(uint2 pixel, uint2 size, float3 worldPosition)
         return true;
     }
     const float2 now = (float2(pixel) + 0.5) / float2(size);
-    const float2 step = before.xy / before.w * 0.5 + 0.5 - now;
+    const float2 step = before.xy / before.w * 0.5 + 0.5 + reflectionMotion.Load(int3(pixel, 0)).xy - now;
     if (length(step * float2(size)) < 0.25) {
-        return false; // caméra fixe
+        return false; // fixe à l'écran : caméra immobile, ou cockpit qui avance avec elle
     }
     const float depth = lightingDepth.Load(int3(pixel, 0)).r;
     for (int k = 1; k <= 4; ++k) {
@@ -917,7 +921,7 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
             }
         }
     }
-    // Historique au même point de la surface à l'image précédente (caméra seulement : les modèles tracés sont fixes ;
+    // Historique au même point de la surface à l'image précédente (caméra et mouvement propre de l'objet ;
     // y vers le bas, comme le clip de Vulkan). Son alpha garde la profondeur du pixel et le nombre
     // d'images mêlées (0 : pas de reflet là).
     const float viewDepth = ReflectionViewDepth(pixel);
@@ -930,7 +934,10 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
     float motion = 0.0; // pixels parcourus par le reflet depuis l'image précédente
     if (params.color.w > 0.0) {
         const float4 clip = Transform(f.previousViewProjection, position + f.cameraDelta.xyz);
-        const float2 surfaceUv = clip.w > 0.0 ? clip.xy / clip.w * 0.5 + 0.5 : float2(-1.0);
+        const float2 own = reflectionMotion.Load(int3(pixel, 0)).xy;
+        // Un objet qui bouge (plus d'un quart de pixel) : le plus souvent le vaisseau où l'on est, qui emporte la caméra.
+        const bool moving = length(own * float2(size)) > 0.25;
+        const float2 surfaceUv = clip.w > 0.0 ? clip.xy / clip.w * 0.5 + 0.5 + own : float2(-1.0);
         // Un reflet net bouge avec l'image réfléchie, pas avec la surface : sur une vitre ou un sol lisse, il est
         // repris là où était l'image réfléchie (le rayon de la caméra prolongé de la distance du point touché, derrière
         // le miroir). Sans cela, la part de l'historique devait rester faible sur ces surfaces (il traînait) et le
@@ -940,7 +947,9 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
         const float2 virtualUv = virtualClip.w > 0.0 ? virtualClip.xy / virtualClip.w * 0.5 + 0.5 : surfaceUv;
         // Jusqu'à la fin des reflets en rayons (0,6) : à 0,35 (sol du hangar), suivre la surface faisait glisser un
         // ancien reflet mal placé sur le sol quand la caméra bougeait (bord du reflet de la porte en retard, taches).
-        const float2 previousUv = lerp(virtualUv, surfaceUv, smoothstep(0.45, 0.7, roughness));
+        // À bord d'un vaisseau en vol, la caméra ne bouge presque pas par rapport au miroir : l'image réfléchie, sur le
+        // même rayon que la surface, était au même endroit qu'elle.
+        const float2 previousUv = moving ? surfaceUv : lerp(virtualUv, surfaceUv, smoothstep(0.45, 0.7, roughness));
         // Glissement du reflet sur la surface seulement : caméra qui tourne sur place, l'historique est exact.
         motion = length((previousUv - surfaceUv) * float2(size));
         if (clip.w > 0.0) {
@@ -958,13 +967,15 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
             const float iy0 = down > 0.0 ? 1.0 / down - inverse : 0.0;
             const float iy1 = up > 0.0 ? inverse - 1.0 / up : 0.0;
             const float2 gradient = float2(abs(ix0) < abs(ix1) ? ix0 : ix1, abs(iy0) < abs(iy1) ? iy0 : iy1);
-            const float expectedInverse = 1.0 / clip.w + dot(gradient, (previousUv - surfaceUv) * float2(size));
+            // Profondeur du point à l'image précédente : le mouvement propre ne la dit pas, celle d'à présent en est proche.
+            const float previousDepth = moving ? viewDepth : clip.w;
+            const float expectedInverse = 1.0 / previousDepth + dot(gradient, (previousUv - surfaceUv) * float2(size));
             history = ReadReflectionHistory(previousUv, float2(size), roughness, normal, expectedInverse, slope, valid, frames);
             // Image refléchie perdue (hors de l'écran, sur une grille, un joint) : la surface elle-même.
             if (valid < 0.5) {
                 float surfaceValid;
                 float surfaceFrames;
-                const float3 surfaceHistory = ReadReflectionHistory(surfaceUv, float2(size), roughness, normal, 1.0 / clip.w, slope,
+                const float3 surfaceHistory = ReadReflectionHistory(surfaceUv, float2(size), roughness, normal, 1.0 / previousDepth, slope,
                                                                     surfaceValid, surfaceFrames);
                 if (surfaceValid > valid) {
                     history = surfaceHistory;
