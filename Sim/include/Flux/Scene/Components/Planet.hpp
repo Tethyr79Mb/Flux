@@ -261,6 +261,8 @@ namespace Flux {
     // Essai d'une herbe instanciée (shaders/LawnTest.slang, scène Rendu/Pelouse) : quelques carrés de pelouse fabriqués
     // une fois par le GPU, puis répétés autour de la caméra. Une pelouse carrée centrée sur l'entité (sa position seule
     // compte), sur un relief en formule, sans collision. Une seule par scène : la première trouvée.
+    // Sur l'entité d'une planète qui a de la végétation (scène Rendu/PelousePlanete) : posée sur son sol à la place de son
+    // herbe, là où elle en montre. method, size, bare, relief, green et earth n'y servent pas : la planète les donne.
     struct LawnTestComponent
     {
         LawnTestMethod method = LawnTestMethod::Stored;

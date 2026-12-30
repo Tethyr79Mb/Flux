@@ -8,16 +8,18 @@
 #include <expected>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace Flux {
     class MeshRenderer;
 
-    // Essai d'herbe instanciée (LawnTestComponent, shaders/LawnTest.slang) : des carrés de pelouse fabriqués une fois par
+    // Essai d'herbe instanciée (LawnTestComponent, shaders/Lawn.slang) : des carrés de pelouse fabriqués une fois par
     // un compute shader, gardés en mémoire vidéo et refaits seulement quand un réglage de leurs brins change ; à chaque
     // image, un second choisit les cases visibles autour de la caméra et leur niveau de détail, dessinées en un appel
-    // indirect par niveau. L'herbe des planètes (Grass.slang) n'est pas touchée.
-    // Rien n'est créé tant qu'aucune scène n'a de pelouse d'essai ; puis environ 6 Mo pour les brins, et 32 octets par
-    // case et par niveau (une dizaine de Mo à 150 m de portée).
+    // indirect par niveau. Deux poses : une pelouse à plat (LawnTest.slang), ou
+    // les tuiles d'une planète, à la place de son herbe (LawnPlanet.slang) ; les autres planètes gardent la leur (Grass.slang).
+    // Rien n'est créé tant qu'aucune scène n'a de pelouse d'essai ; puis environ 14 Mo pour les brins, et 32 octets par
+    // case et par niveau (une dizaine de Mo à 150 m de portée), 96 sur une planète (une trentaine de Mo).
     class LawnTestRenderer {
         public:
         // `meshes` donne la pelouse (GetLawnTest) et les données de l'image ; il doit vivre plus longtemps.
@@ -35,6 +37,8 @@ namespace Flux {
         void Compute(RHI::CommandList& commands, std::uint32_t frameIndex);
         // Dans la passe « G-buffer », les brins avant le sol qu'ils cachent.
         void DrawBlades(RHI::CommandList& commands, std::uint32_t frameIndex) const;
+        // Pelouse à plat seulement : une planète a son sol.
+        bool HasGround() const { return m_active && !m_planet; }
         void DrawGround(RHI::CommandList& commands, std::uint32_t frameIndex) const;
 
         struct Stats
@@ -46,13 +50,14 @@ namespace Flux {
         Stats GetStats() const { return m_stats; }
 
         private:
-        static constexpr std::uint32_t Lods = 12; // LawnLods dans LawnTest.slang
+        static constexpr std::uint32_t Lods = 12; // LawnLods dans Lawn.slang
 
         // Ce dont dépendent les brins d'un carré.
         struct BladeSettings
         {
             std::uint32_t variants = 0;
             std::uint32_t blades = 0;
+            float patchSize = 0.0f; // m
             float height = 0.0f;
             float width = 0.0f;
             float disorder = 0.0f;
@@ -66,12 +71,16 @@ namespace Flux {
             std::unique_ptr<RHI::Buffer> data;  // LawnFrame
             std::unique_ptr<RHI::Buffer> stats; // copie des commandes, relue par le CPU
             std::unique_ptr<RHI::BindGroup> group;
-            const RHI::Buffer* instances = nullptr; // celui que désigne `group`
+            // Planète : le même groupe, plus une page de tuiles (emplacement 0) ; faits à leur première utilisation.
+            std::vector<std::unique_ptr<RHI::BindGroup>> pages;
+            const RHI::Buffer* instances = nullptr; // celui que désignent les groupes
             bool counted = false;
         };
 
         std::expected<void, std::string> CreateResources();
-        std::expected<void, std::string> ReserveInstances(std::uint32_t perLod);
+        std::expected<void, std::string> ReserveInstances(std::uint32_t perLod, std::uint64_t instanceBytes);
+        std::unique_ptr<RHI::BindGroup> CreateGroup(const Frame& frame) const;
+        std::expected<void, std::string> PreparePages(Frame& frame);
         void Bind(RHI::CommandList& commands, std::uint32_t frameIndex) const;
 
         RHI::Device& m_device;
@@ -89,6 +98,9 @@ namespace Flux {
         std::unique_ptr<RHI::Pipeline> m_storedGeometry; // sans pixels (MeshRenderer::IsGroundGeometryOnly)
         std::unique_ptr<RHI::Pipeline> m_directGeometry;
         std::unique_ptr<RHI::Pipeline> m_ground;
+        std::unique_ptr<RHI::Pipeline> m_planetCull;
+        std::unique_ptr<RHI::Pipeline> m_planetBlades;
+        std::unique_ptr<RHI::Pipeline> m_planetGeometry;
         std::unique_ptr<RHI::Buffer> m_blades;
         std::unique_ptr<RHI::Buffer> m_commands;
         std::unique_ptr<RHI::Buffer> m_instances;
@@ -104,6 +116,7 @@ namespace Flux {
         bool m_ready = false;
         bool m_failed = false; // déjà signalé au journal
         bool m_active = false;
+        bool m_planet = false; // posée sur les tuiles d'une planète à cette image
         Stats m_stats;
     };
 }

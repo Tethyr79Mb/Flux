@@ -843,7 +843,7 @@ namespace Flux {
                 .Step("pelouse (essai) : brins", [this](RHI::CommandList& commands) { lawnTest->DrawBlades(commands, frame.index); },
                       [this] { return lawnTest->IsActive(); })
                 .Step("pelouse (essai) : sol", [this](RHI::CommandList& commands) { lawnTest->DrawGround(commands, frame.index); },
-                      [this] { return lawnTest->IsActive(); })
+                      [this] { return lawnTest->HasGround(); })
                 .Step("sol", [this](RHI::CommandList& commands) { meshes->DrawGround(commands, frame.index); });
             // Litière au pied des arbres de près (LitterRenderer) : la couleur de base du sol peinte, avant que l'occlusion
             // et l'éclairage la lisent.

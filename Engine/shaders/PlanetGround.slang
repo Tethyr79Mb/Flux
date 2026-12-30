@@ -228,6 +228,10 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
             const float3 luma = float3(0.2126, 0.7152, 0.0722);
             underGrass *= clamp(dot(grassPattern, luma) / max(dot(grassAverage, luma), 1.0e-4), 0.25, 2.5);
         }
+        // Sous une pelouse instanciée (LawnPlanet.slang) : l'ombre entre les touffes, puis leur dessin où elles se raréfient.
+        if (planet.shape.w > 0.0) {
+            underGrass *= LawnGroundTint(planet.shape.w, input.groundPosition, up, distance);
+        }
         surface.diffuse = lerp(surface.diffuse, underGrass, meadowShare);
         // Ni reflet ni lustre : à contre-jour, le reflet rasant du sol faisait une bande claire entre les brins
         // et au-delà de leur portée.

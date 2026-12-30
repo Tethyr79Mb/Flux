@@ -1,0 +1,257 @@
+{
+  "format": "flux.scene",
+  "version": 2,
+  "engine": 145,
+  "entities": [
+    {
+      "id": "b7d2064fe1a83c01",
+      "name": "Ciel (soleil à 40°)",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "sky": {
+        "sunElevation": 40.0,
+        "sunAzimuth": 250.0,
+        "autoExposure": true
+      }
+    },
+    {
+      "id": "b7d2064fe1a83c02",
+      "name": "Planète à pelouse instanciée",
+      "transform": {
+        "position": [
+          0.0,
+          -599751.9822,
+          30.0
+        ],
+        "rotation": [
+          -0.288978495175,
+          0.656196151015,
+          -0.301785348737,
+          0.62834993754
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "planet": {
+        "radius": 600000.0,
+        "relief": 3500.0,
+        "mountainWidth": 60000.0,
+        "zoneWidth": 420000.0,
+        "continentWidth": 840000.0,
+        "mountainShare": 1.0,
+        "hillShare": 1.0,
+        "hillHeight": 1.0,
+        "peakDensity": 0.85,
+        "plainRoughness": 1.0,
+        "reliefRoughness": 1.0,
+        "gullyDepth": 1.0,
+        "gullyDetail": 1.5,
+        "erosion": 1.0,
+        "warp": 1.0,
+        "undulationHeight": 120.0,
+        "undulationWidth": 6000.0,
+        "landscapes": 1.0,
+        "landscapeWidth": 150000.0,
+        "mesaHeight": 220.0,
+        "mesaWidth": 18000.0,
+        "valeHeight": 140.0,
+        "valeWidth": 4500.0,
+        "seed": 1,
+        "color": [
+          0.42,
+          0.38,
+          0.33,
+          1.0
+        ],
+        "roughness": 0.9,
+        "zones": true,
+        "grassColor": [
+          0.07,
+          0.11,
+          0.035,
+          1.0
+        ],
+        "sandColor": [
+          0.5,
+          0.42,
+          0.3,
+          1.0
+        ],
+        "snowColor": [
+          0.85,
+          0.88,
+          0.92,
+          1.0
+        ],
+        "soilColor": [
+          0.14,
+          0.09,
+          0.055,
+          1.0
+        ],
+        "rockTint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "grassTint": [
+          0.5271152,
+          0.9822506,
+          0.49693304,
+          1.0
+        ],
+        "soilTint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "sandTint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "snowTint": [
+          1.0,
+          1.0,
+          1.0,
+          1.0
+        ],
+        "lithologyTint": 1.0,
+        "strata": 1.0,
+        "strataThickness": 2.5,
+        "strataFolds": 60.0,
+        "rockSlope": 28.0,
+        "rockLine": 45.0,
+        "groundScale": 4.0,
+        "groundScaleDistance": 40.0,
+        "groundAverageDistance": 8000.0,
+        "groundMacroTint": 1.0,
+        "litter": 1.0,
+        "dryGround": 1.0,
+        "temperature": 20.0,
+        "poleTemperature": -30.0,
+        "humidity": 0.5,
+        "dryClimate": false,
+        "frostTemperature": -2.0,
+        "beachHeight": 10.0,
+        "snowLevel": 60.0,
+        "ocean": true,
+        "seaLevel": -35.0,
+        "waterColor": [
+          0.01,
+          0.045,
+          0.07,
+          1.0
+        ],
+        "shallowWaterColor": [
+          0.03,
+          0.16,
+          0.16,
+          1.0
+        ],
+        "shallowWaterDepth": 12.0,
+        "waterClarity": 30.0,
+        "waterTint": [
+          0.25,
+          0.8,
+          1.0,
+          1.0
+        ],
+        "waveWind": 8.0,
+        "waveDirection": 0.0,
+        "waveFetch": 100.0,
+        "waveChoppiness": 0.9,
+        "waveSpread": 1.0,
+        "gravity": 9.81,
+        "atmosphere": 0.6,
+        "atmosphereHeight": 30000.0,
+        "skyColor": [
+          0.1499598,
+          0.38642952,
+          1.0,
+          1.0
+        ],
+        "dust": 1.0,
+        "dustColor": [
+          0.909091,
+          0.909091,
+          0.909091,
+          1.0
+        ],
+        "dustHeight": 1.0,
+        "dustHalo": 0.76,
+        "dustBlueHalo": 0.0,
+        "autoSpaceAlbedo": true,
+        "spaceAlbedo": [
+          0.3,
+          0.3,
+          0.32,
+          1.0
+        ]
+      },
+      "clouds": {
+        "altitude": 6000.0,
+        "thickness": 1500.0,
+        "coverage": 0.4,
+        "opacity": 0.6,
+        "size": 20000.0,
+        "speed": 100.0,
+        "color": [
+          0.7681513,
+          0.7681513,
+          0.79129803,
+          1.0
+        ]
+      },
+      "vegetation": {
+        "biome1": "Vegetation/Biomes/Marais.biome.json",
+        "biome2": "Vegetation/Biomes/Desert.biome.json",
+        "biome3": "Vegetation/Biomes/Montagne.biome.json",
+        "biome4": "Vegetation/Biomes/Taiga.biome.json",
+        "biome5": "Vegetation/Biomes/Pinede.biome.json",
+        "biome6": "Vegetation/Biomes/Plaine.biome.json",
+        "biome7": "",
+        "biome8": "",
+        "lodDistance": 200.0,
+        "farDistance": 200.0,
+        "range": 3000.0,
+        "understoryRange": 1500.0,
+        "leafWrap": 0.3,
+        "leafTransmission": 0.4,
+        "grassDensity": 200.0,
+        "grassHeight": 0.5,
+        "grassWidth": 0.03,
+        "grassRange": 150.0,
+        "grassWind": 0.35,
+        "grassFlowers": 0.04
+      },
+      "lawnTest": {
+        "density": 2000.0,
+        "range": 150.0,
+        "dry": 0.12
+      }
+    }
+  ]
+}
