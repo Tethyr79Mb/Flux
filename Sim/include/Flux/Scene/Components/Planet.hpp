@@ -268,20 +268,20 @@ namespace Flux {
         std::int32_t variants = 8;   // carrés différents
         float density = 2000.0f;     // brins par m²
         float tuftBlades = 50.0f;    // brins par touffe : plus il y en a, plus les touffes sont grosses et espacées
-        float tuftRadius = 0.04f;    // m, du pied d'une touffe moyenne
+        float tuftRadius = 0.05f;    // m, du pied d'une touffe moyenne
         float height = 0.22f;        // m, d'un brin moyen
         float width = 0.008f;        // m
-        float disorder = 0.65f;      // 0 : touffes serrées et dressées, 1 : très ouvertes, brins en tous sens
-        float dry = 0.4f;            // part de brins secs
+        float disorder = 0.7f;       // 0 : touffes serrées et dressées, 1 : très ouvertes, brins en tous sens
+        float dry = 0.25f;           // part de brins secs
         float bare = 0.15f;          // part de terre nue
-        float fullDistance = 12.0f;  // m : tous les brins jusque-là, puis moins et plus larges
+        float fullDistance = 6.0f;   // m : tous les brins jusque-là, puis moins et plus larges
         float range = 150.0f;        // m : plus de brins au-delà (la couleur du pré reste sur le sol)
         float wind = 0.3f;
         float windDistance = 25.0f;  // m : brins immobiles au-delà
         float reliefHeight = 1.5f;   // m
         float reliefLength = 40.0f;  // m, longueur d'onde
-        Math::LinearColor green{0.13f, 0.20f, 0.04f};
-        Math::LinearColor dryColor{0.43f, 0.37f, 0.14f};
+        Math::LinearColor green{0.065f, 0.135f, 0.03f};
+        Math::LinearColor dryColor{0.36f, 0.29f, 0.13f};
         Math::LinearColor earth{0.13f, 0.09f, 0.055f};
     };
 
