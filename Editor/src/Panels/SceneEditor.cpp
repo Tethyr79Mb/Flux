@@ -5,6 +5,7 @@
 #include "Panels/AssetPicker.hpp"
 #include "Panels/FontList.hpp"
 #include "Panels/MaterialLibrary.hpp"
+#include "Panels/FieldWidget.hpp"
 #include "Panels/MaterialPanel.hpp"
 #include "Panels/ModelMaterials.hpp"
 #include "Panels/Mounts.hpp"
@@ -19,6 +20,9 @@
 #include <Flux/Platform/Input.hpp>
 #include <Flux/Platform/Window.hpp>
 #include <Flux/Scene/ComponentRegistry.hpp>
+#include <Flux/Scene/Components/Character.hpp>
+#include <Flux/Scene/Components/Render.hpp>
+#include <Flux/Scene/Components/Sky.hpp>
 #include <Flux/Scene/Orbits.hpp>
 #include <Flux/Scene/Scene.hpp>
 #include <Flux/Scene/SceneSerializer.hpp>
@@ -121,6 +125,16 @@ namespace FluxEditor {
             }
             if (key == "orbit") {
                 return UI::Icon::Orbit;
+            }
+            // Modificateurs du relief, sur l'entité de la planète : chacun le sien (sinon trois onglets pareils).
+            if (key == "craters") {
+                return UI::Icon::Crater;
+            }
+            if (key == "erosion") {
+                return UI::Icon::Erosion;
+            }
+            if (key == "erosionTest") {
+                return UI::Icon::Experiment;
             }
             return UI::Icon::Component;
         }
@@ -830,91 +844,32 @@ namespace FluxEditor {
 
     bool SceneEditor::DrawField(Engine& engine, const ComponentInfo& info, const FieldInfo& field, void* value) {
         UI::Context& ui = engine.GetUi();
-        const FieldOptions& o = field.options;
         // « » » devant un champ qui diffère du prefab ; identifié par sa clé seule, il ne change pas de widget en
         // devenant modifié au milieu d'un glissement.
         const bool overridden = std::ranges::contains(m_overrides.fields, std::pair<std::string, std::string>{info.key, field.key});
         const std::string label = (overridden ? "» " : "") + field.label + "###" + field.key;
-        if (!o.unit.empty()) {
-            ui.SetNextUnit(o.unit);
+        if (field.type == FieldType::Quaternion) {
+            auto& rotation = *static_cast<Math::Quaternionf*>(value);
+            auto [cached, created] = m_angles.try_emplace(info.key + '/' + field.key);
+            Angles& angles = cached->second;
+            if (created || !(rotation == angles.source)) {
+                const Math::Vector3f radians = Math::ToYawPitchRoll(rotation);
+                // Affichés par axe : x = tangage, y = lacet, z = roulis.
+                angles.degrees = Math::Vector3f{radians.y, radians.x, radians.z} * DegreesPerRadian;
+            }
+            ui.SetNextUnit("°");
+            const bool changed = ui.DragFloat3(label, angles.degrees, 0.5f, UI::Context::NoMin, UI::Context::NoMax, 1);
+            if (changed) {
+                const Math::Vector3f radians = angles.degrees * (1.0f / DegreesPerRadian);
+                rotation = Math::Normalize(Math::Quaternionf::FromYawPitchRoll(radians.y, radians.x, radians.z));
+            }
+            angles.source = rotation;
+            return changed;
         }
-        switch (field.type) {
-            case FieldType::Bool:
-                return ui.Checkbox(label, *static_cast<bool*>(value));
-            case FieldType::Int:
-                return ui.DragInt(label, *static_cast<std::int32_t*>(value), static_cast<float>(o.speed), o.min, o.max);
-            case FieldType::Float:
-                return ui.DragFloat(label, *static_cast<float*>(value), static_cast<float>(o.speed), o.min, o.max, o.decimals);
-            case FieldType::Double:
-                return ui.DragDouble(label, *static_cast<double*>(value), o.speed, o.min, o.max, o.decimals);
-            case FieldType::Vector3f:
-                return ui.DragFloat3(label, *static_cast<Math::Vector3f*>(value), static_cast<float>(o.speed), o.min, o.max,
-                                     o.decimals);
-            case FieldType::Vector3d:
-                return ui.DragDouble3(label, *static_cast<Math::Vector3d*>(value), o.speed, o.min, o.max, o.decimals);
-            case FieldType::Quaternion: {
-                auto& rotation = *static_cast<Math::Quaternionf*>(value);
-                auto [cached, created] = m_angles.try_emplace(info.key + '/' + field.key);
-                Angles& angles = cached->second;
-                if (created || !(rotation == angles.source)) {
-                    const Math::Vector3f radians = Math::ToYawPitchRoll(rotation);
-                    // Affichés par axe : x = tangage, y = lacet, z = roulis.
-                    angles.degrees = Math::Vector3f{radians.y, radians.x, radians.z} * DegreesPerRadian;
-                }
-                ui.SetNextUnit("°");
-                const bool changed = ui.DragFloat3(label, angles.degrees, 0.5f, UI::Context::NoMin, UI::Context::NoMax, 1);
-                if (changed) {
-                    const Math::Vector3f radians = angles.degrees * (1.0f / DegreesPerRadian);
-                    rotation = Math::Normalize(Math::Quaternionf::FromYawPitchRoll(radians.y, radians.x, radians.z));
-                }
-                angles.source = rotation;
-                return changed;
-            }
-            case FieldType::Color:
-                return field.options.alpha ? ui.ColorEdit4(label, *static_cast<Math::LinearColor*>(value))
-                                           : ui.ColorEdit3(label, *static_cast<Math::LinearColor*>(value));
-            case FieldType::String: {
-                auto& text = *static_cast<std::string*>(value);
-                if (field.asset == AssetType::Animation) {
-                    return DrawAnimationChoice(engine, label, text);
-                }
-                if (field.asset == AssetType::Font) {
-                    return FontChoice(engine, label, text);
-                }
-                if (field.asset == AssetType::None) {
-                    return ui.InputText(label, text);
-                }
-                bool browse = false;
-                bool changed = ui.InputTextBrowse(label, text, browse);
-                if (browse) {
-                    // Boîte de dialogue modale : la frame attend le choix.
-                    if (std::optional<std::string> chosen = ChooseAsset(engine, field.asset, text); chosen && *chosen != text) {
-                        text = std::move(*chosen);
-                        changed = true;
-                    }
-                }
-                return changed;
-            }
-            case FieldType::Enum: {
-                std::vector<std::string_view> names;
-                int index = -1;
-                const std::int64_t current = field.getEnum(value);
-                for (const EnumOption& option : field.enumOptions) {
-                    if (option.value == current) {
-                        index = static_cast<int>(names.size());
-                    }
-                    names.push_back(option.label);
-                }
-                if (!ui.Choice(label, index, names)) {
-                    return false;
-                }
-                field.setEnum(value, field.enumOptions[static_cast<std::size_t>(index)].value);
-                return true;
-            }
-            case FieldType::EntityRef:
-            case FieldType::Byte: break; // état du jeu, jamais dans ComponentInfo::fields
+        if (field.type == FieldType::String && field.asset == AssetType::Animation) {
+            return DrawAnimationChoice(engine, label, *static_cast<std::string*>(value));
         }
-        return false;
+        return DrawFieldWidget(engine, label, field, value);
     }
 
     // Liste des animations du modèle de l'entité : on ne tape plus un nom qui n'existe pas. En tête, « (par défaut) »

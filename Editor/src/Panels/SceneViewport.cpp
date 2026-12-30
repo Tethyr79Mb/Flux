@@ -9,6 +9,14 @@
 #include <Flux/Platform/Input.hpp>
 #include <Flux/Platform/Window.hpp>
 #include <Flux/Renderer/Renderer.hpp>
+#include <Flux/Scene/Components/Audio.hpp>
+#include <Flux/Scene/Components/Character.hpp>
+#include <Flux/Scene/Components/Interface.hpp>
+#include <Flux/Scene/Components/Physics.hpp>
+#include <Flux/Scene/Components/Planet.hpp>
+#include <Flux/Scene/Components/Render.hpp>
+#include <Flux/Scene/Components/Ship.hpp>
+#include <Flux/Scene/Components/Sky.hpp>
 #include <Flux/Scene/Picking.hpp>
 #include <Flux/UI/DrawList.hpp>
 #include <Flux/UI/Icons.hpp>

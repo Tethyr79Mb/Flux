@@ -1,6 +1,5 @@
 #include "Flux/Planetology/Planet.hpp"
 #include "Planetology/ReliefWetness.hpp"
-#include "Flux/Scene/Components.hpp"
 
 #include <algorithm>
 #include <array>

@@ -4,6 +4,7 @@
 #include "HudBar.hpp"
 
 #include <Flux/Core/Engine.hpp>
+#include <Flux/Scene/Components/Character.hpp>
 #include <Flux/Scene/Scene.hpp>
 
 namespace Game {

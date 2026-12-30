@@ -1,7 +1,7 @@
 #pragma once
 
 #include <Flux/Math/WorldPosition.hpp>
-#include <Flux/Scene/Components.hpp>
+#include <Flux/Scene/Components/Core.hpp>
 
 #include <cstdint>
 #include <span>

@@ -8,6 +8,8 @@
 #include "Flux/Animation/Animator.hpp"
 #include "Flux/Animation/Attachments.hpp"
 #include "Flux/Assets/Model.hpp"
+#include "Flux/Scene/Components/Character.hpp"
+#include "Flux/Scene/Components/Render.hpp"
 #include "Flux/Scene/Scene.hpp"
 
 #include <algorithm>

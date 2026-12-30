@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <atomic>
 #include <mutex>
+#include <numbers>
 #include <numeric>
 
 namespace Flux::Planetology {
@@ -182,7 +183,9 @@ namespace Flux::Planetology {
                             const float variantShare = v + 1 == species.variants.size() ? 1.0f : cumulated;
                             set.species.push_back({variant, species.minScale, species.maxScale, species.maxSlope, species.tint,
                                                    variant.collision ? species.trunkRadius : 0.0f, species.trunkHeight,
-                                                   species.spacing, species.litter, species.plant, species.lying, variantShare});
+                                                   species.spacing, species.litter, species.plant, species.lying, variantShare,
+                                                   species.plant ? 0.0f : species.widthVariation,
+                                                   species.plant ? 0.0f : species.lean * (std::numbers::pi_v<float> / 180.0f)});
                         }
                     }
                     shares.entries[used] = first->second | (static_cast<std::uint32_t>(species.variants.size()) << 8);

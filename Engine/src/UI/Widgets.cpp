@@ -1,6 +1,8 @@
 // Widgets simples : textes, boutons, onglets, cases à cocher, choix, sections repliables.
 #include "ContextImpl.hpp"
 
+#include <array>
+
 namespace Flux::UI {
     void Context::Text(std::string_view text) {
         Impl& ui = *m_impl;
@@ -76,16 +78,17 @@ namespace Flux::UI {
             return;
         }
         const Style& style = ui.style;
-        const float size = std::round(style.fontSize * 1.45f);
+        const FontRef font = ui.TitleFont();
+        const float size = std::round(ui.TitleTextSize(1.45f));
         const float iconSize = icon != Icon::None ? size : 0.0f;
         const float gap = iconSize > 0.0f ? std::round(style.fontSize * 0.5f) : 0.0f;
-        const Vector2f textSize = ui.panel->content.MeasureText(text, size);
+        const Vector2f textSize = DrawList::MeasureText(*font.font, text, size);
         const float height = std::max(textSize.y, iconSize);
         const Vector2f min = ui.ItemRect({iconSize + gap + textSize.x, height}, style.itemSpacing * 2.0f);
         if (iconSize > 0.0f) {
             DrawIcon(ui.panel->content, icon, {min.x, std::round(min.y + 0.5f * (height - iconSize))}, iconSize, style.text);
         }
-        ui.panel->content.AddText({min.x + iconSize + gap, std::round(min.y + 0.5f * (height - textSize.y))}, text, size,
+        ui.panel->content.AddText(font, {min.x + iconSize + gap, std::round(min.y + 0.5f * (height - textSize.y))}, text, size,
                                   style.text);
     }
 
@@ -130,22 +133,19 @@ namespace Flux::UI {
             ui.cursorY += 2.0f * style.itemSpacing;
         }
         const float lineGap = std::round(style.itemSpacing * 0.8f);
-        const Vector2f min = ui.ItemRect({ui.RowWidth(), ui.LineHeight() + lineGap + 1.0f}, style.itemSpacing * 1.5f);
-        ui.ClippedText(min, min.x + ui.RowWidth(), text, style.checkMark);
-        const float y = min.y + ui.LineHeight() + lineGap;
+        const FontRef font = ui.TitleFont();
+        const float size = ui.TitleTextSize();
+        const float height = font.font->GetLineHeight() * size;
+        const Vector2f min = ui.ItemRect({ui.RowWidth(), height + lineGap + 1.0f}, style.itemSpacing * 1.5f);
+        ui.panel->content.AddText(font, min, text, size, style.checkMark);
+        const float y = min.y + height + lineGap;
         ui.panel->content.AddRect({min.x, y}, {min.x + ui.RowWidth(), y + 1.0f}, style.separator);
     }
 
-    void Context::HelpText(std::string_view text) {
-        Impl& ui = *m_impl;
-        if (!ui.panel) {
-            return;
-        }
-        const Style& style = ui.style;
-        const float size = std::round(style.fontSize * 0.87f);
-        const float lineHeight = ui.font.GetLineHeight() * size;
-        const float width = std::max(1.0f, ui.RowWidth());
-        DrawList& list = ui.panel->content;
+    void Context::Impl::WrappedText(std::string_view text, float size, LinearColor color) {
+        const float lineHeight = font.GetLineHeight() * size;
+        const float width = std::max(1.0f, RowWidth());
+        DrawList& list = panel->content;
         // Coupe aux espaces, mot par mot, sans copier le texte : appelée deux fois (compter les lignes, puis dessiner).
         const auto forEachLine = [&](auto&& draw) {
             std::size_t start = 0;
@@ -170,36 +170,34 @@ namespace Flux::UI {
         };
         int lines = 0;
         forEachLine([&](std::string_view) { ++lines; });
-        // Collée au réglage qu'elle explique, plutôt qu'à mi-chemin du suivant.
-        if (!ui.sameLine && ui.cursorY > ui.contentMin.y) {
-            ui.cursorY = std::min(ui.cursorY, ui.lastItemMax.y + 2.0f);
-        }
-        const Vector2f min = ui.ItemRect({width, static_cast<float>(lines) * lineHeight});
+        const Vector2f min = ItemRect({width, static_cast<float>(lines) * lineHeight});
         float y = min.y;
         forEachLine([&](std::string_view line) {
-            list.AddText({min.x, y}, line, size, style.textDisabled);
+            list.AddText({min.x, y}, line, size, color);
             y += lineHeight;
         });
     }
 
-    bool Context::Button(std::string_view label) {
+    void Context::HelpText(std::string_view text) {
         Impl& ui = *m_impl;
         if (!ui.panel) {
-            return false;
+            return;
         }
-        const Style& style = ui.style;
-        const std::string_view visible = VisibleLabel(label);
-        const Vector2f size{ui.MeasureText(visible).x + 2.0f * style.framePadding.x, ui.FrameHeight()};
-        const Vector2f min = ui.ItemRect(size);
-        const Vector2f max = min + size;
-        const Impl::Interaction interaction = ui.Behavior(ui.GetId(label), min, max);
+        // Collée au réglage qu'elle explique, plutôt qu'à mi-chemin du suivant.
+        if (!ui.sameLine && ui.cursorY > ui.contentMin.y) {
+            ui.cursorY = std::min(ui.cursorY, ui.lastItemMax.y + 2.0f);
+        }
+        ui.WrappedText(text, std::round(ui.style.fontSize * 0.87f), ui.style.textDisabled);
+    }
 
-        const LinearColor color = interaction.held && interaction.hovered ? style.buttonActive
-                                : interaction.hovered                     ? style.buttonHovered
-                                                                          : style.button;
-        ui.FrameRect(min, max, color);
-        ui.panel->content.AddText(min + style.framePadding, visible, style.fontSize, style.text);
-        return interaction.clicked;
+    void Context::Paragraph(std::string_view text) {
+        if (m_impl->panel) {
+            m_impl->WrappedText(text, m_impl->style.fontSize, m_impl->style.text);
+        }
+    }
+
+    bool Context::Button(std::string_view label) {
+        return Button(label, Icon::None);
     }
 
     bool Context::Button(std::string_view label, Icon icon, bool fullWidth) {
@@ -210,24 +208,241 @@ namespace Flux::UI {
         const Style& style = ui.style;
         const std::string_view visible = VisibleLabel(label);
         const float iconSize = icon != Icon::None ? std::round(style.fontSize * 0.9f) : 0.0f;
-        const float textWidth = ui.MeasureText(visible).x;
+        const FontRef font = ui.TitleFont();
+        const float textSize = ui.TitleTextSize();
+        const Vector2f text = DrawList::MeasureText(*font.font, visible, textSize);
         const float gap = iconSize > 0.0f && !visible.empty() ? style.framePadding.x * 0.75f : 0.0f;
-        const float contentWidth = iconSize + gap + textWidth;
+        const float contentWidth = iconSize + gap + text.x;
         const Vector2f size{fullWidth ? ui.RowWidth() : contentWidth + 2.0f * style.framePadding.x, ui.FrameHeight()};
         const Vector2f min = ui.ItemRect(size);
         const Vector2f max = min + size;
-        const Impl::Interaction interaction = ui.Behavior(ui.GetId(label), min, max);
-
-        const LinearColor color = interaction.held && interaction.hovered ? style.buttonActive
-                                : interaction.hovered                     ? style.buttonHovered
-                                                                          : style.button;
-        ui.FrameRect(min, max, color);
+        const Impl::Interaction interaction = ui.ButtonBox(ui.GetId(label), min, max, ui.accentButton);
         const float left = fullWidth ? std::round(0.5f * (min.x + max.x - contentWidth)) : min.x + style.framePadding.x;
         if (iconSize > 0.0f) {
             DrawIcon(ui.panel->content, icon, {left, std::round(0.5f * (min.y + max.y - iconSize))}, iconSize, style.text);
         }
-        ui.panel->content.AddText({left + iconSize + gap, min.y + style.framePadding.y}, visible, style.fontSize, style.text);
+        ui.panel->content.AddText(font, {left + iconSize + gap, min.y + 0.5f * (size.y - text.y)}, visible, textSize, style.text);
         return interaction.clicked;
+    }
+
+    bool Context::AccentButton(std::string_view label) {
+        return Tab(label, Icon::None, m_impl->disabledDepth == 0);
+    }
+
+    bool Context::Tab(std::string_view label, Icon icon, bool selected) {
+        Impl& ui = *m_impl;
+        if (!ui.panel || !selected) {
+            return Button(label, icon);
+        }
+        ui.accentButton = true;
+        const LinearColor text = std::exchange(ui.style.text, ui.style.accentText);
+        const bool clicked = Button(label, icon);
+        ui.style.text = text;
+        ui.accentButton = false;
+        return clicked;
+    }
+
+    bool Context::TintedButton(std::string_view label, Math::LinearColor color) {
+        Impl& ui = *m_impl;
+        if (ui.disabledDepth > 0) {
+            return Button(label);
+        }
+        Style& style = ui.style;
+        const std::array kept{style.text, style.button, style.buttonHovered, style.buttonActive, style.relief.outline};
+        style.text = color;
+        style.button = Impl::Faded(color, 0.10f);
+        style.buttonHovered = Impl::Faded(color, 0.24f);
+        style.buttonActive = Impl::Faded(color, 0.06f);
+        style.relief.outline = Impl::Faded(color, 0.6f);
+        const bool clicked = Button(label);
+        style.text = kept[0];
+        style.button = kept[1];
+        style.buttonHovered = kept[2];
+        style.buttonActive = kept[3];
+        style.relief.outline = kept[4];
+        return clicked;
+    }
+
+    void Context::BeginCard(std::string_view label, bool sunken) {
+        Impl& ui = *m_impl;
+        if (!ui.panel) {
+            return;
+        }
+        const Style& style = ui.style;
+        ui.OpenCard(ui.GetId(label), style.panelPadding * 0.75f, [&](Vector2f min, Vector2f max) {
+            if (sunken) {
+                ui.Hollow(min, max, style.frame, style.frameRounding);
+            } else {
+                ui.Raised(min, max, style.card);
+            }
+        });
+    }
+
+    void Context::EndCard() {
+        Impl& ui = *m_impl;
+        if (!ui.panel || ui.cardStack.empty()) {
+            return;
+        }
+        const Impl::CardFrame card = ui.cardStack.back();
+        ui.cardStack.pop_back();
+        const float contentEnd = ui.cursorY > ui.contentMin.y ? ui.cursorY - ui.lastSpacing : ui.cursorY;
+        const float height = contentEnd + ui.style.panelPadding * 0.75f - card.min.y;
+        ui.cardHeights[card.id] = height;
+        ui.idStack.pop_back();
+        ui.RestoreLayout(card.parent);
+        // La carte entière est le dernier widget.
+        ui.lastItemMin = card.min;
+        ui.lastItemMax = card.min + Vector2f{card.width, height};
+        ui.lastSpacing = ui.style.itemSpacing;
+        ui.cursorY = ui.lastItemMax.y + ui.lastSpacing;
+    }
+
+    void Context::BeginSection(std::string_view title, std::optional<Math::LinearColor> color) {
+        Impl& ui = *m_impl;
+        if (!ui.panel) {
+            return;
+        }
+        const Style& style = ui.style;
+        const FontRef font = ui.TitleFont();
+        const float textSize = ui.TitleTextSize();
+        const float textHeight = font.font->GetLineHeight() * textSize;
+        const float band = std::round(textHeight + style.framePadding.y);
+        const LinearColor accent = color.value_or(style.checkMark);
+        ui.OpenCard(ui.GetId(title), band + style.panelPadding * 0.75f, [&](Vector2f min, Vector2f max) {
+            DrawList& list = ui.panel->content;
+            list.AddRect(min, max, color ? Impl::Faded(accent, 0.03f) : style.card);
+            list.AddRoundedRect(min, {max.x, min.y + band}, Impl::Faded(accent, 0.05f), Impl::Faded(accent, 0.13f), 0.0f);
+            list.AddRectOutline(min, max, Impl::Faded(accent, 0.30f));
+            // Équerres aux quatre coins, plus vives que le contour.
+            const float arm = std::round(style.fontSize * 0.6f);
+            for (const Vector2f corner : {min, Vector2f{max.x, min.y}, Vector2f{min.x, max.y}, max}) {
+                const Vector2f inward{corner.x == min.x ? 1.0f : -1.0f, corner.y == min.y ? 1.0f : -1.0f};
+                for (const Vector2f reach : {Vector2f{arm, 2.0f}, Vector2f{2.0f, arm}}) {
+                    const Vector2f end{corner.x + inward.x * reach.x, corner.y + inward.y * reach.y};
+                    list.AddRect({std::min(corner.x, end.x), std::min(corner.y, end.y)},
+                                 {std::max(corner.x, end.x), std::max(corner.y, end.y)}, accent);
+                }
+            }
+            list.AddText(font, {min.x + style.panelPadding, min.y + 0.5f * (band - textHeight)}, VisibleLabel(title), textSize, accent);
+        });
+    }
+
+    void Context::EndSection() {
+        EndCard();
+    }
+
+    void Context::TaskRow(std::string_view text, std::string_view value, TaskState state, Math::LinearColor color) {
+        Impl& ui = *m_impl;
+        if (!ui.panel) {
+            return;
+        }
+        const Style& style = ui.style;
+        const float height = ui.LineHeight();
+        const float width = ui.RowWidth();
+        const Vector2f min = ui.ItemRect({width, height});
+        DrawList& list = ui.panel->content;
+        const bool active = state == TaskState::Active;
+        const float side = std::round(style.fontSize * 0.9f);
+        const Vector2f box{min.x, std::round(min.y + 0.5f * (height - side))};
+        const LinearColor mark = active ? color : style.textDisabled;
+        list.AddRectOutline(box, box + Vector2f{side, side}, mark, 1.5f);
+        if (active) {
+            const Vector2f inset{side * 0.3f, side * 0.3f};
+            list.AddRect(box + inset, box + Vector2f{side, side} - inset, mark);
+        } else if (state == TaskState::Done) {
+            list.AddLine(box + Vector2f{side * 0.22f, side * 0.5f}, box + Vector2f{side * 0.42f, side * 0.72f}, mark, 2.0f);
+            list.AddLine(box + Vector2f{side * 0.42f, side * 0.72f}, box + Vector2f{side * 0.8f, side * 0.25f}, mark, 2.0f);
+        }
+        const float valueX = min.x + width - ui.MeasureText(value).x;
+        ui.ClippedText({min.x + side + style.itemSpacing, min.y}, valueX - style.itemSpacing, text, active ? style.text : style.textDisabled);
+        list.AddText({valueX, min.y}, value, style.fontSize, mark);
+    }
+
+    DrawList* Context::Canvas(Math::Vector2f size, Rect& area) {
+        Impl& ui = *m_impl;
+        if (!ui.panel) {
+            return nullptr;
+        }
+        area.min = ui.ItemRect({size.x > 0.0f ? size.x : ui.RowWidth(), size.y});
+        area.max = area.min + Vector2f{size.x > 0.0f ? size.x : ui.RowWidth(), size.y};
+        return &ui.panel->content;
+    }
+
+    void Context::Stat(std::string_view label, std::string_view value, std::optional<Math::LinearColor> color) {
+        Impl& ui = *m_impl;
+        if (!ui.panel) {
+            return;
+        }
+        const Style& style = ui.style;
+        const FontRef font = ui.TitleFont();
+        const float valueSize = ui.TitleTextSize(1.15f);
+        const Vector2f valueExtent = DrawList::MeasureText(*font.font, value, valueSize);
+        const float height = std::max(ui.LineHeight(), valueExtent.y);
+        const Vector2f min = ui.ItemRect({ui.RowWidth(), height});
+        const float valueX = min.x + ui.RowWidth() - valueExtent.x;
+        ui.ClippedText({min.x, min.y + 0.5f * (height - ui.LineHeight())}, valueX - style.itemSpacing, label, style.textDisabled);
+        ui.panel->content.AddText(font, {valueX, min.y + 0.5f * (height - valueExtent.y)}, value, valueSize, color.value_or(style.text));
+    }
+
+    void Context::ProgressBar(float fraction) {
+        Impl& ui = *m_impl;
+        if (!ui.panel) {
+            return;
+        }
+        const Style& style = ui.style;
+        const float height = std::round(style.fontSize * 0.55f);
+        const Vector2f min = ui.ItemRect({ui.RowWidth(), height});
+        const Vector2f max = min + Vector2f{ui.RowWidth(), height};
+        const float rounding = height * 0.5f;
+        ui.Hollow(min, max, style.frame, rounding);
+        fraction = std::clamp(fraction, 0.0f, 1.0f);
+        if (fraction > 0.0f) {
+            const Vector2f end{min.x + std::max(height, (max.x - min.x) * fraction), max.y}; // jamais moins qu'un rond
+            ui.panel->content.AddRoundedRect(min, end, style.checkMark, Impl::Darkened(style.checkMark, style.relief.gradient), rounding);
+        }
+    }
+
+    bool Context::ActionRow(std::string_view name, std::string_view detail, std::string_view button, bool accent) {
+        Impl& ui = *m_impl;
+        if (!ui.panel) {
+            return false;
+        }
+        const Style& style = ui.style;
+        const bool onCard = ui.cardStack.empty();
+        const Vector2f padding = onCard ? Vector2f{style.panelPadding, style.panelPadding * 0.75f} : Vector2f{};
+        const float detailSize = std::round(style.fontSize * 0.87f);
+        const float detailHeight = detail.empty() ? 0.0f : ui.font.GetLineHeight() * detailSize;
+        const float textHeight = ui.LineHeight() + detailHeight;
+        const Vector2f size{ui.RowWidth(), std::max(textHeight, ui.FrameHeight()) + 2.0f * padding.y};
+        const Vector2f min = ui.ItemRect(size);
+        const Vector2f max = min + size;
+        if (onCard) {
+            ui.Raised(min, max, style.card);
+        }
+
+        const FontRef font = ui.TitleFont();
+        const float buttonTextSize = ui.TitleTextSize();
+        const Vector2f buttonText = DrawList::MeasureText(*font.font, button, buttonTextSize);
+        const Vector2f buttonSize{buttonText.x + 2.0f * style.framePadding.x, ui.FrameHeight()};
+        const Vector2f buttonMin{max.x - padding.x - buttonSize.x, std::round(min.y + 0.5f * (size.y - buttonSize.y))};
+        const bool enabled = ui.disabledDepth == 0;
+        const bool clicked = enabled && ui.ButtonBox(ui.GetId(name), buttonMin, buttonMin + buttonSize, accent).clicked;
+        const LinearColor buttonColor = !enabled ? style.textDisabled : accent ? style.accentText : style.text;
+        ui.panel->content.AddText(font, {buttonMin.x + style.framePadding.x, buttonMin.y + 0.5f * (buttonSize.y - buttonText.y)}, button,
+                                  buttonTextSize, buttonColor);
+
+        // Le nom reste lisible quand l'action ne l'est pas.
+        const LinearColor nameColor = enabled ? style.text : ui.enabledText;
+        const float textX = min.x + padding.x;
+        const float textY = min.y + 0.5f * (size.y - textHeight);
+        const float textEnd = buttonMin.x - style.itemSpacing;
+        ui.ClippedText({textX, textY}, textEnd, VisibleLabel(name), nameColor);
+        if (!detail.empty()) {
+            ui.panel->content.SetClipRect({std::max(textX, ui.clipMin.x), ui.clipMin.y}, {std::min(textEnd, ui.clipMax.x), ui.clipMax.y});
+            ui.panel->content.AddText({textX, textY + ui.LineHeight()}, detail, detailSize, style.textDisabled);
+            ui.RestorePanelClip();
+        }
+        return clicked;
     }
 
     bool Context::Selectable(std::string_view label, Icon icon, bool selected) {
@@ -242,7 +457,11 @@ namespace Flux::UI {
         const Vector2f max = min + size;
         const Impl::Interaction interaction = ui.Behavior(ui.GetId(label), min, max);
         if (selected || interaction.hovered) {
-            ui.FrameRect(min, max, selected ? style.selection : interaction.held ? style.buttonActive : style.frameHovered);
+            if (selected) {
+                ui.Raised(min, max, style.selection);
+            } else {
+                ui.FrameRect(min, max, interaction.held ? style.buttonActive : style.frameHovered);
+            }
         }
         float x = min.x + style.framePadding.x;
         if (icon != Icon::None) {
@@ -546,8 +765,10 @@ namespace Flux::UI {
     }
 
     float Context::GetIconTabWidth() const {
-        // Carré d'un onglet et marges de la zone (BeginChild) de chaque côté.
-        return m_impl->ToolBarHeight() + 8.0f;
+        // Carré d'un onglet, marges de la zone (BeginChild) de chaque côté et place de sa barre de défilement, comptée
+        // même sans barre : sinon, quand la barre paraît, les onglets rétrécissent, la colonne n'a plus besoin de
+        // défiler, la barre disparaît, les onglets regrandissent... et les icônes sautent d'une image à l'autre.
+        return m_impl->ToolBarHeight() + 8.0f + 8.0f;
     }
 
     bool Context::IconTab(std::string_view label, Icon icon, bool selected) {

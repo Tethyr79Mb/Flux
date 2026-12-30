@@ -14,6 +14,7 @@ namespace Flux {
 }
 
 namespace FluxEditor {
+    class GraphEditor;
     class SceneEditor;
 
     // Le module du jeu (GameModule.dll) chargé par l'éditeur, et les boutons « Recompiler le jeu » et « Code » de la
@@ -21,6 +22,10 @@ namespace FluxEditor {
     // éditée (sauvegardée en texte, relue avec les nouveaux composants). À déclarer après le moteur : détruit avant lui.
     class GameBuild {
         public:
+        // Ses graphes ouverts tournent avec le code du module : rendus avant qu'il parte (rechargement, fermeture).
+        explicit GameBuild(GraphEditor& graphs) : m_graphs(graphs) {}
+        ~GameBuild();
+
         // Premier chargement, avant la scène de démarrage : elle peut utiliser les composants du jeu.
         std::expected<void, std::string> Load(Flux::Engine& engine, const std::filesystem::path& path);
 
@@ -34,6 +39,7 @@ namespace FluxEditor {
         void Rebuild();
         void Reload(Flux::Engine& engine);
 
+        GraphEditor& m_graphs;
         std::filesystem::path m_path;
         Flux::GameModule m_module;
         std::future<BuildTools::BuildResult> m_build; // attendue par son destructeur si l'éditeur se ferme pendant

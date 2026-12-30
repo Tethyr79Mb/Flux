@@ -41,7 +41,7 @@ static const float StreakWidth = 0.12;
 static const float StreakLength = 0.6;
 static const float StreakGain = 1.5;
 static const float StreakBand = 6.0;
-// Comme SunRays dans Components.hpp.
+// Comme SunRays dans Scene/Components/Sky.hpp.
 static const uint SunRaysStar = 0;
 static const uint SunRaysStreak = 1;
 

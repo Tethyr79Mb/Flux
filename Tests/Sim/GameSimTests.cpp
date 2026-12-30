@@ -5,21 +5,29 @@
 #include "Player/Appearance.hpp"
 #include "Player/Attributes.hpp"
 #include "GameSim.hpp"
+#include "Combat/CombatAI.hpp"
 #include "Combat/HandWeapons.hpp"
 #include "Ship/LandingGear.hpp"
 #include "Missions/MissionGiver.hpp"
 #include "Missions/Missions.hpp"
 #include "Navigation/Docking.hpp"
 #include "Player/Rescue.hpp"
+#include "Combat/PlayerWeapons.hpp"
 #include "Combat/Weapons.hpp"
 #include "Combat/Turrets.hpp"
 #include "Player/SpawnPoint.hpp"
+#include "Ship/Terminal.hpp"
 #include "Player/Wallet.hpp"
 
 #include "Flux/Animation/AnimationGraph.hpp"
 #include "Flux/Animation/AnimationLibrary.hpp"
 #include "Flux/Core/Project.hpp"
 #include "Flux/Core/Simulation.hpp"
+#include "Flux/Scene/Components/Character.hpp"
+#include "Flux/Scene/Components/Physics.hpp"
+#include "Flux/Scene/Components/Planet.hpp"
+#include "Flux/Scene/Components/Render.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
 #include "Flux/Scene/Scene.hpp"
 #include "Flux/Scene/SceneSerializer.hpp"
 #include "Flux/Scene/Seats.hpp"
@@ -115,9 +123,10 @@ namespace {
         scene.Add<CharacterComponent>(pilot).player = true;
         CHECK(Seats::Sit(scene, pilot, seat));
 
-        const auto run = [&](double seconds, bool toggle) {
+        const auto run = [&](double seconds, bool toggle, float strafe = 0.0f) {
             for (double time = 0.0; time < seconds; time += SimulationClock::StepSeconds) {
                 PlayerCommand command;
+                command.strafe = strafe;
                 if (std::exchange(toggle, false)) {
                     command.pressed.set(state->landingGear);
                 }
@@ -145,6 +154,27 @@ namespace {
         CHECK(train.progress == 1.0f && !wheelsStop());
         const Math::Vector3f knob = scene.Get<TransformComponent>(lever).rotation.Rotate(Math::Vector3f{0.0f, 0.0f, 1.0f});
         CHECK(std::abs(knob.y - std::sin(40.0f * 3.14159265f / 180.0f)) < 1.0e-3f); // relevé
+
+        // Glissement vif train rentré (0,3 fois 100 m/s), doux dès qu'il sort.
+        run(3.0, false, 1.0f);
+        CHECK(std::abs(flight.velocity.x - 30.0f) < 0.1f);
+        run(2.5, true, 1.0f);
+        CHECK(!train.raised && std::abs(flight.velocity.x - flight.strafeSpeed) < 0.1f);
+        run(2.5, true);
+        CHECK(train.raised && std::abs(flight.velocity.x) < 0.1f);
+        // Sans train rentrant : la croisière décide (10 % de la vitesse max : doux, 30 % : vif).
+        const Game::LandingGearComponent kept = train;
+        scene.Remove<Game::LandingGearComponent>(gear);
+        run(3.0, false, 1.0f);
+        CHECK(std::abs(flight.velocity.x - flight.strafeSpeed) < 0.1f);
+        flight.cruiseSpeed = 40.0f;
+        run(3.0, false, 1.0f);
+        CHECK(std::abs(flight.velocity.x - 30.0f) < 0.1f);
+        flight.cruiseSpeed = 0.0f;
+        run(5.0, false);
+        scene.Add<Game::LandingGearComponent>(gear) = kept;
+        scene.Get<TransformComponent>(ship).position.z = 0.0;
+        scene.Get<TransformComponent>(ship).position.x = 0.0; // de retour au-dessus du sol
 
         // Descendu jusque sur le ventre : le train sort seul et le remet sur ses roues, sans le lancer en l'air.
         scene.Get<TransformComponent>(ship).position.y = 1.0;
@@ -423,7 +453,7 @@ namespace {
         return true;
     }
 
-    // La partie que lance Ars Solaris.exe : on y trouve, près du point d'apparition et dans la même station, un donneur
+    // La partie que lance « Nouvelle partie » : on y trouve, près du point d'apparition et dans la même station, un donneur
     // de missions (pas un joueur : il reste quand le serveur retire les personnages posés).
     bool StartupScene() {
         const auto project = ProjectFile::Load(std::filesystem::path(FLUX_GAME_ASSETS).parent_path() / "Game.fluxproject");
@@ -432,7 +462,10 @@ namespace {
         const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
         simulation.SetProject(*project);
         Scene& scene = simulation.GetScene();
-        CHECK(SceneSerializer::Load(scene, simulation.GetComponents(), project->GetStartupScenePath(), simulation.GetPrefabReader()));
+        // Le projet démarre sur le menu principal ; « Nouvelle partie » mène à Partie.
+        CHECK(project->startupScene == std::filesystem::path("scenes") / "Menu.scene.json");
+        CHECK(SceneSerializer::Load(scene, simulation.GetComponents(), project->assetsDirectory / "scenes" / "Partie.scene.json",
+                                    simulation.GetPrefabReader()));
 
         Entity point = NullEntity;
         for (const auto [entity, spawn] : scene.GetRegistry().view<const Game::SpawnPointComponent>().each()) {
@@ -448,19 +481,32 @@ namespace {
             CHECK(!character.player);
             CHECK(scene.GetParent(giver) == scene.GetParent(point));
             CHECK(Math::Length(Math::Delta(scene.GetWorldPosition(point), scene.GetWorldPosition(giver))) < 40.0);
-            CHECK(Game::Missions::GetObjective(scene, giver).has_value());
-            if (mission.kind == Game::MissionKind::Destroy) {
+            CHECK(Game::Missions::LoadGraph(simulation, giver).has_value());
+            if (mission.kind == Game::MissionKind::Deliver) {
+                CHECK(Game::Missions::FindPlanet(scene, mission.destination) != NullEntity);
+            } else if (mission.kind == Game::MissionKind::Destroy) {
                 destroyers.push_back(giver);
             }
         }
         CHECK(givers == 3 && destroyers.size() == 1);
-        const auto pirates = Game::Missions::SpawnEnemies(scene, simulation.GetComponents(), simulation.GetPrefabReader(), destroyers.front());
+        const Entity station = Game::Missions::GetStation(scene, destroyers.front());
+        const auto pirates = Game::Missions::SpawnEnemies(scene, simulation.GetComponents(), simulation.GetPrefabReader(), station,
+                                                          {.prefab = scene.Get<Game::MissionGiverComponent>(destroyers.front()).enemyPrefab});
         CHECK(pirates.has_value() && !pirates->empty());
         for (const Entity pirate : *pirates) {
             bool armed = false;
             scene.ForEachChild(pirate, [&](Entity child) { armed = armed || scene.TryGet<Game::HardpointComponent>(child); });
-            CHECK(armed && scene.Get<Game::HealthComponent>(pirate).health == 150.0f);
+            CHECK(armed && scene.Get<Game::HealthComponent>(pirate).health == 500.0f);
+            CHECK(scene.Get<Game::CombatAIComponent>(pirate).fleeHealth == 0.0f); // se bat jusqu'au bout (Bruno)
         }
+        // Le terminal du hangar sert le vaisseau garé (le Manta).
+        int terminals = 0;
+        for (const auto [terminal, component] : scene.GetRegistry().view<const Game::TerminalComponent>().each()) {
+            ++terminals;
+            const Entity ship = Game::Terminals::FindShip(scene, terminal);
+            CHECK(ship != NullEntity && scene.Get<NameComponent>(ship).name == "Manta");
+        }
+        CHECK(terminals == 1);
         Game::SpawnPoints::RemovePlacedPlayers(scene);
         CHECK(scene.GetRegistry().view<const Game::MissionGiverComponent>().size() == 3);
         Game::UnregisterSimulation(simulation);
@@ -482,7 +528,7 @@ namespace {
 
         simulation.Start();
         CHECK(Game::Missions::Accept(simulation, player, giver));
-        const std::vector<Entity> enemies = Game::GetPlayerState(scene, player).missions.mission->enemies;
+        const std::vector<Entity> enemies = Game::GetPlayerState(scene, player).missions.GetTracked()->groups.front().members;
         CHECK(enemies.size() == 2);
         scene.DestroyEntity(enemies[0]);
         simulation.Step(SimulationClock::StepSeconds);
@@ -491,7 +537,7 @@ namespace {
         simulation.Step(SimulationClock::StepSeconds);
         CHECK(Game::Wallet::GetCredits(scene, player) == 1500);
         const Game::MissionState& missions = Game::GetPlayerState(scene, player).missions;
-        CHECK(!missions.mission && missions.message.find("1\u00a0500\u00a0cr") != std::string::npos);
+        CHECK(!missions.GetTracked() && missions.message.find("1\u00a0500\u00a0cr") != std::string::npos);
 
         // Le solde ne passe ni sous 0 ni au-delà d'un int32.
         CHECK(Game::Wallet::Add(scene, player, -5000) == 0);
@@ -599,7 +645,7 @@ namespace {
         simulation.Step(SimulationClock::StepSeconds);
         Game::Wallet::Add(scene, player, 3000);
         CHECK(Game::Missions::Accept(simulation, player, giver));
-        const Entity enemy = Game::GetPlayerState(scene, player).missions.mission->enemies.front();
+        const Entity enemy = Game::GetPlayerState(scene, player).missions.GetTracked()->groups.front().members.front();
 
         // Premier coup : les points de vie du début deviennent le maximum.
         const std::array<ProjectileHit, 1> graze{ProjectileHit{.entity = ship, .damage = 100.0f}};
@@ -616,7 +662,7 @@ namespace {
         CHECK(scene.Get<Game::HealthComponent>(ship).health == 400.0f);
         CHECK(Math::Length(scene.Get<ShipComponent>(ship).velocity) == 0.0f);
         CHECK(Game::Wallet::GetCredits(scene, player) == 3000 - Game::Rescue::TowFee);
-        CHECK(!Game::GetPlayerState(scene, player).missions.mission && !scene.IsValid(enemy));
+        CHECK(!Game::GetPlayerState(scene, player).missions.GetTracked() && !scene.IsValid(enemy));
         // Sans assez de crédits : tout ce qu'il a, jamais en dessous de 0.
         Game::Wallet::Add(scene, player, -3000);
         Game::Rescue::Tow(simulation, wrecked);
@@ -640,29 +686,33 @@ namespace {
         scene.Add<CharacterComponent>(player);
         simulation.Start();
         CHECK(Game::Missions::Accept(simulation, player, scout));
-        CHECK(Game::GetPlayerState(scene, player).missions.mission->enemies.empty()); // personne à abattre
+        CHECK(Game::GetPlayerState(scene, player).missions.GetTracked()->groups.empty()); // personne à abattre
         simulation.Step(SimulationClock::StepSeconds);
-        CHECK(Game::GetPlayerState(scene, player).missions.mission.has_value());
+        CHECK(Game::GetPlayerState(scene, player).missions.GetTracked() != nullptr);
         // Le personnage à la racine, à 400 m du point : arrivé.
         scene.SetParent(player, NullEntity);
-        Math::WorldPosition there = Game::Missions::GetTargetArea(scene, scout);
+        Math::WorldPosition there = Game::Missions::GetPointAhead(scene, station, 8000.0f);
         there += Math::Vector3d{400.0, 0.0, 0.0};
         scene.Get<TransformComponent>(player).position = there.offset;
         simulation.Step(SimulationClock::StepSeconds);
-        CHECK(!Game::GetPlayerState(scene, player).missions.mission && Game::Wallet::GetCredits(scene, player) == 700);
+        CHECK(!Game::GetPlayerState(scene, player).missions.GetTracked() && Game::Wallet::GetCredits(scene, player) == 700);
         simulation.Stop();
 
         // Livraison : planète introuvable, mission refusée ; trouvée, il faut s'y poser.
         const Entity courier = scene.CreateEntity("Intendante", station);
         scene.Add<Game::MissionGiverComponent>(courier, Game::MissionGiverComponent{.kind = Game::MissionKind::Deliver, .destination = "Sol"});
-        CHECK(!Game::Missions::GetObjective(scene, courier).has_value());
+        CHECK(!Game::Missions::Accept(simulation, player, courier));
         const Entity sol = scene.CreateEntity("Sol");
         scene.Get<TransformComponent>(sol).position = {0.0, -50000.0, 0.0};
         scene.Add<PlanetComponent>(sol, PlanetComponent{.radius = 20000.0f, .relief = 500.0f});
-        CHECK(Game::Missions::FindDestination(scene, scene.Get<Game::MissionGiverComponent>(courier)) == sol);
-        const auto objective = Game::Missions::GetObjective(scene, courier);
-        CHECK(objective.has_value());
-        CHECK(std::abs(Math::Length(Math::Delta(scene.GetWorldPosition(sol), *objective)) - 35500.0) < 1.0); // au-dessus, vers la station
+        CHECK(Game::Missions::FindPlanet(scene, "Sol") == sol);
+        const Math::WorldPosition objective = Game::Missions::GetApproach(scene, sol, station);
+        CHECK(std::abs(Math::Length(Math::Delta(scene.GetWorldPosition(sol), objective)) - 35500.0) < 1.0); // au-dessus, vers la station
+        // La marque de l'objectif est au sol, juste dessous.
+        const Math::WorldPosition landing = Game::Missions::GetLandingPoint(scene, sol, station);
+        const Math::Vector3d fromCenter = Math::Delta(scene.GetWorldPosition(sol), landing);
+        CHECK(std::abs(Math::Length(fromCenter) - 20000.0) <= 500.0);
+        CHECK(Math::Length(Math::Cross(Math::Normalize(fromCenter), Math::Normalize(Math::Delta(landing, objective)))) < 1.0e-6);
         scene.Get<TransformComponent>(player).position = {0.0, -50000.0 + 21100.0, 0.0};
         CHECK(!Game::Missions::HasLanded(scene, player, sol)); // à plus de 500 m au-dessus des plus hautes montagnes
         scene.Get<TransformComponent>(player).position = {0.0, -50000.0 + 20300.0, 0.0};
@@ -759,7 +809,8 @@ namespace {
 
         std::size_t shots = 0;
         float fastest = 0.0f;
-        // Cible verrouillée au premier pas (touche 1), puis suivie : le regard du pilote reste sur elle.
+        bool trigger = true; // clic tenu
+        // Armes activées et cible verrouillée au premier pas (touche 1), puis suivie : le regard du pilote reste sur elle.
         const auto run = [&](double seconds, bool fire) {
             shots = 0;
             for (double time = 0.0; time < seconds; time += SimulationClock::StepSeconds) {
@@ -769,6 +820,7 @@ namespace {
                 if (std::exchange(fire, false)) {
                     command.pressed.set(state->weapons.groupActions[0]);
                 }
+                command.held.set(state->weapons.fire, trigger);
                 simulation.SetLocalCommand(command);
                 const float yaw = turret.yaw;
                 const float pitch = turret.pitch;
@@ -798,6 +850,17 @@ namespace {
         CHECK(turret.aligned && shots > 0);
         CHECK(fastest <= 40.0f * static_cast<float>(SimulationClock::StepSeconds) * 1.01f);
 
+        // Clic relâché : plus de tir, les armes restent activées. Sans cible, elles tirent vers le point regardé.
+        trigger = false;
+        run(1.0, false);
+        CHECK(shots == 0 && Game::PlayerWeapons::FindState(scene, pilot)->activeGroups == 1);
+        scene.Get<Game::HealthComponent>(target).health = 0.0f;
+        trigger = true;
+        run(1.0, false);
+        CHECK(Game::PlayerWeapons::FindState(scene, pilot)->lockTarget == NullEntity && shots > 0);
+        run(1.0, true); // touche 1 de nouveau : armes rangées
+        CHECK(shots == 0);
+
         // Tir de la tourelle vers la tour, puis vers l'avant.
         const Entity gun = scene.GetRegistry().view<Game::WeaponComponent>().front();
         scene.Get<TransformComponent>(mount).rotation = Math::Quaternionf::FromAxisAngle({0.0f, 1.0f, 0.0f}, 3.14159265f);
@@ -808,6 +871,60 @@ namespace {
         CHECK(Game::Turrets::HasClearShot(scene, gun, hardpoint, *simulation.GetPhysics()));
 
         simulation.Stop();
+        Game::UnregisterSimulation(simulation);
+        return true;
+    }
+
+    // Terminal de service : réparer, réarmer, améliorer le vaisseau garé à côté, payé en crédits.
+    bool ServiceTerminal() {
+        Simulation simulation;
+        const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
+        Scene& scene = simulation.GetScene();
+        const Entity station = scene.CreateEntity("Station");
+        scene.Add<ShipComponent>(station, ShipComponent{.maxSpeed = 0.0f, .fallsWithoutPilot = false});
+        scene.Add<Game::HealthComponent>(station); // une station n'est pas servie
+        const Entity terminal = scene.CreateEntity("Terminal", station);
+        scene.Add<Game::TerminalComponent>(terminal);
+        const Entity ship = scene.CreateEntity("Vaisseau", station);
+        scene.Get<TransformComponent>(ship).position = {0.0, 0.0, 60.0};
+        scene.Add<ShipComponent>(ship);
+        scene.Add<Game::HealthComponent>(ship, Game::HealthComponent{.health = 200.0f, .maxHealth = 400.0f});
+        const Entity mount = scene.CreateEntity("Emport", ship);
+        const Entity gun = scene.CreateEntity("Canon", mount);
+        scene.Add<Game::WeaponComponent>(gun).damage = 10.0f;
+        const Entity launcher = scene.CreateEntity("Lance-missiles", mount);
+        Game::WeaponComponent& missiles = scene.Add<Game::WeaponComponent>(launcher);
+        missiles.kind = Game::WeaponKind::Missile;
+        missiles.ammo = 4;
+        missiles.fired = 2;
+        missiles.damage = 50.0f;
+        const Entity player = scene.CreateEntity("Joueur", station);
+        scene.Get<TransformComponent>(player).position = {0.0, 0.0, 1.0};
+        scene.Add<CharacterComponent>(player);
+
+        CHECK(Game::Terminals::FindTerminal(scene, player) == terminal && Game::Terminals::FindShip(scene, terminal) == ship);
+        CHECK(Game::Terminals::GetRepairCost(scene, terminal, ship) == 1000 && Game::Terminals::GetRearmCost(scene, terminal, ship) == 500);
+        CHECK(!Game::Terminals::Repair(simulation, player, terminal)); // sans crédits : rien ne change
+        CHECK(scene.Get<Game::HealthComponent>(ship).health == 200.0f);
+        Game::Wallet::Add(scene, player, 40000);
+        CHECK(Game::Terminals::Repair(simulation, player, terminal) && Game::Terminals::Rearm(simulation, player, terminal));
+        CHECK(scene.Get<Game::HealthComponent>(ship).health == 400.0f && scene.Get<Game::WeaponComponent>(launcher).fired == 0);
+        CHECK(Game::Wallet::GetCredits(scene, player) == 38500);
+        CHECK(!Game::Terminals::Repair(simulation, player, terminal)); // intact
+
+        CHECK(Game::Terminals::Buy(simulation, player, terminal, Game::Upgrade::Armor));
+        const Game::HealthComponent& health = scene.Get<Game::HealthComponent>(ship);
+        CHECK(health.maxHealth == 500.0f && health.health == 500.0f && Game::Wallet::GetCredits(scene, player) == 32500);
+        CHECK(Game::Terminals::GetPrice(scene, terminal, ship, Game::Upgrade::Guns) == 8000);
+        CHECK(Game::Terminals::Buy(simulation, player, terminal, Game::Upgrade::Guns));
+        CHECK(Game::Terminals::GetPrice(scene, terminal, ship, Game::Upgrade::Guns) == 16000);
+        CHECK(Game::Terminals::Buy(simulation, player, terminal, Game::Upgrade::Guns));
+        CHECK(std::abs(scene.Get<Game::WeaponComponent>(gun).damage - 14.0f) < 1.0e-3f && std::abs(missiles.damage - 70.0f) < 1.0e-3f);
+        CHECK(Game::Wallet::GetCredits(scene, player) == 8500 && Game::Terminals::GetLevel(scene, ship, Game::Upgrade::Guns) == 2);
+        CHECK(!Game::Terminals::Buy(simulation, player, terminal, Game::Upgrade::Guns)); // 24 000 cr demandés
+        // Trop loin du terminal : refusé.
+        scene.Get<TransformComponent>(player).position = {0.0, 0.0, 10.0};
+        CHECK(!Game::Terminals::Buy(simulation, player, terminal, Game::Upgrade::Armor));
         Game::UnregisterSimulation(simulation);
         return true;
     }
@@ -862,5 +979,5 @@ bool RunGameSimTests() {
     Game::UnregisterSimulation(first);
     CHECK(state.use_count() == 1);
     return SpawnPoints() && HandWeapon() && StartupScene() && MissionReward() && TowWreck() && RetractableGear() && Lift()
-           && LiftOnSlope() && CharacterAppearance() && CharacterAttributes() && OtherMissions();
+           && LiftOnSlope() && CharacterAppearance() && CharacterAttributes() && OtherMissions() && ServiceTerminal();
 }

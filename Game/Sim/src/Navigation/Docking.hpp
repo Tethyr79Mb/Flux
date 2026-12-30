@@ -1,6 +1,6 @@
 #pragma once
 
-#include <Flux/Scene/Components.hpp>
+#include <Flux/Scene/Components/Core.hpp>
 
 #include <cstdint>
 #include <string>
@@ -30,7 +30,7 @@ namespace Game {
     // demi-tour, descente), ou en repartant (remonter, sortir).
     enum class AutopilotStage : std::uint8_t { Off, Climb, Over, Under, Approach, Enter, Turn, Descend, Rise, Exit };
 
-    // Pilote automatique d'un vaisseau, ajouté à la première touche L (pendant le jeu, non enregistré) : son étape, et
+    // Pilote automatique d'un vaisseau, ajouté à la première touche P (pendant le jeu, non enregistré) : son étape, et
     // le quai réservé, ou occupé une fois amarré (étape Off, le vaisseau enfant de la station).
     struct AutopilotComponent
     {

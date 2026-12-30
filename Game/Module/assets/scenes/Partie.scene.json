@@ -819,7 +819,7 @@
         "projectileSpeed": 1500.0,
         "range": 2500.0,
         "damage": 10.0,
-        "cone": 0.0,
+        "cone": 3.0,
         "turnRate": 120.0,
         "muzzle": 0.0,
         "color": [1.0, 0.55, 0.2, 1.0],
@@ -859,7 +859,7 @@
         "projectileSpeed": 1500.0,
         "range": 2500.0,
         "damage": 10.0,
-        "cone": 0.0,
+        "cone": 3.0,
         "turnRate": 120.0,
         "muzzle": 0.0,
         "color": [1.0, 0.55, 0.2, 1.0],
@@ -930,6 +930,14 @@
         "reach": 2.5,
         "arrival": 2000.0,
         "destination": ""
+      },
+      "worldLabel": {
+        "text": "Chasseur de primes",
+        "size": 20.0,
+        "color": [1.0, 0.85, 0.4, 1.0],
+        "height": 2.1,
+        "maxDistance": 40.0,
+        "background": true
       }
     },
     {
@@ -982,6 +990,14 @@
         "reach": 2.5,
         "arrival": 2000.0,
         "destination": ""
+      },
+      "worldLabel": {
+        "text": "Officier de patrouille",
+        "size": 20.0,
+        "color": [1.0, 0.85, 0.4, 1.0],
+        "height": 2.1,
+        "maxDistance": 40.0,
+        "background": true
       }
     },
     {
@@ -1034,6 +1050,40 @@
         "reach": 2.5,
         "arrival": 2000.0,
         "destination": "Sol"
+      },
+      "worldLabel": {
+        "text": "Intendante",
+        "size": 20.0,
+        "color": [1.0, 0.85, 0.4, 1.0],
+        "height": 2.1,
+        "maxDistance": 40.0,
+        "background": true
+      }
+    },
+    {
+      "id": "5d0a7e3c91b24f6b",
+      "name": "Terminal de service",
+      "parent": "a6da4e6a283a5949",
+      "transform": {
+        "position": [0.0, 0.4, 158.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "terminal": {
+        "reach": 2.5,
+        "shipRange": 150.0,
+        "repairPrice": 5,
+        "missilePrice": 250,
+        "armorPrice": 6000,
+        "gunsPrice": 8000
+      },
+      "worldLabel": {
+        "text": "Terminal de service",
+        "size": 20.0,
+        "color": [1.0, 0.85, 0.4, 1.0],
+        "height": 0.8,
+        "maxDistance": 40.0,
+        "background": true
       }
     }
   ]

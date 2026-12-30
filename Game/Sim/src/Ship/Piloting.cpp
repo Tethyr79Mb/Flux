@@ -1,14 +1,31 @@
 #include "Ship/Piloting.hpp"
 
+#include "Ship/LandingGear.hpp"
+
 #include <algorithm>
 
 #include <Flux/Core/Log.hpp>
 #include <Flux/Core/Simulation.hpp>
-#include <Flux/Scene/Components.hpp>
+#include <Flux/Scene/Components/Character.hpp>
+#include <Flux/Scene/Components/Ship.hpp>
 #include <Flux/Scene/Scene.hpp>
 
 namespace Game::Piloting {
     using namespace Flux;
+
+    namespace {
+        // Glissement vif pour esquiver, doux pour se poser ou manœuvrer dans un hangar : le train le dit. Un vaisseau
+        // sans train rentrant passe de l'un à l'autre avec sa vitesse de croisière, en part de sa vitesse max.
+        float GetAgility(const ShipComponent& ship, const LandingGearComponent* gear) {
+            constexpr float Gentle = 0.1f;
+            constexpr float Agile = 0.3f;
+            if (gear) {
+                return gear->raised ? 1.0f : 0.0f;
+            }
+            const float share = ship.cruiseSpeed / std::max(ship.maxSpeed, 0.001f);
+            return std::clamp((share - Gentle) / (Agile - Gentle), 0.0f, 1.0f);
+        }
+    }
 
     PilotActions DeclareActions(CommandActions& actions) {
         PilotActions ids;
@@ -48,14 +65,16 @@ namespace Game::Piloting {
                 continue;
             }
             const PlayerCommand& command = simulation.GetPlayerCommand(player);
-            simulation.SetPilotInput(player, ReadShipInput(command, actions));
-            if (command.WasPressed(actions.level)) {
-                if (const Entity ship = Ships::GetPilotedShip(scene, player); ship != NullEntity) {
-                    ShipComponent& component = scene.Get<ShipComponent>(ship);
+            ShipInput input = ReadShipInput(command, actions);
+            if (const Entity ship = Ships::GetPilotedShip(scene, player); ship != NullEntity) {
+                ShipComponent& component = scene.Get<ShipComponent>(ship);
+                input.agile = GetAgility(component, LandingGear::Find(scene, ship));
+                if (command.WasPressed(actions.level)) {
                     component.levelAssist = !component.levelAssist;
                     Log::Info("Stabilisation à plat : {}", component.levelAssist ? "oui" : "non");
                 }
             }
+            simulation.SetPilotInput(player, input);
         }
     }
 }

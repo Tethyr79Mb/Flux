@@ -3,7 +3,12 @@
 #include "Combat/CombatAI.hpp"
 #include "Combat/Weapons.hpp"
 
+#include <Flux/Planetology/Planet.hpp>
 #include <Flux/Scene/ComponentRegistry.hpp>
+#include <Flux/Scene/Components/Physics.hpp>
+#include <Flux/Scene/Components/Planet.hpp>
+#include <Flux/Scene/Components/Render.hpp>
+#include <Flux/Scene/Components/Ship.hpp>
 #include <Flux/Scene/Scene.hpp>
 #include <Flux/Scene/Ships.hpp>
 
@@ -15,6 +20,7 @@ namespace Game {
     void RegisterMissionGiver(Flux::ComponentRegistry& registry) {
         using namespace Flux;
         registry.Register<MissionGiverComponent>("missionGiver", "Donneur de missions")
+            .Asset("mission", "Mission (fichier)", &MissionGiverComponent::mission, AssetType::Mission)
             .Enum("kind", "Sorte", &MissionGiverComponent::kind,
                   {{"destroy", "Détruire un groupe", MissionKind::Destroy},
                    {"reach", "Reconnaissance (aller au point)", MissionKind::Reach},
@@ -75,12 +81,6 @@ namespace Game::Missions {
             return drone;
         }
 
-        // Repère de la station du donneur (son vaisseau), ou du donneur lui-même hors de tout vaisseau.
-        Entity GetFrame(const Scene& scene, Entity giver) {
-            const Entity station = scene.GetShip(giver);
-            return station != NullEntity ? station : giver;
-        }
-
         bool HasHealth(const Scene& scene, Entity entity) {
             if (scene.TryGet<HealthComponent>(entity)) {
                 return true;
@@ -108,33 +108,37 @@ namespace Game::Missions {
         return best;
     }
 
-    Math::WorldPosition GetTargetArea(const Scene& scene, Entity giver) {
-        const Entity frame = GetFrame(scene, giver);
-        Math::WorldPosition area = scene.GetWorldPosition(frame);
+    Entity GetStation(const Scene& scene, Entity giver) {
+        const Entity station = scene.GetShip(giver);
+        return station != NullEntity ? station : giver;
+    }
+
+    Math::WorldPosition GetPointAhead(const Scene& scene, Entity frame, float distance) {
+        Math::WorldPosition point = scene.GetWorldPosition(frame);
         const Math::Vector3f forward = scene.GetWorldRotation(frame).Rotate(Math::Vector3f{0.0f, 0.0f, -1.0f});
-        area += Math::Vector3d(forward) * static_cast<double>(std::max(scene.Get<MissionGiverComponent>(giver).distance, 0.0f));
-        return area;
+        point += Math::Vector3d(forward) * static_cast<double>(std::max(distance, 0.0f));
+        return point;
     }
 
     std::expected<std::vector<Entity>, std::string> SpawnEnemies(Scene& scene, const ComponentRegistry& components,
-                                                                 const SceneSerializer::PrefabReader& prefabs, Entity giver) {
-        const MissionGiverComponent mission = scene.Get<MissionGiverComponent>(giver); // copie : la scène va grandir
-        const Math::WorldPosition center = GetTargetArea(scene, giver);
-        const Math::Quaternionf frame = scene.GetWorldRotation(GetFrame(scene, giver));
+                                                                 const SceneSerializer::PrefabReader& prefabs, Entity station,
+                                                                 const EnemyGroup& group) {
+        const Math::WorldPosition center = GetPointAhead(scene, station, group.distance);
+        const Math::Quaternionf frame = scene.GetWorldRotation(station);
         const Math::Vector3f side = frame.Rotate(Math::Vector3f{1.0f, 0.0f, 0.0f});
         const Math::Vector3f forward = frame.Rotate(Math::Vector3f{0.0f, 0.0f, -1.0f});
         // Tournés vers la station : leur avant (-z) vers elle.
         const Math::Quaternionf facing =
             Math::Normalize(frame * Math::Quaternionf::FromAxisAngle({0.0f, 1.0f, 0.0f}, std::numbers::pi_v<float>));
-        const int count = std::clamp(mission.enemyCount, 1, 50);
+        const int count = std::clamp(group.count, 1, 50);
         std::vector<Entity> enemies;
         enemies.reserve(static_cast<std::size_t>(count));
         for (int i = 0; i < count; ++i) {
             Entity enemy = NullEntity;
-            if (mission.enemyPrefab.empty()) {
+            if (group.prefab.empty()) {
                 enemy = CreateDrone(scene, i + 1);
             } else {
-                auto placed = SceneSerializer::Instantiate(scene, components, mission.enemyPrefab, prefabs);
+                auto placed = SceneSerializer::Instantiate(scene, components, group.prefab, prefabs);
                 if (!placed) {
                     for (const Entity spawned : enemies) {
                         scene.DestroyEntity(spawned);
@@ -145,7 +149,7 @@ namespace Game::Missions {
             }
             // En cercle autour du centre, dans le plan de la station ; seul, au centre.
             const float angle = 2.0f * std::numbers::pi_v<float> * static_cast<float>(i) / static_cast<float>(count);
-            const float radius = count > 1 ? std::max(mission.spread, 0.0f) : 0.0f;
+            const float radius = count > 1 ? std::max(group.spread, 0.0f) : 0.0f;
             Math::WorldPosition position = center;
             position += Math::Vector3d(side * (std::cos(angle) * radius) + forward * (std::sin(angle) * radius));
             TransformComponent& transform = scene.Get<TransformComponent>(enemy);
@@ -173,33 +177,40 @@ namespace Game::Missions {
         return enemies;
     }
 
-    Entity FindDestination(const Scene& scene, const MissionGiverComponent& mission) {
-        if (mission.destination.empty()) {
+    Entity FindPlanet(const Scene& scene, std::string_view name) {
+        if (name.empty()) {
             return NullEntity;
         }
-        for (const auto [entity, planet, name] : scene.GetRegistry().view<const PlanetComponent, const NameComponent>().each()) {
-            if (name.name == mission.destination) {
+        for (const auto [entity, planet, planetName] : scene.GetRegistry().view<const PlanetComponent, const NameComponent>().each()) {
+            if (planetName.name == name) {
                 return entity;
             }
         }
         return NullEntity;
     }
 
-    std::optional<Math::WorldPosition> GetObjective(const Scene& scene, Entity giver) {
-        const MissionGiverComponent& mission = scene.Get<MissionGiverComponent>(giver);
-        if (mission.kind != MissionKind::Deliver) {
-            return GetTargetArea(scene, giver);
-        }
-        const Entity planet = FindDestination(scene, mission);
-        if (planet == NullEntity) {
-            return std::nullopt;
-        }
+    Math::WorldPosition GetApproach(const Scene& scene, Entity planet, Entity station) {
         const PlanetComponent& body = scene.Get<PlanetComponent>(planet);
         Math::WorldPosition point = scene.GetWorldPosition(planet);
-        const Math::Vector3d toStation = Math::Delta(point, scene.GetWorldPosition(GetFrame(scene, giver)));
+        const Math::Vector3d toStation = Math::Delta(point, scene.GetWorldPosition(station));
         const double length = Math::Length(toStation);
         const Math::Vector3d up = length > 1.0 ? toStation / length : Math::Vector3d{0.0, 1.0, 0.0};
         point += up * (static_cast<double>(body.radius) + static_cast<double>(std::max(body.relief, 0.0f)) + 15000.0);
+        return point;
+    }
+
+    Math::WorldPosition GetLandingPoint(const Scene& scene, Entity planet, Entity station) {
+        const PlanetComponent& body = scene.Get<PlanetComponent>(planet);
+        Math::WorldPosition point = scene.GetWorldPosition(planet);
+        const Math::Vector3d up = Math::Normalize(Math::Delta(point, GetApproach(scene, planet, station)));
+        // Comme l'altitude affichée en vol (FlightSurroundings) : le même relief, et la mer là où elle le couvre.
+        const auto terrain = Planetology::MakeTerrain(body, scene.TryGet<CraterComponent>(planet), scene.TryGet<ErosionComponent>(planet), false);
+        const Math::Vector3d direction = scene.GetWorldRotation(planet).Conjugate().Rotate(up);
+        double ground = terrain->GetHeight(direction, terrain->GetOctaves(terrain->GetMaxLevel()));
+        if (body.ocean) {
+            ground = std::max(ground, body.seaLevel * 0.01 * body.relief);
+        }
+        point += up * (static_cast<double>(body.radius) + ground);
         return point;
     }
 

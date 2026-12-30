@@ -1,7 +1,8 @@
 #pragma once
 
 #include <Flux/Math/WorldPosition.hpp>
-#include <Flux/Scene/Components.hpp>
+#include <Flux/Math/Color.hpp>
+#include <Flux/Scene/Components/Core.hpp>
 #include <Flux/Scene/Projectiles.hpp>
 
 #include <cstdint>
@@ -81,8 +82,8 @@ namespace Game {
     struct WeaponInput
     {
         // Groupes d'armes actifs (bit 0 : groupe 1, ... bit 9 : groupe 10 ; touches 1 à 0). Les canons d'un groupe actif
-        // tirent seuls ; un lance-missiles d'un groupe actif lance un missile (voir Update). Rien ne part sans cible
-        // verrouillée à la portée de l'arme.
+        // tirent ; un lance-missiles d'un groupe actif lance un missile (voir Update). Rien ne part sans cible
+        // verrouillée à la portée de l'arme, sauf les canons avec `unguided`.
         std::uint16_t active = 0;
         bool aim = false;  // aimPoint donné : les tourelles s'y tournent ; sinon elles reviennent vers l'avant
         Flux::Math::WorldPosition aimPoint;
@@ -91,6 +92,7 @@ namespace Game {
         Flux::Math::Vector3f aimOffset{};
         // Collisions du vaisseau : une tourelle (Turrets.hpp) ne tire pas à travers lui. nullptr : non vérifié.
         const Flux::PhysicsWorld* physics = nullptr;
+        bool unguided = false; // sans cible verrouillée, les canons tirent vers aimPoint (tir à vue du joueur)
         bool missiles = true; // faux : les lance-missiles attendent (un PNJ espace ses tirs de missiles)
     };
 

@@ -4,6 +4,7 @@
 
 #include "Flux/Planetology/Planet.hpp"
 #include "Flux/Platform/Filesystem.hpp"
+#include "Flux/Scene/Components/Planet.hpp"
 #include "Planetology/ReliefWetness.hpp"
 #include "Planetology/TreeSowing.hpp"
 #include "Planetology/VegetationLibrary.hpp"
@@ -71,7 +72,7 @@ bool RunVegetationTests() {
     const VegetationComponent vegetation;
     const Planetology::VegetationSet& set = library.Get(assets, vegetation);
     CHECK(set.biomes.size() == 6);
-    CHECK(set.species.size() == 19); // épicéa et pin (deux vivants, un mort), sapin, fougère, souche (deux chacun), feuillu (trois
+    CHECK(set.species.size() == 20); // épicéa (trois vivants, un mort), pin (deux, un mort), sapin, fougère, souche (deux chacun), feuillu (trois
                                      // verts), bois couché (deux troncs, deux tas de branches)
     // Feuillu : trois verts à parts égales ; ceux d'automne sont dans Feuillu-automne, qu'aucun biome livré n'emploie.
     const auto broadleaf = std::ranges::find(set.species, std::string("Modeles/Arbre/Arbre.glb"),
@@ -86,6 +87,24 @@ bool RunVegetationTests() {
     if (autumn) {
         for (const Planetology::TreeSpecies::Variant& variant : autumn->variants) {
             CHECK(std::filesystem::exists(assets / Platform::PathFromUtf8(variant.model)));
+        }
+    }
+    // Forme propre à chaque arbre : dans les bornes de son espèce, variée, et aucune pour une plante.
+    for (const Planetology::VegetationSet::Species& tree : set.species) {
+        float narrowest = 2.0f, widest = 0.0f, lowest = 2.0f;
+        for (int i = 0; i < 1000; ++i) {
+            const Planetology::TreeShape shape = Planetology::GetTreeShape(tree, static_cast<float>(i) * 0.0062831853f);
+            narrowest = std::min(narrowest, shape.width);
+            widest = std::max(widest, shape.width);
+            lowest = std::min(lowest, shape.trunk.y);
+        }
+        if (tree.plant) {
+            CHECK(narrowest == 1.0f && widest == 1.0f && lowest == 1.0f);
+        } else {
+            const float spread = tree.widthVariation;
+            CHECK(spread > 0.0f && narrowest >= 1.0f - spread - 1e-4f && narrowest < 1.0f - 0.8f * spread);
+            CHECK(widest > 1.0f + 0.8f * spread && widest <= 1.0f + spread + 1e-4f);
+            CHECK(lowest >= std::cos(tree.lean) - 1e-4f && lowest < std::cos(0.8f * tree.lean));
         }
     }
     // Bois couché : troncs avec leur collision couchée, tas de branches sans collision.
@@ -113,7 +132,7 @@ bool RunVegetationTests() {
     CHECK(set.biomes[2].zones[0] == 0.0f && set.biomes[2].zones[2] == 1.0f);
     // Sol sans borne au GPU quand le biome ne limite rien (montagne), bornée sinon.
     CHECK(set.biomes[2].soil[0] < 0.0f && set.biomes[2].soil[1] > 1.0f);
-    CHECK(set.biomeSpecies[2][0] >> 8 == 3 && set.biomeSpecies[2][1] >> 8 == 2); // épicéa : deux vivants, un mort
+    CHECK(set.biomeSpecies[2][0] >> 8 == 4 && set.biomeSpecies[2][1] >> 8 == 2); // épicéa : trois vivants, un mort
     CHECK(set.biomes[2].color[3] == 200.0f); // taille des bosquets absente du fichier : par défaut
     // Sous-bois de la montagne : des fougères seulement (plus de jeunes arbres, Bruno 2026-12-07), des plantes.
     CHECK(set.biomes[2].soil[2] > 0.0f);
@@ -155,10 +174,13 @@ bool RunVegetationTests() {
     tree.maxSlope = 42.5f;
     tree.canopyColor = {0.023f, 0.051f, 0.013f, 1.0f};
     tree.litter = "Modèles/litière.glb";
+    tree.widthVariation = 0.15f;
+    tree.lean = 3.5f;
     tree.plant = true;
     auto rereadTree = Planetology::ParseTreeSpecies(Planetology::WriteTreeSpecies(tree));
     CHECK(rereadTree && rereadTree->variants.size() == 2 && rereadTree->variants[0].farModel == "a2.glb");
     CHECK(rereadTree->maxSlope == 42.5f && rereadTree->canopyColor.g == 0.051f);
+    CHECK(rereadTree->widthVariation == 0.15f && rereadTree->lean == 3.5f);
     CHECK(rereadTree->litter == tree.litter && rereadTree->plant);
     CHECK(!Planetology::ParseTreeSpecies(R"({"variants": [{"model": "a.glb"}]})")->plant);
     CHECK(!Planetology::ParseTreeSpecies(R"({"variants": [{"model": "a.glb"}], "plant": 1})"));

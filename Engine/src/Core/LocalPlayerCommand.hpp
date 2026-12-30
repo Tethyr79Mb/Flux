@@ -24,6 +24,7 @@ namespace Flux {
         float stickPitch = 0.0f;
         Math::WorldPosition position{};
         Math::Vector3f forward{0.0f, 0.0f, -1.0f};
+        bool mouseFree = true; // faux : une fenêtre du jeu a la souris (Engine::HoldCursor), ses boutons ne sont pas des actions
     };
 
     // Actions de la marche, combinées à LocalView::walkForward et walkRight en PlayerCommand::move.

@@ -3,10 +3,11 @@
 #include "Flux/Planetology/GroundDetail.hpp"
 #include "Flux/Planetology/Planet.hpp"
 #include "Flux/Math/Quaternion.hpp"
-#include "Flux/Scene/Components.hpp"
 #include "Planetology/PlanetTileCompute.hpp"
 #include "Planetology/VegetationLibrary.hpp"
 #include "Flux/Renderer/RHI/RHI.hpp"
+#include "Flux/Scene/Components/Core.hpp"
+#include "Flux/Scene/Components/Planet.hpp"
 
 #include <algorithm>
 #include <array>
@@ -18,49 +19,6 @@
 #include <vector>
 
 namespace Flux::Planetology {
-    // Sol d'une planète tel que le lit fragmentPlanet (PlanetData dans shaders/Mesh.slang).
-    struct PlanetGpu
-    {
-        std::array<float, 4> shape{}; // rayon, relief, altitude de la neige (m) ; w : portée de l'herbe (m, 0 : aucune)
-        std::array<float, 4> rock{};  // couleur linéaire (avec les textures du sol : teinte) ; w : rugosité
-        std::array<float, 4> grass{};
-        std::array<float, 4> sand{};
-        std::array<float, 4> snow{};
-        std::array<float, 4> water{}; // couleur linéaire ; w : rayon de la surface de l'océan (0 : aucun)
-        std::array<float, 4> soil{};
-        std::array<float, 4> climate{}; // température à l'équateur, aux pôles (°C), humidité, 1 si textures du sol (GroundTextures)
-        std::array<float, 4> beach{};   // altitude du niveau de la mer, hauteur de la plage au-dessus (m) ; z : 1 sans zones (roche partout)
-        std::array<float, 4> rim{};     // couleur x intensité de la lumière de contour ; w : finesse (0 : aucune)
-        std::array<float, 4> strata{};  // strates de la roche : force (0 : aucune), épaisseur d'un banc, hauteur des plis (m)
-        // Roche : altitude de l'étage rocheux (m), cosinus de la pente où elle commence (RockStart dans PlanetClimate.slang) ;
-        // z, w : part de la litière des forêts et de la terre sèche (PlanetComponent::litter, dryGround ; 0 : aucune).
-        std::array<float, 4> rocks{1.0e30f, 0.0f, 0.0f, 0.0f};
-        // Textures du sol (SampleGroundScales) : plus petite échelle (m), distance où elle passe à la suivante (m), début
-        // de la couleur moyenne (m), force des variations de teinte.
-        std::array<float, 4> ground{};
-        // Nuages (CloudsComponent) : centre de la planète relatif à la caméra et rayon de leur couche (w, 0 : aucun) ;
-        // rotation de la planète (quaternion) ; couverture, opacité, 1 / taille des formations, angle de dérive ; couleur et
-        // épaisseur de la couche (w, m).
-        std::array<float, 4> clouds{};
-        std::array<float, 4> cloudRotation{0.0f, 0.0f, 0.0f, 1.0f};
-        std::array<float, 4> cloudShape{};
-        std::array<float, 4> cloudColor{};
-        // Forêts (VegetationComponent) : nombre de biomes, 1 s'il y a des forêts, cosinus de la pente maximale, distance
-        // où leur couleur commence sur le sol ; les biomes (VegetationLibrary).
-        std::array<float, 4> forest{};
-        std::array<BiomeGpu, VegetationSet::MaxBiomes> biomes{};
-        // Lumière renvoyée (Flux/Planetology/PlanetLight.hpp) : centre de la planète relatif à la caméra et rayon de
-        // son sol le plus bas (w, qui cache le soleil) ; albédo vu de l'espace et hauteur de l'air (w, m, 0 : sans air)
-        // sur laquelle le rebond du sol d'avant passe à cet albédo.
-        std::array<float, 4> body{};
-        std::array<float, 4> light{};
-        // Eau près du bord (PlanetComponent::shallowWaterColor) ; w : profondeur du dégradé vers water (m).
-        std::array<float, 4> shallowWater{};
-        // Climat (PlanetComponent::dryClimate, frostTemperature) : 1 si sec ; température sous laquelle il neige (°C).
-        std::array<float, 4> dry{0.0f, -2.0f, 0.0f, 0.0f};
-    };
-    static_assert(sizeof(PlanetGpu) == 352 + 96 * VegetationSet::MaxBiomes);
-
     // Tuiles des planètes (PlanetComponent) : pour chaque image, parcourt l'arbre de tuiles de chaque face et retient
     // celles à dessiner, plus fines près de la caméra (Flux/Planetology/Planet.hpp). Les tuiles manquantes sont calculées
     // par le GPU (PlanetTileCompute), les plus urgentes d'abord, au début de l'image suivante ; en attendant, le quart de
@@ -82,7 +40,7 @@ namespace Flux::Planetology {
             Math::Vector3d sphere; // centre de la sphère englobante, relatif à la caméra
             float radius;
             float edge; // côté de la tuile entière (TileBounds::edge) : écart entre ses sommets = edge / TileQuads
-            // Glissement vers la forme parente (voir vertexPlanet dans shaders/Mesh.slang) : distance où il commence,
+            // Glissement vers la forme parente (voir PlanetMorph dans shaders/PlanetVertex.slang) : distance où il commence,
             // et 1 / sa longueur (0 : aucun).
             float morphStart;
             float morphScale;
@@ -92,7 +50,8 @@ namespace Flux::Planetology {
             std::uint32_t firstIndex;
             std::uint32_t indexCount;
             TileKey key; // la tuile, ou l'enfant dont elle tient la place (un quart)
-            // Hors du champ : gardée seulement pour l'ombre qu'elle porte dans le champ (Collect, castsShadow).
+            // Son sol est hors du champ : gardée pour l'ombre qu'elle y porte (Collect, castsShadow) ou pour la mer
+            // au-dessus d'elle.
             bool shadowOnly = false;
             // Profondeur de ses jupes (TileBounds::skirt) : l'eau les remonte à la surface (vertexOcean).
             float skirt = 0.0f;
@@ -122,11 +81,13 @@ namespace Flux::Planetology {
         // celles à moins de `plainRange` de la caméra ou de là où elle va, en vue ou non. Avec `castsShadow`, les tuiles
         // hors du champ dont l'ombre peut y tomber sont ajoutées aussi (Tile::shadowOnly), sans plaines : une montagne
         // derrière la caméra, soleil dans le dos ; près de la caméra, leurs tuiles fines sont calculées en avance.
+        // Une tuile hors du champ est gardée aussi quand la surface de la mer au-dessus d'elle y est (caméra sous l'eau
+        // qui regarde vers le haut, ou au ras d'une mer profonde). `waveMargin` : ce que les vagues la soulèvent (m).
         void Collect(Entity entity, const PlanetComponent& planet, const CraterComponent* craters, const ErosionComponent* erosion,
                      const Math::Vector3d& position,
                      const Math::Quaternionf& rotation, const ViewTest& inView, std::vector<Tile>& tiles,
                      std::vector<Plain>* plains = nullptr, std::uint32_t plainLevel = 0, double plainRange = 0.0,
-                     const ViewTest* castsShadow = nullptr, const ShadowSpacing* shadowSpacing = nullptr);
+                     const ViewTest* castsShadow = nullptr, const ShadowSpacing* shadowSpacing = nullptr, double waveMargin = 0.0);
         // Détail du sol (DefaultGroundDetail par défaut) : pris en compte au prochain Collect, les tuiles déjà calculées
         // restent bonnes.
         void SetGroundDetail(GroundDetail detail) {
@@ -199,7 +160,7 @@ namespace Flux::Planetology {
             std::uint32_t tile = NoTile; // sa case dans les pages ; NoTile : pas encore calculée
             double lowest = 0.0;   // au plus bas possible tant que le GPU n'a pas rendu le sien
             double highest = 0.0;  // plus grande distance d'un sommet au centre de la planète, une fois mesurée
-            float lake = 0.0f;     // PlanetTileCompute::Stats::lake, une fois mesurée
+            float lake = 0.0f;     // PlanetTileCompute::Stats::lake, une fois mesurée ; avant, celui de la parente
             float error = 0.0f;    // PlanetTileCompute::Stats::error, une fois mesurée
             float parentFactor = 1.0f; // ReliefFactor de la parente : sa distance de coupe règle le glissement de celle-ci
             std::uint64_t lastUsed = 0;
@@ -249,14 +210,18 @@ namespace Flux::Planetology {
             double plainRange;
             const ViewTest* castsShadow;
             const ShadowSpacing* shadowSpacing;
+            double seaRadius;     // 0 sans mer
+            double waveMargin;
         };
 
         Node& GetNode(PlanetState& state, TileKey key, const Node* parent = nullptr);
-        bool IsCulled(const Visit& visit, const TileBounds& bounds) const;
-        bool IsCulled(const Visit& visit, const Node& node) const { return IsCulled(visit, node.bounds); }
+        bool IsCulled(const Visit& visit, const TileBounds& bounds) const; // son sol seul
+        bool IsCulled(const Visit& visit, const Node& node) const;         // son sol et la mer au-dessus
         // Dans le champ de la caméra (pas seulement pour son ombre) ; à appeler sur une tuile que IsCulled garde.
         bool IsBehindHorizon(const Visit& visit, const TileBounds& bounds) const;
         bool InView(const Visit& visit, const TileBounds& bounds) const;
+        // La surface de la mer ou d'un lac au-dessus de cette tuile, que l'eau dessine avec ses sommets, est dans le champ.
+        bool IsWaterInView(const Visit& visit, const Node& node) const;
         // Facteur de la distance de coupe d'un nœud selon son relief (GetSplitDistance x ce facteur) : voir le .cpp.
         static double ReliefFactor(std::uint32_t level, const Node& node);
         double GetNodeSplit(const Terrain& terrain, TileKey key, const Node& node) const;

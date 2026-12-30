@@ -1,10 +1,10 @@
 #pragma once
 
+#include "Flux/Scene/Components/Core.hpp"
 #include "Flux/SimExport.hpp"
 #include "Flux/Math/Color.hpp"
 #include "Flux/Math/Quaternion.hpp"
 #include "Flux/Math/Vector3.hpp"
-#include "Flux/Scene/Components.hpp"
 
 #include <entt/entity/registry.hpp>
 
@@ -54,6 +54,7 @@ namespace Flux {
         Species, // .espece.json (espèce d'arbre d'un biome)
         AnimationGraph, // .fluxanim
         Material, // .fluxmat (matériau multicouche)
+        Mission, // .fluxmission (mission en graphe, lue par le jeu)
     };
 
     // Réglages d'édition d'un champ numérique (inspecteur).

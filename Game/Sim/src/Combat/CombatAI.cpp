@@ -1,6 +1,7 @@
 #include "Combat/CombatAI.hpp"
 
 #include <Flux/Scene/ComponentRegistry.hpp>
+#include <Flux/Scene/Components/Ship.hpp>
 #include <Flux/Scene/Scene.hpp>
 #include <Flux/Scene/Steering.hpp>
 

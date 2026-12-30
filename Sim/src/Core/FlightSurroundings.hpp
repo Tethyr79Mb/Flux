@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Flux/Planetology/Planet.hpp"
-#include "Flux/Scene/Components.hpp"
+#include "Flux/Scene/Components/Core.hpp"
 #include "Flux/Scene/Ships.hpp"
 
 #include <cstdint>

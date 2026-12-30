@@ -3,6 +3,9 @@
 #include "Check.hpp"
 
 #include "Flux/Scene/ComponentRegistry.hpp"
+#include "Flux/Scene/Components/Character.hpp"
+#include "Flux/Scene/Components/Render.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
 #include "Flux/Scene/Scene.hpp"
 #include "Flux/Scene/SceneMerge.hpp"
 #include "Flux/Scene/SceneSerializer.hpp"

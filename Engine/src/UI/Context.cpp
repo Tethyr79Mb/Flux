@@ -151,6 +151,9 @@ namespace Flux::UI {
         scaled.panelRounding = size(panelRounding);
         scaled.frameRounding = size(frameRounding);
         scaled.shadowSize = size(shadowSize);
+        scaled.panelTitleSize = panelTitleSize * scale;
+        scaled.relief.dropSize = size(relief.dropSize);
+        scaled.relief.hollowSize = size(relief.hollowSize);
         return scaled;
     }
 
@@ -189,6 +192,11 @@ namespace Flux::UI {
         }
         ui.disabledStack.clear();
         ui.disabledDepth = 0;
+        if (!ui.styleStack.empty()) { // PopStyle oublié : l'éditeur ne garde pas l'habillage du jeu
+            ui.style = ui.styleStack.front();
+            ui.styleStack.clear();
+        }
+        ui.cardStack.clear();
         ui.nextUnit.clear();
         ui.input = &input;
         ui.cursor = MouseCursor::Arrow;
@@ -424,6 +432,19 @@ namespace Flux::UI {
         if (ui.disabledDepth > 0) {
             ui.enabledText = style.text; // EndDisabled remettra la couleur du nouveau thème
             ui.style.text = style.textDisabled;
+        }
+    }
+
+    void Context::PushStyle(const Style& style) {
+        m_impl->styleStack.push_back(m_impl->style);
+        m_impl->style = style;
+    }
+
+    void Context::PopStyle() {
+        Impl& ui = *m_impl;
+        if (!ui.styleStack.empty()) {
+            ui.style = ui.styleStack.back();
+            ui.styleStack.pop_back();
         }
     }
 

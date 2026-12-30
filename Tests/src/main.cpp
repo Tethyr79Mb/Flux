@@ -30,6 +30,7 @@ int main() {
         {"exposition automatique et courbe de tons", RunExposureTests},
         {"mesure de la lumière sur le GPU", RunExposureGpuTests},
         {"images de l'interface sur le GPU", RunOverlayGpuTests},
+        {"ombres de l'interface sur le GPU", RunOverlayShadowTests},
         {"lecture d'une texture par le CPU", RunTextureReadTests},
         {"son", RunAudioTests},
         {"actions d'entrée", RunInputTests},
@@ -47,10 +48,14 @@ int main() {
         {"armes des vaisseaux", RunWeaponsTests},
         {"collisions des vaisseaux et amarrage", RunDockingAutopilotTests},
         {"missions", RunMissionTests},
+        {"carte hologramme des missions", RunMissionMapTests},
+        {"éditeur de graphes (missions)", RunGraphCanvasTests},
         {"warp", RunWarpTests},
         {"commandes du joueur", RunPlayerCommandTests},
+        {"menu du jeu", RunMenuBarTests},
         {"IA de combat", RunCombatAITests},
         {"objets du jeu à placer (éditeur)", RunPlaceItemsTests},
+        {"menu principal", RunMainMenuTests},
         {"géométrie partagée des modèles", RunGeometryTests},
     };
 

@@ -1,7 +1,5 @@
 #pragma once
 
-#include <Flux/Scene/Components.hpp>
-
 namespace Flux {
     class ComponentRegistry;
     class Scene;

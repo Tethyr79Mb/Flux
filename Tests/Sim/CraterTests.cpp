@@ -3,7 +3,7 @@
 #include "Check.hpp"
 
 #include "Flux/Planetology/Planet.hpp"
-#include "Flux/Scene/Components.hpp"
+#include "Flux/Scene/Components/Planet.hpp"
 
 #include <algorithm>
 #include <cmath>

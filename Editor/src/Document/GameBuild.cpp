@@ -1,6 +1,7 @@
 #include "Document/GameBuild.hpp"
 
 #include "Document/SourceFinder.hpp"
+#include "Graph/GraphEditor.hpp"
 #include "Panels/SceneEditor.hpp"
 
 #include <Flux/Core/Engine.hpp>
@@ -47,6 +48,10 @@ namespace FluxEditor {
                 Log::Error("... et {} autres erreurs", errors.size() - MaxLines);
             }
         }
+    }
+
+    GameBuild::~GameBuild() {
+        m_graphs.ReleaseGame();
     }
 
     std::expected<void, std::string> GameBuild::Load(Engine& engine, const std::filesystem::path& path) {
@@ -97,8 +102,10 @@ namespace FluxEditor {
         // Identifiants gardés : la sélection et l'historique d'annulation restent valables.
         const std::string scene = SceneSerializer::SaveToString(engine.GetScene(), engine.GetComponents(),
                                                                 engine.GetPrefabReader());
+        m_graphs.ReleaseGame();
         m_module = std::move(*module);
         m_module.Register(engine);
+        m_graphs.RestoreGame(engine);
         if (auto loaded = SceneSerializer::LoadFromString(engine.GetScene(), engine.GetComponents(), scene,
                                                           engine.GetPrefabReader());
             !loaded) {

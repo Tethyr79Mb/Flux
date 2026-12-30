@@ -1,8 +1,8 @@
 #pragma once
 
+#include "Flux/Scene/Components/Planet.hpp"
 #include "Flux/SimExport.hpp"
 #include "Flux/Planetology/Vegetation.hpp"
-#include "Flux/Scene/Components.hpp"
 
 #include <array>
 #include <chrono>
@@ -47,6 +47,7 @@ namespace Flux::Planetology {
             bool plant = false;                           // TreeSpecies::plant
             bool lying = false;                           // TreeSpecies::lying
             float variantShare = 1.0f;                    // part cumulée des variantes de l'espèce jusqu'à celle-ci (Variant::weight)
+            float widthVariation = 0.0f, lean = 0.0f;     // TreeSpecies, 0 pour une plante ; lean en radians
         };
         std::vector<Species> species;
         std::vector<BiomeGpu> biomes;

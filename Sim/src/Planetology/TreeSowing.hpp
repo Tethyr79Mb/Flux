@@ -1,9 +1,9 @@
 #pragma once
 
+#include "Flux/Scene/Components/Planet.hpp"
 #include "Flux/SimExport.hpp"
 #include "Flux/Math/Vector3.hpp"
 #include "Flux/Planetology/Planet.hpp"
-#include "Flux/Scene/Components.hpp"
 #include "Planetology/VegetationLibrary.hpp"
 
 #include <array>
@@ -70,6 +70,16 @@ namespace Flux::Planetology {
         Math::Vector3f ground{0.0f, 1.0f, 0.0f};
         float angle = 0.0f; // autour du haut (radians), comme Plant (shaders/PlanetTrees.slang) : sens d'un tronc couché
     };
+
+    // Forme propre à un arbre : largeur (x celle du modèle) et direction de son tronc dans son repère (y : le haut).
+    // Tirée de son angle, le seul hasard que le semis du CPU et celui du GPU partagent déjà, sans rien garder de plus.
+    // Comme TreeShape (shaders/Vegetation.slang) : le tronc dessiné et sa collision restent ensemble.
+    struct TreeShape
+    {
+        float width = 1.0f;
+        Math::Vector3f trunk{0.0f, 1.0f, 0.0f};
+    };
+    FLUX_SIM_API TreeShape GetTreeShape(const VegetationSet::Species& species, float angle);
 
     // Semis d'une plaine (tuile de niveau VegetationRenderer::GetPlainLevel) refait par le CPU, en double, pour la
     // collision des arbres : copie de SowPlace (shaders/PlanetTrees.slang) avec ClimateAt, ForestNoise et BiomeFit

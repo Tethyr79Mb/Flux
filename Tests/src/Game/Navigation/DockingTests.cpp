@@ -6,6 +6,10 @@
 #include "Navigation/Warp.hpp"
 
 #include "Flux/Physics/PhysicsWorld.hpp"
+#include "Flux/Scene/Components/Character.hpp"
+#include "Flux/Scene/Components/Physics.hpp"
+#include "Flux/Scene/Components/Planet.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
 #include "Flux/Scene/Scene.hpp"
 #include "Flux/Scene/Ships.hpp"
 
@@ -242,7 +246,7 @@ namespace {
 }
 
 namespace {
-    // Garé dans le hangar (enfant de la station) et sorti en vol sans la touche L : hors de la station, il la quitte
+    // Garé dans le hangar (enfant de la station) et sorti en vol sans la touche P : hors de la station, il la quitte
     // (racine de la scène, même place dans le monde) et peut partir en warp. Avant, il restait à bord jusque dans
     // l'espace, et le warp le refusait comme s'il était amarré.
     bool RunLeaveHangarTests() {

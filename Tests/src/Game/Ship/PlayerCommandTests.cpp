@@ -8,6 +8,7 @@
 #include "Flux/Core/Simulation.hpp"
 #include "Flux/Input/InputActions.hpp"
 #include "Flux/Physics/PhysicsWorld.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
 #include "Flux/Scene/Scene.hpp"
 #include "Flux/Scene/Ships.hpp"
 
@@ -63,6 +64,15 @@ bool RunPlayerCommandTests() {
     CHECK(command.step == 7 && command.stickYaw == 0.5f);
     CHECK(command.move == (Math::Vector3f{1.0f, 0.0f, -1.0f}));
     CHECK(command.IsDown(walk.forward) && command.WasPressed(walk.forward) && !command.IsDown(walk.back));
+    // Une fenêtre du jeu a la souris : son clic n'est pas un tir, le clavier joue toujours.
+    const InputActionId fire = actions.Add("Tir d'essai", "Vaisseau", Key::MouseLeft);
+    SetKey(input, Key::MouseLeft, true);
+    CHECK(SampleLocalCommand(input, actions, true, eye, walk, 7).IsDown(fire));
+    LocalView window = eye;
+    window.mouseFree = false;
+    command = SampleLocalCommand(input, actions, true, window, walk, 7);
+    CHECK(!command.IsDown(fire) && !command.WasPressed(fire) && command.IsDown(walk.forward));
+    SetKey(input, Key::MouseLeft, false);
     // Clavier pris (saisie dans un champ) : aucune action, la vue reste.
     command = SampleLocalCommand(input, actions, false, eye, walk, 8);
     CHECK(command.held.none() && command.pressed.none() && command.move == Math::Vector3f{} && command.stickYaw == 0.5f);

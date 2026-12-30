@@ -9,12 +9,13 @@
 
 #include "Flux/Physics/PhysicsWorld.hpp"
 #include "Flux/Scene/ComponentRegistry.hpp"
+#include "Flux/Scene/Components/Physics.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
 #include "Flux/Scene/Scene.hpp"
 
 #include <cmath>
 
 using namespace Flux;
-using Game::MissionGiverComponent;
 namespace Missions = Game::Missions;
 namespace CombatAI = Game::CombatAI;
 using Game::CombatAIComponent;
@@ -32,16 +33,14 @@ bool RunCombatAITests() {
     ComponentRegistry components;
     RegisterEngineComponents(components);
     Game::RegisterCombatAI(components);
-    Game::RegisterMissionGiver(components);
     Scene scene;
 
-    // Un drone de mission (donneur sans prefab) à 5 km devant l'origine.
+    // Un drone de mission (groupe sans prefab) à 5 km devant l'origine.
     const Entity giver = scene.CreateEntity("Donneur");
-    scene.Add<MissionGiverComponent>(giver, MissionGiverComponent{.enemyCount = 1, .distance = 5000.0f});
     const SceneSerializer::PrefabReader none = [](std::string_view) -> std::expected<std::string, std::string> {
         return std::unexpected("absent");
     };
-    const auto spawned = Missions::SpawnEnemies(scene, components, none, giver);
+    const auto spawned = Missions::SpawnEnemies(scene, components, none, giver, {.count = 1, .distance = 5000.0f});
     CHECK(spawned.has_value() && spawned->size() == 1);
     const Entity drone = spawned->front();
     const Math::WorldPosition home = scene.GetWorldPosition(drone);

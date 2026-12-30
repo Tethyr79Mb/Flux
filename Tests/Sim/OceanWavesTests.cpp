@@ -6,7 +6,9 @@
 #include "Flux/Planetology/OceanWaves.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <complex>
 
 using namespace Flux::Planetology;
 
@@ -94,6 +96,61 @@ bool RunOceanWavesTests() {
     other.seed = 7;
     CHECK(BuildOceanSpectrum(settings, 0) == BuildOceanSpectrum(settings, 0));
     CHECK(BuildOceanSpectrum(other, 0) != BuildOceanSpectrum(settings, 0));
+
+    // Hauteur lue par le CPU : la même que la somme de toutes les ondes (celle du GPU), à quelques centimètres.
+    {
+        OceanWaveHeight waves;
+        std::array<OceanSpectrum, OceanCascadeCount> spectra;
+        for (std::uint32_t cascade = 0; cascade < OceanCascadeCount; ++cascade) {
+            spectra[cascade] = BuildOceanSpectrum(settings, cascade);
+            waves.AddCascade(spectra[cascade], cascade);
+        }
+        // Déplacement (x, hauteur, z) du point de l'eau (x, z) au repos : formule de computeSpectrum, sans raccourci.
+        const auto displace = [&spectra](double x, double z, double time, double choppiness) {
+            std::array<double, 3> sum{};
+            for (std::uint32_t cascade = 0; cascade < OceanCascadeCount; ++cascade) {
+                const double shift = -0.5 * OceanCascadeLengths[cascade] / N; // valeur d'un texel lue en son milieu
+                for (std::uint32_t n = 1; n < N; ++n) {
+                    for (std::uint32_t m = 1; m < N; ++m) {
+                        const std::array<float, 4>& w = spectra[cascade][n * N + m];
+                        const auto [kx, kz] = OceanWaveVector(cascade, m, n);
+                        const double k = std::hypot(kx, kz);
+                        if (k <= 0.0 || (Energy(w) <= 0.0f && w[2] == 0.0f)) {
+                            continue;
+                        }
+                        const std::complex<double> turn = std::polar(1.0, static_cast<double>(OceanAngularSpeed(static_cast<float>(k))) * time);
+                        const std::complex<double> h = (std::complex<double>(w[0], w[1]) * std::conj(turn) + std::complex<double>(w[2], w[3]) * turn)
+                                                     * std::polar(1.0, kx * (x + shift) + kz * (z + shift));
+                        const std::complex<double> side = std::complex<double>(0.0, -choppiness / k) * h;
+                        sum[0] += kx * side.real();
+                        sum[1] += h.real();
+                        sum[2] += kz * side.real();
+                    }
+                }
+            }
+            return sum;
+        };
+        double worst = 0.0;
+        for (int i = 0; i < 6; ++i) {
+            const double x = 1234.5 + 17.3 * i;
+            const double z = -87.0 - 41.7 * i;
+            const double time = 3.7 + 31.0 * i;
+            const std::array<double, 3> moved = displace(x, z, time, settings.choppiness);
+            const float height = waves.Sample({x + moved[0], z + moved[2]}, time, settings.choppiness, 0.0f, 1.0f);
+            worst = std::max(worst, std::abs(height - moved[1]));
+        }
+        std::printf("       hauteur des vagues au CPU : écart %.3f m au pire\n", worst);
+        CHECK(worst < 0.08);
+        CHECK(waves.Sample({12.0, 5.0}, 4.0, settings.choppiness, 0.0f, 0.0f) == 0.0f);
+        // Des sommets écartés de 100 m ne portent presque plus de vagues.
+        CHECK(std::abs(waves.Sample({12.0, 5.0}, 4.0, settings.choppiness, 100.0f, 1.0f)) < 0.05f);
+        const auto start = std::chrono::steady_clock::now();
+        for (int i = 0; i < 20; ++i) {
+            waves.Sample({12.0 + i, 5.0}, 4.0, settings.choppiness, 0.5f, 1.0f);
+        }
+        std::printf("       une lecture : %.2f ms\n",
+                    std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count() / 20.0);
+    }
 
     // Plan des vagues : vers l'est, en biais, par-dessus un pôle, sur une petite lune.
     CHECK(PlaneHoldsWater(6.0e6, {1.0, 0.0, 0.0}, {0.0, 0.0, 1.0}));

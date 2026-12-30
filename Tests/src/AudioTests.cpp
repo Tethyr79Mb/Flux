@@ -5,7 +5,8 @@
 #include "Flux/Audio/AudioSystem.hpp"
 #include "Flux/Graphics/Camera.hpp"
 #include "Flux/Scene/ComponentRegistry.hpp"
-#include "Flux/Scene/Components.hpp"
+#include "Flux/Scene/Components/Audio.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
 #include "Flux/Scene/Scene.hpp"
 #include "Flux/Scene/SceneSerializer.hpp"
 

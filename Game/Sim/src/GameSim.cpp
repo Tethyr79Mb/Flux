@@ -10,6 +10,7 @@
 #include "Player/Rescue.hpp"
 #include "Player/SpawnPoint.hpp"
 #include "Combat/Turrets.hpp"
+#include "Ship/Terminal.hpp"
 #include "Player/Wallet.hpp"
 #include "Navigation/Warp.hpp"
 #include "Combat/Weapons.hpp"
@@ -62,6 +63,7 @@ namespace Game {
         constexpr std::string_view PilotSystem = "Pilotage : commandes";
         constexpr std::string_view MissionSystem = "Missions : parler";
         constexpr std::string_view AttributesSystem = "Personnage : attributs";
+        constexpr std::string_view TerminalSystem = "Terminal de service : utiliser";
         constexpr std::string_view TravelSystem = "Navigation : amarrage et warp";
         constexpr std::string_view GearSystem = "Train d'atterrissage : mouvement";
         constexpr std::string_view LiftCallSystem = "Ascenseurs : appel";
@@ -78,7 +80,7 @@ namespace Game {
         constexpr std::array Systems{PilotSystem, MissionSystem, TravelSystem,    SteerSystem, DamageSystem,
                                      FireSystem,  HandWeaponSystem, EnemyFireSystem, SpinSystem, ResetSystem,
                                      GearSystem,  RemoteGearSystem, RemoteTurretSystem, LiftCallSystem, LiftSystem,
-                                     AttributesSystem};
+                                     AttributesSystem, TerminalSystem};
     }
 
     PlayerStateComponent& GetPlayerState(Scene& scene, Entity player) {
@@ -111,6 +113,7 @@ namespace Game {
         RegisterMissionGiver(components);
         RegisterWallet(components);
         Attributes::Register(components);
+        RegisterTerminal(components);
         RegisterSpawnPoint(components);
         RegisterFaceZone(components);
         HandWeapons::Register(components);
@@ -127,9 +130,11 @@ namespace Game {
         simulation.AddSystem(Stage::Interaction, std::string(PilotSystem),
                              [state](Simulation& s, double) { Piloting::Pilot(s, state->pilot); });
         simulation.AddSystem(Stage::Interaction, std::string(MissionSystem),
-                             [](Simulation& s, double) { Missions::Interact(s); });
+                             [](Simulation& s, double dt) { Missions::Interact(s, dt); });
         simulation.AddSystem(Stage::Interaction, std::string(LiftCallSystem), [](Simulation& s, double) { Lifts::Interact(s); });
         simulation.AddSystem(Stage::BeforePhysics, std::string(AttributesSystem), Attributes::Update);
+        simulation.AddSystem(Stage::Interaction, std::string(TerminalSystem),
+                             [](Simulation& s, double) { Terminals::Interact(s); });
         simulation.AddSystem(Stage::BeforePhysics, std::string(TravelSystem),
                              [state](Simulation& s, double dt) { Navigation::Travel(s, *state, dt); });
         // Après l'amarrage, qui fait sortir le train ; avant la physique, qui suit les collisions des roues.

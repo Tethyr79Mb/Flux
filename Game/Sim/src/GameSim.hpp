@@ -25,6 +25,7 @@ namespace Game {
     {
         MissionState missions;
         NavigationState navigation;
+        Flux::Entity terminal = Flux::NullEntity; // terminal de service dont la fenêtre est ouverte (Terminal.hpp)
         // Messages brefs (« Warp coupé »), dans l'ordre : vidés par l'affichage du client ; les plus anciens perdus
         // au-delà de MaxNotices (joueur d'un serveur, que rien n'affiche encore).
         std::vector<std::string> notices;

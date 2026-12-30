@@ -4,6 +4,11 @@
 #include "Flux/Planetology/Planet.hpp"
 #include "Flux/Physics/PhysicsContext.hpp"
 #include "Flux/Physics/PhysicsWorld.hpp"
+#include "Flux/Scene/Components/Character.hpp"
+#include "Flux/Scene/Components/Physics.hpp"
+#include "Flux/Scene/Components/Planet.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
+#include "Flux/Scene/Components/Sky.hpp"
 #include "Flux/Scene/Scene.hpp"
 #include "Flux/Scene/Seats.hpp"
 #include "Flux/Scene/Ships.hpp"
@@ -149,6 +154,75 @@ namespace {
         // Pont en apesanteur : pas de verticale, l'aide au pilotage ne redresse rien.
         scene.Get<ShipComponent>(station).gravity = 0.0f;
         CHECK(Math::Length(world.GetOutsideGravity(scene, fighter)) < 1.0e-6f);
+        return true;
+    }
+
+    // Revenu à la main dans le hangar d'une station, loin au-dessus d'une planète qui tire sur le côté : le chasseur
+    // redevient l'enfant de la station, et le personnage qui en sort se tient sur le pont. Resté à la racine, il
+    // cherchait le sol vers la planète et passait à travers le pont.
+    bool RunCarrierReturnTests() {
+        for (const bool landed : {true, false}) { // sorti posé, ou encore en l'air
+            Scene scene;
+            const Entity planet = scene.CreateEntity("Planète");
+            scene.Get<TransformComponent>(planet).position = {-1.3 * static_cast<double>(scene.Add<PlanetComponent>(planet).radius), 0.0, 0.0};
+            const Entity station = scene.CreateEntity("Station");
+            scene.Add<ShipComponent>(station).fallsWithoutPilot = false;
+            for (const double height : {-0.1, 20.0}) { // pont (dessus à y = 0) et plafond : la boîte du hangar
+                const Entity slab = scene.CreateEntity("Dalle", station);
+                scene.Get<TransformComponent>(slab).position = {0.0, height, 0.0};
+                scene.Get<TransformComponent>(slab).scale = {60.0f, 0.2f, 60.0f};
+                scene.Add<ColliderComponent>(slab);
+            }
+            const Entity fighter = scene.CreateEntity("Chasseur");
+            scene.Get<TransformComponent>(fighter).position = {0.0, 3.0, 0.0};
+            scene.Add<ShipComponent>(fighter);
+            const Entity hull = scene.CreateEntity("Coque", fighter);
+            scene.Get<TransformComponent>(hull).scale = {4.0f, 2.0f, 6.0f};
+            scene.Add<ColliderComponent>(hull);
+            const Entity seat = scene.CreateEntity("Siège", fighter);
+            SeatComponent& settings = scene.Add<SeatComponent>(seat);
+            settings.pilot = true;
+            settings.exit = {-3.0f, -1.0f, 0.0f};
+            const Entity hero = scene.CreateEntity("Joueur", fighter);
+            scene.Add<CharacterComponent>(hero);
+            PhysicsWorld world;
+            world.Prepare(scene);
+            CHECK(Seats::Sit(scene, hero, seat));
+            Run(world, scene, 0.5);
+            CHECK(scene.GetParent(fighter) == NullEntity); // en vol dans le hangar : à la racine
+            if (landed) {
+                scene.Get<ShipComponent>(fighter).velocity = {0.0f, -4.0f, 0.0f};
+                Run(world, scene, 1.0);
+                CHECK(scene.Get<ShipComponent>(fighter).grounded);
+                CHECK(scene.GetParent(fighter) == station);
+            }
+            Seats::StandUp(scene, hero);
+            Run(world, scene, 3.0);
+            CHECK(scene.GetParent(fighter) == station && scene.GetParent(hero) == station);
+            const Math::Vector3d feet = scene.Get<TransformComponent>(hero).position;
+            CHECK(std::abs(feet.y) < 0.05 && std::abs(feet.x + 3.0) < 0.5);
+            CHECK(std::abs(scene.Get<TransformComponent>(fighter).position.y - 1.0) < 0.05);
+        }
+        // Posé sur le sol du monde, sous l'aile d'un grand vaisseau : ce n'est pas son pont, il reste à la racine.
+        Scene scene;
+        AddFloor(scene);
+        const Entity large = scene.CreateEntity("Grand vaisseau");
+        scene.Add<ShipComponent>(large).fallsWithoutPilot = false;
+        for (const Math::Vector3d& place : {Math::Vector3d{0.0, 6.0, 0.0}, Math::Vector3d{8.0, 0.5, 0.0}}) { // aile, pied
+            const Entity part = scene.CreateEntity("Pièce", large);
+            scene.Get<TransformComponent>(part).position = place;
+            scene.Get<TransformComponent>(part).scale = {place.x == 0.0 ? 18.0f : 1.0f, 1.0f, 18.0f};
+            scene.Add<ColliderComponent>(part);
+        }
+        const Entity small = scene.CreateEntity("Petit vaisseau");
+        scene.Get<TransformComponent>(small).position = {0.0, 2.0, 0.0};
+        scene.Add<ShipComponent>(small);
+        const Entity hull = scene.CreateEntity("Coque", small);
+        scene.Get<TransformComponent>(hull).scale = {2.0f, 2.0f, 2.0f};
+        scene.Add<ColliderComponent>(hull);
+        PhysicsWorld world;
+        Run(world, scene, 2.0);
+        CHECK(scene.Get<ShipComponent>(small).grounded && scene.GetParent(small) == NullEntity);
         return true;
     }
 
@@ -614,6 +688,15 @@ namespace {
         frames(1.0, {});
         CHECK(std::abs(shipComponent.velocity.x) < 1.0e-3f && std::abs(shipComponent.velocity.y) < 1.0e-3f
               && std::abs(shipComponent.velocity.z + 20.0f) < 0.5f);
+        // Glissement vif : 0,3 fois la vitesse max (100 m/s), pris et perdu deux fois plus vite.
+        frames(0.5, {.strafe = 1.0f, .agile = 1.0f});
+        CHECK(std::abs(shipComponent.velocity.x - 10.0f) < 1.0e-2f);
+        frames(1.2, {.strafe = 1.0f, .agile = 1.0f});
+        CHECK(std::abs(shipComponent.velocity.x - 30.0f) < 1.0e-2f && std::abs(shipComponent.velocity.z + 20.0f) < 0.5f);
+        // Retour au doux, touche toujours tenue : il ralentit jusqu'au glissement doux.
+        frames(2.1, {.strafe = 1.0f});
+        CHECK(std::abs(shipComponent.velocity.x - shipComponent.strafeSpeed) < 1.0e-3f);
+        frames(1.1, {});
         // Espace : il freine jusqu'à l'arrêt (20 m/s, rétrofusées à 30 m/s² : 0,67 s), et ne repart pas.
         frames(0.5, {.brake = true});
         CHECK(std::abs(shipComponent.velocity.z + 5.0f) < 0.5f);
@@ -1491,7 +1574,7 @@ namespace {
         std::ofstream(assets / "Vegetation" / "Foret.biome.json")
             << R"({"cover": 1, "density": 0.03, "species": [{"species": "Vegetation/Arbre.espece.json", "share": 1}]})";
         std::ofstream(assets / "Vegetation" / "Arbre.espece.json")
-            << R"({"variants": [{"model": "a.glb"}], "minScale": 1, "maxScale": 1, "maxSlope": 90, "trunkRadius": 0.5, "trunkHeight": 12})";
+            << R"({"variants": [{"model": "a.glb"}], "minScale": 1, "maxScale": 1, "maxSlope": 90, "widthVariation": 0.3, "lean": 10, "trunkRadius": 0.5, "trunkHeight": 12})";
 
         Scene scene;
         const Entity planet = scene.CreateEntity("Planète");
@@ -1505,7 +1588,7 @@ namespace {
         const Planetology::VegetationSet& set = library.Get(assets, vegetation);
         CHECK(set.biomes.size() == 1 && set.species.size() == 1 && set.species[0].trunkRadius == 0.5f);
 
-        // Un arbre à plus de 8 m de tout autre, sur une plaine qui en a.
+        // Un arbre penché à plus de 8 m de tout autre, sur une plaine qui en a.
         const std::uint32_t level = Planetology::GetPlainLevel(terrain);
         std::vector<Planetology::SownTree> trees;
         std::optional<Planetology::SownTree> lonely;
@@ -1519,7 +1602,7 @@ namespace {
                 const bool alone = std::ranges::none_of(trees, [&](const Planetology::SownTree& other) {
                     return &other != &tree && Math::Length(other.position - tree.position) < 8.0;
                 });
-                if (alone) {
+                if (alone && Planetology::GetTreeShape(set.species[0], tree.angle).trunk.y < 0.995f) {
                     lonely = tree;
                     break;
                 }
@@ -1529,13 +1612,21 @@ namespace {
         const Math::Vector3d up = Math::Normalize(lonely->position);
         const Math::Vector3d side = Math::Normalize(Math::Cross(up, Math::Vector3d{0.0, 1.0, 0.0}));
 
+        // Le tronc penché, en haut duquel on tire (il y est à plus d'un mètre de la verticale du pied) : la plus courte
+        // rotation qui amène +y sur le haut de la planète (Align, shaders/Vegetation.slang).
+        const Planetology::TreeShape shape = Planetology::GetTreeShape(set.species[0], lonely->angle);
+        const Math::Vector3d leaned{shape.trunk.x, shape.trunk.y, shape.trunk.z};
+        const Math::Vector3d turn = Math::Cross(Math::Vector3d{0.0, 1.0, 0.0}, up);
+        const Math::Vector3d turned = Math::Cross(turn, leaned);
+        const Math::Vector3d trunk = leaned + turned + Math::Cross(turn, turned) * (1.0 / (1.0 + up.y));
+
         // Un vaisseau (sans coque) 30 m au-dessus : le sol et les arbres autour de lui.
         const Entity ship = scene.CreateEntity("Vaisseau");
         scene.Get<TransformComponent>(ship).position = lonely->position + up * 30.0;
         scene.Add<ShipComponent>(ship);
         const auto shoot = [&](PhysicsWorld& world) {
             Math::WorldPosition from{};
-            from += lonely->position + up * 2.0 + side * 6.0;
+            from += lonely->position + trunk * 10.0 + side * 6.0;
             return world.CastRay(scene, from, Math::Vector3f(side * -12.0));
         };
         {
@@ -1545,8 +1636,8 @@ namespace {
             CHECK(world.GetGroundTreeCount() > 0);
             const auto hit = shoot(world);
             CHECK(hit && hit->entity == planet);
-            // Le tronc (0,5 m de rayon) à 6 m.
-            CHECK(std::abs(hit->fraction * 12.0f - 5.5f) < 0.05f);
+            // Le tronc (0,5 m de rayon, x sa largeur) à 6 m.
+            CHECK(std::abs(hit->fraction * 12.0f - (6.0f - 0.5f * shape.width)) < 0.05f);
         }
         {
             PhysicsWorld world;
@@ -1667,5 +1758,5 @@ bool RunPhysicsTests() {
         && RunBoardingTests() && RunCameraTests() && RunSeatTests() && RunSeatSitTests() && RunSeatBoardingTests() && RunSeatMoundTests()
         && RunMeshTests() && RunShipCollisionTests() && RunShipFallTests() && RunShipNoseTests() && RunShipRestingTests() && RunPlanetSurfaceTests()
         && RunPlanetRampTests() && RunPlanetSeatTests() && RunFarPlanetTests() && RunPlanetTreeTests() && RunPlanetLogTests() && RunWorldTests()
-        && RunCarriedOutsideGravityTests() && RunMovablePlatformTests() && RunEngineThrottleTests();
+        && RunCarriedOutsideGravityTests() && RunCarrierReturnTests() && RunMovablePlatformTests() && RunEngineThrottleTests();
 }

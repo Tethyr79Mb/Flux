@@ -1,6 +1,7 @@
 #include "Flux/Scene/Orbits.hpp"
 
-#include "Flux/Scene/Components.hpp"
+#include "Flux/Scene/Components/Planet.hpp"
+#include "Flux/Scene/Components/Sky.hpp"
 #include "Flux/Scene/Scene.hpp"
 
 #include <algorithm>

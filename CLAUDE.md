@@ -36,6 +36,8 @@ le cockpit, se poser sur des planètes sans chargement, marcher à bord et en so
 - Mondes géants : secteurs `int64` (1e9 m) + positions `double`, rendu relatif à la caméra, reverse-Z infini.
 - Scène EnTT : composants = données simples, logique dans des systèmes. Chacun s'enregistre une fois
   (`Sim/src/Scene/Registration/`). Champ retiré : `.RemovedField` ; remplacé par un sens différent : `.ConvertedField`.
+  Un en-tête par domaine dans `Sim/include/Flux/Scene/Components/` : n'inclure que ceux dont le fichier se sert, et de
+  préférence dans le `.cpp`.
 - Interface maison FluxUI en mode immédiat, jamais d'ImGui. Physique Jolt, un monde physique par vaisseau.
 - L'affichage est calculé par le GPU ; la collision des planètes reste sur le CPU en double.
 - Un module = une responsabilité ; services du moteur en classes RAII à interface courte, détail caché. Le gameplay va

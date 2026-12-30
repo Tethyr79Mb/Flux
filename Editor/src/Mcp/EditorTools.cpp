@@ -18,6 +18,8 @@
 #include <Flux/Platform/Filesystem.hpp>
 #include <Flux/Renderer/Renderer.hpp>
 #include <Flux/Scene/ComponentRegistry.hpp>
+#include <Flux/Scene/Components/Character.hpp>
+#include <Flux/Scene/Components/Ship.hpp>
 #include <Flux/Scene/Scene.hpp>
 #include <Flux/Scene/SceneSerializer.hpp>
 #include <Flux/Scene/Seats.hpp>

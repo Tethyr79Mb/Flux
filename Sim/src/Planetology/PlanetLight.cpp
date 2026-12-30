@@ -1,7 +1,5 @@
 #include "Flux/Planetology/PlanetLight.hpp"
 
-#include "Flux/Scene/Components.hpp"
-
 #include <algorithm>
 #include <cmath>
 #include <numbers>

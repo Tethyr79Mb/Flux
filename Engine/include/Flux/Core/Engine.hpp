@@ -189,6 +189,13 @@ namespace Flux {
         ScreenUi::DrawOptions GetScreenUiOptions();
         // Vrai si la souris était sur une interface du jeu à l'image précédente : ses clics ne vont pas au jeu.
         bool InterfaceWantsMouse() const { return m_interfaceWantsMouse; }
+        // Le jeu montre une fenêtre qui demande la souris (menu, inventaire) : à rappeler à chaque image tant qu'elle est
+        // ouverte, depuis l'étape Hud. À l'image suivante, le curseur est libre même aux commandes d'un vaisseau, les clics
+        // ne sont plus des actions (tirer, viser) et Échap n'ouvre ni ne ferme les interfaces de la scène : il est au jeu.
+        // Le clavier et la manette continuent de jouer. mouseOver : la souris est sur ce que le jeu dessine lui-même hors de
+        // FluxUI, son clic ne vise pas la scène (InterfaceWantsMouse).
+        void HoldCursor(bool mouseOver = false);
+        bool IsCursorHeld() const { return m_cursorHeld; }
         // Éditeur : false fige la caméra en vol libre (la souris et le clavier servent à l'éditeur d'interface).
         void SetCameraInputEnabled(bool enabled) { m_cameraInputEnabled = enabled; }
 
@@ -198,6 +205,9 @@ namespace Flux {
         void RegisterInterfaceFunction(std::string name, InterfaceFunction function);
         void UnregisterInterfaceFunction(std::string_view name);
         void ClearInterfaceFunctions();
+        // Ce que fait un bouton « Quitter le jeu », demandé par le jeu : à la fin de la frame, le mode Jouer de l'éditeur s'arrête,
+        // ou la fenêtre du jeu se ferme.
+        void RequestGameQuit();
         // Remplace la fermeture de la fenêtre pour l'action « Quitter le jeu » (l'éditeur arrête le mode Jouer).
         void SetGameQuitHandler(InterfaceFunction handler) { m_gameQuitHandler = std::move(handler); }
         // Interfaces en jeu (une copie par entité, créée quand elle est dessinée la première fois) : ouvre ou ferme
@@ -270,7 +280,7 @@ namespace Flux {
         std::expected<void, std::string> LoadScene(const std::filesystem::path& path);
         // Fichier de la scène chargée en dernier (LoadScene, changement de scène, reprise), vide sinon.
         const std::filesystem::path& GetScenePath() const { return m_scenePath; }
-        // Sauvegarde rapide (F8) : reprise à la fin de l'image au lancement du jeu, joueur remis sur son siège ; false
+        // Sauvegarde rapide (F8) : reprise à la fin de l'image (si le jeu la demande), joueur remis sur son siège ; false
         // sans sauvegarde. Si la scène a été modifiée dans l'éditeur depuis, c'est sa version actuelle qui est chargée,
         // avec ce que la partie y avait changé (vaisseaux, joueur ; voir SceneMerge). Effacée par DeleteQuickSave (F7).
         bool ResumeQuickSave();
@@ -449,6 +459,9 @@ namespace Flux {
         bool m_interfaceMouseNow = false;   // à l'image en cours, d'après les interfaces déjà dessinées
         bool m_interfaceWantsKeyboard = false; // un champ de texte avait le clavier à l'image précédente
         bool m_interfaceKeyboardNow = false;
+        bool m_cursorHeld = false;    // HoldCursor, à l'image précédente
+        bool m_cursorHeldNow = false; // à l'image en cours
+        bool m_mouseMuted = false;    // clics retenus : jusqu'à ce que le bouton qui a fermé la fenêtre soit relâché
         bool m_cameraInputEnabled = true;
         bool m_interfacePaused = false;    // à l'image précédente
         bool m_interfacePausedNow = false; // à l'image en cours
