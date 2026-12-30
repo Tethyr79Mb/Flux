@@ -636,8 +636,8 @@ namespace {
         return true;
     }
 
-    // Vaisseau d'un joueur à 0 : pas détruit, remorqué sur le quai libre de la station, réparé ; le joueur à bord paie
-    // rien et perd sa mission.
+    // Vaisseau d'un joueur à 0 : pas détruit, remorqué sur le quai libre de la station, réparé ; le joueur à bord
+    // perd sa mission, sans rien payer.
     bool TowWreck() {
         Simulation simulation;
         const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);

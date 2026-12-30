@@ -149,6 +149,19 @@ namespace Flux {
         return removed;
     }
 
+    std::optional<std::string> GameSaves::ReadData(std::string_view slot, std::string_view name) {
+        if (!IsValidSlot(slot)) {
+            return std::nullopt;
+        }
+        const nlohmann::json file = ReadPlayerFile(slot);
+        if (!file.is_object() || !file.contains("systems") || !file["systems"].is_object()) {
+            return std::nullopt;
+        }
+        const nlohmann::json& systems = file["systems"];
+        const auto found = systems.find(name);
+        return found != systems.end() && found->is_string() ? std::optional(found->get<std::string>()) : std::nullopt;
+    }
+
     std::expected<void, std::string> GameSaves::Write(std::string_view slot, Engine& engine, Entity player) const {
         Scene& scene = engine.GetScene();
         std::error_code error;

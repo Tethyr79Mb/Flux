@@ -1,6 +1,7 @@
 #include "Flux/UI/DrawList.hpp"
 
 #include "Flux/Graphics/Font.hpp"
+#include "Flux/UI/Perspective.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -113,7 +114,7 @@ namespace Flux::UI {
             quad.max = max;
         }
         const auto vertex = [&](Math::Vector2f position, Math::Vector2f uv, Math::LinearColor color) {
-            return Vertex{position, uv, color, position - quad.center, quad.feather, quad.shadowOffset, quad.shape};
+            return Vertex{position, uv, color, position - quad.center, quad.feather, quad.shadowOffset, quad.shape, 1.0f};
         };
         const Vertex topLeft = vertex(quad.min, quad.uvMin, quad.top);
         const Vertex topRight = vertex({quad.max.x, quad.min.y}, {quad.uvMax.x, quad.uvMin.y}, quad.top);
@@ -317,6 +318,14 @@ namespace Flux::UI {
         const std::span<const Vertex> vertices = other.m_vertices;
         for (const DrawCommand& command : other.m_commands) {
             PushVertices(command.texture, vertices.subspan(command.firstVertex, command.vertexCount));
+        }
+    }
+
+    void DrawList::ApplyPerspective(std::size_t firstVertex, const Perspective& perspective) {
+        for (std::size_t i = firstVertex; i < m_vertices.size(); ++i) {
+            const Perspective::Projected projected = perspective.Project(m_vertices[i].position);
+            m_vertices[i].position = projected.position;
+            m_vertices[i].depth = projected.depth;
         }
     }
 
