@@ -485,7 +485,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   terminal. Fait (6) : menu principal (`scenes/Menu.scene.json`, scène de démarrage du projet ;
   tuiles hologramme de `MainMenu.cpp` dans le cadre de `Interfaces/MenuPrincipal.fluxui`, image du jeu en fond ; souris,
   flèches et Entrée, manette) : Continuer (la plus récente des sauvegardes automatique et rapide), Nouvelle
-  partie (charge Partie ; l'ancienne reste jusqu'à la sauvegarde suivante), Options, Rejoindre un serveur, Quitter ; sauvegarde automatique (emplacement
+  partie (charge Partie ; l'ancienne reste jusqu'à la sauvegarde suivante), Options, Rejoindre un serveur, Quitter ; retour au menu depuis les options (partie sauvegardée) et l'écran du serveur ; sauvegarde automatique (emplacement
   « auto ») à chaque changement des crédits ; plus de reprise automatique au lancement ; le serveur charge Partie par
   défaut. Limites : le client en réseau sauvegarde aussi ce qu'il voit ; pas de liste des sauvegardes. À faire : (7) objectifs guidés de la première mission. Ensuite :
   départ dans la base de Sol quand elle sera posée sur la planète.
