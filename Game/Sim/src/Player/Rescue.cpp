@@ -84,7 +84,7 @@ namespace Game::Rescue {
         }
         Missions::Abandon(simulation, player, GetPlayerState(scene, player).missions.tracked);
         MissionState& missions = GetPlayerState(scene, player).missions;
-        missions.message = "Blessé : évacué vers la station";
+        missions.message = "Blessé : évacué et soigné";
         missions.messageSeconds = Missions::MessageSeconds;
         if (auto* health = scene.TryGet<HealthComponent>(player)) {
             health->health = GetMaxHealth(*health);

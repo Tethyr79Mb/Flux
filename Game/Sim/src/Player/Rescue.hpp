@@ -9,8 +9,8 @@ namespace Flux {
 }
 
 // Vaisseau d'un joueur tombé à 0 point de vie : pas de fin de partie, il est remorqué jusqu'à un quai de station,
-// réparé ; la mission suivie est perdue. Le joueur lui-même tombé à 0 à pied est évacué au point d'apparition (la
-// station), soigné ; la mission suivie est perdue aussi. Toujours gratuit : un joueur sans crédits doit pouvoir
+// réparé ; la mission suivie est perdue. Le joueur lui-même tombé à 0 à pied est évacué au point d'apparition,
+// soigné ; la mission suivie est perdue aussi. Toujours gratuit : un joueur sans crédits doit pouvoir
 // continuer (Bruno, 2026-12-30).
 namespace Game::Rescue {
     // Après les dégâts du pas (Weapons::ApplyHits, `wrecked`) : pour chaque vaisseau, le quai qu'il avait réservé,

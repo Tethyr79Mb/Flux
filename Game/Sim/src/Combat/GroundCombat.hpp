@@ -13,7 +13,7 @@ namespace Flux {
 
 // Combat à pied : pillards menés par le jeu (personnages non joueurs qui marchent vers le joueur et lui tirent
 // dessus) et points de vie du joueur à pied. Les projectiles et les dégâts sont ceux des vaisseaux
-// (Weapons::ApplyHits) ; un joueur tombé à 0 est évacué vers la station (Rescue::Evacuate).
+// (Weapons::ApplyHits) ; un joueur tombé à 0 est évacué au point d'apparition (Rescue::Evacuate).
 namespace Game {
     // Sur un personnage non joueur (CharacterComponent) : il repère le joueur à pied le plus proche à moins de
     // sightRange mètres, court vers lui, marche à portée de tir, s'arrête à keepDistance mètres et tire de la poitrine.

@@ -454,8 +454,8 @@ namespace {
         return true;
     }
 
-    // La partie que lance « Nouvelle partie » : on y trouve, près du point d'apparition et dans la même station, un donneur
-    // de missions (pas un joueur : il reste quand le serveur retire les personnages posés).
+    // La partie que lance « Nouvelle partie » : elle commence à pied dans la citadelle, sur Sol, près du donneur du combat au
+    // sol (pas un joueur : il reste quand le serveur retire les personnages posés) ; les trois autres sont à la station.
     bool StartupScene() {
         const auto project = ProjectFile::Load(std::filesystem::path(FLUX_GAME_ASSETS).parent_path() / "Game.fluxproject");
         CHECK(project.has_value());
@@ -475,22 +475,41 @@ namespace {
         CHECK(point != NullEntity);
         // Une mission de chaque sorte, chacune possible : les pirates (prefab armé) apparaissent, la planète existe.
         int givers = 0;
+        int near = 0;
         std::vector<Entity> destroyers;
         Entity raiders = NullEntity;
         for (const auto [giver, mission, character] :
              scene.GetRegistry().view<const Game::MissionGiverComponent, const CharacterComponent>().each()) {
             ++givers;
             CHECK(!character.player);
-            CHECK(scene.GetParent(giver) == scene.GetParent(point));
-            CHECK(Math::Length(Math::Delta(scene.GetWorldPosition(point), scene.GetWorldPosition(giver))) < 40.0);
-            CHECK(Game::Missions::LoadGraph(simulation, giver).has_value());
+            const Entity station = scene.GetShip(giver);
+            if (scene.GetParent(giver) == scene.GetParent(point)) {
+                ++near;
+                CHECK(station == NullEntity && !mission.mission.empty());
+                CHECK(Math::Length(Math::Delta(scene.GetWorldPosition(point), scene.GetWorldPosition(giver))) < 45.0);
+            } else {
+                CHECK(station != NullEntity && scene.Get<NameComponent>(station).name == "Station orbitale");
+            }
+            CHECK(Game::Missions::LoadGraph(simulation, giver).has_value()); // le lieu des pillards existe
             if (mission.kind == Game::MissionKind::Deliver) {
                 CHECK(Game::Missions::FindPlanet(scene, mission.destination) != NullEntity);
             } else if (mission.mission.empty() && mission.kind == Game::MissionKind::Destroy) {
                 destroyers.push_back(giver);
             }
         }
-        CHECK(givers == 4 && destroyers.size() == 1);
+        CHECK(givers == 4 && near == 1 && destroyers.size() == 1);
+        // Joueur, apparition et Manta au sol de Sol, sur la citadelle (à la racine : la physique les y fait marcher et se poser).
+        const Entity sol = Game::Missions::FindPlanet(scene, "Sol");
+        CHECK(sol != NullEntity && scene.GetParent(point) == NullEntity);
+        Entity manta = NullEntity;
+        for (const auto [entity, name, ship] : scene.GetRegistry().view<const NameComponent, const ShipComponent>().each()) {
+            manta = name.name == "Manta" ? entity : manta;
+        }
+        CHECK(manta != NullEntity && scene.GetParent(manta) == NullEntity);
+        CHECK(Math::Length(Math::Delta(scene.GetWorldPosition(point), scene.GetWorldPosition(manta))) < 200.0);
+        const PlanetComponent& body = scene.Get<PlanetComponent>(sol);
+        const double altitude = Math::Length(Math::Delta(scene.GetWorldPosition(sol), scene.GetWorldPosition(point))) - body.radius;
+        CHECK(std::abs(altitude) < body.relief);
         // Pillards : des personnages non joueurs, menés par l'IA à pied, avec des points de vie.
         raiders = SceneSerializer::Instantiate(scene, simulation.GetComponents(), "Prefabs/Pillard.prefab.json",
                                                simulation.GetPrefabReader()).value_or(NullEntity);
@@ -513,10 +532,14 @@ namespace {
             CHECK(armed && scene.Get<Game::HealthComponent>(pirate).health == 500.0f);
             CHECK(scene.Get<Game::CombatAIComponent>(pirate).fleeHealth == 0.0f); // se bat jusqu'au bout (Bruno)
         }
-        // Le terminal du hangar sert le vaisseau garé (le Manta).
+        // Le terminal du hangar sert le vaisseau garé : aucun au départ, le Manta une fois rentré à la station.
         int terminals = 0;
         for (const auto [terminal, component] : scene.GetRegistry().view<const Game::TerminalComponent>().each()) {
             ++terminals;
+            CHECK(Game::Terminals::FindShip(scene, terminal) == NullEntity);
+            scene.GetRegistry().remove<SectorComponent>(manta);
+            scene.SetParent(manta, scene.GetShip(terminal));
+            scene.Get<TransformComponent>(manta).position = {10.4, 1.3, 78.6};
             const Entity ship = Game::Terminals::FindShip(scene, terminal);
             CHECK(ship != NullEntity && scene.Get<NameComponent>(ship).name == "Manta");
         }
