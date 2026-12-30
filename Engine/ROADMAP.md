@@ -452,6 +452,12 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   pas d'ombre portée par l'herbe ; ne se couche pas sous les pas
   ni le souffle des réacteurs (étape 3) ; pas de réglage du joueur (étape 2) ; la couleur des brins est la moyenne de
   l'image d'herbe du sol (pas sa teinte locale) ; le mouvement du vent n'entre pas dans les vecteurs de mouvement (TAA).
+- 🔨 Herbe instanciée (essai, idée de Bruno du 2026-12-30 ; `shaders/LawnTest.slang`, scène `Rendu/Pelouse`, composant
+  « Pelouse instanciée (essai) ») : 8 carrés de 2 m fabriqués une fois en compute et gardés en mémoire, choisis et placés
+  à chaque image par un second compute (champ, 12 niveaux de détail), un dessin indirect ; 2 000 brins/m², verts et secs
+  mêlés, vent jusqu'à 25 m. L'herbe des planètes n'est pas changée. À faire : mesurer sur la RX 7700 XT et comparer ;
+  si c'est mieux, la poser sur les tuiles des planètes. Limites : relief en formule, pas d'ombre portée, carrés cachés
+  derrière un obstacle dessinés quand même, brin calculé à chaque sommet (pas de mesh shaders).
 - ⬜ Rochers et buissons posés sur le sol par règles (pente, climat, distance aux arbres), semés par le GPU comme les
   arbres (ProtonScatter, Horizon Zero Dawn GDC 2017).
 - ⬜ Mélange des matières par la hauteur des textures (displacement) plutôt qu'un fondu.

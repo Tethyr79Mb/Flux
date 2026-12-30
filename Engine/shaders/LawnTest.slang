@@ -1,0 +1,491 @@
+// Pelouse instanciée (essai, LawnTestComponent, LawnTestRenderer.cpp ; scène Rendu/Pelouse) : au lieu de fabriquer
+// chaque brin à chaque image (Grass.slang), quelques carrés de pelouse sont fabriqués UNE fois et gardés en mémoire, puis
+// répétés.
+// 1. computeLawnBlades, seulement quand un réglage change : LawnVariants carrés de LawnPatchSize m, brin par brin
+//    (pied, courbure, pointe, largeur, teinte).
+// 2. computeLawnCull, à chaque image : les cases de la pelouse autour de la caméra ; celles hors du champ ou sans herbe
+//    sont écartées, les autres rangées par niveau de détail (LawnLods : de moins en moins de brins et de segments) dans les
+//    commandes indirectes. Chaque case tire sa variante, son quart de tour et son miroir au hasard de sa place : la même à
+//    chaque image. Hauteur, sécheresse et terre nue aux quatre coins, pour que rien ne se répète ni ne se coupe d'une
+//    case à l'autre.
+// 3. vertexLawn : chaque brin lu, tourné, posé sur le relief, éclairci et élargi selon sa distance ; le vent près de la
+//    caméra seulement (effacé en fondu).
+// vertexLawnDirect refait le brin à chaque sommet au lieu de le lire (LawnTestMethod::Direct) : même image, pour mesurer
+// ce que la mémoire fait gagner.
+// Limites de l'essai : pelouse à plat (translation seule de l'entité), relief en formule, sans collision ni ombre portée.
+
+#include "MeshCulling.slang"
+
+static const uint LawnMaxBlades = 8192;  // par carré (LawnTestRenderer::MaxBlades)
+static const uint LawnBladeWords = 3;    // float4 par brin
+static const float LawnPatchSize = 2.0;  // m (LawnTestRenderer::PatchSize)
+static const uint LawnLods = 12;         // LawnTestRenderer::Lods
+static const uint LawnCullGroup = 64;
+static const uint LawnTuftBlades = 20;
+static const float LawnFadeShare = 0.15; // dernière part de la portée où les brins rapetissent
+static const float LawnMaxWiden = 8.0;
+static const uint LawnGroundQuads = 256; // LawnTestRenderer::GroundQuads
+
+// Doit correspondre à LawnFrame dans LawnTestRenderer.cpp.
+struct LawnData
+{
+    float4 origin;    // xyz : centre de la pelouse relatif à la caméra ; w : demi-côté (m)
+    float4 blade;     // brins par carré ; hauteur (m) ; largeur (m) ; désordre (0 à 1)
+    float4 distances; // tous les brins jusque-là ; portée ; vent jusque-là (m) ; force du vent
+    float4 relief;    // hauteur (m) ; 2 pi / longueur d'onde ; terre nue ; part de brins secs
+    float4 green;     // couleurs linéaires
+    float4 dry;
+    float4 earth;
+    int4 cells;       // première case (x, z) ; cases par rangée ; cases en tout
+    uint4 counts;     // variantes ; instances par niveau au plus
+    // Par niveau : indices, premier indice, brins, segments.
+    uint4 lods[LawnLods];
+};
+
+struct LawnInstance
+{
+    float2 center;  // dans la pelouse (m)
+    uint code;      // variante | quart de tour << 8 | miroir << 10 | niveau << 16
+    uint cover;     // aux coins (-x-z, +x-z, -x+z, +x+z), 8 bits chacun : part de sol couvert d'herbe
+    uint height;    // de même : hauteur, de 0,5 à 1,5
+    uint dryness;   // de même : part de brins secs
+    uint2 unused;
+};
+
+[[vk::binding(0, 3)]] StructuredBuffer<LawnData> lawn;
+// Mêmes buffers en écriture (calcul) et en lecture (sommets) : un vertex shader ne déclare pas de buffer inscriptible.
+[[vk::binding(1, 3)]] RWStructuredBuffer<float4> bladesOut;
+[[vk::binding(2, 3)]] StructuredBuffer<float4> blades;
+[[vk::binding(3, 3)]] RWStructuredBuffer<uint> commandsOut; // RHI::DrawIndexedCommand, une par niveau
+[[vk::binding(4, 3)]] RWStructuredBuffer<LawnInstance> instancesOut;
+[[vk::binding(5, 3)]] StructuredBuffer<LawnInstance> lawnInstances;
+
+// ---- Terrain et taches : fonctions de la place seule.
+
+// Relief en (x, z) : y sa hauteur, xz sa pente.
+float3 LawnGround(float2 p)
+{
+    const float k = lawn[0].relief.y;
+    const float3 phase = k * float3(p.x + 0.3 * p.y, 0.8 * p.y - 0.5 * p.x, 1.9 * p.x + 1.3 * p.y) + float3(0.0, 1.7, 4.1);
+    const float3 s = sin(phase);
+    const float3 c = cos(phase) * k;
+    const float3 a = lawn[0].relief.x * float3(0.25, 0.2, 0.05);
+    return float3(dot(a, c * float3(1.0, -0.5, 1.9)), dot(a, s), dot(a, c * float3(0.3, 0.8, 1.3)));
+}
+
+float3 LawnNormal(float3 ground)
+{
+    return normalize(float3(-ground.x, 1.0, -ground.z));
+}
+
+uint LawnHash(int2 cell, uint salt)
+{
+    return GroundHash(uint(cell.x) * 0x8DA6B343u ^ GroundHash(uint(cell.y) * 0xD8163841u + salt));
+}
+
+// Bruit de valeur lissé, de 0 à 1.
+float LawnNoise(float2 p, uint salt)
+{
+    const float2 base = floor(p);
+    const float2 f = p - base;
+    const float2 w = f * f * (3.0 - 2.0 * f);
+    const int2 c = int2(base);
+    return lerp(lerp(GroundRandom(LawnHash(c, salt)).x, GroundRandom(LawnHash(c + int2(1, 0), salt)).x, w.x),
+                lerp(GroundRandom(LawnHash(c + int2(0, 1), salt)).x, GroundRandom(LawnHash(c + int2(1, 1), salt)).x, w.x), w.y);
+}
+
+// x : part couverte d'herbe ; y : hauteur (0 à 1) ; z : part de brins secs. Des taches de quelques pas, d'autres plus
+// larges : vert et sec se mêlent partout, dans des proportions qui changent.
+float3 LawnPatches(float2 p)
+{
+    const float bare = lawn[0].relief.z;
+    const float hole = 0.65 * LawnNoise(p / 4.7, 11u) + 0.35 * LawnNoise(p / 1.9, 12u);
+    const float cover = bare <= 0.0 ? 1.0 : smoothstep(bare * 0.8 - 0.06, bare * 0.8 + 0.12, hole);
+    const float height = 0.6 * LawnNoise(p / 3.1, 21u) + 0.4 * LawnNoise(p / 13.0, 22u);
+    const float spread = 0.5 * LawnNoise(p / 2.6, 31u) + 0.5 * LawnNoise(p / 17.0, 32u);
+    const float share = lawn[0].relief.w;
+    const float dryness = saturate(share + (spread - 0.5) * 2.4 * min(share, 1.0 - share) + (1.0 - cover) * 0.4);
+    return float3(cover, height, dryness);
+}
+
+// ---- Brins d'un carré.
+
+struct LawnBlade
+{
+    float2 root;   // dans le carré, de -LawnPatchSize / 2 à LawnPatchSize / 2 (m)
+    float2 side;   // demi-largeur au pied (m), horizontale
+    float3 bend;   // point de courbure et pointe (Bézier), depuis le pied (m)
+    float3 tip;
+    float4 random; // sécheresse, clarté, nuance, couverture
+};
+
+// Brin `index` de la variante. Touffes : le brin appartient à la touffe index % touffes ; éclaircir de loin (les premiers
+// rangs gardés) dégarnit donc toutes les touffes également, sans trou.
+LawnBlade MakeLawnBlade(uint variant, uint index)
+{
+    const LawnData l = lawn[0];
+    const uint h0 = GroundHash(index * 0x9E3779B9u ^ GroundHash(variant + 0x6A09E667u));
+    const uint h1 = GroundHash(h0 + 0x3C6EF372u);
+    const uint h2 = GroundHash(h1 + 0x510E527Fu);
+    const uint h3 = GroundHash(h2 + 0x9B05688Cu);
+    const float2 r0 = GroundRandom(h0);
+    const float2 r1 = GroundRandom(h1);
+    const float2 r2 = GroundRandom(h2);
+    const float2 r3 = GroundRandom(h3);
+    const float2 r4 = GroundRandom(GroundHash(h3 + 0x2545F491u));
+    const float disorder = l.blade.w;
+
+    const uint tufts = max(uint(l.blade.x) / LawnTuftBlades, 1u);
+    const uint tuft = GroundHash((index % tufts) * 0x85EBCA6Bu ^ GroundHash(variant * 0xC2B2AE35u + 7u));
+    const float2 tuftRandom = GroundRandom(tuft);
+    const float tuftAngle = GroundRandom(tuft + 1u).x * 6.2831853;
+    LawnBlade blade;
+    // La moitié en touffes de quelques centimètres, l'autre semée seule : dense partout, sans brosse régulière.
+    float2 root = r0;
+    float angle = r1.x * 6.2831853;
+    if (r4.x < 0.5) {
+        const float around = r0.x * 6.2831853;
+        root = frac(tuftRandom + float2(cos(around), sin(around)) * sqrt(r0.y) * 0.06 / LawnPatchSize);
+        // Une touffe penche plutôt d'un côté.
+        angle = tuftAngle + (r1.x - 0.5) * lerp(2.0, 5.0, disorder);
+    }
+    blade.root = (root - 0.5) * LawnPatchSize;
+    const float2 direction = float2(cos(angle), sin(angle));
+    // Trois allures : dressé, retombant, couché en travers des autres (feutrage).
+    const bool lying = r4.y < 0.4 * disorder;
+    const float lean = lying ? lerp(1.1, 1.45, r1.y) : lerp(0.15, 0.35 + 0.85 * disorder, r1.y); // radians depuis la verticale
+    const float height = l.blade.y * lerp(0.55, 1.3, r2.x);
+    const float early = lean * (lying ? 0.75 : 0.35); // le bas plus droit que la pointe : le brin s'arque
+    blade.bend = float3(direction.x * sin(early), cos(early), direction.y * sin(early)) * (height * 0.55);
+    blade.tip = float3(direction.x * sin(lean), cos(lean), direction.y * sin(lean)) * height;
+    // Ruban vrillé au hasard, pas toujours à plat sur sa courbure.
+    const float twist = angle + 1.5707963 + (r2.y - 0.5) * 1.6;
+    blade.side = float2(cos(twist), sin(twist)) * (0.5 * l.blade.z * lerp(0.6, 1.4, r3.x));
+    blade.random = float4(r3.y, GroundRandom(h3 ^ 0x68E31DA4u), GroundRandom(h2 ^ 0x1B56C4E9u).x);
+    return blade;
+}
+
+uint PackCorners(float4 v)
+{
+    const uint4 b = uint4(saturate(v) * 255.0 + 0.5);
+    return b.x | (b.y << 8) | (b.z << 16) | (b.w << 24);
+}
+
+float4 UnpackCorners(uint v)
+{
+    return float4(uint4(v, v >> 8, v >> 16, v >> 24) & 255u) * (1.0 / 255.0);
+}
+
+float AtCorners(uint packed, float2 f)
+{
+    const float4 v = UnpackCorners(packed);
+    return lerp(lerp(v.x, v.y, f.x), lerp(v.z, v.w, f.x), f.y);
+}
+
+LawnBlade ReadLawnBlade(uint variant, uint index)
+{
+    const uint at = (variant * LawnMaxBlades + index) * LawnBladeWords;
+    const float4 a = blades[at];
+    const float4 b = blades[at + 1];
+    const float4 c = blades[at + 2];
+    LawnBlade blade;
+    blade.root = a.xy;
+    blade.side = a.zw;
+    blade.bend = b.xyz;
+    blade.tip = c.xyz;
+    blade.random = UnpackCorners(asuint(b.w));
+    return blade;
+}
+
+// SV_GroupID.y : la variante.
+[shader("compute")]
+[numthreads(LawnCullGroup, 1, 1)]
+void computeLawnBlades(uint3 id : SV_DispatchThreadID)
+{
+    if (id.x >= uint(lawn[0].blade.x)) {
+        return;
+    }
+    const LawnBlade blade = MakeLawnBlade(id.y, id.x);
+    const uint at = (id.y * LawnMaxBlades + id.x) * LawnBladeWords;
+    bladesOut[at] = float4(blade.root, blade.side);
+    bladesOut[at + 1] = float4(blade.bend, asfloat(PackCorners(blade.random)));
+    bladesOut[at + 2] = float4(blade.tip, 0.0);
+}
+
+// ---- Choix des carrés.
+
+// Part des brins gardés à cette distance : tous jusqu'à distances.x, puis distance^-1,5, chacun élargi d'autant
+// (LawnWiden) ; les derniers rapetissent au bout de la portée. Comme GrassKeep.
+float LawnKeep(float distance)
+{
+    const float4 d = lawn[0].distances;
+    return min(pow(d.x / max(distance, 1.0e-3), 1.5), 1.0) * smoothstep(d.y, (1.0 - LawnFadeShare) * d.y, distance);
+}
+
+float LawnWiden(float keep)
+{
+    return min(1.0 / max(keep, 0.02), LawnMaxWiden);
+}
+
+// Un peu plus que `keep` : ceux qui rapetissent avant de partir.
+float LawnKept(float keep)
+{
+    return min(keep * 1.25, 1.0);
+}
+
+[shader("compute")]
+[numthreads(LawnLods, 1, 1)]
+void computeLawnClear(uint id : SV_GroupIndex)
+{
+    commandsOut[id * 5] = lawn[0].lods[id].x;
+    commandsOut[id * 5 + 1] = 0;
+    commandsOut[id * 5 + 2] = lawn[0].lods[id].y;
+    commandsOut[id * 5 + 3] = 0;
+    commandsOut[id * 5 + 4] = id * lawn[0].counts.y;
+}
+
+[shader("compute")]
+[numthreads(LawnCullGroup, 1, 1)]
+void computeLawnCull(uint3 id : SV_DispatchThreadID)
+{
+    const LawnData l = lawn[0];
+    if (id.x >= uint(l.cells.w)) {
+        return;
+    }
+    const int2 cell = l.cells.xy + int2(int(id.x) % l.cells.z, int(id.x) / l.cells.z);
+    const float2 center = (float2(cell) + 0.5) * LawnPatchSize;
+    if (any(abs(center) > l.origin.w)) {
+        return;
+    }
+    const float3 ground = LawnGround(center);
+    const float3 position = l.origin.xyz + float3(center.x, ground.y, center.y);
+    // Demi-diagonale du carré sur sa pente, plus un brin.
+    const float radius = 0.7072 * LawnPatchSize * sqrt(1.0 + dot(ground.xz, ground.xz)) + 2.0 * l.blade.y;
+    const float nearest = max(length(position) - radius, 0.0);
+    if (nearest >= l.distances.y || !InView(position, radius)) {
+        return;
+    }
+    const float h = 0.5 * LawnPatchSize;
+    const float3 c0 = LawnPatches(center + float2(-h, -h));
+    const float3 c1 = LawnPatches(center + float2(h, -h));
+    const float3 c2 = LawnPatches(center + float2(-h, h));
+    const float3 c3 = LawnPatches(center + float2(h, h));
+    const float4 cover = float4(c0.x, c1.x, c2.x, c3.x);
+    if (all(cover < 0.02)) {
+        return;
+    }
+    // Le niveau le plus léger qui a encore tous les brins gardés au point le plus proche ; 3 segments (le premier niveau)
+    // seulement à quelques mètres, où l'arc se voit.
+    const float wanted = LawnKept(LawnKeep(nearest)) * l.blade.x;
+    if (wanted < 1.0 && nearest > l.distances.x) {
+        return;
+    }
+    uint lod = nearest < 5.0 ? 0u : 1u;
+    while (lod > 0u && lod + 1u < LawnLods && float(l.lods[lod + 1u].z) >= wanted) {
+        ++lod;
+    }
+    uint slot;
+    InterlockedAdd(commandsOut[lod * 5 + 1], 1, slot);
+    const uint random = LawnHash(cell, 41u);
+    LawnInstance instance;
+    instance.center = center;
+    instance.code = (random % l.counts.x) | (((random >> 8) & 7u) << 8) | (lod << 16);
+    instance.cover = PackCorners(cover);
+    instance.height = PackCorners(float4(c0.y, c1.y, c2.y, c3.y));
+    instance.dryness = PackCorners(float4(c0.z, c1.z, c2.z, c3.z));
+    instance.unused = uint2(0);
+    instancesOut[lod * l.counts.y + slot] = instance;
+}
+
+// ---- Dessin.
+
+struct LawnVertexOutput
+{
+    float4 position : SV_Position;
+    float3 worldPosition : POSITION; // relatif à la caméra
+    float4 normalAcross : NORMAL;    // w : place sur la largeur, de -1 à 1
+    float4 tintHeight : TINT;        // rgb : couleur du brin ; a : hauteur relative
+    nointerpolation float3 side : SIDE;
+};
+
+// Quart de tour (bits 0 et 1) et miroir (bit 2) : le carré retombe exactement sur sa case.
+float2 LawnTurn(float2 p, uint turn)
+{
+    if ((turn & 4u) != 0) {
+        p.x = -p.x;
+    }
+    if ((turn & 2u) != 0) {
+        p = -p;
+    }
+    return (turn & 1u) != 0 ? float2(-p.y, p.x) : p;
+}
+
+LawnVertexOutput LawnNothing()
+{
+    LawnVertexOutput output;
+    output.position = float4(0.0, 0.0, 0.0, 1.0);
+    output.worldPosition = float3(0.0);
+    output.normalAcross = float4(0.0, 1.0, 0.0, 0.0);
+    output.tintHeight = float4(0.0);
+    output.side = float3(1.0, 0.0, 0.0);
+    return output;
+}
+
+LawnVertexOutput LawnVertex(uint vertex, LawnInstance instance, bool direct)
+{
+    const LawnData l = lawn[0];
+    const uint segments = l.lods[instance.code >> 16].w;
+    const uint perBlade = 2 * segments + 1;
+    const uint index = vertex / perBlade;
+    const uint k = vertex % perBlade;
+    const uint variant = instance.code & 255u;
+    LawnBlade blade = direct ? MakeLawnBlade(variant, index) : ReadLawnBlade(variant, index);
+    const uint turn = (instance.code >> 8) & 7u;
+    const float2 inPatch = LawnTurn(blade.root, turn);
+    const float2 place = instance.center + inPatch;
+    const float2 f = inPatch / LawnPatchSize + 0.5;
+
+    const float3 ground = LawnGround(place);
+    // Pied 1 cm sous le sol : pas de jour sous le brin entre deux sommets du sol.
+    const float3 root = l.origin.xyz + float3(place.x, ground.y - 0.01, place.y);
+    const float distance = length(root);
+    const float keep = LawnKeep(distance);
+    const float rank = (float(index) + 0.5) / l.blade.x;
+    float grow = saturate((LawnKept(keep) - rank) / max(0.25 * keep, 1.0e-4));
+    if (keep >= 1.0) {
+        grow = 1.0;
+    }
+    // Plus courts, puis absents, au bord de la terre nue.
+    grow *= saturate((AtCorners(instance.cover, f) - blade.random.w * 0.9) * 4.0);
+    if (grow < 0.05) {
+        return LawnNothing();
+    }
+    const float scale = grow * lerp(0.6, 1.4, AtCorners(instance.height, f));
+    float3 bend = float3(LawnTurn(blade.bend.xz, turn), blade.bend.y).xzy * scale;
+    float3 tip = float3(LawnTurn(blade.tip.xz, turn), blade.tip.y).xzy * scale;
+    // Vent, près de la caméra seulement : rien à calculer au-delà, et effacé en fondu avant.
+    const float windShare = smoothstep(l.distances.z, 0.6 * l.distances.z, distance) * l.distances.w;
+    if (windShare > 0.0) {
+        const float time = frame[0].cameraForward.w;
+        const float wave = sin(dot(place, float2(0.9, 0.55)) - time * 1.7) * 0.5 + 0.5;
+        const float gust = sin(dot(place, float2(0.17, -0.11)) - time * 0.45) * 0.5 + 0.5;
+        const float flutter = sin(time * 5.0 + blade.random.y * 40.0) * 0.12;
+        const float push = windShare * (0.15 + 0.85 * wave * gust + flutter);
+        const float reach = length(tip) * push;
+        const float2 direction = float2(0.88, 0.47);
+        tip.xz += direction * reach;
+        tip.y -= 0.35 * reach * push;
+        bend.xz += direction * (0.35 * reach);
+    }
+    // Le long de la pente.
+    tip.y += dot(ground.xz, tip.xz);
+    bend.y += dot(ground.xz, bend.xz);
+    const float2 side2 = LawnTurn(blade.side, turn) * (sqrt(grow) * LawnWiden(keep));
+    const float3 side = float3(side2.x, dot(ground.xz, side2), side2.y);
+
+    const bool end = k >= 2 * segments;
+    const float t = end ? 1.0 : float(k / 2) / float(segments);
+    const float across = end ? 0.0 : ((k & 1u) == 0 ? -1.0 : 1.0);
+    const float3 center = root + 2.0 * t * (1.0 - t) * bend + t * t * tip;
+    LawnVertexOutput output;
+    output.worldPosition = center + side * (across * (1.0 - 0.55 * t * t));
+    output.position = Transform(frame[0].viewProjection, output.worldPosition);
+    // Normale au pied du calcul (la pointe et le bas du brin s'éclairent un peu différemment), penchée vers le ciel : debout
+    // face à un soleil bas, les brins sortiraient sinon bien plus sombres que le sol.
+    const float3 along = lerp(bend, tip - bend, t);
+    const float3 sideDirection = normalize(side);
+    float3 facing = normalize(cross(sideDirection, along) + 1.0e-6);
+    facing = dot(facing, root) > 0.0 ? -facing : facing;
+    output.normalAcross = float4(normalize(facing + LawnNormal(ground) * 0.8), across);
+    // Vert ou sec, brin par brin selon la part locale : les deux se mêlent comme dans une vraie pelouse. Les verts
+    // hésitent entre le jaune et le bleu, les secs entre paille et brun.
+    const float dryness = AtCorners(instance.dryness, f);
+    const float isDry = smoothstep(-0.08, 0.08, dryness - blade.random.x);
+    const float3 green = l.green.rgb * lerp(float3(0.75, 0.95, 1.05), float3(1.45, 1.12, 0.75), blade.random.z);
+    const float3 straw = l.dry.rgb * lerp(float3(0.75, 0.68, 0.6), float3(1.15, 1.15, 1.1), blade.random.z);
+    // Bout jauni même chez les verts.
+    const float3 color = lerp(lerp(green, straw, 0.25 * t * t * dryness * 2.0), straw, isDry) * lerp(0.7, 1.3, blade.random.y);
+    output.tintHeight = float4(color, t);
+    output.side = sideDirection;
+    return output;
+}
+
+[shader("vertex")]
+LawnVertexOutput vertexLawn(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanInstanceID)
+{
+    return LawnVertex(vertex, lawnInstances[instance], false);
+}
+
+[shader("vertex")]
+LawnVertexOutput vertexLawnDirect(uint vertex : SV_VulkanVertexID, uint instance : SV_VulkanInstanceID)
+{
+    return LawnVertex(vertex, lawnInstances[instance], true);
+}
+
+static const float LawnMeadowShade = 0.55; // un pré vu de loin : ses brins moyennés avec l'ombre à leur pied
+
+[shader("fragment")]
+GBufferOutput fragmentLawn(LawnVertexOutput input)
+{
+    float3 normal = normalize(input.normalAcross.xyz);
+    // Deux moitiés pliées sur la nervure (Grass.slang, GrassFold), effacées quand le brin est plus fin que le pixel.
+    const float across = input.normalAcross.w;
+    const float pixel = max(fwidth(across), 1.0e-3);
+    const float facet = clamp(across / max(pixel, 0.05), -1.0, 1.0);
+    normal = normalize(normal - input.side * (0.3 * facet * saturate(2.0 - pixel)));
+    const float height = input.tintHeight.a;
+    // Pied dans l'ombre des voisins, pointe en pleine lumière : c'est ce contraste qui donne la profondeur.
+    const float3 diffuse = input.tintHeight.rgb * lerp(0.22, 1.0, height * (2.0 - height));
+    const float occlusion = lerp(0.15, 0.9, height);
+    return GBufferResult(float3(0.0), float2(0.0), diffuse, GBufferGrass, normal, normal, float4(0.4, 0.55, occlusion, 0.35));
+}
+
+// Mesure (« Sol et herbe sans pixels ») : les brins sans leur éclairage, comme fragmentGrassGeometry.
+[shader("fragment")]
+GBufferOutput fragmentLawnGeometry(LawnVertexOutput input)
+{
+    const float unused = dot(input.worldPosition + input.normalAcross.xyz + input.side, float3(1.0)) + input.normalAcross.w;
+    return GBufferUnlit(input.tintHeight.rgb * (0.3 + 0.7 * input.tintHeight.a) + unused * 1.0e-30);
+}
+
+struct LawnGroundOutput
+{
+    float4 position : SV_Position;
+    float2 place : PLACE;
+    float3 worldPosition : POSITION;
+};
+
+// Grille du sol, serrée autour de la caméra (le relief est une formule : ses sommets peuvent glisser dessus).
+[shader("vertex")]
+LawnGroundOutput vertexLawnGround(uint vertex : SV_VulkanVertexID)
+{
+    const LawnData l = lawn[0];
+    const float2 u = float2(uint2(vertex % (LawnGroundQuads + 1), vertex / (LawnGroundQuads + 1))) * (2.0 / float(LawnGroundQuads)) - 1.0;
+    const float2 eye = clamp(-l.origin.xz, -l.origin.w, l.origin.w);
+    LawnGroundOutput output;
+    output.place = clamp(eye + 2.0 * l.origin.w * u * (0.06 + 0.94 * u * u), -l.origin.w, l.origin.w);
+    output.worldPosition = l.origin.xyz + float3(output.place.x, LawnGround(output.place).y, output.place.y);
+    output.position = Transform(frame[0].viewProjection, output.worldPosition);
+    return output;
+}
+
+[shader("fragment")]
+GBufferOutput fragmentLawnGround(LawnGroundOutput input)
+{
+    const LawnData l = lawn[0];
+    const float distance = length(input.worldPosition);
+    const float3 patches = LawnPatches(input.place);
+    // Grain de la terre et du feutrage, effacé quand il devient plus fin que le pixel.
+    const float fine = saturate(1.5 - 40.0 * fwidth(input.place.x + input.place.y));
+    const float grain = lerp(0.5, 0.6 * LawnNoise(input.place * 37.0, 51u) + 0.4 * LawnNoise(input.place * 111.0, 52u), fine);
+    const float3 earth = l.earth.rgb * lerp(0.6, 1.4, grain);
+    const float3 mean = lerp(l.green.rgb * float3(1.1, 1.03, 0.9), l.dry.rgb * float3(0.95, 0.92, 0.85), patches.z) * LawnMeadowShade;
+    // Sous l'herbe : de près un feutrage sombre de la couleur des brins (de la terre claire entre eux la faisait paraître
+    // clairsemée, même à 2 000 brins par m²) ; de loin, où il en reste peu, la couleur du pré.
+    const float far = smoothstep(l.distances.x, 5.0 * l.distances.x, distance);
+    const float3 thatch = lerp(mean, earth, 0.2) * lerp(0.2, 0.75, grain);
+    const float3 color = lerp(earth, lerp(thatch, mean, far), patches.x);
+    const float3 normal = LawnNormal(LawnGround(input.place));
+    return GBufferResult(float3(0.0), float2(0.0), color, GBufferStandard, normal, normal,
+                         float4(0.0, 1.0, lerp(1.0, lerp(0.45, 0.9, far), patches.x), 0.125));
+}

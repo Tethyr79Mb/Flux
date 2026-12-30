@@ -1062,6 +1062,7 @@ namespace Flux {
         m_probeList.clear();
         m_thrusters.clear();
         m_decals.clear();
+        m_lawnTest = {};
         m_planetData.clear();
         m_hasClouds = false;
         m_cloudHeight = std::numeric_limits<float>::max();
@@ -1115,6 +1116,9 @@ namespace Flux {
             }
             if (const auto* decal = scene.TryGet<DecalComponent>(transform.entity)) {
                 m_decals.push_back({transform, decal});
+            }
+            if (const auto* lawn = scene.TryGet<LawnTestComponent>(transform.entity); lawn && !m_lawnTest.component) {
+                m_lawnTest = {lawn, Math::Vector3f(transform.position)};
             }
             if (const auto* interior = scene.TryGet<InteriorComponent>(transform.entity)) {
                 // Distance de la caméra (l'origine) à la boîte : 0 dedans.

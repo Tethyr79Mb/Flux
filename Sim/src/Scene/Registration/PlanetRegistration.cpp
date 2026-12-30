@@ -347,6 +347,31 @@ namespace Flux {
                    {.speed = 0.05, .min = 0.25, .max = 100.0, .decimals = 2})
             .Field("color", "Couleur (sans textures)", &ErosionTestComponent::color, {.alpha = false})
             .Field("roughness", "Rugosité", &ErosionTestComponent::roughness, {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2});
+        registry.Register<LawnTestComponent>("lawnTest", "Pelouse instanciée (essai)")
+            .Enum("method", "Brins", &LawnTestComponent::method,
+                  {{"stored", "Gardés en mémoire", LawnTestMethod::Stored},
+                   {"direct", "Refaits à chaque image", LawnTestMethod::Direct}})
+            .Field("size", "Côté (m)", &LawnTestComponent::size, {.speed = 1.0, .min = 4.0, .max = 2000.0, .decimals = 0})
+            .Field("variants", "Carrés différents", &LawnTestComponent::variants, {.speed = 0.05, .min = 1.0, .max = 16.0, .decimals = 0})
+            .Field("density", "Brins par m²", &LawnTestComponent::density, {.speed = 5.0, .min = 10.0, .max = 2048.0, .decimals = 0})
+            .Field("height", "Hauteur (m)", &LawnTestComponent::height, {.speed = 0.002, .min = 0.01, .max = 1.0, .decimals = 3})
+            .Field("width", "Largeur (m)", &LawnTestComponent::width, {.speed = 0.0002, .min = 0.001, .max = 0.1, .decimals = 4})
+            .Field("disorder", "Désordre", &LawnTestComponent::disorder, {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})
+            .Field("dry", "Part de brins secs", &LawnTestComponent::dry, {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})
+            .Field("bare", "Terre nue", &LawnTestComponent::bare, {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})
+            .Field("fullDistance", "Tous les brins jusqu'à (m)", &LawnTestComponent::fullDistance,
+                   {.speed = 0.1, .min = 1.0, .max = 100.0, .decimals = 1})
+            .Field("range", "Visible jusqu'à (m)", &LawnTestComponent::range, {.speed = 1.0, .min = 5.0, .max = 400.0, .decimals = 0})
+            .Field("wind", "Vent", &LawnTestComponent::wind, {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})
+            .Field("windDistance", "Vent jusqu'à (m)", &LawnTestComponent::windDistance,
+                   {.speed = 0.5, .min = 0.0, .max = 400.0, .decimals = 0})
+            .Field("reliefHeight", "Relief : hauteur (m)", &LawnTestComponent::reliefHeight,
+                   {.speed = 0.05, .min = 0.0, .max = 50.0, .decimals = 2})
+            .Field("reliefLength", "Relief : longueur d'onde (m)", &LawnTestComponent::reliefLength,
+                   {.speed = 0.5, .min = 5.0, .max = 1000.0, .decimals = 0})
+            .Field("green", "Couleur des brins verts", &LawnTestComponent::green, {.alpha = false})
+            .Field("dryColor", "Couleur des brins secs", &LawnTestComponent::dryColor, {.alpha = false})
+            .Field("earth", "Couleur de la terre", &LawnTestComponent::earth, {.alpha = false});
         registry.Register<CloudsComponent>("clouds", "Nuages")
             .Field("altitude", "Altitude (m)", &CloudsComponent::altitude,
                    {.speed = 10.0, .min = 0.0, .max = 1.0e6, .decimals = 0})

@@ -133,7 +133,7 @@ namespace FluxEditor {
             if (key == "erosion") {
                 return UI::Icon::Erosion;
             }
-            if (key == "erosionTest") {
+            if (key == "erosionTest" || key == "lawnTest") {
                 return UI::Icon::Experiment;
             }
             return UI::Icon::Component;

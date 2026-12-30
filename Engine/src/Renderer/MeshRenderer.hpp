@@ -93,6 +93,13 @@ namespace Flux {
         std::span<const ThrusterDraw> GetThrusters() const { return m_thrusters; }
         // Décalcomanies de l'image préparée (DecalRenderer), celles de l'entité cachée (Prepare) comprises.
         std::span<const DecalDraw> GetDecals() const { return m_decals; }
+        // Pelouse d'essai de l'image préparée (LawnTestRenderer) ; component nul : aucune.
+        struct LawnTestDraw
+        {
+            const LawnTestComponent* component = nullptr;
+            Math::Vector3f position; // relative à la caméra
+        };
+        const LawnTestDraw& GetLawnTest() const { return m_lawnTest; }
         // Voir Renderer::SetThrusterPreview.
         void SetThrusterPreview(bool preview) { m_thrusterPreview = preview; }
         bool IsThrusterPreview() const { return m_thrusterPreview; }
@@ -791,6 +798,7 @@ namespace Flux {
         std::vector<PreparedInterior> m_interiors;
         std::vector<ThrusterDraw> m_thrusters;
         std::vector<DecalDraw> m_decals;
+        LawnTestDraw m_lawnTest;
         bool m_thrusterPreview = false;
         const AnimationLibrary* m_animations = nullptr; // celle de la simulation (Renderer::SetAnimations)
         float m_rimScale = 1.0f; // 1 / pré-exposition de l'image en cours (lumière de contour)

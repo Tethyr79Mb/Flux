@@ -11,6 +11,7 @@
 #include "Renderer/ContactShadowRenderer.hpp"
 #include "Renderer/LightingRenderer.hpp"
 #include "Renderer/DecalRenderer.hpp"
+#include "Renderer/LawnTestRenderer.hpp"
 #include "Renderer/LitterRenderer.hpp"
 #include "Renderer/MeshRenderer.hpp"
 #include "Renderer/OverlayRenderer.hpp"
@@ -128,6 +129,7 @@ namespace Flux {
         std::unique_ptr<Planetology::CloudRenderer> clouds;
         std::unique_ptr<LightingRenderer> lighting;    // modèles opaques, après la passe « G-buffer »
         std::unique_ptr<LitterRenderer> litter;        // litière au pied des arbres, sur le G-buffer
+        std::unique_ptr<LawnTestRenderer> lawnTest;    // herbe instanciée (essai)
         std::unique_ptr<DecalRenderer> decals;         // décalcomanies, sur le G-buffer
         std::unique_ptr<RayShadowRenderer> rayShadows; // nul sans ray tracing
         std::unique_ptr<RayReflectionRenderer> rayReflections; // de même
@@ -529,6 +531,7 @@ namespace Flux {
             }
             clouds->SetCameraHeight(meshes->GetCloudHeight());
             thrusters->Prepare(meshes->GetThrusters(), camera, aspect, temporal.jitter, temporal.noiseFrame, frame.preExposure);
+            lawnTest->Prepare(frameIndex);
             decals->Prepare(meshes->GetDecals(), camera, assetsDirectory, frameIndex);
             if (workers) {
                 workers->Wait(tracersDone);
@@ -564,6 +567,8 @@ namespace Flux {
             timings.groundMeshThreads = tiles.meshThreads;
             timings.grassTiles = meshes->GetGrassTileCount();
             timings.grassMeshShaders = meshes->IsGrassMeshPath();
+            timings.lawnPatches = lawnTest->GetStats().patches;
+            timings.lawnTriangles = lawnTest->GetStats().triangles;
             timings.terrainShadowTiles = tiles.terrainShadowTiles;
             timings.terrainShadowTriangles = tiles.terrainShadowTriangles;
             timings.shadowTiles = tiles.shadowTiles;
@@ -694,6 +699,8 @@ namespace Flux {
                 .Step("tri des arbres", [this](RHI::CommandList& commands) { meshes->CullTrees(commands, frame.index); })
                 .Step("objets cachés", [this](RHI::CommandList& commands) { meshes->CullHidden(commands, frame.index); })
                 .Step("formes des personnages", [this](RHI::CommandList& commands) { meshes->MorphModels(commands, frame.index); })
+                .Step("pelouse (essai) : tri", [this](RHI::CommandList& commands) { lawnTest->Compute(commands, frame.index); },
+                      [this] { return lawnTest->IsActive(); })
                 .Step("vagues de l'océan", [this](RHI::CommandList& commands) { meshes->GetOcean().Simulate(commands); },
                       [this] { return meshes->GetOcean().NeedsStep(); });
             // Structures du ray tracing : celles des modèles qui viennent d'apparaître, puis celle de la scène, refaite à
@@ -833,6 +840,10 @@ namespace Flux {
                 .Step("objets", [this](RHI::CommandList& commands) { meshes->DrawOpaque(commands, frame.index); })
                 .Step("arbres", [this](RHI::CommandList& commands) { meshes->DrawVegetation(commands, frame.index); })
                 .Step("herbe", [this](RHI::CommandList& commands) { meshes->DrawGrass(commands, frame.index); })
+                .Step("pelouse (essai) : brins", [this](RHI::CommandList& commands) { lawnTest->DrawBlades(commands, frame.index); },
+                      [this] { return lawnTest->IsActive(); })
+                .Step("pelouse (essai) : sol", [this](RHI::CommandList& commands) { lawnTest->DrawGround(commands, frame.index); },
+                      [this] { return lawnTest->IsActive(); })
                 .Step("sol", [this](RHI::CommandList& commands) { meshes->DrawGround(commands, frame.index); });
             // Litière au pied des arbres de près (LitterRenderer) : la couleur de base du sol peinte, avant que l'occlusion
             // et l'éclairage la lisent.
@@ -1456,6 +1467,10 @@ namespace Flux {
                     })
                     .and_then([&] { return take(view->lighting, LightingRenderer::Create(gpu, *view->meshes)); })
                     .and_then([&] { return take(view->litter, LitterRenderer::Create(gpu, *view->meshes)); })
+                    .and_then([&]() -> std::expected<void, std::string> {
+                        view->lawnTest = std::make_unique<LawnTestRenderer>(gpu, *view->meshes, sceneFormat, motionFormat, DepthFormat);
+                        return {};
+                    })
                     .and_then([&] { return take(view->decals, DecalRenderer::Create(gpu, *view->meshes)); })
                     .and_then([&] { return take(view->ambientOcclusion, AmbientOcclusionRenderer::Create(gpu)); })
                     .and_then([&] { return take(view->contactShadows, ContactShadowRenderer::Create(gpu)); })
