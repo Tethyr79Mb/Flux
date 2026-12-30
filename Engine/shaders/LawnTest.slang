@@ -211,6 +211,29 @@ float LawnTone(float height)
     return lerp(0.6, 1.35, height);
 }
 
+// Au loin (0 : de près, 1), un brin élargi en vaut des dizaines : il prend leur clarté moyenne, celle que prend aussi le sol
+// (fragmentLawnGround). Sinon, vus d'en haut, les pieds sombres des derniers brins piquaient de noir un sol plus clair.
+float LawnFar(float distance)
+{
+    return smoothstep(lawn[0].distances.x, 6.0 * lawn[0].distances.x, distance);
+}
+
+static const float LawnMeanHeight = 0.55; // hauteur relative dont l'ombre (LawnShade) vaut la moyenne d'un brin
+
+// Pied dans l'ombre des voisins, pointe en pleine lumière : x pour la couleur, y pour la lumière du ciel.
+float2 LawnShade(float height)
+{
+    return float2(lerp(0.08, 1.0, smoothstep(0.0, 0.85, height)), lerp(0.15, 0.9, height));
+}
+
+// Part de brins secs que donnent MakeLawnBlade et LawnVertex pour une sécheresse locale : la paille d'abord, le trèfle jamais.
+float LawnDryShare(float dryness)
+{
+    const float wet = 1.0 - dryness;
+    const float leaves = dryness < 0.5 ? 2.0 * dryness * dryness : 1.0 - 2.0 * wet * wet;
+    return 0.1 * saturate(4.5 * dryness) + 0.78 * leaves;
+}
+
 uint PackCorners(float4 v)
 {
     const uint4 b = uint4(saturate(v) * 255.0 + 0.5);
@@ -456,8 +479,9 @@ LawnVertexOutput LawnVertex(uint vertex, LawnInstance instance, bool direct)
     facing = dot(facing, root) > 0.0 ? -facing : facing;
     // Penchée aussi du côté où le brin retombe, donc vers l'extérieur de sa touffe : un flanc au soleil, l'autre à l'ombre,
     // et la touffe se lit comme un volume.
+    const float far = LawnFar(distance);
     const float3 outward = float3(tip.x, 0.0, tip.z) / max(length(tip), 1.0e-4);
-    output.normalAcross = float4(normalize(facing * 0.7 + LawnNormal(ground) * 0.8 + outward * 0.9), across);
+    output.normalAcross = float4(normalize(facing * 0.7 + LawnNormal(ground) * 0.8 + outward * (0.9 - 0.5 * far)), across);
     // Vert ou sec, brin par brin selon la part locale : les deux se mêlent comme dans une vraie pelouse. Les verts
     // hésitent entre le jaune et le bleu, les secs entre paille et brun.
     const float dryness = AtCorners(instance.dryness, f);
@@ -468,8 +492,8 @@ LawnVertexOutput LawnVertex(uint vertex, LawnInstance instance, bool direct)
     const float3 color = lerp(lerp(green, straw, 0.25 * t * t * dryness * 2.0), straw, isDry) * lerp(0.7, 1.3, blade.random.y)
                          * LawnTone(AtCorners(instance.height, f))
                          // Le cœur de la touffe à l'ombre de ses propres brins.
-                         * lerp(lerp(0.45, 1.0, frac(blade.shape)), 1.0, t);
-    output.tintHeight = float4(color, t);
+                         * lerp(lerp(0.45, 1.0, frac(blade.shape)), 1.0, lerp(t, 0.7, far));
+    output.tintHeight = float4(color, lerp(t, LawnMeanHeight, 0.6 * far));
     output.side = sideDirection;
     return output;
 }
@@ -486,8 +510,6 @@ LawnVertexOutput vertexLawnDirect(uint vertex : SV_VulkanVertexID, uint instance
     return LawnVertex(vertex, lawnInstances[instance], true);
 }
 
-static const float LawnMeadowShade = 0.55; // un pré vu de loin : ses brins moyennés avec l'ombre à leur pied
-
 [shader("fragment")]
 GBufferOutput fragmentLawn(LawnVertexOutput input)
 {
@@ -497,10 +519,10 @@ GBufferOutput fragmentLawn(LawnVertexOutput input)
     const float pixel = max(fwidth(across), 1.0e-3);
     const float facet = clamp(across / max(pixel, 0.05), -1.0, 1.0);
     normal = normalize(normal - input.side * (0.3 * facet * saturate(2.0 - pixel)));
-    const float height = input.tintHeight.a;
-    // Pied dans l'ombre des voisins, pointe en pleine lumière : c'est ce contraste qui donne la profondeur.
-    const float3 diffuse = input.tintHeight.rgb * lerp(0.08, 1.0, smoothstep(0.0, 0.85, height));
-    const float occlusion = lerp(0.15, 0.9, height);
+    // Le contraste entre pied et pointe donne la profondeur.
+    const float2 shade = LawnShade(input.tintHeight.a);
+    const float3 diffuse = input.tintHeight.rgb * shade.x;
+    const float occlusion = shade.y;
     return GBufferResult(float3(0.0), float2(0.0), diffuse, GBufferGrass, normal, normal, float4(0.4, 0.55, occlusion, 0.35));
 }
 
@@ -543,17 +565,31 @@ GBufferOutput fragmentLawnGround(LawnGroundOutput input)
     const float fine = saturate(1.5 - 40.0 * fwidth(input.place.x + input.place.y));
     const float grain = lerp(0.5, 0.6 * LawnNoise(input.place * 37.0, 51u) + 0.4 * LawnNoise(input.place * 111.0, 52u), fine);
     const float3 earth = l.earth.rgb * lerp(0.6, 1.4, grain);
-    const float3 mean = lerp(l.green.rgb * float3(1.1, 1.03, 0.9), l.dry.rgb * float3(0.95, 0.92, 0.85), patches.z) * (LawnMeadowShade * LawnTone(patches.y));
+    // Vu de haut, où il ne reste presque plus de brins, le sol porte seul le grain des touffes : trois tailles, chacune
+    // effacée quand elle devient plus fine que le pixel.
+    const float pixel = max(length(ddx(input.place)), length(ddy(input.place)));
+    float tufts = 0.0;
+    tufts += (LawnNoise(input.place / 0.16, 61u) - 0.5) * 1.8 * saturate(1.5 - pixel / 0.12);
+    tufts += (LawnNoise(input.place / 0.55, 62u) - 0.5) * 1.2 * saturate(1.5 - pixel / 0.4);
+    tufts += (LawnNoise(input.place / 1.7, 63u) - 0.5) * 0.6 * saturate(1.5 - pixel / 1.2);
+    // La couleur et la clarté moyennes des brins (LawnVertex), celles-ci au cœur des touffes comprises.
+    const float dry = saturate(LawnDryShare(patches.z) * (1.0 + 1.5 * tufts));
+    const float2 shade = LawnShade(LawnMeanHeight);
+    const float3 mean = lerp(l.green.rgb * float3(1.1, 1.03, 0.9), l.dry.rgb * float3(0.95, 0.92, 0.85), dry)
+                        * (0.9 * shade.x * LawnTone(patches.y) * max(1.0 + tufts, 0.25));
     // Sous l'herbe : de près un feutrage sombre de la couleur des brins (de la terre claire entre eux la faisait paraître
     // clairsemée, même à 2 000 brins par m²) ; de loin, où il en reste peu, la couleur du pré.
-    const float far = smoothstep(l.distances.x, 5.0 * l.distances.x, distance);
-    const float3 thatch = lerp(mean, earth, 0.15) * lerp(0.12, 0.5, grain);
-    const float3 color = lerp(earth, lerp(thatch, mean * 1.6, far), patches.x); // 1,6 : à la clarté des brins lointains
+    const float far = LawnFar(distance);
+    const float3 thatch = lerp(mean, earth, 0.15) * lerp(0.1, 0.4, grain);
+    const float3 color = lerp(earth, lerp(thatch, mean, far), patches.x);
     const float3 up = LawnNormal(LawnGround(input.place));
-    // Au loin, l'œil voit les brins de face, pas le sol rasant : la normale se tourne vers lui comme la leur (LawnVertex).
-    const float3 normal = normalize(up * 0.8 - input.worldPosition * (0.8 * far * patches.x / max(distance, 0.01)));
-    // Sans reflet sous l'herbe : rasant, il faisait un voile clair entre les touffes et, avec la normale du sol, une bande
-    // pâle à l'horizon.
-    return GBufferResult(float3(0.0), float2(0.0), color, GBufferStandard, normal, up,
-                         float4(0.0, 1.0, lerp(1.0, lerp(0.45, 0.9, far), patches.x), lerp(0.125, 0.0, patches.x)));
+    if (patches.x < 0.5) {
+        return GBufferResult(float3(0.0), float2(0.0), color, GBufferStandard, up, up,
+                             float4(0.0, 1.0, lerp(1.0, 0.6, patches.x), lerp(0.125, 0.0, patches.x)));
+    }
+    // Sous l'herbe, éclairé comme des brins : la lumière traverse et déborde (sinon presque noir face au soleil), et la
+    // normale se tourne vers l'œil comme la leur (rasante, elle faisait une bande pâle à l'horizon).
+    const float3 normal = normalize(up * 0.8 - input.worldPosition * (0.7 * far / max(distance, 0.01)));
+    return GBufferResult(float3(0.0), float2(0.0), color, GBufferGrass, normal, up,
+                         float4(0.4, lerp(1.0, 0.55, far), lerp(0.45, shade.y, far), 0.35));
 }
