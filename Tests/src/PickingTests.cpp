@@ -2,6 +2,7 @@
 #include "Check.hpp"
 
 #include "Flux/Graphics/Camera.hpp"
+#include "Flux/Renderer/Upscaling.hpp"
 #include "Flux/Scene/Components/Render.hpp"
 #include "Flux/Scene/Picking.hpp"
 #include "Flux/Scene/Scene.hpp"
@@ -37,6 +38,17 @@ bool RunPickingTests() {
     CHECK(Near(std::atan2(top.direction.y, -top.direction.z), std::numbers::pi / 6.0));
     CHECK(!projection.ToScreen({0.0, 0.0, 5.0})); // derrière la caméra
     CHECK(Near(projection.PixelsToMeters(50.0, 10.0), 10.0 * std::tan(std::numbers::pi / 6.0)));
+
+    // Marge de FSR (Renderer::PrepareView) : vue de 1164 x 658 calculée sur 1168 x 664, puis coupée de 2 et 3 pixels de
+    // chaque côté. Chaque point garde sa place à l'écran, donc le clic aussi.
+    CHECK(AlignFsrView(1920) == 1920 && AlignFsrView(1164) == 1168 && AlignFsrView(658) == 664 && AlignFsrView(1) == 8);
+    CHECK(WidenFov(camera.verticalFov, 1080, 1080) == camera.verticalFov);
+    Camera widened = camera;
+    widened.verticalFov = WidenFov(camera.verticalFov, 658, 664);
+    const ScreenProjection shown(camera, {0.0f, 0.0f}, {1164.0f, 658.0f});
+    const ScreenProjection computed(widened, {-2.0f, -3.0f}, {1166.0f, 661.0f});
+    const auto lowRight = computed.ToScreen(shown.GetRay({1160.0f, 650.0f}).direction * 25.0);
+    CHECK(lowRight && Near(*lowRight, {1160.0f, 650.0f}));
 
     // Roulis (vue cockpit) : la rotation de la caméra se retrouve, et ses axes restent ceux de la rotation.
     Camera tilted;

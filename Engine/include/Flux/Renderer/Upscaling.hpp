@@ -41,6 +41,24 @@ namespace Flux {
         return 1.0f;
     }
 
+    // Taille de vue que FSR 4 traite sans défaut (non documenté par AMD). Avec une autre, le bas de l'image scintillait
+    // (vue de 1163 x 658 dans l'éditeur, RX 7700 XT, 2026-12-30), et une taille impaire laissait la dernière ligne et la
+    // dernière colonne sans les écrire (2026-12-22).
+    constexpr std::uint32_t FsrViewAlignment = 8;
+
+    // Côté d'une vue (pixels) agrandi au multiple de FsrViewAlignment.
+    constexpr std::uint32_t AlignFsrView(std::uint32_t size) {
+        return (size + FsrViewAlignment - 1) / FsrViewAlignment * FsrViewAlignment;
+    }
+
+    // Angle vertical (radians) d'une image de `total` lignes dont les `visible` lignes du milieu couvrent `fov`.
+    inline float WidenFov(float fov, std::uint32_t visible, std::uint32_t total) {
+        if (visible == total) {
+            return fov;
+        }
+        return 2.0f * std::atan(std::tan(0.5f * fov) * static_cast<float>(total) / static_cast<float>(visible));
+    }
+
     // Ce qui multiplie les dérivées des UV des textures. Le GPU choisit leur niveau de détail pour la petite image
     // dessinée : agrandie, elle serait floue. Biais de mip conseillé par AMD pour FSR, log2(rendu / vue) - 1, soit la
     // moitié du rapport sur les dérivées ; le -1 parce que FSR réunit plusieurs images décalées, plus fines qu'une seule.
