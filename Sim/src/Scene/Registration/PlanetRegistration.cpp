@@ -354,6 +354,9 @@ namespace Flux {
             .Field("size", "Côté (m)", &LawnTestComponent::size, {.speed = 1.0, .min = 4.0, .max = 2000.0, .decimals = 0})
             .Field("variants", "Carrés différents", &LawnTestComponent::variants, {.speed = 0.05, .min = 1.0, .max = 16.0, .decimals = 0})
             .Field("density", "Brins par m²", &LawnTestComponent::density, {.speed = 5.0, .min = 10.0, .max = 2048.0, .decimals = 0})
+            .Field("tuftBlades", "Brins par touffe", &LawnTestComponent::tuftBlades, {.speed = 0.5, .min = 1.0, .max = 500.0, .decimals = 0})
+            .Field("tuftRadius", "Rayon du pied d'une touffe (m)", &LawnTestComponent::tuftRadius,
+                   {.speed = 0.001, .min = 0.0, .max = 0.5, .decimals = 3})
             .Field("height", "Hauteur (m)", &LawnTestComponent::height, {.speed = 0.002, .min = 0.01, .max = 1.0, .decimals = 3})
             .Field("width", "Largeur (m)", &LawnTestComponent::width, {.speed = 0.0002, .min = 0.001, .max = 0.1, .decimals = 4})
             .Field("disorder", "Désordre", &LawnTestComponent::disorder, {.speed = 0.01, .min = 0.0, .max = 1.0, .decimals = 2})

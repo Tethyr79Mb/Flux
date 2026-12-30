@@ -32,11 +32,12 @@ namespace Flux {
             std::array<float, 4> green;
             std::array<float, 4> dry;
             std::array<float, 4> earth;
+            std::array<float, 4> tuft;
             std::array<std::int32_t, 4> cells;
             std::array<std::uint32_t, 4> counts;
             std::array<std::array<std::uint32_t, 4>, 12> lods;
         };
-        static_assert(sizeof(LawnFrame) == 9 * 16 + 12 * 16);
+        static_assert(sizeof(LawnFrame) == 10 * 16 + 12 * 16);
 
         // Emplacements du groupe 3 : le même buffer en écriture (calcul) et en lecture (sommets).
         constexpr std::uint32_t FrameSlot = 0;
@@ -256,7 +257,9 @@ namespace Flux {
                       .blades = std::clamp(static_cast<std::uint32_t>(std::max(c.density, 0.0f) * PatchSize * PatchSize), 1u, MaxBlades),
                       .height = std::clamp(c.height, 0.01f, 1.0f),
                       .width = std::clamp(c.width, 0.001f, 0.1f),
-                      .disorder = std::clamp(c.disorder, 0.0f, 1.0f)};
+                      .disorder = std::clamp(c.disorder, 0.0f, 1.0f),
+                      .tuftBlades = std::clamp(c.tuftBlades, 1.0f, 500.0f),
+                      .tuftRadius = std::clamp(c.tuftRadius, 0.0f, 0.5f)};
 
         // Cases à portée de la caméra, coupées au bord de la pelouse.
         const auto bounds = [&](float eye) {
@@ -288,6 +291,7 @@ namespace Flux {
         data.green = ToArray(c.green);
         data.dry = ToArray(c.dryColor);
         data.earth = ToArray(c.earth);
+        data.tuft = {m_settings.tuftBlades, m_settings.tuftRadius, 0.0f, 0.0f};
         data.cells = {firstX, firstZ, std::max(countX, 1), static_cast<std::int32_t>(m_cells)};
         data.counts = {m_settings.variants, m_instancesPerLod, 0, 0};
         // Le premier niveau en 3 segments, puis tous les brins en 2, puis à chaque niveau 0,7 fois moins : une case ne

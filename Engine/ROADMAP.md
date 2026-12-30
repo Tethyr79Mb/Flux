@@ -453,7 +453,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   ni le souffle des réacteurs (étape 3) ; pas de réglage du joueur (étape 2) ; la couleur des brins est la moyenne de
   l'image d'herbe du sol (pas sa teinte locale) ; le mouvement du vent n'entre pas dans les vecteurs de mouvement (TAA).
 - 🔨 Herbe instanciée (essai, idée de Bruno du 2026-12-30 ; `shaders/LawnTest.slang`, scène `Rendu/Pelouse`, composant
-  « Pelouse instanciée (essai) ») : 8 carrés de 2 m fabriqués une fois en compute et gardés en mémoire, choisis et placés
+  « Pelouse instanciée (essai) ») : 8 carrés de 2 m, en touffes, fabriqués une fois en compute et gardés en mémoire, choisis et placés
   à chaque image par un second compute (champ, 12 niveaux de détail), un dessin indirect ; 2 000 brins/m², verts et secs
   mêlés, vent jusqu'à 25 m. L'herbe des planètes n'est pas changée. À faire : mesurer sur la RX 7700 XT et comparer ;
   si c'est mieux, la poser sur les tuiles des planètes. Limites : relief en formule, pas d'ombre portée, carrés cachés

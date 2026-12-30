@@ -267,9 +267,11 @@ namespace Flux {
         float size = 400.0f;         // m, côté de la pelouse
         std::int32_t variants = 8;   // carrés différents
         float density = 2000.0f;     // brins par m²
-        float height = 0.12f;        // m, d'un brin moyen
+        float tuftBlades = 50.0f;    // brins par touffe : plus il y en a, plus les touffes sont grosses et espacées
+        float tuftRadius = 0.04f;    // m, du pied d'une touffe moyenne
+        float height = 0.22f;        // m, d'un brin moyen
         float width = 0.008f;        // m
-        float disorder = 0.7f;       // 0 : brins dressés, 1 : couchés en tous sens
+        float disorder = 0.65f;      // 0 : touffes serrées et dressées, 1 : très ouvertes, brins en tous sens
         float dry = 0.4f;            // part de brins secs
         float bare = 0.15f;          // part de terre nue
         float fullDistance = 12.0f;  // m : tous les brins jusque-là, puis moins et plus larges

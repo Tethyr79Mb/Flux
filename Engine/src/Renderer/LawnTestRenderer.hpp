@@ -56,6 +56,8 @@ namespace Flux {
             float height = 0.0f;
             float width = 0.0f;
             float disorder = 0.0f;
+            float tuftBlades = 0.0f;
+            float tuftRadius = 0.0f;
 
             bool operator==(const BladeSettings&) const = default;
         };

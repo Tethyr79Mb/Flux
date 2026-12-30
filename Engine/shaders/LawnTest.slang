@@ -21,7 +21,6 @@ static const uint LawnBladeWords = 3;    // float4 par brin
 static const float LawnPatchSize = 2.0;  // m (LawnTestRenderer::PatchSize)
 static const uint LawnLods = 12;         // LawnTestRenderer::Lods
 static const uint LawnCullGroup = 64;
-static const uint LawnTuftBlades = 20;
 static const float LawnFadeShare = 0.15; // dernière part de la portée où les brins rapetissent
 static const float LawnMaxWiden = 8.0;
 static const uint LawnGroundQuads = 256; // LawnTestRenderer::GroundQuads
@@ -36,6 +35,7 @@ struct LawnData
     float4 green;     // couleurs linéaires
     float4 dry;
     float4 earth;
+    float4 tuft;      // brins par touffe ; rayon du pied (m)
     int4 cells;       // première case (x, z) ; cases par rangée ; cases en tout
     uint4 counts;     // variantes ; instances par niveau au plus
     // Par niveau : indices, premier indice, brins, segments.
@@ -119,8 +119,9 @@ struct LawnBlade
     float4 random; // sécheresse, clarté, nuance, couverture
 };
 
-// Brin `index` de la variante. Touffes : le brin appartient à la touffe index % touffes ; éclaircir de loin (les premiers
-// rangs gardés) dégarnit donc toutes les touffes également, sans trou.
+// Brin `index` de la variante. Tous sauf quelques-uns poussent en touffes : des dizaines de brins sortis du même pied, ceux
+// du milieu hauts et droits, ceux du tour plus courts et retombant vers l'extérieur, comme une gerbe. Le brin appartient à la
+// touffe index % touffes : éclaircir de loin (les premiers rangs gardés) dégarnit donc toutes les touffes également.
 LawnBlade MakeLawnBlade(uint variant, uint index)
 {
     const LawnData l = lawn[0];
@@ -132,36 +133,43 @@ LawnBlade MakeLawnBlade(uint variant, uint index)
     const float2 r1 = GroundRandom(h1);
     const float2 r2 = GroundRandom(h2);
     const float2 r3 = GroundRandom(h3);
-    const float2 r4 = GroundRandom(GroundHash(h3 + 0x2545F491u));
     const float disorder = l.blade.w;
 
-    const uint tufts = max(uint(l.blade.x) / LawnTuftBlades, 1u);
-    const uint tuft = GroundHash((index % tufts) * 0x85EBCA6Bu ^ GroundHash(variant * 0xC2B2AE35u + 7u));
-    const float2 tuftRandom = GroundRandom(tuft);
-    const float tuftAngle = GroundRandom(tuft + 1u).x * 6.2831853;
-    LawnBlade blade;
-    // La moitié en touffes de quelques centimètres, l'autre semée seule : dense partout, sans brosse régulière.
-    float2 root = r0;
-    float angle = r1.x * 6.2831853;
-    if (r4.x < 0.5) {
-        const float around = r0.x * 6.2831853;
-        root = frac(tuftRandom + float2(cos(around), sin(around)) * sqrt(r0.y) * 0.06 / LawnPatchSize);
-        // Une touffe penche plutôt d'un côté.
-        angle = tuftAngle + (r1.x - 0.5) * lerp(2.0, 5.0, disorder);
+    // Une touffe par case d'une grille, déplacée au hasard dans la sienne : ni trou ni tas. Prises dans le désordre (nombre
+    // premier) : de très loin, où il reste moins d'un brin par touffe, le carré ne se vide pas d'un seul côté.
+    const uint side = max(uint(sqrt(l.blade.x / l.tuft.x) + 0.5), 1u);
+    const uint cell = ((index % (side * side)) * 7919u) % (side * side);
+    const uint seed = GroundHash(cell * 0x85EBCA6Bu ^ GroundHash(variant * 0xC2B2AE35u + 7u));
+    const float2 jitter = GroundRandom(seed);
+    const float2 shape = GroundRandom(seed + 1u);
+    const float2 nature = GroundRandom(seed + 2u);
+    const float2 center = (float2(cell % side, cell / side) + lerp(0.08, 0.92, jitter)) / float(side);
+    const float size = lerp(0.75, 1.4, shape.x * shape.x); // peu de grosses, beaucoup de petites
+
+    const float around = r0.x * 6.2831853;
+    const float rim = sqrt(r0.y); // du milieu (0) au tour (1) du pied
+    float2 root = (center - 0.5) * LawnPatchSize + float2(cos(around), sin(around)) * (rim * size * l.tuft.y);
+    float angle = around + (r1.x - 0.5) * lerp(0.5, 2.2, disorder);
+    float lean = lerp(0.06, 0.55 + 0.75 * disorder, rim * lerp(0.6, 1.0, r1.y)); // radians depuis la verticale
+    float height = l.blade.y * size * lerp(1.15, 0.8, rim) * lerp(0.7, 1.15, r2.x);
+    // Quelques brins couchés entre les touffes : le feutrage, sans quoi chacune semblerait plantée sur un sol lisse.
+    if (GroundRandom(h3 + 0x2545F491u).x < 0.2) {
+        root = (r0 - 0.5) * LawnPatchSize;
+        lean = lerp(1.05, 1.4, r1.y);
+        height = l.blade.y * lerp(0.4, 0.8, r2.x);
     }
-    blade.root = (root - 0.5) * LawnPatchSize;
+    LawnBlade blade;
+    blade.root = root;
     const float2 direction = float2(cos(angle), sin(angle));
-    // Trois allures : dressé, retombant, couché en travers des autres (feutrage).
-    const bool lying = r4.y < 0.4 * disorder;
-    const float lean = lying ? lerp(1.1, 1.45, r1.y) : lerp(0.15, 0.35 + 0.85 * disorder, r1.y); // radians depuis la verticale
-    const float height = l.blade.y * lerp(0.55, 1.3, r2.x);
-    const float early = lean * (lying ? 0.75 : 0.35); // le bas plus droit que la pointe : le brin s'arque
-    blade.bend = float3(direction.x * sin(early), cos(early), direction.y * sin(early)) * (height * 0.55);
+    const float early = lean * 0.3; // le bas presque droit, la pointe qui retombe : le brin s'arque
+    blade.bend = float3(direction.x * sin(early), cos(early), direction.y * sin(early)) * (height * 0.6);
     blade.tip = float3(direction.x * sin(lean), cos(lean), direction.y * sin(lean)) * height;
     // Ruban vrillé au hasard, pas toujours à plat sur sa courbure.
-    const float twist = angle + 1.5707963 + (r2.y - 0.5) * 1.6;
+    const float twist = angle + 1.5707963 + (r2.y - 0.5) * 1.4;
     blade.side = float2(cos(twist), sin(twist)) * (0.5 * l.blade.z * lerp(0.6, 1.4, r3.x));
-    blade.random = float4(r3.y, GroundRandom(h3 ^ 0x68E31DA4u), GroundRandom(h2 ^ 0x1B56C4E9u).x);
+    // Une touffe est surtout verte ou surtout sèche, plus ou moins claire, là ou absente d'un seul tenant.
+    blade.random = float4(lerp(nature.x, r3.y, 0.5), lerp(shape.y, GroundRandom(h3 ^ 0x68E31DA4u).x, 0.6),
+                          lerp(nature.y, GroundRandom(h3 ^ 0x68E31DA4u).y, 0.4), jitter.x);
     return blade;
 }
 
@@ -260,7 +268,7 @@ void computeLawnCull(uint3 id : SV_DispatchThreadID)
     const float3 ground = LawnGround(center);
     const float3 position = l.origin.xyz + float3(center.x, ground.y, center.y);
     // Demi-diagonale du carré sur sa pente, plus un brin.
-    const float radius = 0.7072 * LawnPatchSize * sqrt(1.0 + dot(ground.xz, ground.xz)) + 2.0 * l.blade.y;
+    const float radius = 0.7072 * LawnPatchSize * sqrt(1.0 + dot(ground.xz, ground.xz)) + 2.5 * l.blade.y + 2.0 * l.tuft.y;
     const float nearest = max(length(position) - radius, 0.0);
     if (nearest >= l.distances.y || !InView(position, radius)) {
         return;
@@ -343,7 +351,7 @@ LawnVertexOutput LawnVertex(uint vertex, LawnInstance instance, bool direct)
     const uint turn = (instance.code >> 8) & 7u;
     const float2 inPatch = LawnTurn(blade.root, turn);
     const float2 place = instance.center + inPatch;
-    const float2 f = inPatch / LawnPatchSize + 0.5;
+    const float2 f = saturate(inPatch / LawnPatchSize + 0.5); // un pied de touffe déborde un peu du carré
 
     const float3 ground = LawnGround(place);
     // Pied 1 cm sous le sol : pas de jour sous le brin entre deux sommets du sol.
@@ -396,7 +404,10 @@ LawnVertexOutput LawnVertex(uint vertex, LawnInstance instance, bool direct)
     const float3 sideDirection = normalize(side);
     float3 facing = normalize(cross(sideDirection, along) + 1.0e-6);
     facing = dot(facing, root) > 0.0 ? -facing : facing;
-    output.normalAcross = float4(normalize(facing + LawnNormal(ground) * 0.8), across);
+    // Penchée aussi du côté où le brin retombe, donc vers l'extérieur de sa touffe : un flanc au soleil, l'autre à l'ombre,
+    // et la touffe se lit comme un volume.
+    const float3 outward = float3(tip.x, 0.0, tip.z) / max(length(tip), 1.0e-4);
+    output.normalAcross = float4(normalize(facing * 0.7 + LawnNormal(ground) * 0.8 + outward * 0.9), across);
     // Vert ou sec, brin par brin selon la part locale : les deux se mêlent comme dans une vraie pelouse. Les verts
     // hésitent entre le jaune et le bleu, les secs entre paille et brun.
     const float dryness = AtCorners(instance.dryness, f);
@@ -435,7 +446,7 @@ GBufferOutput fragmentLawn(LawnVertexOutput input)
     normal = normalize(normal - input.side * (0.3 * facet * saturate(2.0 - pixel)));
     const float height = input.tintHeight.a;
     // Pied dans l'ombre des voisins, pointe en pleine lumière : c'est ce contraste qui donne la profondeur.
-    const float3 diffuse = input.tintHeight.rgb * lerp(0.22, 1.0, height * (2.0 - height));
+    const float3 diffuse = input.tintHeight.rgb * lerp(0.13, 1.0, height * (2.0 - height));
     const float occlusion = lerp(0.15, 0.9, height);
     return GBufferResult(float3(0.0), float2(0.0), diffuse, GBufferGrass, normal, normal, float4(0.4, 0.55, occlusion, 0.35));
 }
