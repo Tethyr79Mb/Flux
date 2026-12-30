@@ -45,7 +45,8 @@ bool RunHitchLogTests() {
         const std::string text = frame(16.7);
         if (!text.empty()) {
             CHECK(text.starts_with("Cadence sur 30 s : 60 images/s"));
-            CHECK(text.ends_with("2 à-coups"));
+            CHECK(text.contains("2 à-coups"));
+            CHECK(text.contains("GPU en moyenne : G-buffer 3.0"));
             ++summaries;
         }
     }

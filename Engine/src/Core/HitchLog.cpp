@@ -86,12 +86,28 @@ namespace Flux {
         if (m_elapsed >= SummaryTime && m_delay == 0) {
             m_line = std::format("Cadence sur {:.0f} s : {:.0f} images/s, pire image {:.1f} ms, {} à-coup{}", m_elapsed * 0.001,
                                  1000.0 * m_count / m_elapsed, m_worst, m_hitches, m_hitches > 1 ? "s" : "");
+            DescribeAverages();
             m_elapsed = 0.0;
             m_worst = 0.0;
             m_count = 0;
             m_hitches = 0;
         }
         return m_line;
+    }
+
+    // Les passes du GPU les plus longues en moyenne : une image toujours lente ne fait pas d'à-coup.
+    void HitchLog::DescribeAverages() {
+        std::array<std::size_t, MaxPasses> order{};
+        for (std::size_t i = 0; i < m_passCount; ++i) {
+            order[i] = i;
+        }
+        const std::size_t shown = std::min(ShownPasses, m_passCount);
+        std::partial_sort(order.begin(), order.begin() + static_cast<std::ptrdiff_t>(shown), order.begin() + static_cast<std::ptrdiff_t>(m_passCount),
+                          [&](std::size_t a, std::size_t b) { return m_passes[a].average > m_passes[b].average; });
+        for (std::size_t i = 0; i < shown; ++i) {
+            const Pass& pass = m_passes[order[i]];
+            std::format_to(std::back_inserter(m_line), "{}{} {:.1f}", i == 0 ? " | GPU en moyenne : " : ", ", pass.name, pass.average);
+        }
     }
 
     void HitchLog::DescribeHitch() {

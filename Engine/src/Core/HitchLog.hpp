@@ -48,6 +48,7 @@ namespace Flux {
         static constexpr std::size_t MaxPasses = 96;
 
         void AddPasses(const Frame& frame);
+        void DescribeAverages();
         void DescribeHitch();
 
         std::string m_line;
