@@ -37,6 +37,7 @@ struct LawnPlanetInstance
 
 static const int LawnCellWrap = 4096;    // cases : les taches ne perdent pas de précision loin du coin de la face
 static const uint LawnMaxSplit = 3;      // 2^3 cases par maille : tuiles de 320 m (PlanetTileDraws::GrassMaxTileEdge)
+static const float LawnMeadowLight = 1.25; // le pré s'éclaircit au loin, comme son sol
 static const float LawnPlanetShade = 0.75; // le pré garde la clarté du sol qui le prolonge (GrassMeadowShade)
 
 uint PackLawnColor(float3 color)
@@ -193,6 +194,10 @@ LawnVertexOutput vertexLawnPlanet(uint vertex : SV_VulkanVertexID, uint instance
     place.dryness = AtCorners(instance.dryness, f);
     place.green = UnpackLawnColor(instance.color);
     place.straw = l.dry.rgb;
+    // Vers la portée, la couleur du pré qui continue au-delà (PlanetGBuffer), sans la paille ni le jaune des brins : sinon la
+    // pelouse s'arrête sur une limite olive.
+    place.far = 0.9 * smoothstep(0.25, 0.85, length(place.root) / l.distances.y);
+    place.meadow = place.green * LawnMeadowLight;
     return LawnBladeVertex(vertex % perBlade, index, segments, turn, blade, place);
 }
 

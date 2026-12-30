@@ -119,6 +119,8 @@ LawnVertexOutput LawnVertex(uint vertex, LawnInstance instance, bool direct)
     place.dryness = AtCorners(instance.dryness, f);
     place.green = l.green.rgb;
     place.straw = l.dry.rgb;
+    place.far = 0.0; // son sol a la même couleur moyenne (fragmentLawnGround)
+    place.meadow = float3(0.0);
     return LawnBladeVertex(k, index, segments, turn, blade, place);
 }
 

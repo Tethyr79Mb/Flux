@@ -19,7 +19,7 @@ namespace Flux {
     // indirect par niveau. Deux poses : une pelouse à plat (LawnTest.slang), ou
     // les tuiles d'une planète, à la place de son herbe (LawnPlanet.slang) ; les autres planètes gardent la leur (Grass.slang).
     // Rien n'est créé tant qu'aucune scène n'a de pelouse d'essai ; puis environ 14 Mo pour les brins, et 32 octets par
-    // case et par niveau (une dizaine de Mo à 150 m de portée), 96 sur une planète (une trentaine de Mo).
+    // case et par niveau à sa portée (2 Mo à 150 m), 96 sur une planète (une dizaine de Mo).
     class LawnTestRenderer {
         public:
         // `meshes` donne la pelouse (GetLawnTest) et les données de l'image ; il doit vivre plus longtemps.
@@ -50,7 +50,7 @@ namespace Flux {
         Stats GetStats() const { return m_stats; }
 
         private:
-        static constexpr std::uint32_t Lods = 12; // LawnLods dans Lawn.slang
+        static constexpr std::uint32_t Lods = 16; // LawnLods dans Lawn.slang
 
         // Ce dont dépendent les brins d'un carré.
         struct BladeSettings
@@ -78,7 +78,7 @@ namespace Flux {
         };
 
         std::expected<void, std::string> CreateResources();
-        std::expected<void, std::string> ReserveInstances(std::uint32_t perLod, std::uint64_t instanceBytes);
+        std::expected<void, std::string> ReserveInstances(std::uint64_t instances, std::uint64_t instanceBytes);
         std::unique_ptr<RHI::BindGroup> CreateGroup(const Frame& frame) const;
         std::expected<void, std::string> PreparePages(Frame& frame);
         void Bind(RHI::CommandList& commands, std::uint32_t frameIndex) const;
@@ -108,7 +108,6 @@ namespace Flux {
         std::unique_ptr<RHI::Buffer> m_groundIndices;
         std::array<Frame, RHI::FramesInFlight> m_frames;
 
-        std::uint32_t m_instancesPerLod = 0;
         std::uint32_t m_cells = 0;
         BladeSettings m_settings; // voulus à cette image
         BladeSettings m_made;     // ceux des brins en mémoire

@@ -39,9 +39,10 @@ namespace Flux {
             std::array<float, 4> up;
             std::array<std::int32_t, 4> cells;
             std::array<std::uint32_t, 4> counts;
-            std::array<std::array<std::uint32_t, 4>, 12> lods;
+            std::array<std::array<std::uint32_t, 4>, 16> lods;
+            std::array<std::array<std::uint32_t, 4>, 16> places;
         };
-        static_assert(sizeof(LawnFrame) == 11 * 16 + 12 * 16);
+        static_assert(sizeof(LawnFrame) == 11 * 16 + 2 * 16 * 16);
 
         // Emplacements du groupe 3 : le même buffer en écriture (calcul) et en lecture (sommets).
         constexpr std::uint32_t PageSlot = 0; // sommets d'une page de tuiles, planète seulement
@@ -243,10 +244,8 @@ namespace Flux {
         return {};
     }
 
-    // Chaque niveau peut recevoir toutes les cases : aucune n'est perdue, d'où qu'on regarde.
-    std::expected<void, std::string> LawnTestRenderer::ReserveInstances(std::uint32_t perLod, std::uint64_t instanceBytes) {
-        const std::uint64_t bytes = std::uint64_t{perLod} * Lods * instanceBytes;
-        m_instancesPerLod = perLod;
+    std::expected<void, std::string> LawnTestRenderer::ReserveInstances(std::uint64_t instances, std::uint64_t instanceBytes) {
+        const std::uint64_t bytes = instances * instanceBytes;
         if (m_instances && bytes <= m_instances->GetSize()) {
             return {};
         }
@@ -316,11 +315,22 @@ namespace Flux {
         const auto [firstX, countX] = bounds(-lawn.position.x);
         const auto [firstZ, countZ] = bounds(-lawn.position.z);
         m_cells = static_cast<std::uint32_t>(countX) * static_cast<std::uint32_t>(countZ);
-        // Réservé pour la portée, pas pour les cases de cette image : la caméra qui avance n'agrandit rien.
-        // Planète : ses mailles font jusqu'à 20 % de moins que leur moyenne, et une pente en porte davantage.
-        const auto side = m_planet ? static_cast<std::uint32_t>(std::ceil(2.2f * range / patchSize)) + 2
-                                   : static_cast<std::uint32_t>(std::ceil(2.0f * std::min(range, half) / patchSize)) + 2;
-        if (auto reserved = ReserveInstances(side * side, m_planet ? PlanetInstanceBytes : InstanceBytes); !reserved) {
+        // Part des brins d'un niveau : tous, puis 0,7 fois moins à chacun (le premier et le deuxième n'ont que leurs segments
+        // de différents).
+        const auto shareOf = [](std::uint32_t lod) { return std::pow(0.5f, 0.5f * static_cast<float>(lod > 0 ? lod - 1 : 0)); };
+        // Places de chaque niveau : toutes les cases du disque où LawnChooseLod le prend, d'où qu'on regarde. Réservé pour les
+        // réglages, pas pour les cases de cette image : la caméra qui avance n'agrandit rien. Marge : les mailles d'une
+        // planète font jusqu'à 20 % de moins que leur moyenne, et une pente en porte davantage.
+        const float fullDistance = std::clamp(c.fullDistance, 1.0f, 100.0f);
+        std::array<std::array<std::uint32_t, 4>, Lods> places{};
+        std::uint32_t instances = 0;
+        for (std::uint32_t lod = 0; lod < Lods; ++lod) {
+            const float reach = lod == 0 ? 5.0f : lod + 1 == Lods ? range : fullDistance * std::pow(1.25f / shareOf(lod + 1), 2.0f / 3.0f);
+            const float radius = (1.25f * std::min(reach, range) + 5.0f) / patchSize + 2.0f;
+            places[lod] = {instances, static_cast<std::uint32_t>(std::numbers::pi_v<float> * radius * radius), 0, 0};
+            instances += places[lod][1];
+        }
+        if (auto reserved = ReserveInstances(instances, m_planet ? PlanetInstanceBytes : InstanceBytes); !reserved) {
             fail(reserved.error());
             return;
         }
@@ -345,7 +355,7 @@ namespace Flux {
         LawnFrame data{};
         data.origin = {lawn.position.x, lawn.position.y, lawn.position.z, half};
         data.blade = {static_cast<float>(m_settings.blades), m_settings.height, m_settings.width, m_settings.disorder};
-        data.distances = {std::clamp(c.fullDistance, 1.0f, 100.0f), range, std::max(c.windDistance, 0.0f), std::clamp(c.wind, 0.0f, 1.0f)};
+        data.distances = {fullDistance, range, std::max(c.windDistance, 0.0f), std::clamp(c.wind, 0.0f, 1.0f)};
         data.relief = {c.reliefHeight, 2.0f * std::numbers::pi_v<float> / std::max(c.reliefLength, 1.0f), m_planet ? 0.0f : std::clamp(c.bare, 0.0f, 1.0f),
                        std::clamp(c.dry, 0.0f, 1.0f)};
         data.green = ToArray(c.green);
@@ -354,11 +364,12 @@ namespace Flux {
         data.tuft = {m_settings.tuftBlades, m_settings.tuftRadius, patchSize, 0.0f};
         data.up = {lawn.up.x, lawn.up.y, lawn.up.z, 0.0f};
         data.cells = {firstX, firstZ, std::max(countX, 1), static_cast<std::int32_t>(m_cells)};
-        data.counts = {m_settings.variants, m_instancesPerLod, 0, 0};
+        data.counts = {m_settings.variants, 0, 0, 0};
         // Le premier niveau en 3 segments, puis tous les brins en 2, puis à chaque niveau 0,7 fois moins : une case ne
         // dessine jamais beaucoup plus de brins qu'elle n'en garde. Un seul segment sous un tiers des brins.
+        data.places = places;
         for (std::uint32_t lod = 0; lod < Lods; ++lod) {
-            const float share = std::pow(0.5f, 0.5f * static_cast<float>(lod > 0 ? lod - 1 : 0));
+            const float share = shareOf(lod);
             const std::uint32_t segments = lod == 0 ? 3 : share > 0.36f ? 2 : 1;
             const auto blades = std::max(static_cast<std::uint32_t>(std::ceil(static_cast<float>(m_settings.blades) * share)), 1u);
             data.lods[lod] = {blades * IndicesPerBlade(segments), FirstIndex(segments), blades, segments};

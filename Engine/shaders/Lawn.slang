@@ -4,7 +4,7 @@
 
 static const uint LawnMaxBlades = 18432; // par carré (LawnTestRenderer::MaxBlades)
 static const uint LawnBladeWords = 3;    // float4 par brin
-static const uint LawnLods = 12;         // LawnTestRenderer::Lods
+static const uint LawnLods = 16;         // LawnTestRenderer::Lods
 static const uint LawnCullGroup = 64;
 static const float LawnFadeShare = 0.15; // dernière part de la portée où les brins rapetissent
 static const float LawnMaxWiden = 8.0;
@@ -23,9 +23,11 @@ struct LawnData
     float4 tuft;      // brins par touffe ; rayon du pied (m) ; côté d'un carré (m)
     float4 up;        // planète : la verticale sous la caméra, dans le monde
     int4 cells;       // pelouse à plat : première case (x, z) ; cases par rangée ; cases en tout
-    uint4 counts;     // variantes ; instances par niveau au plus
+    uint4 counts;     // variantes
     // Par niveau : indices, premier indice, brins, segments.
     uint4 lods[LawnLods];
+    // Par niveau : sa première instance, et combien il en tient.
+    uint4 places[LawnLods];
 };
 
 [[vk::binding(1, 3)]] StructuredBuffer<LawnData> lawn;
@@ -259,16 +261,17 @@ uint LawnChooseLod(float nearest)
     return lod;
 }
 
-// Place d'une instance de plus dans son niveau ; faux s'il est plein (son compte s'arrête alors à counts.y).
+// Place d'une instance de plus dans son niveau ; faux s'il est plein (son compte s'arrête alors à places.y).
 bool LawnAddInstance(uint lod, out uint slot)
 {
-    const uint most = lawn[0].counts.y;
+    const uint4 places = lawn[0].places[lod];
+    const uint most = places.y;
     InterlockedAdd(commandsOut[lod * 5 + 1], 1u, slot);
     if (slot >= most) {
         InterlockedAdd(commandsOut[lod * 5 + 1], 0xFFFFFFFFu);
         return false;
     }
-    slot += lod * most;
+    slot += places.x;
     return true;
 }
 
@@ -287,7 +290,7 @@ void computeLawnClear(uint id : SV_GroupIndex)
     commandsOut[id * 5 + 1] = 0;
     commandsOut[id * 5 + 2] = lawn[0].lods[id].y;
     commandsOut[id * 5 + 3] = 0;
-    commandsOut[id * 5 + 4] = id * lawn[0].counts.y;
+    commandsOut[id * 5 + 4] = lawn[0].places[id].x;
 }
 
 // ---- Dessin.
@@ -338,6 +341,8 @@ struct LawnPlace
     float dryness;
     float3 green;    // couleurs linéaires
     float3 straw;
+    float far;       // part de la couleur moyenne `meadow` : 0, chaque brin la sienne
+    float3 meadow;
 };
 
 float3 LawnToWorld(LawnPlace place, float3 v)
@@ -422,7 +427,7 @@ LawnVertexOutput LawnBladeVertex(uint k, uint index, uint segments, uint turn, L
                          * LawnTone(place.height)
                          // Le cœur de la touffe à l'ombre de ses propres brins.
                          * lerp(lerp(0.45, 1.0, frac(blade.shape)), 1.0, lerp(t, 0.7, far));
-    output.tintHeight = float4(color, lerp(t, LawnMeanHeight, 0.6 * far));
+    output.tintHeight = float4(lerp(color, place.meadow, place.far), lerp(t, LawnMeanHeight, 0.6 * far));
     output.side = sideDirection;
     return output;
 }
