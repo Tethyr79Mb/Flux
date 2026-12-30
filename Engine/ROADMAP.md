@@ -472,7 +472,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   projet, donneur de missions dans le hangar près du point d'apparition. Fait (2) : crédits (composant « Portefeuille »
   du personnage, répliqué, gardé par la sauvegarde avec la scène), récompense du donneur versée à la mission accomplie,
   solde en haut à droite. Fait (3) : vaisseau du joueur à 0 point de vie remorqué sur un quai de la station (celui
-  qu'il avait réservé, sinon le libre le plus proche) et réparé, 2 000 cr de remorquage, mission perdue ; points de vie
+  qu'il avait réservé, sinon le libre le plus proche) et réparé gratuitement, mission perdue ; points de vie
   max (« 0 : ceux du début ») et répliqués ; barre de coque du vaisseau piloté, barre de vie de la cible verrouillée. Aux commandes, repères des
   ennemis à moins de 6 km (triangle et distance, flèche hors de la vue).
   Fait (4) : pirates en vrais vaisseaux armés (`Prefabs/Pirate.prefab.json`, Chasseur rouge au Gatling) ; trois
@@ -492,7 +492,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   poitrine (coups un peu écartés) ; étape de mission « Rejoindre des
   ennemis au sol » (posés sur le relief, du côté de la station, seulement à l'approche du joueur), `Missions/Pillards.fluxmission`,
   4e donneur de Partie ; 100 points de vie du joueur à pied
-  (barre « Santé », récupérés après 6 s sans coup), évacué au point d'apparition à 0 (1 000 cr de frais, mission
+  (barre « Santé », récupérés après 6 s sans coup), évacué gratuitement au point d'apparition à 0 (mission
   perdue) ; pistolet du joueur dans Partie et le prefab Joueur. Moteur : personnages non joueurs pilotables par le jeu
   (`Simulation::AddCharacterInput`, `CharacterInput::face`), `PhysicsWorld::ResetCharacter`. Limites : pas de couvert
   ni de recherche de chemin (marche droit vers le joueur), pas de modèle de pistolet dans le dépôt. À faire : (8)

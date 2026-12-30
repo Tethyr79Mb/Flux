@@ -637,7 +637,7 @@ namespace {
     }
 
     // Vaisseau d'un joueur à 0 : pas détruit, remorqué sur le quai libre de la station, réparé ; le joueur à bord paie
-    // le remorquage et perd sa mission.
+    // rien et perd sa mission.
     bool TowWreck() {
         Simulation simulation;
         const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
@@ -675,11 +675,13 @@ namespace {
         CHECK(scene.GetParent(ship) == station && Game::Docking::IsDocked(scene, ship));
         CHECK(scene.Get<Game::HealthComponent>(ship).health == 400.0f);
         CHECK(Math::Length(scene.Get<ShipComponent>(ship).velocity) == 0.0f);
-        CHECK(Game::Wallet::GetCredits(scene, player) == 3000 - Game::Rescue::TowFee);
+        CHECK(Game::Wallet::GetCredits(scene, player) == 3000);
         CHECK(!Game::GetPlayerState(scene, player).missions.GetTracked() && !scene.IsValid(enemy));
-        // Sans assez de crédits : tout ce qu'il a, jamais en dessous de 0.
+        // Sans un crédit, il est remorqué aussi.
         Game::Wallet::Add(scene, player, -3000);
+        scene.Get<Game::HealthComponent>(ship).health = 0.0f;
         Game::Rescue::Tow(simulation, wrecked);
+        CHECK(scene.Get<Game::HealthComponent>(ship).health == 400.0f);
         CHECK(Game::Wallet::GetCredits(scene, player) == 0);
         simulation.Stop();
         Game::UnregisterSimulation(simulation);
@@ -944,7 +946,7 @@ namespace {
     }
 
     // Combat à pied : un pillard voit le joueur, s'approche et lui tire dessus ; le joueur reçoit des points de vie,
-    // tombé à 0 il est évacué au point d'apparition (frais médicaux) ; ses coups abattent le pillard.
+    // tombé à 0 il est évacué au point d'apparition, gratuitement ; ses coups abattent le pillard.
     bool GroundCombat() {
         Simulation simulation;
         const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
@@ -1001,7 +1003,7 @@ namespace {
         }
         CHECK(evacuated);
         CHECK(scene.Get<Game::HealthComponent>(player).health == Game::GroundCombat::PlayerHealth);
-        CHECK(Game::Wallet::GetCredits(scene, player) == 5000 - Game::Rescue::MedicalFee);
+        CHECK(Game::Wallet::GetCredits(scene, player) == 5000);
         CHECK(Math::Length(Math::Delta(scene.GetWorldPosition(point), scene.GetWorldPosition(player))) < 0.5);
         run(0.5);
         CHECK(scene.Get<Game::RaiderComponent>(raider).target == NullEntity); // trop loin désormais

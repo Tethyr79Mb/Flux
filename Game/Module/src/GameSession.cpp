@@ -35,7 +35,7 @@ namespace Game {
             return {};
         }
 
-        // Après chaque gain ou dépense (mission accomplie, achat, remorquage), la partie est sauvegardée.
+        // Après chaque gain ou dépense (mission accomplie, achat), la partie est sauvegardée.
         void Autosave(Engine& engine, Progress& progress) {
             const Entity player = engine.GetPlayer();
             const Scene& scene = engine.GetScene();

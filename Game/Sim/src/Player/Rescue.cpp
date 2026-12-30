@@ -3,7 +3,6 @@
 #include "Navigation/Docking.hpp"
 #include "GameSim.hpp"
 #include "Player/SpawnPoint.hpp"
-#include "Player/Wallet.hpp"
 #include "Navigation/Warp.hpp"
 #include "Combat/Weapons.hpp"
 
@@ -52,17 +51,14 @@ namespace Game::Rescue {
                 Evacuate(simulation, ship);
                 continue;
             }
-            // Les joueurs à bord perdent la mission suivie (son groupe repart) et paient le remorquage.
+            // Les joueurs à bord perdent la mission suivie (son groupe repart).
             for (const Entity player : simulation.GetPlayers()) {
                 if (scene.GetShip(player) != ship && Ships::GetPilotedShip(scene, player) != ship) {
                     continue;
                 }
                 Missions::Abandon(simulation, player, GetPlayerState(scene, player).missions.tracked);
-                const std::int32_t before = Wallet::GetCredits(scene, player);
-                const std::int32_t paid = before - Wallet::Add(scene, player, -TowFee);
                 MissionState& missions = GetPlayerState(scene, player).missions;
-                missions.message = paid > 0 ? "Vaisseau détruit : remorqué à la station (−" + Wallet::Format(paid) + ")"
-                                            : std::string("Vaisseau détruit : remorqué à la station");
+                missions.message = "Vaisseau détruit : remorqué à la station";
                 missions.messageSeconds = Missions::MessageSeconds;
             }
             Warp::Stop(scene, ship);
@@ -87,11 +83,8 @@ namespace Game::Rescue {
             return;
         }
         Missions::Abandon(simulation, player, GetPlayerState(scene, player).missions.tracked);
-        const std::int32_t before = Wallet::GetCredits(scene, player);
-        const std::int32_t paid = before - Wallet::Add(scene, player, -MedicalFee);
         MissionState& missions = GetPlayerState(scene, player).missions;
-        missions.message = paid > 0 ? "Blessé : évacué vers la station (−" + Wallet::Format(paid) + ")"
-                                    : std::string("Blessé : évacué vers la station");
+        missions.message = "Blessé : évacué vers la station";
         missions.messageSeconds = Missions::MessageSeconds;
         if (auto* health = scene.TryGet<HealthComponent>(player)) {
             health->health = GetMaxHealth(*health);
