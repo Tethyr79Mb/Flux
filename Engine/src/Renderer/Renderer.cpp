@@ -374,15 +374,16 @@ namespace Flux {
         }
 
         // Enregistre les commandes de l'image (le graphe). serial : numéro de l'image présentée (tramage).
-        void Record(RHI::CommandList& commands, std::uint32_t serial, bool detailedTimings, JobSystem* workers) {
+        void Record(RHI::CommandList& commands, std::uint32_t serial, GpuStamps stamps, JobSystem* workers) {
             frame.serial = serial;
-            graph.Execute(commands, detailedTimings, workers);
+            graph.Execute(commands, stamps, workers);
             timings.recordLists = graph.GetListCount();
         }
 
         // Heures du GPU relues pour l'image qu'il vient de finir.
         void ReadGpuTimings() {
             timings.gpu = graph.ReadTimings(device->GetTimestamps());
+            timings.gpuFrame = graph.ReadFrameMilliseconds(device->GetTimestamps());
         }
         // Ombres de contact calculées à cette image : réglées, et pas d'ombres en rayons (elles voient déjà ces contacts).
         bool ContactShadowsActive() const {
@@ -1560,7 +1561,7 @@ namespace Flux {
                 if (!view->Prepare(viewScene, viewCamera, NullEntity, frameIndex)) {
                     return false;
                 }
-                view->Record(commands, presentedFrame + 1, false, workers);
+                view->Record(commands, presentedFrame + 1, GpuStamps::None, workers);
                 commands.Use(*view->output, RHI::TextureAccess::Sampled);
                 view->outputDrawn = true;
                 if (view->readRequested && !view->pendingRead) {
@@ -1573,7 +1574,8 @@ namespace Flux {
             }
             recordStart = Clock::now();
             main.timings.prepare = Milliseconds(recordStart - prepareStart);
-            main.Record(commands, ++presentedFrame, std::exchange(detailedTimings, false), workers);
+            const GpuStamps stamps = std::exchange(detailedTimings, false) ? GpuStamps::Steps : GpuStamps::Frame;
+            main.Record(commands, ++presentedFrame, stamps, workers);
             executeMs = Milliseconds(Clock::now() - recordStart);
             return true;
         }

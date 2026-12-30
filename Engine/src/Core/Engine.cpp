@@ -507,6 +507,7 @@ namespace Flux {
             stats.Add(PrepareUploadsCost, render.prepareUploads);
             stats.Add(WaitGpuCost, render.waitGpu);
             stats.Add(WaitImageCost, render.waitImage + render.present);
+            stats.Add(GpuCost, render.gpuFrame);
             stats.AddGpu(render.gpu);
             if (automaticMeasure > 0.0 && !m_loadingScreen->IsActive()) {
                 measures.Start(std::exchange(automaticMeasure, 0.0));
@@ -717,6 +718,10 @@ namespace Flux {
             RunGameSaves(); // après le changement de scène : F9 l'emporte sur une scène demandée à la même image
         }
         return 0;
+    }
+
+    double Engine::GetGpuMilliseconds() const {
+        return m_frameStats->Get(GpuCost);
     }
 
     std::string Engine::GetStatsJson() const {

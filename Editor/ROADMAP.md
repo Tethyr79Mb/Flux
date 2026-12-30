@@ -97,6 +97,7 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
 - ✅ Inspecteur : en-tête de l'objet (icône, nom, genre), filtre des réglages sur tous les composants, unités en
   grisé dans les champs (tirées du libellé « (m) »), menu ⋮ par composant (valeurs par défaut, copier, coller,
   revenir au prefab, retirer).
+- ✅ Barre d'état : images/s (V-Sync signalée) et temps du GPU, en moyenne sur une demi-seconde.
 - 🔧 Panneau Scène en vraie hiérarchie (nœud de la scène, racines dans l'ordre de la scène), filtre par type, marque
   des exemplaires de prefab, œil de visibilité ; scènes dans Contenu, ouvertes en onglets au-dessus de la vue (une
   seule chargée, l'onglet la remplace), retrouvés au lancement suivant avec la scène affichée. Limites : l'œil
