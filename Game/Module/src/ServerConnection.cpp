@@ -372,7 +372,7 @@ namespace Game {
         }
     }
 
-    void RegisterServerConnection(Engine& engine) {
+    std::function<bool(Engine&)> RegisterServerConnection(Engine& engine) {
         // Possédé par les fonctions, les liaisons et les systèmes : retirés au déchargement du module (rechargement à
         // chaud), la connexion se ferme avec eux.
         auto link = std::make_shared<ServerLink>();
@@ -427,6 +427,11 @@ namespace Game {
             });
         });
         engine.RegisterInterfaceFunction(LeaveFunction, [link](Engine& engine) { Leave(engine, *link); });
+        return [link](Engine& engine) {
+            const bool connected = link->connection != nullptr;
+            Leave(engine, *link);
+            return connected;
+        };
     }
 
     void UnregisterServerConnection(Engine& engine) {
