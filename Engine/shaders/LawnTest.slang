@@ -555,6 +555,34 @@ LawnGroundOutput vertexLawnGround(uint vertex : SV_VulkanVertexID)
     return output;
 }
 
+static const float LawnTuftCell = 0.16; // m : une touffe, à la densité par défaut (40 par m²)
+
+// Touffes peintes sur le sol, 2^level fois plus grandes que nature : x, hauteur (0 entre elles, 1 au milieu) ; y et z, le
+// hasard de la touffe (sécheresse, clarté).
+float3 LawnPaintedTuft(float2 place, uint level)
+{
+    // Grille tournée d'un angle à chaque taille : alignée, ses rangées se verraient de loin.
+    float2 turn;
+    sincos(0.6 + 1.1 * float(level), turn.x, turn.y);
+    float2 p = float2(turn.y * place.x - turn.x * place.y, turn.x * place.x + turn.y * place.y) / (LawnTuftCell * float(1u << level));
+    // Bords déchiquetés : des ronds nets feraient des pastilles.
+    p += 0.8 * (float2(LawnNoise(p * 2.7, 81u), LawnNoise(p * 2.7, 82u)) - 0.5);
+    const int2 first = int2(floor(p - 0.5));
+    float3 best = float3(0.0, 0.5, 0.5);
+    for (int k = 0; k < 4; ++k) {
+        const int2 cell = first + int2(k & 1, k >> 1);
+        const uint seed = LawnHash(cell, 71u + level);
+        const float2 a = GroundRandom(seed);
+        const float2 b = GroundRandom(seed + 1u);
+        const float2 d = p - (float2(cell) + 0.2 + 0.6 * a);
+        const float height = saturate(1.0 - dot(d, d) / lerp(0.3, 0.75, b.x)) * lerp(0.6, 1.0, b.x);
+        if (height > best.x) {
+            best = float3(height, frac(b.y * 7.0 + a.x), b.y);
+        }
+    }
+    return best;
+}
+
 [shader("fragment")]
 GBufferOutput fragmentLawnGround(LawnGroundOutput input)
 {
@@ -565,27 +593,32 @@ GBufferOutput fragmentLawnGround(LawnGroundOutput input)
     const float fine = saturate(1.5 - 40.0 * fwidth(input.place.x + input.place.y));
     const float grain = lerp(0.5, 0.6 * LawnNoise(input.place * 37.0, 51u) + 0.4 * LawnNoise(input.place * 111.0, 52u), fine);
     const float3 earth = l.earth.rgb * lerp(0.6, 1.4, grain);
-    // Vu de haut, où il ne reste presque plus de brins, le sol porte seul le grain des touffes : trois tailles, chacune
-    // effacée quand elle devient plus fine que le pixel.
-    const float pixel = max(length(ddx(input.place)), length(ddy(input.place)));
-    float tufts = 0.0;
-    tufts += (LawnNoise(input.place / 0.16, 61u) - 0.5) * 1.8 * saturate(1.5 - pixel / 0.12);
-    tufts += (LawnNoise(input.place / 0.55, 62u) - 0.5) * 1.2 * saturate(1.5 - pixel / 0.4);
-    tufts += (LawnNoise(input.place / 1.7, 63u) - 0.5) * 0.6 * saturate(1.5 - pixel / 1.2);
+    // Vu de haut, où il ne reste presque plus de brins, le sol porte seul le dessin des touffes. Chacune garde 3 pixels au
+    // moins : plus loin, des touffes deux fois plus grandes, en fondu, au lieu d'un flou.
+    const float2 dx = ddx(input.place);
+    const float2 dy = ddy(input.place);
+    const float pixel = sqrt(max(length(dx), 1.0e-5) * max(length(dy), 1.0e-5));
+    const float level = clamp(log2(3.0 * pixel / LawnTuftCell), 0.0, 6.0);
+    const float3 tuft = lerp(LawnPaintedTuft(input.place, uint(level)), LawnPaintedTuft(input.place, uint(level) + 1u),
+                             smoothstep(0.1, 0.9, frac(level)));
     // La couleur et la clarté moyennes des brins (LawnVertex), celles-ci au cœur des touffes comprises.
-    const float dry = saturate(LawnDryShare(patches.z) * (1.0 + 1.5 * tufts));
+    // Plus une touffe peinte est grande, plus elle en vaut de vraies, vertes et sèches : elle tend vers leur mélange.
+    const float share = LawnDryShare(patches.z);
+    const float dry = lerp(smoothstep(-0.25, 0.25, share - tuft.y), share, saturate(0.45 + 0.12 * level));
     const float2 shade = LawnShade(LawnMeanHeight);
     const float3 mean = lerp(l.green.rgb * float3(1.1, 1.03, 0.9), l.dry.rgb * float3(0.95, 0.92, 0.85), dry)
-                        * (0.9 * shade.x * LawnTone(patches.y) * max(1.0 + tufts, 0.25));
+                        * (0.9 * shade.x * LawnTone(patches.y) * lerp(0.15, 1.8, tuft.x) * lerp(0.7, 1.3, tuft.z));
     // Sous l'herbe : de près un feutrage sombre de la couleur des brins (de la terre claire entre eux la faisait paraître
     // clairsemée, même à 2 000 brins par m²) ; de loin, où il en reste peu, la couleur du pré.
     const float far = LawnFar(distance);
     const float3 thatch = lerp(mean, earth, 0.15) * lerp(0.1, 0.4, grain);
-    const float3 color = lerp(earth, lerp(thatch, mean, far), patches.x);
+    // Le bord de la terre nue suit les touffes ; un peu d'herbe rase dedans.
+    const float cover = saturate(lerp(patches.x, 0.15 + 0.85 * patches.x + (tuft.x - 0.5) * 0.9 * (1.0 - patches.x), far));
+    const float3 color = lerp(earth, lerp(thatch, mean, far), cover);
     const float3 up = LawnNormal(LawnGround(input.place));
-    if (patches.x < 0.5) {
+    if (cover < 0.5) {
         return GBufferResult(float3(0.0), float2(0.0), color, GBufferStandard, up, up,
-                             float4(0.0, 1.0, lerp(1.0, 0.6, patches.x), lerp(0.125, 0.0, patches.x)));
+                             float4(0.0, 1.0, lerp(1.0, 0.6, cover), lerp(0.125, 0.0, cover)));
     }
     // Sous l'herbe, éclairé comme des brins : la lumière traverse et déborde (sinon presque noir face au soleil), et la
     // normale se tourne vers l'œil comme la leur (rasante, elle faisait une bande pâle à l'horizon).
