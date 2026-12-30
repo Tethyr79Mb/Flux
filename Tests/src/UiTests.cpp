@@ -9,6 +9,7 @@
 #include "Flux/UI/Context.hpp"
 #include "Flux/UI/DrawList.hpp"
 #include "Flux/UI/Icons.hpp"
+#include "Flux/UI/Perspective.hpp"
 
 #include <cmath>
 #include <filesystem>
@@ -1229,6 +1230,34 @@ namespace {
         return true;
     }
 
+    // Panneau incliné : la souris retrouve à plat le point dessiné, et le côté qui s'éloigne rapetisse.
+    bool RunPerspectiveTests(const UI::Font& font) {
+        const auto isAt = [](Vector2f a, Vector2f b) { return std::abs(a.x - b.x) < 0.01f && std::abs(a.y - b.y) < 0.01f; };
+        const Vector2f eye{960.0f, 540.0f};
+        const UI::Perspective flat({110.0f, 540.0f}, {}, eye, 1500.0f);
+        CHECK(isAt(flat.Project({300.0f, 200.0f}).position, {300.0f, 200.0f}) && flat.Project({300.0f, 200.0f}).depth == 1.0f);
+
+        const UI::Perspective tilted({110.0f, 540.0f}, {.yaw = 0.37f, .pitch = 0.03f, .roll = 0.01f}, eye, 1500.0f);
+        CHECK(isAt(tilted.Project({110.0f, 540.0f}).position, {110.0f, 540.0f})); // le pivot ne bouge pas
+        CHECK(tilted.Project({900.0f, 540.0f}).depth > 1.1f);                     // le bord droit s'éloigne
+        CHECK(tilted.Project({500.0f, 200.0f}).depth > tilted.Project({500.0f, 900.0f}).depth); // le haut aussi
+        for (const Vector2f point : {Vector2f{110.0f, 140.0f}, Vector2f{900.0f, 970.0f}, Vector2f{500.0f, 500.0f}}) {
+            const std::optional<Vector2f> back = tilted.Unproject(tilted.Project(point).position);
+            CHECK(back && isAt(*back, point));
+        }
+
+        // Seuls les sommets ajoutés depuis le repère penchent.
+        UI::DrawList list(font);
+        list.AddRect({100.0f, 100.0f}, {200.0f, 200.0f}, {1.0f, 1.0f, 1.0f});
+        const std::size_t first = list.GetVertices().size();
+        list.AddRect({500.0f, 300.0f}, {900.0f, 400.0f}, {1.0f, 1.0f, 1.0f});
+        list.ApplyPerspective(first, tilted);
+        CHECK(list.GetVertices()[0].position.x == 100.0f && list.GetVertices()[0].depth == 1.0f);
+        CHECK(isAt(list.GetVertices()[first].position, tilted.Project({500.0f, 300.0f}).position));
+        CHECK(list.GetVertices()[first + 1].depth > list.GetVertices()[first].depth);
+        return true;
+    }
+
     bool RunIconFontTests() {
         const std::filesystem::path fonts = Platform::GetExecutableDirectory() / "assets" / "fonts";
         auto font = UI::Font::Load(fonts / "Arimo.ttf", {.icons = fonts / "Icons.ttf"});
@@ -1258,5 +1287,5 @@ bool RunUiTests() {
     return RunRotationTests() && RunWidgetTests(**font) && RunTreeTests(**font) && RunTreeExtrasTests(**font) && RunListRowTests(**font) && RunMenuTests(**font)
         && RunChoiceTests(**font) && RunPopupTests(**font) && RunColorPickerTests(**font) && RunDockTests(**font) && RunTileTests(**font)
         && RunIconTabTests(**font) && RunIconTabStabilityTests(**font) && RunSettingsWidgetTests(**font) && RunWindowTests(**font) && RunShapeTests(**font) && RunDockFocusTests(**font) && RunHelperTests(**font)
-        && RunUnitTests(**font) && RunCardTests(**font) && RunIconFontTests();
+        && RunUnitTests(**font) && RunCardTests(**font) && RunPerspectiveTests(**font) && RunIconFontTests();
 }

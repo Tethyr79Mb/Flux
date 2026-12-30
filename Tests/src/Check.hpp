@@ -62,4 +62,5 @@ bool RunPlayerCommandTests();
 bool RunMenuBarTests();
 bool RunCombatAITests();
 bool RunPlaceItemsTests(); // Game/ : code du jeu (GameLogic)
+bool RunMainMenuTests();
 bool RunGeometryTests();

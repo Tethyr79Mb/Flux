@@ -22,6 +22,7 @@ struct VertexInput
     float4 color    : COLOR;     // location 2, linéaire
     float4 local    : TEXCOORD1; // location 3 : position par rapport au centre de la forme, largeur du fondu, décalage de l'ombre
     float4 shape    : TEXCOORD2; // location 4 : demi-taille, rayon des coins, épaisseur du contour (0 : plein)
+    float depth     : TEXCOORD3; // location 5 : 1 dans le plan de l'écran, plus loin au-delà (panneau incliné)
 };
 
 struct VertexOutput
@@ -38,7 +39,10 @@ VertexOutput vertexMain(VertexInput input)
 {
     VertexOutput output;
     // Pixels -> NDC ; en Vulkan y vers le bas, donc pas d'inversion.
-    output.position = float4(input.position / params.screenSize * 2.0 - 1.0, 0.0, 1.0);
+    // La position est déjà projetée : multipliée par la profondeur, que le GPU redivise, elle ne bouge pas, et tout ce qui
+    // est interpolé (uv, local) suit la perspective.
+    const float2 ndc = input.position / params.screenSize * 2.0 - 1.0;
+    output.position = float4(ndc * input.depth, 0.0, input.depth);
     output.uv = input.uv;
     output.color = input.color;
     output.local = input.local;
