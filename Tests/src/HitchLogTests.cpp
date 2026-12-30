@@ -12,8 +12,20 @@ using namespace Flux;
 bool RunHitchLogTests() {
     HitchLog log;
     std::array<RenderPassTiming, 3> passes{{{"ombres", 1.0, false}, {"G-buffer", 3.0, false}, {"scène", 2.0, false}}};
+    // Les heures des passes n'arrivent que si le journal les a demandées, comme dans le moteur (-1 sinon).
+    int asked = 0;
     const auto frame = [&](double total) {
-        return log.Add({.total = total, .update = 1.0, .game = 0.5, .gpu = 6.0, .passes = passes, .steps = 1, .computedTiles = 4});
+        const std::array<RenderPassTiming, 3> known = passes;
+        if (log.WantsPasses()) {
+            ++asked;
+        } else {
+            for (RenderPassTiming& pass : passes) {
+                pass.milliseconds = -1.0;
+            }
+        }
+        const std::string line = log.Add({.total = total, .update = 1.0, .game = 0.5, .gpu = 6.0, .passes = passes, .steps = 1, .computedTiles = 4});
+        passes = known;
+        return line;
     };
 
     // Au lancement, une image longue ne compte pas : la durée habituelle n'est pas encore connue.
@@ -22,6 +34,7 @@ bool RunHitchLogTests() {
     for (int i = 0; i < 300; ++i) {
         CHECK(frame(16.7).empty());
     }
+    CHECK(asked > 0 && asked < 30); // elles ralentissent le GPU : pas à chaque image
 
     // L'image longue, puis les heures du GPU deux images après.
     CHECK(frame(33.4).empty());
@@ -29,6 +42,8 @@ bool RunHitchLogTests() {
     passes[0].milliseconds = 14.0;
     CHECK(frame(16.7).empty());
     passes[0].milliseconds = 1.0;
+    CHECK(frame(16.7).empty());
+    CHECK(frame(16.7).empty());
     const std::string line = frame(16.7);
     CHECK(line.starts_with("À-coup : 33.4 ms"));
     CHECK(line.contains("ombres 14.0 au lieu de 1.0"));

@@ -9,10 +9,12 @@ namespace Flux {
         // À-coup : la moitié en plus d'une image habituelle. En V-Sync, une seule image d'écran manquée compte.
         constexpr double HitchRatio = 1.5;
         constexpr int WarmUpFrames = 60;       // le temps de connaître la durée habituelle, après le lancement
-        constexpr int GpuDelay = 4;            // images avant de relire les heures du GPU de l'à-coup
+        constexpr int GpuDelay = 6;            // images après un à-coup dont les heures du GPU sont demandées et relues
+        constexpr int PassSampling = 16;       // une image sur 16 donne la durée habituelle des passes
         constexpr double QuietTime = 500.0;    // ms : au plus deux lignes par seconde, une série d'à-coups ne noie pas le journal
         constexpr double SummaryTime = 30000.0; // ms
         constexpr double Smoothing = 0.02;
+        constexpr double PassSmoothing = 0.1; // peu d'images les donnent
         constexpr std::size_t ShownPasses = 3;
     }
 
@@ -33,19 +35,26 @@ namespace Flux {
         const std::size_t count = std::min(frame.passes.size(), MaxPasses);
         for (std::size_t i = 0; i < count; ++i) {
             Pass& pass = m_passes[i];
-            const double value = std::max(frame.passes[i].milliseconds, 0.0);
+            const double value = frame.passes[i].milliseconds;
             if (i >= m_passCount || pass.name != frame.passes[i].name) {
-                pass = {frame.passes[i].name, value, 0.0};
+                pass = {frame.passes[i].name, std::max(value, 0.0), 0.0};
+            }
+            if (value < 0.0) {
+                continue; // heures pas demandées pour cette image
             }
             if (m_delay > 0) {
                 pass.worst = std::max(pass.worst, value);
             } else {
-                pass.average += (value - pass.average) * Smoothing;
+                pass.average += (value - pass.average) * PassSmoothing;
             }
         }
         if (count > 0) {
             m_passCount = count;
         }
+    }
+
+    bool HitchLog::WantsPasses() const {
+        return m_delay > 0 || m_frames % PassSampling == 0;
     }
 
     const std::string& HitchLog::Add(const Frame& frame) {

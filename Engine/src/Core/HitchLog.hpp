@@ -35,6 +35,9 @@ namespace Flux {
 
         // Compte l'image. Rend la ligne à écrire dans le journal, le plus souvent vide (valable jusqu'à l'appel suivant).
         FLUX_API const std::string& Add(const Frame& frame);
+        // Faut-il les heures du GPU passe par passe pour l'image à venir ? Elles le ralentissent un peu : une image sur 16, et
+        // celles qui suivent un à-coup. Un pic d'une seule image n'y est donc pas : reste la durée totale du GPU.
+        FLUX_API bool WantsPasses() const;
         // Jeu arrêté ou en pause : la cadence repart de zéro.
         FLUX_API void Reset();
 

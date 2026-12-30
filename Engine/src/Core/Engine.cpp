@@ -706,7 +706,7 @@ namespace Flux {
             if (m_showDebugOverlay) {
                 DrawEnginePanel(*m_ui, *m_renderer, stats, measures, m_camera, m_freeCamera ? &m_cameraController : nullptr);
             }
-            if (measures.IsRecording() || playing) {
+            if (measures.IsRecording() || (playing && hitches.WantsPasses())) {
                 m_renderer->RequestDetailedTimings(); // heures du GPU même panneau fermé
             }
             m_ui->EndFrame(m_renderer->GetOverlay());
