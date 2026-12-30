@@ -194,7 +194,7 @@ namespace Flux {
             std::uint32_t index = 0;
             std::uint32_t serial = 0; // presentedFrame de cette image
             RHI::Rect scene3d;
-            RHI::Extent view; // taille calculée : celle de scene3d, arrondie au pair au-dessus en FSR (PrepareView)
+            RHI::Extent view; // taille calculée : celle de scene3d, plus une marge en FSR (PrepareView)
             RHI::Extent render; // taille de rendu
             float exposure = 1.0f;
             // Multiplie la lumière écrite dans l'image de la scène (Radiance dans shaders/Mesh.slang) : l'exposition
@@ -352,8 +352,12 @@ namespace Flux {
         }
 
         // Prépare les renderers pour la caméra (envois au GPU, calculs de l'image). Avant Record, à chaque image.
-        bool Prepare(const Scene& scene, const Camera& camera, Entity hidden, std::uint32_t frameIndex) {
+        bool Prepare(const Scene& scene, const Camera& sceneCamera, Entity hidden, std::uint32_t frameIndex) {
             PrepareView();
+            // Angle élargi de la marge de FSR : la scène visible garde exactement son cadrage, donc le clic et les
+            // repères de l'interface, calculés sans cette marge, tombent toujours juste.
+            Camera camera = sceneCamera;
+            camera.verticalFov = WidenFov(camera.verticalFov, frame.scene3d.height, frame.view.height);
             const float aspect = static_cast<float>(frame.view.width) / static_cast<float>(frame.view.height);
             const Math::Matrix4f viewProjection = camera.GetProjectionMatrix(aspect) * camera.GetViewMatrix();
             PrepareTemporal(camera, aspect, viewProjection);
@@ -396,12 +400,10 @@ namespace Flux {
         void PrepareView() {
             frame.scene3d = SceneRect();
             RHI::Extent view{frame.scene3d.width, frame.scene3d.height};
-            // Vue de taille impaire (panneaux de l'éditeur) : FSR 4 laissait sa dernière ligne et sa dernière colonne sans
-            // les écrire, noires ou de couleurs quelconques que le bloom étalait (RX 7700 XT, 1163 x 627, 2026-12-22). Un
-            // pixel de plus est calculé, que le cadrage de l'image finale coupe.
+            // Vue multiple de FsrViewAlignment ; ce qui dépasse, réparti autour de la scène, est coupé par le cadrage de
+            // l'image finale.
             if (IsFsr(upscaling) && !upscalerFailed) {
-                view.width += view.width % 2;
-                view.height += view.height % 2;
+                view = {AlignFsrView(view.width), AlignFsrView(view.height)};
             }
             frame.view = view;
             frame.fsr = sceneVisible && PrepareUpscaler(view);
@@ -509,7 +511,7 @@ namespace Flux {
             meshes->SetBurstJobSystem(jobs); // les tuiles de planète, même sans les fils (V-Sync : jusqu'à 21 ms sur un fil)
             // Niveaux de détail comptés en pixels de l'image affichée : FSR y reconstruit les détails, la taille de
             // rendu (1,7 fois plus petite en « Équilibré ») simplifiait les modèles trop près.
-            meshes->SetViewHeight(static_cast<float>(frame.scene3d.height));
+            meshes->SetViewHeight(static_cast<float>(frame.view.height));
             meshes->Prepare(scene, camera, aspect, hidden, skyLighting, temporal, assetsDirectory, frameIndex);
             sky->SetUnderwater(frameIndex, meshes->GetOcean().GetUnderwaterFrame());
             // Après les entités : elles disent quels écrans sont dans le champ.
@@ -1266,7 +1268,11 @@ namespace Flux {
                                               .clearDepth = 0.0f, .colorTarget = offscreen ? output.get() : nullptr});
                 })
                 .Step("scène", [this](RHI::CommandList& commands) {
-                    commands.SetViewport({static_cast<float>(frame.scene3d.x), static_cast<float>(frame.scene3d.y),
+                    // Marge de FSR autour de la scène (PrepareView) : en pixels entiers, l'image n'est pas rééchantillonnée.
+                    const std::uint32_t marginX = (frame.view.width - frame.scene3d.width) / 2;
+                    const std::uint32_t marginY = (frame.view.height - frame.scene3d.height) / 2;
+                    commands.SetViewport({static_cast<float>(frame.scene3d.x) - static_cast<float>(marginX),
+                                          static_cast<float>(frame.scene3d.y) - static_cast<float>(marginY),
                                           static_cast<float>(frame.view.width), static_cast<float>(frame.view.height)});
                     commands.SetScissor(frame.scene3d);
                     post->Composite(commands, bloom, frame.exposure / frame.preExposure, frame.serial);
