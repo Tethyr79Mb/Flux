@@ -180,7 +180,7 @@ namespace Flux::Planetology {
         // part) : les arbres y sont dessinés deux fois, l'imposteur s'effaçant en approchant. Le changement de modèle
         // se voyait d'un coup ; sur 15 %, l'écart de lumière restant passait en quelques mètres (« l'arbre s'allume »).
         static constexpr float ImpostorFadeShare = 0.3f;
-        // Début de la bande (m) et 1 / sa largeur, pour ImpostorFade (shaders/Mesh.slang) ; 0 : pas de fondu.
+        // Début de la bande (m) et 1 / sa largeur, pour ImpostorFade (shaders/TreeImpostor.slang) ; 0 : pas de fondu.
         std::array<float, 2> GetImpostorFade() const {
             const float width = m_farDistance * ImpostorFadeShare;
             return width > 0.0f ? std::array{m_farDistance - width, 1.0f / width} : std::array{0.0f, 0.0f};

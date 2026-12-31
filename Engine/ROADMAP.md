@@ -181,7 +181,8 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
   vaisseaux (103).
 - 🔨 `MeshRenderer` et `Mesh.slang` découpés par sujet, image inchangée, une PR chacun. Fait : l'océan (2026-12-27,
   `OceanSurface`, `Ocean.slang`, `Underwater.slang`), le sol des planètes (2026-12-27, `PlanetGpu`, `PlanetTileDraws`,
-  `PlanetVertex.slang`, `PlanetRock.slang`, `GroundCover.slang`, `PlanetGround.slang`). Reste : arbres, ombres.
+  `PlanetVertex.slang`, `PlanetRock.slang`, `GroundCover.slang`, `PlanetGround.slang`), les arbres (2026-12-28,
+  `TreeRenderer`, `Tree.slang`, `TreeImpostor.slang`). Reste : ombres.
 - ✅ Chargement qui ne bloque jamais sur un fichier abîmé (Bruno, 2026-10-27) : composant illisible (valeur invalide)
   pas chargé mais gardé tel quel et réécrit ; champ inconnu (autre branche, moteur plus récent) : composant chargé
   quand même, le champ gardé et réécrit (2026-11-24) ; transformation lue champ par

@@ -582,7 +582,7 @@ namespace Flux {
             timings.modelsLoading = static_cast<std::uint32_t>(meshes->GetModels().GetLoadingCount());
             timings.planetTileCapacity = Planetology::PlanetTileCompute::MaxPages * Planetology::PlanetTileCompute::TilesPerPage;
             using Planetology::VegetationRenderer;
-            const VegetationRenderer::Stats vegetation = meshes->GetVegetationStats();
+            const VegetationRenderer::Stats vegetation = meshes->GetTrees().GetVegetation().GetStats();
             timings.trees = {vegetation.trees[VegetationRenderer::Near], vegetation.trees[VegetationRenderer::Middle],
                              vegetation.trees[VegetationRenderer::Far]};
             timings.shadowTrees = 0;
@@ -623,7 +623,7 @@ namespace Flux {
             const auto irradiance = texture("lumière du ciel", Lifetime::Previous, [this] { return &environment->GetIrradiance(); });
             const auto shadowMap = texture("carte d'ombres", Lifetime::Previous, [this] { return &meshes->GetShadowMap(); });
             const auto terrainShadowMap = texture("ombres du relief", Lifetime::Previous, [this] { return &meshes->GetTerrainShadowMap(); });
-            const auto forestShadowMap = texture("ombres des forêts", Lifetime::Previous, [this] { return &meshes->GetForestShadowMap(); });
+            const auto forestShadowMap = texture("ombres des forêts", Lifetime::Previous, [this] { return &meshes->GetTrees().GetForestShadowMap(); });
             // Textures de travail, créées par le graphe à la taille de la vue 3D. Profondeur lisible : l'anticrénelage
             // y retrouve où était chaque point. L'historique a deux exemplaires : l'anticrénelage lit l'un, écrit l'autre.
             using TextureSize = RenderGraph::TextureSize;
@@ -700,8 +700,8 @@ namespace Flux {
                 .Writes(tiles)
                 .Writes(culled)
                 .Step("tuiles de planète", [this](RHI::CommandList& commands) { meshes->ComputeTiles(commands, frame.index); })
-                .Step("semis des arbres", [this](RHI::CommandList& commands) { meshes->SowTrees(commands, frame.index); })
-                .Step("tri des arbres", [this](RHI::CommandList& commands) { meshes->CullTrees(commands, frame.index); })
+                .Step("semis des arbres", [this](RHI::CommandList& commands) { meshes->GetTrees().Sow(commands, frame.index); })
+                .Step("tri des arbres", [this](RHI::CommandList& commands) { meshes->GetTrees().Cull(commands, frame.index); })
                 .Step("objets cachés", [this](RHI::CommandList& commands) { meshes->CullHidden(commands, frame.index); })
                 .Step("formes des personnages", [this](RHI::CommandList& commands) { meshes->MorphModels(commands, frame.index); })
                 .Step("pelouse (essai) : tri", [this](RHI::CommandList& commands) { lawnTest->Compute(commands, frame.index); },
@@ -740,7 +740,7 @@ namespace Flux {
                 .Step("environnement", [this](RHI::CommandList& commands) { environment->Bake(commands, frame.index); });
             // Une espèce d'arbre photographiée sous toutes ses vues, à sa première apparition (une par image au plus).
             graph.AddPass("imposteurs des arbres")
-                .When([this] { return sceneVisible && meshes->ImpostorPending(frame.index); })
+                .When([this] { return sceneVisible && meshes->GetTrees().ImpostorPending(frame.index); })
                 .Reads(cpu)
                 .Writes(impostors)
                 .Step("imposteurs des arbres", [this](RHI::CommandList& commands) { meshes->BakeImpostor(commands, frame.index); });
@@ -778,7 +778,7 @@ namespace Flux {
                 .Step("ombres du relief", [this](RHI::CommandList& commands) { meshes->DrawTerrainShadows(commands, frame.index); });
             // Forêts au loin : les arbres retenus à cette image (tri des arbres), imposteurs pris.
             graph.AddPass("ombres des forêts")
-                .When([this] { return sceneVisible && meshes->ForestShadowsPending(); })
+                .When([this] { return sceneVisible && meshes->GetTrees().ForestShadowsPending(); })
                 .Reads(cpu)
                 .Reads(culled)
                 .Reads(impostors)
@@ -853,7 +853,7 @@ namespace Flux {
             // Litière au pied des arbres de près (LitterRenderer) : la couleur de base du sol peinte, avant que l'occlusion
             // et l'éclairage la lisent.
             graph.AddPass("litière")
-                .When([this] { return sceneVisible && !meshes->GetVegetation().GetLitter().empty(); })
+                .When([this] { return sceneVisible && !meshes->GetTrees().GetVegetation().GetLitter().empty(); })
                 .Reads(cpu)
                 .Reads(culled)
                 .Reads(sceneDepth)
@@ -1370,7 +1370,7 @@ namespace Flux {
             meshes.SetRayTracedShadows(from.meshes->IsRayTracingShadows());
             meshes.SetRayTracedReflections(from.meshes->IsRayTracingReflections());
             meshes.SetGroundDetail(from.meshes->GetGroundDetail());
-            meshes.SetVegetationDistance(from.meshes->GetVegetationDistance());
+            meshes.GetTrees().SetDistance(from.meshes->GetTrees().GetDistance());
             meshes.SetModelDetail(from.meshes->GetModelDetail());
             if (to.rayShadows && from.rayShadows) {
                 to.rayShadows->SetShowMask(from.rayShadows->IsShowingMask());
@@ -2035,11 +2035,11 @@ namespace Flux {
     }
 
     void Renderer::SetVegetationDistance(VegetationDistance distance) {
-        m_impl->ForEachView([&](RenderView& view) { view.meshes->SetVegetationDistance(distance); });
+        m_impl->ForEachView([&](RenderView& view) { view.meshes->GetTrees().SetDistance(distance); });
     }
 
     VegetationDistance Renderer::GetVegetationDistance() const {
-        return m_impl->MainView().meshes->GetVegetationDistance();
+        return m_impl->MainView().meshes->GetTrees().GetDistance();
     }
 
     void Renderer::SetModelDetail(ModelDetail detail) {

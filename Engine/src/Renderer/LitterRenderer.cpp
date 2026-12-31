@@ -98,7 +98,7 @@ namespace Flux {
     }
 
     void LitterRenderer::Draw(RHI::CommandList& commands, std::uint32_t frameIndex, float nearPlane) const {
-        const Planetology::VegetationRenderer& vegetation = m_meshes.GetVegetation();
+        const Planetology::VegetationRenderer& vegetation = m_meshes.GetTrees().GetVegetation();
         if (vegetation.GetLitter().empty()) {
             return;
         }

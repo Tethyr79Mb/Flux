@@ -105,10 +105,6 @@ namespace Flux {
 
         // Planètes dessinées au plus dans une image (leur sol) : au-delà, les suivantes prennent la première.
         constexpr std::size_t MaxPlanets = 4;
-        // Cime des forêts vue de loin : couleur moyenne (linéaire) de l'imposteur de l'épicéa par défaut
-        // (Modeles/Coniferes/Epicea-1-loin.glb), assombrie par l'ombre entre les arbres (x 0,85). À tirer des modèles
-        // de la végétation quand il y aura plusieurs espèces.
-
         // Doit correspondre à FrameData dans shaders/Mesh.slang.
         struct FrameData
         {
@@ -162,25 +158,6 @@ namespace Flux {
                       && ShadowCascadeCount == 4 && TerrainShadowCascadeCount == 2);
 
 
-        // Doit correspondre à DrawParams dans shaders/Mesh.slang : le matériau d'une primitive, envoyé avec chaque lot
-        // (ModelBatch). Ce qui est propre à chaque entité (teinte, émissif, métal, rugosité) est dans ses DrawData.
-        struct DrawParams
-        {
-            Math::LinearColor color;
-            Math::LinearColor emissive;
-            std::uint32_t cascade;
-            float alphaCutoff;
-            std::uint32_t transparent;
-            float metallic;
-            float roughness;
-            float normalScale;
-            float occlusionStrength;
-            std::uint32_t material; // arbres (vertexTree) : GpuMaterial::index de la primitive
-            std::uint32_t draw;     // arbres : DrawData neutre
-            std::array<float, 3> padding;
-        };
-        static_assert(sizeof(DrawParams) == 80);
-
         // Emplacements du groupe 1 (voir shaders/Mesh.slang).
         constexpr std::uint32_t JointSlot = 0;
         constexpr std::uint32_t DrawSlot = 1;
@@ -202,8 +179,6 @@ namespace Flux {
         constexpr std::uint32_t ShadowDepthSlot = 16;
         constexpr std::uint32_t TerrainShadowDepthSlot = 17;
         constexpr std::uint32_t ForestShadowMapSlot = 18;
-        // Cascades des forêts au loin dans FrameData::cascades.
-        constexpr std::uint32_t ForestCascade = ShadowCascadeCount + TerrainShadowCascadeCount;
         constexpr std::uint32_t SceneStructureSlot = 19; // ray tracing seulement (shaders/MeshRays.slang)
         constexpr std::uint32_t AtmosphereMultipleSlot = 20; // diffusion multiple de l'air (SkyLighting::atmosphereMultiple)
         constexpr std::uint32_t FirstProbeSlot = 21; // reflets des sondes, un emplacement chacune (ReflectionProbes::MaxProbes)
@@ -243,13 +218,6 @@ namespace Flux {
         // environ 2 m en 4096 ; de 3 à 40 km, environ 25 m.
         constexpr std::uint32_t TerrainShadowResolution = 4096;
         constexpr std::uint32_t TerrainShadowResolutionMinimum = 2048;
-        // Forêts au loin : de 180 m à la portée des arbres (5 km), une sphère d'environ 6 km de rayon : un texel fait
-        // environ 3 m en 4096 (64 Mo), 6 m en 2048 (16 Mo) sur le minimum. La cime d'un arbre en couvre quelques-uns.
-        constexpr std::uint32_t ForestShadowResolution = 4096;
-        constexpr std::uint32_t ForestShadowResolutionMinimum = 2048;
-        // Ombres des forêts : deux tranches côte à côte dans la carte, la première jusqu'à 1 km.
-        constexpr std::uint32_t ForestShadowSlices = 2;
-        constexpr float ForestShadowSplit = 1000.0f;
         // Une cascade du relief refaite au moins toutes les N images même immobile (tuiles arrivées), à tour de rôle.
         constexpr std::uint32_t TerrainRefreshFrames = 30;
         constexpr std::uint32_t TerrainRefreshFramesMinimum = 60;
@@ -309,22 +277,11 @@ namespace Flux {
         renderer->m_planets = std::move(*planets);
         renderer->m_rivers = std::make_unique<Planetology::RiverRenderer>(device);
         renderer->m_erosionTests = std::make_unique<Planetology::ErosionTestRenderer>(*renderer->m_models);
-        auto vegetation = Planetology::VegetationRenderer::Create(device);
-        if (!vegetation) {
-            return std::unexpected(vegetation.error());
+        auto trees = Planetology::TreeRenderer::Create(device, *renderer->m_models);
+        if (!trees) {
+            return std::unexpected(trees.error());
         }
-        renderer->m_vegetation = std::move(*vegetation);
-        auto impostors = TreeImpostors::Create(device, *renderer->m_models);
-        if (!impostors) {
-            return std::unexpected(impostors.error());
-        }
-        renderer->m_impostors = std::move(*impostors);
-        constexpr std::array<std::uint32_t, Planetology::VegetationRenderer::ImpostorIndices> quad{0, 1, 2, 2, 1, 3};
-        auto quadIndices = device.CreateBuffer({sizeof(quad), RHI::BufferUsage::Index}, quad.data());
-        if (!quadIndices) {
-            return std::unexpected(quadIndices.error());
-        }
-        renderer->m_impostorIndices = std::move(*quadIndices);
+        renderer->m_trees = std::move(*trees);
         auto occlusion = OcclusionCulling::Create(device);
         if (!occlusion) {
             return std::unexpected(occlusion.error());
@@ -350,12 +307,6 @@ namespace Flux {
             return std::unexpected(terrainShadowMap.error());
         }
         renderer->m_terrainShadowMap = std::move(*terrainShadowMap);
-        const std::uint32_t forestResolution = recommended ? ForestShadowResolution : ForestShadowResolutionMinimum;
-        auto forestShadowMap = device.CreateRenderTarget(RHI::Format::D32Float, {ForestShadowSlices * forestResolution, forestResolution}, true);
-        if (!forestShadowMap) {
-            return std::unexpected(forestShadowMap.error());
-        }
-        renderer->m_forestShadowMap = std::move(*forestShadowMap);
         auto shadowSampler = device.CreateSampler({.filter = RHI::Filter::Linear, .mipFilter = RHI::Filter::Nearest,
                                                    .address = RHI::AddressMode::ClampToEdge, .compare = true});
         if (!shadowSampler) {
@@ -442,8 +393,8 @@ namespace Flux {
             renderer->m_frameGroups[f]->SetTexture(TerrainShadowMapSlot, *renderer->m_terrainShadowMap, *renderer->m_shadowSampler);
             renderer->m_frameGroups[f]->SetTexture(ShadowDepthSlot, *renderer->m_shadowMap, *renderer->m_shadowDepthSampler);
             renderer->m_frameGroups[f]->SetTexture(TerrainShadowDepthSlot, *renderer->m_terrainShadowMap, *renderer->m_shadowDepthSampler);
-            renderer->m_frameGroups[f]->SetTexture(ForestShadowMapSlot, *renderer->m_forestShadowMap, *renderer->m_shadowSampler);
-            renderer->m_frameGroups[f]->SetBuffer(TreeSlot, renderer->m_vegetation->GetInstances(f));
+            renderer->m_frameGroups[f]->SetTexture(ForestShadowMapSlot, renderer->m_trees->GetForestShadowMap(), *renderer->m_shadowSampler);
+            renderer->m_frameGroups[f]->SetBuffer(TreeSlot, renderer->m_trees->GetVegetation().GetInstances(f));
             renderer->m_ocean->BindTextures(*renderer->m_frameGroups[f], FirstWaveDisplacementSlot, FirstWaveSlopesSlot);
         }
         // Trois buffers de sommets lus par les shaders : page de modèles.
@@ -554,7 +505,7 @@ namespace Flux {
             desc.shaderPath = ShaderPath("Mesh");
             desc.vertexBuffers = kind.buffers;
             desc.bindGroupLayouts = layouts;
-            desc.pushConstantsSize = sizeof(DrawParams);
+            desc.pushConstantsSize = sizeof(MeshDrawParams);
             desc.depthTest = true;
             desc.depthWrite = true;
 
@@ -761,7 +712,7 @@ namespace Flux {
             desc.vertexBuffers = buffers;
             desc.vertexAttributes = attributes;
             desc.bindGroupLayouts = layouts;
-            desc.pushConstantsSize = sizeof(DrawParams);
+            desc.pushConstantsSize = sizeof(MeshDrawParams);
             desc.vertexEntryPoint = vertex;
             desc.fragmentEntryPoint = "fragmentProbe";
             desc.colorFormat = ReflectionProbes::Format;
@@ -786,7 +737,7 @@ namespace Flux {
             RHI::PipelineDesc desc;
             desc.shaderPath = ShaderPath("Mesh");
             desc.bindGroupLayouts = layouts;
-            desc.pushConstantsSize = sizeof(DrawParams);
+            desc.pushConstantsSize = sizeof(MeshDrawParams);
             desc.vertexEntryPoint = "vertexProbeSky";
             desc.fragmentEntryPoint = "fragmentProbeSky";
             desc.colorFormat = ReflectionProbes::Format;
@@ -795,7 +746,8 @@ namespace Flux {
                 return result;
             }
         }
-        if (auto result = createAll(m_tree, {staticBuffers, staticAttributes, staticShadow, "vertexTree", "vertexTreeShadow",
+        Planetology::TreeRenderer::Pipelines trees;
+        if (auto result = createAll(trees.models, {staticBuffers, staticAttributes, staticShadow, "vertexTree", "vertexTreeShadow",
                                              "fragmentTreeOpaque", "fragmentTree", true, true, false, nullptr, "vertexTreeDepth", true});
             !result) {
             return result;
@@ -806,7 +758,7 @@ namespace Flux {
             RHI::PipelineDesc desc;
             desc.shaderPath = ShaderPath("Mesh");
             desc.bindGroupLayouts = layouts;
-            desc.pushConstantsSize = sizeof(DrawParams);
+            desc.pushConstantsSize = sizeof(MeshDrawParams);
             desc.depthTest = true;
             desc.depthWrite = true;
             desc.depthCompare = RHI::CompareOp::Greater;
@@ -819,7 +771,7 @@ namespace Flux {
             desc.extraColors[0].format = TreeImpostors::NormalFormat;
             desc.extraColors[0].write = true;
             desc.depthFormat = TreeImpostors::DepthFormat;
-            if (auto result = create(m_impostorBake, desc); !result) {
+            if (auto result = create(trees.impostorBake, desc); !result) {
                 return result;
             }
             desc.vertexEntryPoint = "vertexImpostor";
@@ -829,7 +781,7 @@ namespace Flux {
             desc.colorFormat = colorFormat;
             setGBufferTargets(desc); // dans la passe « G-buffer », comme les arbres de près
             desc.depthFormat = depthFormat;
-            if (auto result = create(m_impostor, desc); !result) {
+            if (auto result = create(trees.impostor, desc); !result) {
                 return result;
             }
             // Ombre des forêts : profondeur seule vue du soleil (0 côté soleil), décalée comme les autres ombres.
@@ -841,10 +793,11 @@ namespace Flux {
             desc.depthCompare = RHI::CompareOp::Less;
             desc.depthBiasConstant = 1.0f;
             desc.depthBiasSlope = 1.5f;
-            if (auto result = create(m_impostorShadow, desc); !result) {
+            if (auto result = create(trees.impostorShadow, desc); !result) {
                 return result;
             }
         }
+        m_trees->SetPipelines(std::move(trees));
         if (auto result = createAll(m_planet, {planetBuffers, planetAttributes, planetShadow, "vertexPlanet", "vertexShadowPlanet",
                                                "fragmentPlanet", "fragmentMain", true, false, false, "fragmentPlanetGeometry", nullptr, true});
             !result) {
@@ -867,7 +820,7 @@ namespace Flux {
             mesh.meshEntryPoint = "meshPlanet";
             mesh.fragmentEntryPoint = "fragmentPlanet";
             mesh.bindGroupLayouts = meshLayouts;
-            mesh.pushConstantsSize = sizeof(DrawParams);
+            mesh.pushConstantsSize = sizeof(MeshDrawParams);
             mesh.colorFormat = colorFormat;
             setGBufferTargets(mesh); // dans la passe « G-buffer », comme m_planet
             mesh.depthFormat = depthFormat;
@@ -896,7 +849,7 @@ namespace Flux {
             RHI::PipelineDesc grass;
             grass.fragmentEntryPoint = "fragmentGrass";
             grass.bindGroupLayouts = grassLayouts;
-            grass.pushConstantsSize = sizeof(DrawParams);
+            grass.pushConstantsSize = sizeof(MeshDrawParams);
             grass.colorFormat = colorFormat;
             setGBufferTargets(grass); // dans la passe « G-buffer », avec le sol
             grass.depthFormat = depthFormat;
@@ -943,7 +896,7 @@ namespace Flux {
             mesh.taskEntryPoint = "taskModel";
             mesh.meshEntryPoint = "meshModel";
             mesh.bindGroupLayouts = meshLayouts;
-            mesh.pushConstantsSize = sizeof(DrawParams);
+            mesh.pushConstantsSize = sizeof(MeshDrawParams);
             mesh.colorFormat = colorFormat;
             setGBufferTargets(mesh); // dans la passe « G-buffer », comme m_static
             mesh.depthFormat = depthFormat;
@@ -978,19 +931,6 @@ namespace Flux {
     // Avec le ray tracing, la variante *Rays du module : ombres du soleil en rayons (shaders/MeshRays.slang).
     std::filesystem::path MeshRenderer::ShaderPath(std::string_view name) const {
         return Platform::GetExecutableDirectory() / "shaders" / std::format("{}{}.spv", name, m_rayTracing ? "Rays" : "");
-    }
-
-    const RHI::Pipeline& MeshRenderer::ShadowPipeline(const Pipelines& pipelines, const GpuMaterial& material) {
-        return material.alphaCutoff > 0.0f ? *pipelines.shadowMasked
-             : material.doubleSided        ? *pipelines.shadowDoubleSided
-                                           : *pipelines.shadow;
-    }
-
-    const RHI::Pipeline& MeshRenderer::OpaquePipeline(const Pipelines& pipelines, const GpuMaterial& material, bool fading) {
-        if (material.alphaCutoff > 0.0f || fading) {
-            return material.doubleSided ? *pipelines.maskedDoubleSided : *pipelines.masked;
-        }
-        return material.doubleSided ? *pipelines.opaqueDoubleSided : *pipelines.opaque;
     }
 
     const RHI::Pipeline& MeshRenderer::ModelMeshPipeline(const GpuMaterial& material, bool fading) const {
@@ -1088,14 +1028,13 @@ namespace Flux {
         ChooseShadowCascades(camera, sky.toSun);
         ChooseTerrainCascades(camera, aspect, sky.toSun);
         m_planets->BeginFrame(frameIndex);
-        m_vegetation->BeginFrame(frameIndex);
+        m_trees->BeginFrame(frameIndex);
         if (m_occlusionActive) {
             // Arbres cachés : testés dans la même pyramide que les entités et le sol.
             if (const OcclusionCulling::SourcePyramid pyramid = m_occlusion->GetSourcePyramid(); pyramid.buffer) {
-                m_vegetation->SetOcclusion(pyramid, temporal.previousViewProjection, temporal.cameraDelta);
+                m_trees->SetOcclusion(pyramid, temporal.previousViewProjection, temporal.cameraDelta);
             }
         }
-        m_vegetationComponent = nullptr;
         m_tileDraws->SetGrass({});
         // Trois temps : sur ce fil, ce qui touche un état partagé (planètes, lumières, modèles cherchés dans le cache) ;
         // puis, en parallèle, le calcul de chaque entité dessinée (sphère, champ, matrices), dans sa case ; enfin, sur
@@ -1287,7 +1226,7 @@ namespace Flux {
         m_prepareTimes.ground = groundMilliseconds + since(partStart);
         m_prepareTimes.groundTiles = m_planets->GetWriteMilliseconds();
         partStart = Clock::now();
-        PrepareVegetation(camera, aspect, assetsDirectory, frameIndex);
+        PrepareTrees(camera, aspect, assetsDirectory, frameIndex);
         m_prepareTimes.trees = since(partStart);
         partStart = Clock::now();
         if (!m_boundEnvironment[frameIndex]) {
@@ -1339,7 +1278,7 @@ namespace Flux {
     // Ray tracing : toutes les entités gardées, en vue ou non (une hors du champ peut faire de l'ombre dedans).
     // Une entité teintée transparente laisse passer la lumière : pas de rayon arrêté par elle. Avec les reflets en
     // rayons, les tuiles du sol à moins de RayGroundRange (RayGround), vues des seuls reflets (RayMaskGround). Après
-    // PrepareVegetation : les données des tuiles suivent alors toutes celles des entités (leur indice est connu).
+    // PrepareTrees : les données des tuiles suivent alors toutes celles des entités (leur indice est connu).
     void MeshRenderer::PrepareRayTracing(std::uint32_t frameIndex) {
         m_rayShadowsActive = false;
         m_rayReflectionsActive = false;
@@ -1590,11 +1529,11 @@ namespace Flux {
         m_plains.clear();
         static const Planetology::VegetationSet NoBiomes;
         const Planetology::VegetationSet& biomes = vegetation && !assetsDirectory.empty()
-                                                       ? m_vegetationLibrary.Get(assetsDirectory, *vegetation) : NoBiomes;
+                                                       ? m_trees->GetBiomes(assetsDirectory, *vegetation) : NoBiomes;
         // Arbres sur la première planète qui en a. Le niveau des plaines vient de la forme connue de la planète : à la
         // première image (ou quand elle change), pas d'arbres avant la suivante.
         const Planetology::Terrain* known = m_planets->FindTerrain(transform.entity);
-        const bool trees = vegetation && !m_vegetationComponent && known;
+        const bool trees = vegetation && !m_trees->HasPlanet() && known;
         // Hors du champ, les tuiles qui portent une ombre dans une carte : une montagne derrière la caméra, soleil dans le
         // dos, assombrit la vallée devant elle, seulement aux images où la carte est redessinée (les visiter à chaque
         // image doublait la préparation du rendu). Pas plus fines que deux texels de leur carte.
@@ -1611,20 +1550,19 @@ namespace Flux {
             return static_cast<double>(TerrainShadowVertexTexels * m_terrainCascades[t].texelSize);
         };
         // Portée de la planète (réglage artistique) multipliée par la distance choisie par le joueur.
-        const float rangeScale = GetVegetationDistanceScale(m_vegetationDistance);
+        const float treeRange = vegetation ? m_trees->GetRange(*vegetation) : 0.0f;
         // Ce que les vagues soulèvent au-dessus de la mer : celles de l'image d'avant (une seule mer en a).
         const float waveMargin = m_ocean->GetWaveMargin(transform.entity);
         const auto visitStart = std::chrono::steady_clock::now();
         m_planets->Collect(transform.entity, planet, craters, erosion, transform.position, transform.rotation,
                            [&view](const Math::Vector3f& center, float radius) { return view.Contains(center, radius); },
                            m_planetTiles, trees ? &m_plains : nullptr, trees ? Planetology::VegetationRenderer::GetPlainLevel(*known) : 0u,
-                           trees ? static_cast<double>(vegetation->range * rangeScale) : 0.0, &castsShadow, &shadowSpacing,
+                           trees ? static_cast<double>(treeRange) : 0.0, &castsShadow, &shadowSpacing,
                            waveMargin);
         m_prepareTimes.groundVisit += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - visitStart).count();
         bool grass = false;
         if (const Planetology::Terrain* terrain = m_planets->FindTerrain(transform.entity); trees && terrain == known) {
-            m_vegetationComponent = vegetation;
-            m_vegetation->SetPlanet(transform.entity, *terrain, planet, *vegetation, biomes, transform.rotation, m_plains, rangeScale);
+            m_trees->SetPlanet(transform.entity, *terrain, planet, *vegetation, biomes, transform.rotation, m_plains);
             // L'herbe de la même planète.
             Planetology::PlanetTileDraws::Grass settings = Planetology::PlanetTileDraws::MakeGrass(*vegetation, m_grassMesh != nullptr || lawn);
             if (lawn && !m_lawnTest.component) {
@@ -1659,7 +1597,7 @@ namespace Flux {
             if (vegetation && !biomes.biomes.empty() && !planet.dryClimate) {
                 // Les forêts sur le sol à partir de la moitié de la portée, entières à la portée, où les arbres
                 // finissent de rapetisser (voir computeCull) : elles prennent leur relais au loin.
-                Planetology::SetPlanetForests(data, biomes, std::max(0.5f * vegetation->range * rangeScale, 1.0f));
+                Planetology::SetPlanetForests(data, biomes, std::max(0.5f * treeRange, 1.0f));
             }
             if (clouds) {
                 const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_start).count();
@@ -1778,63 +1716,17 @@ namespace Flux {
         }
     }
 
-    // Lumière de l'entité, si sa portée touche le champ de la caméra. Un spot éclaire vers le -z de l'entité.
-    // Arbres de la planète retenue par AddPlanet : leurs modèles et une entité neutre (lue par MeshColor), puis les
-    // plaines à semer et à trier par le GPU.
-    void MeshRenderer::PrepareVegetation(const Camera& camera, float aspect, const std::filesystem::path& assetsDirectory,
-                                         std::uint32_t frameIndex) {
-        // Les trois modèles de chaque espèce des biomes de la planète.
-        m_treeModels.clear();
-        if (m_vegetationComponent && !assetsDirectory.empty()) {
-            for (const Planetology::VegetationSet::Species& species : m_vegetationLibrary.Get(assetsDirectory, *m_vegetationComponent).species) {
-                Planetology::VegetationRenderer::Models models;
-                models.near = m_models->Find(assetsDirectory, species.models.model);
-                models.middle = m_models->Find(assetsDirectory, species.models.lodModel);
-                models.far = m_models->Find(assetsDirectory, species.models.farModel);
-                // Modèles animés (os) : pas lus par vertexTree.
-                for (const GpuModel* model : {models.near, models.middle, models.far}) {
-                    if (model && model->IsAnimated()) {
-                        models = {};
-                    }
-                }
-                // Imposteur, tiré du modèle détaillé : capturé à sa première demande. Une plante n'en a pas (computeCull
-                // ne la garde pas au loin).
-                models.impostor = models.near && !species.plant ? m_impostors->Find(*models.near) : 0u;
-                models.litter = species.litter.empty() ? nullptr : m_models->Find(assetsDirectory, species.litter);
-                m_treeModels.push_back(models);
-            }
-        }
-        m_impostors->EndFrame(frameIndex);
-        // Ombres des forêts au loin : du dernier dixième de la dernière cascade proche (où elle s'efface) à la portée.
-        m_forestShadows = false;
-        if (m_vegetationComponent && !m_treeModels.empty()) {
-            const float rangeScale = GetVegetationDistanceScale(m_vegetationDistance);
-            m_forestStart = 0.9f * ShadowCascadeEnds[ShadowCascadeCount - 1];
-            m_forestEnd = m_vegetationComponent->range * rangeScale;
-            if (m_forestEnd > m_forestStart) {
-                // Deux cartes centrées sur la caméra, choisies par la distance (comme le relief) : elles ne dépendent
-                // pas du regard, l'ombre d'un endroit ne change plus en tournant la tête. Une seule jusqu'à 5 km
-                // donnait des texels de 3 m, où l'ombre d'un conifère se perdait ; la première, 1 km, en a de 0,5 m.
-                m_forestSplit = std::min(ForestShadowSplit, m_forestEnd);
-                const auto resolution = m_forestShadowMap->GetExtent().height;
-                const std::array<float, ForestShadowSlices> radii{m_forestSplit, m_forestEnd};
-                for (std::size_t s = 0; s < ForestShadowSlices; ++s) {
-                    m_forestCascades[s] = ComputeShadowAround(camera, m_shadowReceivers.GetToSun(), radii[s], resolution,
-                                                              ForestShadowCasterDistance);
-                }
-                m_forestShadows = true;
-            }
-        }
-        const float tanY = std::tan(0.5f * camera.verticalFov);
-        m_vegetation->EndFrame(frameIndex, {camera.GetForward(), camera.GetRight(), camera.GetUp(), tanY * aspect, tanY}, m_cascades, m_shadowReceivers, m_treeModels);
-        // surface.zw : éclairage du feuillage (ShadeFoliage), du composant.
-        const VegetationComponent leaves = m_vegetationComponent ? *m_vegetationComponent : VegetationComponent{};
-        m_treeDraw = static_cast<std::uint32_t>(m_drawData.size());
+    // Arbres de la planète retenue par AddPlanet, et une entité neutre (teinte blanche, sans contour), lue par MeshColor.
+    void MeshRenderer::PrepareTrees(const Camera& camera, float aspect, const std::filesystem::path& assetsDirectory,
+                                    std::uint32_t frameIndex) {
+        m_trees->EndFrame(camera, aspect, assetsDirectory, frameIndex, m_cascades, m_shadowReceivers,
+                          static_cast<std::uint32_t>(m_drawData.size()));
+        const std::array<float, 2> leaves = m_trees->GetLeafLighting(); // surface.zw
         m_drawData.push_back({Math::Matrix4f::Identity(), {{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f}}},
-                              {}, {}, Math::Matrix4f::Identity(), {1.0f, 1.0f, 1.0f, 1.0f}, {},
-                              {1.0f, 1.0f, std::clamp(leaves.leafWrap, 0.0f, 1.0f), std::clamp(leaves.leafTransmission, 0.0f, 1.0f)}});
+                              {}, {}, Math::Matrix4f::Identity(), {1.0f, 1.0f, 1.0f, 1.0f}, {}, {1.0f, 1.0f, leaves[0], leaves[1]}});
     }
 
+    // Lumière de l'entité, si sa portée touche le champ de la caméra. Un spot éclaire vers le -z de l'entité.
     void MeshRenderer::AddLight(const Camera& camera, float aspect, const RelativeTransform& transform, const LightComponent& light) {
         const Math::Vector3f position(transform.position);
         if (light.range <= 0.0f || light.lumens <= 0.0f || !InView(camera, aspect, position, light.range)) {
@@ -2027,11 +1919,11 @@ namespace Flux {
             frame.terrainCascades[2 + t] = m_terrainCascades[t].texelSize;
             frame.terrainDepthRanges[t] = m_terrainCascades[t].depthRange;
         }
-        for (std::size_t s = 0; s < ForestShadowSlices; ++s) {
-            frame.cascades[ForestCascade + s] = m_forestCascades[s].lightViewProjection;
-            frame.forestTexels[s] = m_forestCascades[s].texelSize;
+        for (std::size_t s = 0; s < Planetology::TreeRenderer::ForestShadowSlices; ++s) {
+            frame.cascades[Planetology::TreeRenderer::ForestCascade + s] = m_trees->GetForestCascades()[s].lightViewProjection;
+            frame.forestTexels[s] = m_trees->GetForestCascades()[s].texelSize;
         }
-        frame.forestCascade = {m_forestStart, m_forestSplit, m_forestEnd, m_forestShadows ? 1.0f : 0.0f};
+        frame.forestCascade = m_trees->GetForestRanges();
         // w : secondes écoulées (vagues des océans), repartent de 0 toutes les heures pour garder leur précision.
         const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_start).count();
         m_ocean->Prepare(sky.ambient);
@@ -2370,18 +2262,7 @@ namespace Flux {
 
     void MeshRenderer::BindPipeline(RHI::CommandList& commands, BindState& state, std::uint32_t frameIndex,
                                     const RHI::Pipeline& pipeline) const {
-        if (&pipeline != state.pipeline) {
-            // Autre pipeline : ses groupes sont reliés, sans compter sur la compatibilité des layouts.
-            state.pipeline = &pipeline;
-            state.group = nullptr;
-            state.frameBound = false;
-            commands.BindPipeline(pipeline);
-        }
-        if (!state.frameBound) {
-            state.frameBound = true;
-            commands.SetBindGroup(1, *m_frameGroups[frameIndex]);
-            commands.SetBindGroup(2, m_models->GetSceneGroup());
-        }
+        state.Bind(commands, pipeline, *m_frameGroups[frameIndex], m_models->GetSceneGroup());
     }
 
     // Range les entités de m_batchEntries en commandes (même pipeline, même modèle, même primitive), puis les commandes
@@ -2512,7 +2393,7 @@ namespace Flux {
                                              primitive.firstMeshlet, primitive.meshletCount, draw.uniformScale});
                     continue;
                 }
-                m_batchEntries.push_back({&OpaquePipeline(pipelines, material, fading), draw.model, &primitive, d, distance,
+                m_batchEntries.push_back({&pipelines.GetOpaque(material, fading), draw.model, &primitive, d, distance,
                                           OcclusionSphere(draw, primitive)});
             }
         }
@@ -2577,7 +2458,7 @@ namespace Flux {
                         cluster && !CastsShadow(cluster->center, cluster->radius, c)) {
                         continue;
                     }
-                    m_batchEntries.push_back({&ShadowPipeline(pipelines, material), draw.model, &primitive, d, draw.distance});
+                    m_batchEntries.push_back({&pipelines.GetShadow(material), draw.model, &primitive, d, draw.distance});
                 }
             }
             AddBatches(false, false); // le test ne vaut que pour la vue de la caméra
@@ -2726,7 +2607,7 @@ namespace Flux {
                 state.group = &m_models->GetWhiteGroup();
                 commands.SetBindGroup(0, *state.group);
             }
-            const DrawParams params{{1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, 0u, 0.0f, 0u, 1.0f, 1.0f, 0.0f, 0.0f,
+            const MeshDrawParams params{{1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, 0u, 0.0f, 0u, 1.0f, 1.0f, 0.0f, 0.0f,
                                     0u, batch.first, {}};
             commands.PushConstants(&params, sizeof(params));
             commands.SetBindGroup(3, *m_modelMeshGroups[batch.page]);
@@ -2754,7 +2635,7 @@ namespace Flux {
                 state.group = &m_models->GetWhiteGroup();
                 commands.SetBindGroup(0, *state.group);
             }
-            const DrawParams params{{1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, cascade, 0.0f,
+            const MeshDrawParams params{{1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, cascade, 0.0f,
                                     pass == TransparentModelPass ? 1u : 0u, 1.0f, 1.0f, 0.0f, 0.0f, 0u, 0u, {}};
             commands.PushConstants(&params, sizeof(params));
             commands.DrawIndexedIndirect(*m_modelCommandBuffers[frameIndex], batch.first * sizeof(RHI::DrawIndexedCommand), batch.count);
@@ -2776,12 +2657,12 @@ namespace Flux {
         }
         const bool skirts = pass == OceanSkirtPass;
         const std::uint32_t cascade = pass >= 2 && !skirts ? static_cast<std::uint32_t>(pass - 2) : 0u;
-        const DrawParams params{{1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, cascade, 0.0f, pass == OceanPass || skirts ? 1u : 0u,
+        const MeshDrawParams params{{1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, cascade, 0.0f, pass == OceanPass || skirts ? 1u : 0u,
                                 0.0f, 1.0f, 0.0f, 0.0f, skirts ? 1u : pass == OceanPass && m_ocean->IsCrossing() ? 2u : 0u, 0u,
                                 {}}; // material : jupes de l'eau (vertexOcean), 1 descendues, 2 couchées
         if (&pipeline == m_planetMesh.get() || &pipeline == m_planetMeshGeometry.get()) {
             // Mesh shaders : une tâche par commande du lot, qui lit la commande elle-même (params.draw : la première).
-            DrawParams meshParams = params;
+            MeshDrawParams meshParams = params;
             for (const Planetology::PlanetTileDraws::Batch& batch : m_tileDraws->GetPass(pass)) {
                 meshParams.draw = batch.first;
                 commands.PushConstants(&meshParams, sizeof(meshParams));
@@ -2799,101 +2680,6 @@ namespace Flux {
             commands.DrawIndexedIndirect(m_tileDraws->GetCommands(frameIndex), batch.first * sizeof(RHI::DrawIndexedCommand), batch.count);
         }
         state.page = BindState::NoPage; // les sommets liés ne sont plus ceux d'une page de modèles
-    }
-
-    // Les arbres d'une liste : un appel indirect par primitive de son modèle, le nombre d'arbres écrit par le GPU.
-    void MeshRenderer::DrawTrees(RHI::CommandList& commands, BindState& state, std::uint32_t frameIndex,
-                                 Planetology::VegetationRenderer::List list, std::uint32_t cascade, bool depthOnly) const {
-        const bool shadow = list >= Planetology::VegetationRenderer::Shadow;
-        for (const Planetology::VegetationRenderer::Draw& draw : m_vegetation->GetDraws(list)) {
-            const GpuModel& model = *draw.model;
-            if (draw.impostor != 0) {
-                if (depthOnly) {
-                    continue; // pas de pré-passe : deux triangles par arbre, peu de pixels recouverts
-                }
-                BindPipeline(commands, state, frameIndex, *m_impostor);
-                if (state.group != &m_models->GetWhiteGroup()) {
-                    state.group = &m_models->GetWhiteGroup();
-                    commands.SetBindGroup(0, *state.group);
-                }
-                state.page = BindState::NoPage; // indices du carré liés à la place de ceux d'une page
-                commands.BindIndexBuffer(*m_impostorIndices);
-                // color : sphère du modèle détaillé, celle de la capture ; emissive : bande de fondu (ImpostorFade) ;
-                // material : atlas de couleur.
-                const Math::Vector3f center = model.bounds.GetCenter();
-                const std::array<float, 2> fade = list == Planetology::VegetationRenderer::Far ? m_vegetation->GetImpostorFade()
-                                                                                                : std::array{0.0f, 0.0f};
-                const DrawParams params{{center.x, center.y, center.z, Math::Length(model.bounds.GetSize() * 0.5f)},
-                                        {fade[0], fade[1], 0.0f, 0.0f}, cascade, 0.0f, 0u, 1.0f, 1.0f, 0.0f, 0.0f,
-                                        draw.impostor, m_treeDraw, {}};
-                commands.PushConstants(&params, sizeof(params));
-                commands.DrawIndexedIndirect(m_vegetation->GetCommands(frameIndex), draw.command * sizeof(RHI::DrawIndexedCommand), 1);
-                continue;
-            }
-            const GpuMaterial& material = model.materials[model.primitives[draw.primitive].material];
-            if (model.resources.page != state.page) {
-                state.page = model.resources.page;
-                const GeometryPage& page = m_models->GetPage(model.resources.page);
-                const std::array<const RHI::Buffer*, 1> vertexBuffers{page.vertices.get()};
-                commands.BindVertexBuffers(0, vertexBuffers);
-                commands.BindIndexBuffer(*page.indices);
-            }
-            const bool masked = material.alphaCutoff > 0.0f;
-            if (depthOnly && !masked) {
-                continue; // pré-passe : le seuil d'alpha seul (l'écorce, opaque, ne jette rien)
-            }
-            const RHI::Pipeline& pipeline = shadow      ? ShadowPipeline(m_tree, material)
-                                          : depthOnly   ? *(material.doubleSided ? m_tree.depthMaskedDoubleSided : m_tree.depthMasked)
-                                                        : OpaquePipeline(m_tree, material);
-            BindPipeline(commands, state, frameIndex, pipeline);
-            if (state.group != &m_models->GetWhiteGroup()) {
-                state.group = &m_models->GetWhiteGroup();
-                commands.SetBindGroup(0, *state.group);
-            }
-            const DrawParams params{{1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, cascade, 0.0f, 0u, 1.0f, 1.0f, 0.0f, 0.0f,
-                                    material.index, m_treeDraw, {}};
-            commands.PushConstants(&params, sizeof(params));
-            commands.DrawIndexedIndirect(m_vegetation->GetCommands(frameIndex), draw.command * sizeof(RHI::DrawIndexedCommand), 1);
-        }
-    }
-
-    // Les Grid² vues du modèle détaillé, en une passe : un appel indirect par primitive, une instance par vue
-    // (vertexImpostorBake la place dans sa case). Puis les niveaux de mip, qui finissent lus par les shaders.
-    void MeshRenderer::BakeImpostor(RHI::CommandList& commands, std::uint32_t frameIndex) {
-        const std::optional<TreeImpostors::Capture> capture = m_impostors->GetCapture(frameIndex);
-        if (!capture) {
-            return;
-        }
-        const GpuModel& model = *capture->model;
-        const std::array<RHI::TextureUse, 3> targets{RHI::TextureUse{capture->color, RHI::TextureAccess::ColorTarget, true},
-                                                     RHI::TextureUse{capture->normal, RHI::TextureAccess::ColorTarget, true},
-                                                     RHI::TextureUse{capture->depth, RHI::TextureAccess::DepthTarget, true}};
-        commands.UseTextures(targets);
-        commands.BeginRenderPass({.clearColor = {0.0f, 0.0f, 0.0f, 0.0f}, .depth = capture->depth, .clearDepth = 0.0f,
-                                  .colorTarget = capture->color, .extraColorTargets = {capture->normal}});
-        constexpr auto size = static_cast<float>(TreeImpostors::Size);
-        commands.SetViewport({0.0f, 0.0f, size, size});
-        commands.SetScissor({0, 0, TreeImpostors::Size, TreeImpostors::Size});
-        BindState state;
-        BindPipeline(commands, state, frameIndex, *m_impostorBake);
-        commands.SetBindGroup(0, m_models->GetWhiteGroup());
-        const GeometryPage& page = m_models->GetPage(model.resources.page);
-        const std::array<const RHI::Buffer*, 1> vertexBuffers{page.vertices.get()};
-        commands.BindVertexBuffers(0, vertexBuffers);
-        commands.BindIndexBuffer(*page.indices);
-        const Math::Vector3f center = model.bounds.GetCenter();
-        const float radius = Math::Length(model.bounds.GetSize() * 0.5f);
-        for (std::uint32_t p = 0; p < capture->primitiveCount; ++p) {
-            const GpuMaterial& material = model.materials[model.primitives[p].material];
-            const DrawParams params{{center.x, center.y, center.z, radius}, {0.0f, 0.0f, 0.0f, 0.0f}, 0u, 0.0f, 0u, 1.0f, 1.0f,
-                                    0.0f, 0.0f, material.index, 0u, {}};
-            commands.PushConstants(&params, sizeof(params));
-            commands.DrawIndexedIndirect(*capture->commands, p * sizeof(RHI::DrawIndexedCommand), 1);
-        }
-        commands.EndRenderPass();
-        commands.GenerateMipmaps(*capture->color);
-        commands.GenerateMipmaps(*capture->normal);
-        m_impostors->Captured();
     }
 
     // Les six faces de la sonde à capturer, chacune sur le ciel tel que les surfaces le reflètent, puis son préfiltrage
@@ -2917,7 +2703,7 @@ namespace Flux {
             BindPipeline(commands, state, frameIndex, *m_probeSky);
             state.group = &m_models->GetWhiteGroup();
             commands.SetBindGroup(0, *state.group);
-            const DrawParams params{{1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, face, 0.0f, 0u, 1.0f, 1.0f, 0.0f, 0.0f,
+            const MeshDrawParams params{{1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, face, 0.0f, 0u, 1.0f, 1.0f, 0.0f, 0.0f,
                                     0u, 0u, {}};
             commands.PushConstants(&params, sizeof(params));
             commands.Draw(3, 0);
@@ -2929,14 +2715,6 @@ namespace Flux {
 
     void MeshRenderer::ComputeTiles(RHI::CommandList& commands, std::uint32_t frameIndex) {
         m_planets->Compute(commands, frameIndex);
-    }
-
-    void MeshRenderer::SowTrees(RHI::CommandList& commands, std::uint32_t frameIndex) {
-        m_vegetation->Sow(commands, frameIndex);
-    }
-
-    void MeshRenderer::CullTrees(RHI::CommandList& commands, std::uint32_t frameIndex) {
-        m_vegetation->Cull(commands, frameIndex);
     }
 
     void MeshRenderer::CullHidden(RHI::CommandList& commands, std::uint32_t frameIndex) {
@@ -2970,7 +2748,7 @@ namespace Flux {
         }
         DrawBatches(commands, state, frameIndex, 2 + c);
         DrawTiles(commands, state, frameIndex, 2 + c, *m_planet.shadowDoubleSided); // jupes des tuiles comprises
-        DrawTrees(commands, state, frameIndex, static_cast<Planetology::VegetationRenderer::List>(Planetology::VegetationRenderer::Shadow + c), c);
+        m_trees->DrawShadows(commands, state, *m_frameGroups[frameIndex], frameIndex, c);
     }
 
     void MeshRenderer::DrawTerrainShadows(RHI::CommandList& commands, std::uint32_t frameIndex) const {
@@ -2994,64 +2772,12 @@ namespace Flux {
         commands.EndRenderPass();
     }
 
-    // Les arbres au-delà des cascades proches, en imposteurs vus du soleil : ceux du champ (listes Middle et Far) et
-    // ceux hors du champ dont l'ombre y tombe (liste ForestShadow) ; sans eux, l'ombre apparaissait en tournant.
+    void MeshRenderer::BakeImpostor(RHI::CommandList& commands, std::uint32_t frameIndex) {
+        m_trees->BakeImpostor(commands, *m_frameGroups[frameIndex], frameIndex);
+    }
+
     void MeshRenderer::DrawForestShadows(RHI::CommandList& commands, std::uint32_t frameIndex) const {
-        commands.BeginRenderPass({.clearColor = {}, .depth = m_forestShadowMap.get(), .clearDepth = 1.0f, .color = false});
-        const std::uint32_t size = m_forestShadowMap->GetExtent().height;
-        BindState state;
-        using Planetology::VegetationRenderer;
-        // Les arbres de toute la portée dans chaque tranche (la carte écarte ceux hors de sa sphère).
-        const std::uint32_t slices = m_forestSplit < m_forestEnd ? ForestShadowSlices : 1;
-        for (std::uint32_t slice = 0; slice < slices; ++slice) {
-            commands.SetViewport({static_cast<float>(slice * size), 0.0f, static_cast<float>(size), static_cast<float>(size)});
-            commands.SetScissor({static_cast<std::int32_t>(slice * size), 0, size, size});
-            const std::uint32_t cascade = ForestCascade + slice;
-            for (const VegetationRenderer::List list :
-                 {VegetationRenderer::Middle, VegetationRenderer::Far, VegetationRenderer::ForestShadow}) {
-                if (list == VegetationRenderer::Middle && slice != 0) {
-                    continue; // à moins de 300 m : jamais lus dans la seconde carte, et coûteux (vrais modèles)
-                }
-                for (const VegetationRenderer::Draw& draw : m_vegetation->GetDraws(list)) {
-                    const GpuModel& model = *draw.model;
-                    const RHI::Buffer& indirect = m_vegetation->GetCommands(frameIndex);
-                    if (draw.impostor != 0) {
-                        BindPipeline(commands, state, frameIndex, *m_impostorShadow);
-                        if (state.group != &m_models->GetWhiteGroup()) {
-                            state.group = &m_models->GetWhiteGroup();
-                            commands.SetBindGroup(0, *state.group);
-                        }
-                        state.page = BindState::NoPage;
-                        commands.BindIndexBuffer(*m_impostorIndices);
-                        const Math::Vector3f center = model.bounds.GetCenter();
-                        const DrawParams params{{center.x, center.y, center.z, Math::Length(model.bounds.GetSize() * 0.5f)},
-                                                {0.0f, 0.0f, 0.0f, 0.0f}, cascade, 0.0f, 0u, 1.0f, 1.0f, 0.0f, 0.0f,
-                                                draw.impostor, m_treeDraw, {}};
-                        commands.PushConstants(&params, sizeof(params));
-                        commands.DrawIndexedIndirect(indirect, draw.command * sizeof(RHI::DrawIndexedCommand), 1);
-                        continue;
-                    }
-                    const GpuMaterial& material = model.materials[model.primitives[draw.primitive].material];
-                    if (model.resources.page != state.page) {
-                        state.page = model.resources.page;
-                        const GeometryPage& page = m_models->GetPage(model.resources.page);
-                        const std::array<const RHI::Buffer*, 1> vertexBuffers{page.vertices.get()};
-                        commands.BindVertexBuffers(0, vertexBuffers);
-                        commands.BindIndexBuffer(*page.indices);
-                    }
-                    BindPipeline(commands, state, frameIndex, ShadowPipeline(m_tree, material));
-                    if (state.group != &m_models->GetWhiteGroup()) {
-                        state.group = &m_models->GetWhiteGroup();
-                        commands.SetBindGroup(0, *state.group);
-                    }
-                    const DrawParams params{{1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, cascade, 0.0f, 0u, 1.0f, 1.0f,
-                                            0.0f, 0.0f, material.index, m_treeDraw, {}};
-                    commands.PushConstants(&params, sizeof(params));
-                    commands.DrawIndexedIndirect(indirect, draw.command * sizeof(RHI::DrawIndexedCommand), 1);
-                }
-            }
-        }
-        commands.EndRenderPass();
+        m_trees->DrawForestShadows(commands, *m_frameGroups[frameIndex], frameIndex);
     }
 
     void MeshRenderer::DrawOpaque(RHI::CommandList& commands, std::uint32_t frameIndex) const {
@@ -3061,16 +2787,7 @@ namespace Flux {
     }
 
     void MeshRenderer::DrawVegetation(RHI::CommandList& commands, std::uint32_t frameIndex) const {
-        BindState state;
-        using Planetology::VegetationRenderer;
-        constexpr std::array lists{VegetationRenderer::Near, VegetationRenderer::Middle, VegetationRenderer::Far};
-        // Profondeur du feuillage d'abord (voir vertexTreeDepth), puis l'éclairage, qui ne garde que la feuille visible.
-        for (const VegetationRenderer::List list : lists) {
-            DrawTrees(commands, state, frameIndex, list, 0, true);
-        }
-        for (const VegetationRenderer::List list : lists) {
-            DrawTrees(commands, state, frameIndex, list, 0);
-        }
+        m_trees->Draw(commands, *m_frameGroups[frameIndex], frameIndex);
     }
 
     void MeshRenderer::DrawGround(RHI::CommandList& commands, std::uint32_t frameIndex) const {
@@ -3095,7 +2812,7 @@ namespace Flux {
         BindPipeline(commands, state, frameIndex, pipeline);
         commands.SetBindGroup(0, m_groundGroup ? *m_groundGroup : m_models->GetWhiteGroup());
         const Planetology::PlanetTileDraws::Grass& grass = m_tileDraws->GetGrass();
-        DrawParams params{{grass.density, grass.height, grass.range, grass.width}, {grass.wind, grass.flowers, 0.0f, 0.0f},
+        MeshDrawParams params{{grass.density, grass.height, grass.range, grass.width}, {grass.wind, grass.flowers, 0.0f, 0.0f},
                           0u, 0.0f, 0u, 0.0f, 1.0f, 0.0f, 0.0f, 0u, 0u, {}};
         if (m_grassMesh) {
             for (const Planetology::PlanetTileDraws::Batch& batch : m_tileDraws->GetGrassBatches()) {
@@ -3139,7 +2856,7 @@ namespace Flux {
                 state.group = group;
                 commands.SetBindGroup(0, *group);
             }
-            const DrawParams params{{1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, 0u, 0.0f, 1u, 0.0f, 1.0f, 0.0f, 0.0f, 0u, 0u, {}};
+            const MeshDrawParams params{{1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 0.0f}, 0u, 0.0f, 1u, 0.0f, 1.0f, 0.0f, 0.0f, 0u, 0u, {}};
             commands.PushConstants(&params, sizeof(params));
             m_rivers->Bind(commands, frameIndex);
             commands.DrawIndexed(m_rivers->GetIndexCount(frameIndex), 0, static_cast<std::uint32_t>(m_drawData.size()) + m_riverData);
