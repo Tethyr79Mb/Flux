@@ -9,6 +9,7 @@
 #include "Flux/UI/Context.hpp"
 #include "Flux/UI/DrawList.hpp"
 #include "Flux/UI/Icons.hpp"
+#include "Flux/UI/Perspective.hpp"
 
 #include <cmath>
 #include <filesystem>
@@ -940,11 +941,45 @@ namespace {
         CHECK(list.GetVertices()[0].position.x == 60.0f && list.GetVertices()[0].local.x == 0.0f); // coupé au centre
         CHECK(list.GetVertices()[0].shape.radius == 20.0f); // rayon borné à la demi-hauteur
 
+        // Découpe provisoire : dans celle en cours, puis celle-ci revient.
+        list.Clear();
+        list.SetClipRect({60.0f, 0.0f}, {200.0f, 200.0f});
+        list.PushClipRect({0.0f, 0.0f}, {80.0f, 200.0f});
+        list.AddRect({10.0f, 20.0f}, {110.0f, 60.0f}, {1.0f, 1.0f, 1.0f, 1.0f});
+        list.PopClipRect();
+        list.AddRoundedRect({10.0f, 20.0f}, {110.0f, 60.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, -30.0f);
+        CHECK(list.GetVertices().size() == 12);
+        const auto widest = [&](std::size_t first) {
+            float right = 0.0f;
+            for (const UI::Vertex& vertex : list.GetVertices().subspan(first, 6)) {
+                right = std::max(right, vertex.position.x);
+            }
+            return right;
+        };
+        CHECK(list.GetVertices()[0].position.x == 60.0f && widest(0) == 80.0f && widest(6) > 100.0f);
+        CHECK(list.GetVertices()[6].shape.radius == -20.0f); // pan coupé, borné à la demi-hauteur
+
         list.Clear();
         list.AddRoundedRect({0.0f, 0.0f}, {10.0f, 10.0f}, {1.0f, 1.0f, 1.0f, 1.0f}, 0.0f); // rayon 0 : rectangle ordinaire
         CHECK(list.GetVertices()[0].shape.halfSize.x == 0.0f);
         list.AddShadow({0.0f, 0.0f}, {10.0f, 10.0f}, {0.0f, 0.0f, 0.0f, 0.5f}, 2.0f, 8.0f);
         CHECK(list.GetVertices()[6].position.x == -8.0f && list.GetVertices()[6].feather == 16.0f);
+
+        // Dégradé coupé à mi-hauteur : la couleur du haut de la partie gardée est celle du milieu.
+        list.Clear();
+        list.SetClipRect({0.0f, 40.0f}, {200.0f, 200.0f});
+        list.AddRoundedRect({10.5f, 20.5f}, {109.5f, 59.5f}, {1.0f, 1.0f, 1.0f, 1.0f}, {0.0f, 0.0f, 0.0f, 1.0f}, 8.0f);
+        CHECK(std::abs(list.GetVertices()[0].color.r - 0.5f) < 1e-4f && list.GetVertices()[2].color.r == 0.0f);
+        // Ombre portée : la forme qui la fait est au-dessus d'elle (décalage négatif) ; ombre intérieure : l'inverse.
+        list.Clear();
+        list.AddDropShadow({0.0f, 0.0f}, {20.0f, 20.0f}, {0.0f, 0.0f, 0.0f, 1.0f}, 2.0f, 4.0f, 3.0f);
+        CHECK(list.GetVertices()[0].shadowOffset == -3.0f && list.GetVertices()[0].position.y == -1.0f);
+        list.AddInnerShadow({0.0f, 0.0f}, {20.0f, 20.0f}, {0.0f, 0.0f, 0.0f, 1.0f}, 2.0f, 4.0f, 3.0f);
+        CHECK(list.GetVertices()[6].shadowOffset == 3.0f && list.GetVertices()[6].position.y == -0.5f);
+        // Sans relief (l'éditeur), l'arête éclairée ne coûte rien.
+        list.Clear();
+        list.AddTopHighlight({0.0f, 0.0f}, {20.0f, 20.0f}, UI::Relief{}.highlight, 4.0f);
+        CHECK(list.GetVertices().empty());
 
         // Arc d'un quart de cercle : de (110, 100) à (100, 110), y vers le bas ; deux triangles par segment.
         list.Clear();
@@ -1119,6 +1154,110 @@ namespace {
         return true;
     }
 
+    // Fenêtre du jeu habillée à part (PushStyle), cartes et lignes d'action (terminal de service).
+    bool RunCardTests(const UI::Font& font) {
+        Harness harness(font);
+        const UI::Style before = harness.GetUi().GetStyle();
+        UI::Style glass = UI::Style::ArsSolaris();
+        glass.collapsible = false;
+        int repairs = 0;
+        int follows = 0;
+        int abandons = 0;
+        bool canvas = false;
+        UI::Rect abandon;
+        UI::Rect area;
+        UI::Rect follow;
+        bool disabled = false;
+        bool forget = false;
+        UI::Rect repair;
+        bool described = false;
+        const auto describe = [&](UI::Context& ui) {
+            ui.PushStyle(glass);
+            described = ui.BeginPanel("Terminal", {0.0f, 0.0f}, 400.0f);
+            if (described) {
+                ui.BeginCard("coque");
+                ui.Stat("Coque", "80 / 100");
+                ui.ProgressBar(0.8f);
+                ui.EndCard();
+                ui.BeginDisabled(disabled);
+                repairs += ui.ActionRow("Vaisseau", "Abîmé", "Réparer") ? 1 : 0;
+                repair = ui.GetItemRect();
+                follows += ui.AccentButton("Suivre") ? 1 : 0;
+                follow = ui.GetItemRect();
+                ui.EndDisabled();
+                abandons += ui.TintedButton("Abandonner", {1.0f, 0.0f, 0.0f}) ? 1 : 0;
+                abandon = ui.GetItemRect();
+                ui.BeginSection("OBJECTIFS");
+                ui.TaskRow("Atteindre le point", "12 km", UI::Context::TaskState::Active, {1.0f, 0.5f, 0.0f});
+                canvas = ui.Canvas({0.0f, 40.0f}, area) != nullptr && std::abs(area.GetSize().y - 40.0f) < 0.01f;
+                ui.EndSection();
+            }
+            ui.EndPanel();
+            if (!forget) {
+                ui.PopStyle();
+            }
+        };
+        harness.Move({600.0f, 600.0f}, describe);
+        const std::size_t first = harness.GetOutput().GetVertices().size();
+        harness.Move({600.0f, 600.0f}, describe);
+        CHECK(harness.GetOutput().GetVertices().size() > first); // fonds : hauteur connue à la 2e frame
+        CHECK(canvas && area.min.y > abandon.max.y + 40.0f);
+        CHECK(harness.GetUi().GetStyle().checkMark == before.checkMark);
+
+        const Vector2f button = (repair.min + repair.max) * 0.5f;
+        CHECK(repair.max.x <= 390.0f && repair.min.x > 200.0f); // à droite de la ligne
+        harness.Click(button, describe);
+        harness.Click((follow.min + follow.max) * 0.5f, describe);
+        harness.Click((abandon.min + abandon.max) * 0.5f, describe);
+        CHECK(repairs == 1 && follows == 1 && abandons == 1);
+        CHECK(harness.GetUi().GetStyle().button == before.button); // la teinte ne reste pas
+        disabled = true;
+        harness.Click(button, describe);
+        harness.Click((follow.min + follow.max) * 0.5f, describe);
+        CHECK(repairs == 1 && follows == 1);
+        disabled = false;
+
+        // Barre de titre d'une fenêtre qui ne se replie pas : un clic ne la ferme pas.
+        harness.Click({100.0f, 8.0f}, describe);
+        harness.Move({600.0f, 600.0f}, describe);
+        CHECK(described);
+
+        // PopStyle oublié : le thème de l'éditeur revient à la frame suivante.
+        forget = true;
+        harness.Move({600.0f, 600.0f}, describe);
+        harness.Move({600.0f, 600.0f}, [](UI::Context&) {});
+        CHECK(harness.GetUi().GetStyle().checkMark == before.checkMark);
+        return true;
+    }
+
+    // Panneau incliné : la souris retrouve à plat le point dessiné, et le côté qui s'éloigne rapetisse.
+    bool RunPerspectiveTests(const UI::Font& font) {
+        const auto isAt = [](Vector2f a, Vector2f b) { return std::abs(a.x - b.x) < 0.01f && std::abs(a.y - b.y) < 0.01f; };
+        const Vector2f eye{960.0f, 540.0f};
+        const UI::Perspective flat({110.0f, 540.0f}, {}, eye, 1500.0f);
+        CHECK(isAt(flat.Project({300.0f, 200.0f}).position, {300.0f, 200.0f}) && flat.Project({300.0f, 200.0f}).depth == 1.0f);
+
+        const UI::Perspective tilted({110.0f, 540.0f}, {.yaw = 0.37f, .pitch = 0.03f, .roll = 0.01f}, eye, 1500.0f);
+        CHECK(isAt(tilted.Project({110.0f, 540.0f}).position, {110.0f, 540.0f})); // le pivot ne bouge pas
+        CHECK(tilted.Project({900.0f, 540.0f}).depth > 1.1f);                     // le bord droit s'éloigne
+        CHECK(tilted.Project({500.0f, 200.0f}).depth > tilted.Project({500.0f, 900.0f}).depth); // le haut aussi
+        for (const Vector2f point : {Vector2f{110.0f, 140.0f}, Vector2f{900.0f, 970.0f}, Vector2f{500.0f, 500.0f}}) {
+            const std::optional<Vector2f> back = tilted.Unproject(tilted.Project(point).position);
+            CHECK(back && isAt(*back, point));
+        }
+
+        // Seuls les sommets ajoutés depuis le repère penchent.
+        UI::DrawList list(font);
+        list.AddRect({100.0f, 100.0f}, {200.0f, 200.0f}, {1.0f, 1.0f, 1.0f});
+        const std::size_t first = list.GetVertices().size();
+        list.AddRect({500.0f, 300.0f}, {900.0f, 400.0f}, {1.0f, 1.0f, 1.0f});
+        list.ApplyPerspective(first, tilted);
+        CHECK(list.GetVertices()[0].position.x == 100.0f && list.GetVertices()[0].depth == 1.0f);
+        CHECK(isAt(list.GetVertices()[first].position, tilted.Project({500.0f, 300.0f}).position));
+        CHECK(list.GetVertices()[first + 1].depth > list.GetVertices()[first].depth);
+        return true;
+    }
+
     bool RunIconFontTests() {
         const std::filesystem::path fonts = Platform::GetExecutableDirectory() / "assets" / "fonts";
         auto font = UI::Font::Load(fonts / "Arimo.ttf", {.icons = fonts / "Icons.ttf"});
@@ -1148,5 +1287,5 @@ bool RunUiTests() {
     return RunRotationTests() && RunWidgetTests(**font) && RunTreeTests(**font) && RunTreeExtrasTests(**font) && RunListRowTests(**font) && RunMenuTests(**font)
         && RunChoiceTests(**font) && RunPopupTests(**font) && RunColorPickerTests(**font) && RunDockTests(**font) && RunTileTests(**font)
         && RunIconTabTests(**font) && RunIconTabStabilityTests(**font) && RunSettingsWidgetTests(**font) && RunWindowTests(**font) && RunShapeTests(**font) && RunDockFocusTests(**font) && RunHelperTests(**font)
-        && RunUnitTests(**font) && RunIconFontTests();
+        && RunUnitTests(**font) && RunCardTests(**font) && RunPerspectiveTests(**font) && RunIconFontTests();
 }

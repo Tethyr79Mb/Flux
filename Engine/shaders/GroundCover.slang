@@ -583,3 +583,10 @@ float3 GrassBaseColor(PlanetData planet)
 
 // Clarté moyenne d'un pré en brins vu d'en haut (pied sombre, pointes claires : fragmentGrass), que le sol prend sous lui.
 static const float GrassMeadowShade = 0.5;
+
+// Clarté du pré peint au sol, que la pelouse instanciée prend aussi au loin (LawnPlanet.slang). Face au soleil (againstSun
+// = 1), on voit les brins par leur côté à l'ombre : plus sombre que de dos. Au loin, seulement leurs pointes claires.
+float MeadowLight(float distance, float againstSun)
+{
+    return GrassMeadowShade * lerp(1.0, 0.6, againstSun) * lerp(1.0, 1.3, smoothstep(20.0, 150.0, distance));
+}

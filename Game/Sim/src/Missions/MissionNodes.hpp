@@ -15,5 +15,7 @@ namespace Game {
         MissionGraph MakeGraph(const MissionGiverComponent& giver);
         // Crédits versés par la mission ; nullopt si plusieurs étapes paient (selon le chemin suivi).
         std::optional<std::int32_t> GetReward(const MissionGraph& graph);
+        // Ennemis que ses étapes peuvent faire apparaître, tous chemins confondus.
+        std::int32_t CountEnemies(const MissionGraph& graph);
     }
 }

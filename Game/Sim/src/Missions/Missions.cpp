@@ -2,6 +2,7 @@
 
 #include "GameSim.hpp"
 #include "Missions/MissionGiver.hpp"
+#include "Missions/MissionJson.hpp"
 #include "Missions/MissionNodes.hpp"
 #include "Player/Wallet.hpp"
 
@@ -13,6 +14,8 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <chrono>
+#include <format>
 #include <sstream>
 #include <utility>
 
@@ -23,20 +26,6 @@ namespace Game::Missions {
         using Status = MissionStepState::Status;
 
         enum class Outcome { Running, Success, Failure };
-
-        // Destination du warp : le premier objectif actif qui a un lieu.
-        void UpdateWarp(const Scene& scene, PlayerStateComponent& state) {
-            const std::optional<ActiveMission>& mission = state.missions.mission;
-            std::optional<Math::WorldPosition> point;
-            if (mission) {
-                for (std::size_t i = 0; i < mission->steps.size() && !point; ++i) {
-                    if (mission->steps[i].status == Status::Active) {
-                        point = mission->graph->steps[i].node->GetWarpPoint(scene, *mission, mission->steps[i]);
-                    }
-                }
-            }
-            Navigation::SetWarpObjective(state.navigation, point ? "Mission : " + mission->graph->title : std::string{}, point);
-        }
 
         // La mission et ses groupes disparaissent : rien ne reste à abattre pour rien.
         void RemoveGroups(Scene& scene, const ActiveMission& mission) {
@@ -69,7 +58,7 @@ namespace Game::Missions {
                             return std::ranges::contains(targets, index);
                         });
                         if (leadsHere && run.mission.steps[other].status == Status::Active) {
-                            run.mission.steps[other].status = Status::Done;
+                            run.mission.steps[other].status = Status::Stopped;
                         }
                     }
                 }
@@ -119,13 +108,42 @@ namespace Game::Missions {
             return Outcome::Running;
         }
 
+        // Retire la mission de la liste ; suivie, elle laisse sa place à la première qui reste.
+        ActiveMission Take(MissionState& missions, std::size_t index) {
+            ActiveMission mission = std::move(missions.active[index]);
+            missions.active.erase(missions.active.begin() + static_cast<std::ptrdiff_t>(index));
+            if (missions.tracked == mission.id) {
+                missions.tracked = missions.active.empty() ? 0 : missions.active.front().id;
+            }
+            return mission;
+        }
+
+        void Add(MissionState& missions, ActiveMission mission) {
+            mission.id = ++missions.lastId;
+            if (missions.tracked == 0) {
+                missions.tracked = mission.id;
+            }
+            missions.active.push_back(std::move(mission));
+        }
+
+        void AddToHistory(const Scene& scene, MissionState& missions, const ActiveMission& mission) {
+            const auto* giver = scene.IsValid(mission.giver) ? scene.TryGet<NameComponent>(mission.giver) : nullptr;
+            const auto now = std::chrono::system_clock::now().time_since_epoch();
+            if (missions.history.size() >= MaxHistory) {
+                missions.history.erase(missions.history.begin());
+            }
+            missions.history.push_back({.title = mission.graph->title,
+                                        .giver = giver ? giver->name : std::string{},
+                                        .paid = mission.paid,
+                                        .time = std::chrono::duration_cast<std::chrono::seconds>(now).count()});
+        }
+
         // Mission finie : son message, ses groupes s'ils ne servent plus, et le warp.
-        void Finish(Scene& scene, PlayerStateComponent& state, const std::expected<Outcome, std::string>& outcome) {
+        void Finish(Scene& scene, PlayerStateComponent& state, const ActiveMission& mission, const std::expected<Outcome, std::string>& outcome) {
             MissionState& missions = state.missions;
-            const ActiveMission mission = std::move(*missions.mission);
-            missions.mission.reset();
             if (outcome && *outcome == Outcome::Success) {
                 missions.message = "Mission accomplie : " + mission.graph->title;
+                AddToHistory(scene, missions, mission);
             } else {
                 RemoveGroups(scene, mission);
                 missions.message = (outcome ? "Mission échouée : " : "Mission interrompue : ") + mission.graph->title;
@@ -139,7 +157,7 @@ namespace Game::Missions {
             } else {
                 Log::Warning("{} : {}", missions.message, outcome.error());
             }
-            UpdateWarp(scene, state);
+            MarkChanged(scene, state);
         }
 
         // Mission prête à commencer : ce dont ses étapes dépendent est dans la scène.
@@ -175,45 +193,33 @@ namespace Game::Missions {
             }
             missions.window = giver;
             missions.offer = std::move(*graph);
+            missions.changed = true;
         }
 
-        constexpr std::pair<Status, std::string_view> StatusNames[] = {
-            {Status::Idle, "idle"}, {Status::Active, "active"}, {Status::Done, "done"}};
-
-        // Lève une exception de nlohmann sur un texte abîmé (rattrapée par Load).
-        void ReadState(const Scene& scene, const Json& data, ActiveMission& mission) {
-            mission.paid = data.value("paid", 0);
-            const Json none = Json::object();
-            const Json& steps = data.contains("steps") ? data.at("steps") : none;
-            for (const auto& [id, saved] : steps.items()) {
-                const int index = mission.graph->FindStep(id);
-                if (index < 0) {
-                    continue; // étape retirée de la mission depuis
-                }
-                MissionStepState& state = mission.steps[static_cast<std::size_t>(index)];
-                const std::string status = saved.value("status", std::string{});
-                for (const auto& [value, name] : StatusNames) {
-                    if (status == name) {
-                        state.status = value;
-                    }
-                }
-                state.arrivals = saved.value("arrivals", 0);
-                state.seconds = saved.value("seconds", 0.0);
+        void CloseGiver(MissionState& missions) {
+            if (missions.window != NullEntity) {
+                missions.window = NullEntity;
+                missions.offer.reset();
+                missions.changed = true;
             }
-            for (const Json& saved : data.value("groups", Json::array())) {
-                MissionGroup& group = mission.groups.emplace_back();
-                group.name = saved.at("name").get<std::string>();
-                group.total = saved.at("total").get<std::int32_t>();
-                const Json& sector = saved.at("sector");
-                const Json& offset = saved.at("offset");
-                group.area.sector = {sector.at(0).get<std::int64_t>(), sector.at(1).get<std::int64_t>(), sector.at(2).get<std::int64_t>()};
-                group.area.offset = {offset.at(0).get<double>(), offset.at(1).get<double>(), offset.at(2).get<double>()};
-                for (const Json& member : saved.at("members")) {
-                    const std::optional<Uuid> id = Uuid::Parse(member.get<std::string>());
-                    if (const Entity entity = id ? scene.FindById(*id) : NullEntity; entity != NullEntity) {
-                        group.members.push_back(entity);
+        }
+
+        // Accepter ne vaut que pour le donneur auquel le joueur parle : un client ne choisit rien de loin.
+        void Answer(Simulation& simulation, Entity player, PlayerStateComponent& state, const MissionRequest& request) {
+            using enum MissionRequest::Kind;
+            switch (request.kind) {
+                case Accept:
+                    if (state.missions.window != NullEntity) {
+                        (void)Missions::Accept(simulation, player, state.missions.window); // un échec est annoncé en haut de l'écran
                     }
-                }
+                    CloseGiver(state.missions);
+                    break;
+                case CloseWindow: CloseGiver(state.missions); break;
+                case Abandon:
+                    Missions::Abandon(simulation, player, request.mission);
+                    CloseGiver(state.missions);
+                    break;
+                case Track: Missions::Track(simulation.GetScene(), state, request.mission); break;
             }
         }
 
@@ -268,36 +274,82 @@ namespace Game::Missions {
         return std::make_shared<const MissionGraph>(std::move(graph));
     }
 
+    void MarkChanged(const Scene& scene, PlayerStateComponent& state) {
+        state.missions.changed = true;
+        // Destination du warp : le premier objectif actif de la mission suivie qui a un lieu.
+        const ActiveMission* mission = state.missions.GetTracked();
+        std::optional<Math::WorldPosition> point;
+        if (mission) {
+            for (std::size_t i = 0; i < mission->steps.size() && !point; ++i) {
+                if (mission->steps[i].status == Status::Active) {
+                    point = mission->graph->steps[i].node->GetWarpPoint(scene, *mission, mission->steps[i]);
+                }
+            }
+        }
+        Navigation::SetWarpObjective(state.navigation, point ? "Mission : " + mission->graph->title : std::string{}, point);
+    }
+
     void Interact(Simulation& simulation, double deltaSeconds) {
         Scene& scene = simulation.GetScene();
         for (const Entity player : simulation.GetPlayers()) {
             PlayerStateComponent& state = GetPlayerState(scene, player);
             MissionState& missions = state.missions;
-            if (missions.mission) {
-                MissionRun run{.simulation = simulation, .player = player, .mission = *missions.mission};
+            if (missions.request) {
+                Answer(simulation, player, state, *std::exchange(missions.request, std::nullopt));
+            }
+            for (std::size_t i = 0; i < missions.active.size();) {
+                MissionRun run{.simulation = simulation, .player = player, .mission = missions.active[i]};
                 bool changed = false;
                 const auto outcome = Advance(run, deltaSeconds, changed);
                 if (!outcome || *outcome != Outcome::Running) {
-                    Finish(scene, state, outcome);
-                } else if (changed) {
-                    UpdateWarp(scene, state);
+                    const ActiveMission ended = Take(missions, i);
+                    Finish(scene, state, ended, outcome);
+                    continue; // la suivante a pris sa place
                 }
+                if (changed) {
+                    MarkChanged(scene, state);
+                }
+                ++i;
             }
             if (scene.Get<CharacterComponent>(player).seat != NullEntity) {
-                missions.window = NullEntity; // assis : Interagir sert au siège
+                CloseGiver(missions); // assis : Interagir sert au siège
                 continue;
             }
             const Entity giver = FindGiver(scene, player);
             if (giver != NullEntity && simulation.ConsumeInteraction(player)) {
                 if (missions.window == giver) {
-                    missions.window = NullEntity; // encore : la referme
+                    CloseGiver(missions); // encore : la referme
                 } else {
                     OpenWindow(simulation, missions, giver);
                 }
-            } else if (missions.window != NullEntity && giver != missions.window) {
-                missions.window = NullEntity; // parti, ou donneur disparu
+            } else if (giver != missions.window) {
+                CloseGiver(missions); // parti, ou donneur disparu
             }
         }
+    }
+
+    void AnswerWindow(MissionState& state, const MissionRequest& request, bool replicated) {
+        state.request = request;
+        if (replicated) {
+            state.window = NullEntity;
+        }
+    }
+
+    const ActiveMission* FindRunning(const Scene& scene, const MissionState& state, Entity giver) {
+        if (const ActiveMission* own = state.FindFrom(giver)) {
+            return own;
+        }
+        const std::string& file = scene.Get<MissionGiverComponent>(giver).mission;
+        if (file.empty()) {
+            return nullptr; // mission faite de ses champs : à lui seul
+        }
+        for (const ActiveMission& mission : state.active) {
+            const auto* other = scene.IsValid(mission.giver) ? scene.TryGet<MissionGiverComponent>(mission.giver) : nullptr;
+            if (other && other->mission == file) {
+                return &mission;
+            }
+        }
+        return nullptr;
     }
 
     std::expected<void, std::string> Accept(Simulation& simulation, Entity player, Entity giver) {
@@ -309,8 +361,11 @@ namespace Game::Missions {
             return std::unexpected("joueur introuvable");
         }
         PlayerStateComponent& state = GetPlayerState(scene, player);
-        if (state.missions.mission) {
-            return std::unexpected("une autre mission est déjà en cours");
+        if (FindRunning(scene, state.missions, giver)) {
+            return std::unexpected("cette mission est déjà en cours");
+        }
+        if (state.missions.active.size() >= MaxActive) {
+            return Refuse(state.missions, std::format("{} missions déjà en cours", MaxActive));
         }
         auto mission = Prepare(simulation, giver);
         if (!mission) {
@@ -329,62 +384,75 @@ namespace Game::Missions {
             return Refuse(state.missions, outcome.error());
         }
         Log::Info("Mission acceptée : {}", mission->graph->title);
-        state.missions.mission = std::move(*mission);
         if (*outcome != Outcome::Running) {
-            Finish(scene, state, outcome); // rien à attendre : finie aussitôt
+            Finish(scene, state, *mission, outcome); // rien à attendre : finie aussitôt
         } else {
-            UpdateWarp(scene, state);
+            Add(state.missions, std::move(*mission));
+            MarkChanged(scene, state);
         }
         return {};
     }
 
-    void Abandon(Simulation& simulation, Entity player) {
+    void Abandon(Simulation& simulation, Entity player, std::uint32_t mission) {
         Scene& scene = simulation.GetScene();
         PlayerStateComponent* state = FindPlayerState(scene, player);
-        if (!state || !state->missions.mission) {
+        if (!state) {
             return;
         }
-        RemoveGroups(scene, *state->missions.mission);
-        state->missions.mission.reset();
-        UpdateWarp(scene, *state);
+        const auto found = std::ranges::find(state->missions.active, mission, &ActiveMission::id);
+        if (found == state->missions.active.end()) {
+            return;
+        }
+        RemoveGroups(scene, Take(state->missions, static_cast<std::size_t>(found - state->missions.active.begin())));
+        MarkChanged(scene, *state);
+    }
+
+    void AbandonAll(Simulation& simulation, Entity player) {
+        while (const PlayerStateComponent* state = FindPlayerState(simulation.GetScene(), player)) {
+            if (state->missions.active.empty()) {
+                return;
+            }
+            Abandon(simulation, player, state->missions.active.back().id);
+        }
+    }
+
+    void Track(const Scene& scene, PlayerStateComponent& state, std::uint32_t mission) {
+        if (state.missions.Find(mission)) {
+            state.missions.tracked = mission;
+            MarkChanged(scene, state);
+        }
+    }
+
+    void AdvanceClocks(MissionState& state, double deltaSeconds) {
+        for (ActiveMission& mission : state.active) {
+            for (MissionStepState& step : mission.steps) {
+                if (step.status == Status::Active) {
+                    step.seconds += deltaSeconds;
+                }
+            }
+        }
     }
 
     std::string Save(const Scene& scene, const MissionState& state) {
-        if (!state.mission || !scene.IsValid(state.mission->giver)) {
-            return {};
-        }
-        const ActiveMission& mission = *state.mission;
-        // Le graphe est relu sur le donneur ; les étapes sont retrouvées par leur nom.
-        Json steps = Json::object();
-        for (std::size_t i = 0; i < mission.steps.size(); ++i) {
-            const MissionStepState& step = mission.steps[i];
-            if (step.status == Status::Idle && step.arrivals == 0) {
+        Json missions = Json::array();
+        for (const ActiveMission& mission : state.active) {
+            if (!scene.IsValid(mission.giver)) {
                 continue;
             }
-            const auto name = std::ranges::find(StatusNames, step.status, &std::pair<Status, std::string_view>::first);
-            steps[mission.graph->steps[i].id] = {{"status", name->second}, {"arrivals", step.arrivals}, {"seconds", step.seconds}};
+            // Le graphe est relu sur le donneur ; les étapes sont retrouvées par leur nom.
+            Json json = MissionJson::Write(scene, mission);
+            json["giver"] = scene.GetId(mission.giver).ToString();
+            json["tracked"] = mission.id == state.tracked;
+            missions.push_back(std::move(json));
         }
-        Json groups = Json::array();
-        for (const MissionGroup& group : mission.groups) {
-            Json members = Json::array();
-            for (const Entity member : group.members) {
-                if (scene.IsValid(member)) {
-                    members.push_back(scene.GetId(member).ToString());
-                }
-            }
-            const Math::Vector3i64& sector = group.area.sector;
-            const Math::Vector3d& offset = group.area.offset;
-            groups.push_back({{"name", group.name},
-                              {"total", group.total},
-                              {"sector", {sector.x, sector.y, sector.z}},
-                              {"offset", {offset.x, offset.y, offset.z}},
-                              {"members", std::move(members)}});
+        if (missions.empty() && state.history.empty()) {
+            return {};
         }
-        return Json{{"giver", scene.GetId(mission.giver).ToString()},
-                    {"paid", mission.paid},
-                    {"steps", std::move(steps)},
-                    {"groups", std::move(groups)}}
-            .dump();
+        Json json{{"missions", std::move(missions)}};
+        if (!state.history.empty()) {
+            json["history"] = MissionJson::WriteHistory(state.history);
+        }
+        return json.dump();
     }
 
     void Load(Simulation& simulation, Entity player, std::string_view data) {
@@ -392,15 +460,9 @@ namespace Game::Missions {
         if (player == NullEntity || !scene.IsValid(player) || data.empty()) {
             return;
         }
-        try {
-            const Json json = data.front() == '{' ? Json::parse(data) : Json{};
-            std::istringstream words{std::string(data)};
-            std::string giverId;
-            if (json.is_object()) {
-                giverId = json.at("giver").get<std::string>();
-            } else {
-                words >> giverId;
-            }
+        PlayerStateComponent& state = GetPlayerState(scene, player);
+        // Une mission illisible est oubliée, les autres restent. read lit son état une fois le donneur retrouvé.
+        const auto restore = [&](const std::string& giverId, bool tracked, const auto& read) {
             const std::optional<Uuid> id = Uuid::Parse(giverId);
             const Entity giver = id ? scene.FindById(*id) : NullEntity;
             if (giver == NullEntity || !scene.TryGet<MissionGiverComponent>(giver)) {
@@ -412,21 +474,44 @@ namespace Game::Missions {
                 Log::Warning("sauvegarde : {}, mission oubliée", mission.error());
                 return;
             }
-            if (json.is_object()) {
-                ReadState(scene, json, *mission);
-            } else {
-                ReadOldState(scene, words, *mission);
-            }
+            read(*mission);
             if (std::ranges::none_of(mission->steps, [](const MissionStepState& step) { return step.status == Status::Active; })) {
                 Log::Warning("sauvegarde : la mission a changé depuis, mission oubliée");
                 RemoveGroups(scene, *mission);
                 return;
             }
-            PlayerStateComponent& state = GetPlayerState(scene, player);
-            state.missions.mission = std::move(*mission);
-            UpdateWarp(scene, state);
-        } catch (const Json::exception& error) {
-            Log::Warning("sauvegarde : mission illisible, oubliée ({})", error.what());
+            Add(state.missions, std::move(*mission));
+            if (tracked) {
+                state.missions.tracked = state.missions.lastId;
+            }
+        };
+        const auto restoreJson = [&](const Json& json) {
+            try {
+                restore(json.at("giver").get<std::string>(), json.value("tracked", false),
+                        [&](ActiveMission& mission) { MissionJson::Read(scene, json, mission); });
+            } catch (const Json::exception& error) {
+                Log::Warning("sauvegarde : mission illisible, oubliée ({})", error.what());
+            }
+        };
+        if (data.front() != '{') {
+            std::istringstream words{std::string(data)};
+            std::string giver;
+            words >> giver;
+            restore(giver, true, [&](ActiveMission& mission) { ReadOldState(scene, words, mission); });
+        } else if (const Json json = Json::parse(data, nullptr, false); json.is_discarded()) {
+            Log::Warning("sauvegarde : missions illisibles, oubliées");
+        } else if (const auto missions = json.find("missions"); missions != json.end()) {
+            for (const Json& mission : *missions) {
+                restoreJson(mission);
+            }
+            try {
+                state.missions.history = MissionJson::ReadHistory(json);
+            } catch (const Json::exception& error) {
+                Log::Warning("sauvegarde : historique des missions illisible, oublié ({})", error.what());
+            }
+        } else {
+            restoreJson(json); // d'avant les missions à plusieurs : la seule en cours
         }
+        MarkChanged(scene, state);
     }
 }

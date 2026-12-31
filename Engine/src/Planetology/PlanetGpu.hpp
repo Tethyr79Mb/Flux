@@ -59,8 +59,9 @@ namespace Flux::Planetology {
     static_assert(sizeof(PlanetGpu) == 352 + 96 * VegetationSet::MaxBiomes);
 
     // Son sol, son eau et son climat, sans rien de ce qui dépend de la caméra. textured : les textures du sol sont là, les
-    // teintes remplacent les couleurs. grassRange : portée de l'herbe (m), 0 sans herbe.
-    PlanetGpu MakePlanetGpu(const PlanetComponent& planet, bool textured, float grassRange);
+    // teintes remplacent les couleurs. lawnDistance : distance jusqu'où une pelouse instanciée garde tous ses brins (m), 0
+    // sans elle.
+    PlanetGpu MakePlanetGpu(const PlanetComponent& planet, bool textured, float lawnDistance);
     // Le reste, position et rotation relatives à la caméra. Lumière qu'elle renvoie et ombre qu'elle fait.
     void SetPlanetLight(PlanetGpu& data, const PlanetComponent& planet, const CraterComponent* craters, const ErosionComponent* erosion,
                         const CloudsComponent* clouds, const Math::Vector3d& position);

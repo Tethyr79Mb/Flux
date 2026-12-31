@@ -138,8 +138,8 @@ namespace Flux::Vk {
         return Check(vkEndCommandBuffer(main.GetHandle()), "vkEndCommandBuffer") && ended;
     }
 
-    std::uint32_t CommandBatch::GetWrittenTimestamps(const RhiCommandList& main) const {
-        std::uint32_t written = main.GetWrittenTimestamps();
+    TimestampMask CommandBatch::GetWrittenTimestamps(const RhiCommandList& main) const {
+        TimestampMask written = main.GetWrittenTimestamps();
         for (std::uint32_t i = 0; i < m_listCount; ++i) {
             written |= m_lists[i].GetWrittenTimestamps();
         }

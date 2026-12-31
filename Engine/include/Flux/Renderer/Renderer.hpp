@@ -69,6 +69,7 @@ namespace Flux {
         double waitImage = 0.0; // CPU arrêté : aucune image de la fenêtre libre (V-Sync, plafond du pilote)
         double present = 0.0;  // CPU : appel de présentation
         std::uint32_t recordLists = 1; // listes de commandes enregistrées en même temps (SetParallelRecording)
+        double gpuFrame = -1.0; // GPU : toute l'image de la vue principale, mesuré à chaque image
         // GPU : chaque passe du graphe de rendu dans l'ordre de l'image, suivie de ses étapes (step) quand elle en a
         // plusieurs. Rempli quand le panneau Moteur demande les heures (RequestDetailedTimings) ; valable jusqu'à
         // l'image suivante.
@@ -83,6 +84,9 @@ namespace Flux {
         // Tuiles du sol où pousse l'herbe à cette image, et son chemin (mesh shaders, sinon sommets).
         std::uint32_t grassTiles = 0;
         bool grassMeshShaders = false;
+        // Pelouse d'essai (LawnTestComponent) deux images plus tôt : carrés et triangles dessinés ; 0 sans elle.
+        std::uint32_t lawnPatches = 0;
+        std::uint32_t lawnTriangles = 0;
         // Arbres des planètes deux images plus tôt : dessinés (détaillés, simplifiés, lointains) et dans les ombres ;
         // plaines triées à la dernière image, et en vue pas encore semées.
         std::array<std::uint32_t, 3> trees{};
@@ -353,8 +357,8 @@ namespace Flux {
 
         const RenderTimings& GetTimings() const;
         // Temps du GPU étape par étape pour la prochaine image : à demander à chaque image où on les affiche (panneau
-        // Moteur). Sans, le GPU ne note aucune heure (GetTimings donne -1) : celles prises au milieu d'une passe
-        // l'empêchent d'enchaîner ses étapes.
+        // Moteur). Sans, le GPU ne note que le début et la fin de l'image (RenderTimings::gpuFrame ; -1 pour les
+        // étapes) : les heures prises au milieu d'une passe l'empêchent d'enchaîner ses étapes.
         void RequestDetailedTimings();
 
         // Capture d'écran de toute la fenêtre (interface comprise), telle que la prochaine image la présente : prête

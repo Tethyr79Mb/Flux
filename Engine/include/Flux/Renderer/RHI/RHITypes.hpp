@@ -160,10 +160,10 @@ namespace Flux::RHI {
     };
 
     // Étapes du graphe de rendu mesurées (heures du GPU) et notées pour les rapports de plantage, par image. Le graphe
-    // refuse de démarrer au-delà : marge pour les passes à venir (49 étapes en novembre 2026, avec la litière et les
-    // décalcomanies). Une requête de plus coûte 16 octets, rien par image.
-    inline constexpr std::uint32_t MaxTimestamps = 64;
-    inline constexpr std::uint32_t MaxSteps = 64;
+    // refuse de démarrer au-delà : marge pour les passes à venir (une soixantaine d'étapes en décembre 2026, avec le ray
+    // tracing et la pelouse d'essai). Une requête de plus coûte 16 octets, rien par image.
+    inline constexpr std::uint32_t MaxTimestamps = 80;
+    inline constexpr std::uint32_t MaxSteps = 80;
 
     enum class PresentMode : std::uint8_t { Fifo, FifoRelaxed, Mailbox, Immediate, Other };
 

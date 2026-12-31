@@ -1,6 +1,7 @@
 #include "ServerConnection.hpp"
 
 #include "GameProtocol.hpp"
+#include "GameSim.hpp"
 #include "Player/PlayerProfile.hpp"
 
 #include <Flux/Core/ByteStream.hpp>
@@ -77,6 +78,8 @@ namespace Game {
                 std::string text;
             };
             std::vector<Spawn> spawns;
+            std::string mission;       // dernier MissionUpdate, relu si la scène est rechargée
+            bool missionStale = false; // pas encore appliqué au personnage
             std::vector<Uuid> pendingSpawns; // créées après l'instantané affiché : DestroyMissing les garde
         };
 
@@ -175,6 +178,8 @@ namespace Game {
             connection.fullSync = true;
             connection.spawns.clear();
             connection.player = {};
+            connection.mission.clear();
+            connection.missionStale = false;
             connection.commandCount = 0;
             // Rejoindre la zone : un personnage au point d'apparition (celui du point : pas encore de choix), avec
             // son apparence.
@@ -215,7 +220,34 @@ namespace Game {
             connection.client.Send(connection.message.GetBytes(), Net::Delivery::Unreliable);
         }
 
-        void ServeConnection(Engine& engine, ServerLink& link) {
+        // Missions du joueur : celles du serveur copiées sur son personnage, où l'affichage les lit comme en solo, et ce
+        // qu'il vient de demander dans une fenêtre.
+        void SyncMission(Engine& engine, ServerConnection& connection, double deltaSeconds) {
+            Scene& scene = engine.GetScene();
+            const Entity player = engine.GetSimulation().GetPlayer();
+            if (player == NullEntity) {
+                return; // personnage pas encore arrivé
+            }
+            if (std::exchange(connection.missionStale, false)) {
+                if (auto read = Missions::ReadUpdate(scene, player, connection.mission); !read) {
+                    Log::Warning("Mission envoyée par le serveur : {}", read.error());
+                }
+            }
+            PlayerStateComponent* state = FindPlayerState(scene, player);
+            if (state) {
+                Missions::AdvanceClocks(state->missions, deltaSeconds);
+            }
+            if (state && state->missions.request) {
+                const MissionRequest request = *std::exchange(state->missions.request, std::nullopt);
+                connection.message.Clear();
+                connection.message.Write(MessageType::MissionRequest);
+                connection.message.Write(request.kind);
+                connection.message.Write(request.mission);
+                connection.client.Send(connection.message.GetBytes(), Net::Delivery::Reliable);
+            }
+        }
+
+        void ServeConnection(Engine& engine, ServerLink& link, double deltaSeconds) {
             // Gardée jusqu'à la fin même si la connexion se termine en route (Leave) : les événements y vivent.
             const std::shared_ptr<ServerConnection> kept = link.connection;
             if (!kept || kept->lost) {
@@ -272,13 +304,22 @@ namespace Game {
                                 connection.spawns.push_back({.id = id, .step = step, .text = std::move(text)});
                                 break;
                             }
-                            default: break; // message du client (SnapshotAck, Join, Command) ou inconnu : ignoré
+                            case MessageType::MissionUpdate: {
+                                std::string text = reader.ReadString();
+                                if (reader.IsValid()) {
+                                    connection.mission = std::move(text);
+                                    connection.missionStale = true;
+                                }
+                                break;
+                            }
+                            default: break; // message du client (SnapshotAck, Join, Command, MissionRequest) ou inconnu : ignoré
                         }
                         break;
                     }
                 }
             }
             SendCommand(engine, connection);
+            SyncMission(engine, connection, deltaSeconds);
             connection.client.Flush();
 
             if (!connection.sceneReady) {
@@ -316,6 +357,7 @@ namespace Game {
         void SceneReset(Engine& engine, ServerConnection& connection) {
             connection.sceneReady = IsServerScene(engine, connection);
             connection.fullSync = true;
+            connection.missionStale = !connection.mission.empty();
             if (!connection.sceneReady) {
                 return;
             }
@@ -330,7 +372,7 @@ namespace Game {
         }
     }
 
-    void RegisterServerConnection(Engine& engine) {
+    std::function<bool(Engine&)> RegisterServerConnection(Engine& engine) {
         // Possédé par les fonctions, les liaisons et les systèmes : retirés au déchargement du module (rechargement à
         // chaud), la connexion se ferme avec eux.
         auto link = std::make_shared<ServerLink>();
@@ -377,7 +419,7 @@ namespace Game {
             // Un relevé par pas de simulation, comme le serveur, à la seule étape qui tourne encore. En pause, les
             // messages attendent la reprise.
             engine.AddGameSystem(Engine::GameStage::Replication, ServerConnectionSystem,
-                                 [link](Engine& engine, double) { ServeConnection(engine, *link); });
+                                 [link](Engine& engine, double deltaSeconds) { ServeConnection(engine, *link, deltaSeconds); });
             engine.AddGameSystem(Engine::GameStage::Reset, ServerSceneSystem, [link](Engine& engine, double) {
                 if (link->connection) {
                     SceneReset(engine, *link->connection);
@@ -385,6 +427,11 @@ namespace Game {
             });
         });
         engine.RegisterInterfaceFunction(LeaveFunction, [link](Engine& engine) { Leave(engine, *link); });
+        return [link](Engine& engine) {
+            const bool connected = link->connection != nullptr;
+            Leave(engine, *link);
+            return connected;
+        };
     }
 
     void UnregisterServerConnection(Engine& engine) {

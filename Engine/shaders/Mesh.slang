@@ -44,7 +44,8 @@ static const uint MaxProbes = 4;
 // Doit correspondre à PlanetData dans MeshRenderer.cpp : le sol d'une planète (PlanetComponent).
 struct PlanetData
 {
-    float4 shape;             // x : rayon (m) ; y : relief (m) ; z : altitude de la neige (m) ; w : portée de l'herbe (m, 0 : aucune)
+    float4 shape;             // x : rayon (m) ; y : relief (m) ; z : altitude de la neige (m) ; w : pelouse instanciée, tous
+                              // ses brins jusque-là (m ; 0 : aucune, LawnPlanet.slang)
     float4 rock;              // rgb : couleur (linéaire ; avec les textures du sol : teinte) ; w : rugosité
     float4 grass;
     float4 sand;
@@ -1717,6 +1718,7 @@ float CloudShadow(float3 worldPosition)
 }
 
 #include "GroundCover.slang"
+#include "LawnTufts.slang"
 
 // Couleur de la scène, et mouvement propre de ce qu'on voit (l'anticrénelage temporel y ajoute celui de la caméra).
 struct SceneOutput

@@ -1,5 +1,7 @@
 #pragma once
 
+#include <memory>
+
 namespace Flux {
     class Engine;
 }
@@ -10,9 +12,17 @@ namespace Flux {
 namespace Game {
     void RegisterNavigationHud(Flux::Engine& engine);
     void UnregisterNavigationHud(Flux::Engine& engine);
-    // Aussi la mission en cours dans la sauvegarde rapide.
+    // Aussi les missions en cours dans la sauvegarde rapide.
     void RegisterMissionsHud(Flux::Engine& engine);
     void UnregisterMissionsHud(Flux::Engine& engine);
+    // Bas (y, pixels) de la liste des objectifs à gauche de l'écran : une autre ligne peut se placer dessous.
+    float GetMissionListBottom(Flux::Engine& engine);
+    // Fenêtres du menu du jeu (GameMenu.cpp) : missions du joueur (MissionLog.cpp), feuille du personnage
+    // (Player/CharacterSheet.cpp). Rendent leur état ouvert, que le menu change et que leur croix met à faux.
+    std::shared_ptr<bool> RegisterCharacterSheet(Flux::Engine& engine);
+    void UnregisterCharacterSheet(Flux::Engine& engine);
+    std::shared_ptr<bool> RegisterMissionLog(Flux::Engine& engine);
+    void UnregisterMissionLog(Flux::Engine& engine);
     // Souffle du personnage à pied.
     void RegisterAttributesHud(Flux::Engine& engine);
     void UnregisterAttributesHud(Flux::Engine& engine);
@@ -21,4 +31,7 @@ namespace Game {
     void UnregisterPlayerWeaponsHud(Flux::Engine& engine);
     void RegisterLiftHud(Flux::Engine& engine);
     void UnregisterLiftHud(Flux::Engine& engine);
+    // Fenêtre du terminal de service (réparer, réarmer, améliorer).
+    void RegisterTerminalHud(Flux::Engine& engine);
+    void UnregisterTerminalHud(Flux::Engine& engine);
 }

@@ -134,20 +134,27 @@ bool RunRenderGraphTests() {
     CHECK(graph.GetTimestampCount() == 5);
 
     RecordingCommands commands;
-    graph.Execute(commands, false);
+    graph.Execute(commands, GpuStamps::None);
     const std::vector<std::string> plain{"étape ombres", "début de passe", "étape opaques", "fin de passe", "étape interface"};
     CHECK(commands.log == plain);
 
     // Heures : une au début et une après chaque étape, même sautée (ici la grille, puis toute la scène).
     commands.log.clear();
-    graph.Execute(commands, true);
+    graph.Execute(commands, GpuStamps::Steps);
     CHECK(commands.log.size() == plain.size() + 5);
     CHECK(commands.log.front() == "heure 0" && commands.log.back() == "heure 4");
     scene = false;
     commands.log.clear();
-    graph.Execute(commands, true);
+    graph.Execute(commands, GpuStamps::Steps);
     const std::vector<std::string> sceneless{"heure 0", "heure 1", "heure 2", "heure 3", "étape interface", "heure 4"};
     CHECK(commands.log == sceneless);
+    // Temps de l'image seul : la première et la dernière heure.
+    commands.log.clear();
+    graph.Execute(commands, GpuStamps::Frame);
+    CHECK((commands.log == std::vector<std::string>{"heure 0", "étape interface", "heure 4"}));
+    CHECK(graph.ReadFrameMilliseconds(std::vector<double>{0.0, -1.0, -1.0, -1.0, 4.5}) == 4.5);
+    CHECK(graph.ReadFrameMilliseconds(std::vector<double>{0.0, 1.0, 2.0, 3.0, -1.0}) < 0.0);
+    CHECK(graph.ReadFrameMilliseconds({}) < 0.0);
 
     // Temps : la passe de deux étapes, puis chacune ; une heure inconnue rend la ligne inconnue.
     const std::vector<double> stamps{10.0, 11.0, 13.0, 13.5, -1.0};
@@ -175,7 +182,7 @@ bool RunRenderGraphTests() {
         textures.AddPass("fin").Reads(color).Step("fin", [](RHI::CommandList&) {});
         CHECK(textures.Compile().has_value());
         RecordingCommands recorded;
-        textures.Execute(recorded, false);
+        textures.Execute(recorded, GpuStamps::None);
         const std::vector<std::string> expected{
             "barrières ombres:profondeur", "étape ombres",
             "barrières ombres:lue couleur:couleur jetée profondeur:profondeur jetée", "étape scène",
@@ -192,7 +199,7 @@ bool RunRenderGraphTests() {
         split.AddPass("transparents").Writes(splitColor).Writes(splitDepth).Step("transparents", [](RHI::CommandList&) {});
         CHECK(split.Compile().has_value());
         RecordingCommands splitRecorded;
-        split.Execute(splitRecorded, false);
+        split.Execute(splitRecorded, GpuStamps::None);
         const std::vector<std::string> splitExpected{
             "barrières couleur:couleur jetée profondeur:profondeur jetée", "étape scène",
             "barrières profondeur:lue", "étape nuages",
@@ -231,7 +238,7 @@ bool RunRenderGraphTests() {
 
         RecordingCommands recorded;
         CHECK(work.GetWriteCopy(previous) == 1);
-        work.Execute(recorded, false);
+        work.Execute(recorded, GpuStamps::None);
         // scène : couleur ; anticrénelage : couleur lue, exemplaire 0 lu, exemplaire 1 écrit (jeté) ; fin : 1 lu.
         CHECK(recorded.uses.size() == 5);
         CHECK(recorded.uses[2].texture == first && recorded.uses[2].access == RHI::TextureAccess::Sampled);
@@ -239,7 +246,7 @@ bool RunRenderGraphTests() {
         CHECK(recorded.uses[4].texture == second && recorded.uses[4].access == RHI::TextureAccess::Sampled);
         CHECK(work.GetTexture(previous) == second && work.GetWriteCopy(previous) == 0);
         recorded.uses.clear();
-        work.Execute(recorded, false);
+        work.Execute(recorded, GpuStamps::None);
         CHECK(recorded.uses.size() == 5 && recorded.uses[2].texture == second && recorded.uses[3].texture == first);
 
         const auto bigger = work.ResizeTextures(**device, TextureSize::View, {128, 64});
@@ -267,7 +274,7 @@ bool RunRenderGraphTests() {
         CHECK(parallel.Compile().has_value());
 
         RecordingCommands serial;
-        parallel.Execute(serial, true);
+        parallel.Execute(serial, GpuStamps::Steps);
         CHECK(parallel.GetListCount() == 1);
 
         JobSystem jobs(2);
@@ -275,7 +282,7 @@ bool RunRenderGraphTests() {
         prepared.clear();
         RecordingCommands forked;
         forked.forks = true;
-        parallel.Execute(forked, true, &jobs);
+        parallel.Execute(forked, GpuStamps::Steps, &jobs);
         CHECK(parallel.GetListCount() == 3 && forked.children.size() == 3);
         CHECK(forked.log == std::vector<std::string>{"heure 0"});
         CHECK((prepared == std::vector<std::string>{"scène", "bloom"}));
@@ -301,7 +308,7 @@ bool RunRenderGraphTests() {
         CHECK(found);
         // Fork refusé (liste parallèle, trop de listes) : tout dans la liste donnée.
         RecordingCommands refused;
-        parallel.Execute(refused, true, &jobs);
+        parallel.Execute(refused, GpuStamps::Steps, &jobs);
         CHECK(parallel.GetListCount() == 1 && refused.log == serial.log);
         CHECK(parallel.ReadTimings({})[0].cpuMilliseconds >= 0.0);
     }
@@ -321,14 +328,14 @@ bool RunRenderGraphTests() {
         CHECK(split.Compile().has_value());
 
         RecordingCommands alone;
-        split.Execute(alone, true);
+        split.Execute(alone, GpuStamps::Steps);
         CHECK((alone.log == std::vector<std::string>{"heure 0", "début de passe", "vue", "étape objets", "heure 1",
                                                      "étape sol", "heure 2", "heure 3", "fin de passe"}));
 
         JobSystem jobs(2);
         RecordingCommands parent;
         parent.secondaries = true;
-        split.Execute(parent, true, &jobs);
+        split.Execute(parent, GpuStamps::Steps, &jobs);
         CHECK((parent.log == std::vector<std::string>{"heure 0", "début de passe en 3 listes", "fin de passe"}));
         CHECK(parent.inside.size() == 3);
         CHECK((parent.inside[0]->log == std::vector<std::string>{"vue", "étape objets", "heure 1"}));
@@ -336,7 +343,7 @@ bool RunRenderGraphTests() {
         CHECK((parent.inside[2]->log == std::vector<std::string>{"vue", "heure 3"})); // étape sautée : heure gardée
         // Listes refusées (image de la swapchain, trop de listes) : tout dans la liste, comme sans fils.
         RecordingCommands refused;
-        split.Execute(refused, true, &jobs);
+        split.Execute(refused, GpuStamps::Steps, &jobs);
         CHECK(refused.log == alone.log);
     }
 

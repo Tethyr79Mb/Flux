@@ -11,6 +11,7 @@
 #include "Renderer/ContactShadowRenderer.hpp"
 #include "Renderer/LightingRenderer.hpp"
 #include "Renderer/DecalRenderer.hpp"
+#include "Renderer/LawnTestRenderer.hpp"
 #include "Renderer/LitterRenderer.hpp"
 #include "Renderer/MeshRenderer.hpp"
 #include "Renderer/OverlayRenderer.hpp"
@@ -128,6 +129,7 @@ namespace Flux {
         std::unique_ptr<Planetology::CloudRenderer> clouds;
         std::unique_ptr<LightingRenderer> lighting;    // modèles opaques, après la passe « G-buffer »
         std::unique_ptr<LitterRenderer> litter;        // litière au pied des arbres, sur le G-buffer
+        std::unique_ptr<LawnTestRenderer> lawnTest;    // herbe instanciée (essai)
         std::unique_ptr<DecalRenderer> decals;         // décalcomanies, sur le G-buffer
         std::unique_ptr<RayShadowRenderer> rayShadows; // nul sans ray tracing
         std::unique_ptr<RayReflectionRenderer> rayReflections; // de même
@@ -192,7 +194,7 @@ namespace Flux {
             std::uint32_t index = 0;
             std::uint32_t serial = 0; // presentedFrame de cette image
             RHI::Rect scene3d;
-            RHI::Extent view; // taille calculée : celle de scene3d, arrondie au pair au-dessus en FSR (PrepareView)
+            RHI::Extent view; // taille calculée : celle de scene3d, plus une marge en FSR (PrepareView)
             RHI::Extent render; // taille de rendu
             float exposure = 1.0f;
             // Multiplie la lumière écrite dans l'image de la scène (Radiance dans shaders/Mesh.slang) : l'exposition
@@ -273,7 +275,8 @@ namespace Flux {
                             .ambientOcclusion = graph.GetTexture(targets.occlusion),
                             .contactShadows = graph.GetTexture(targets.contactShadows),
                             .reflectionRays = rayShadows ? graph.GetTexture(targets.reflectionRays) : nullptr,
-                            .reflectionWeight = rayShadows ? graph.GetTexture(targets.reflectionWeight) : nullptr});
+                            .reflectionWeight = rayShadows ? graph.GetTexture(targets.reflectionWeight) : nullptr,
+                            .motion = graph.GetTexture(targets.motion)});
             litter->Bind({.depth = graph.GetTexture(targets.sceneDepth), .normals = graph.GetTexture(targets.gbufferNormals),
                           .surface = graph.GetTexture(targets.gbufferSurface)});
             decals->Bind({.depth = graph.GetTexture(targets.sceneDepth), .base = graph.GetTexture(targets.gbufferBase),
@@ -291,6 +294,7 @@ namespace Flux {
                                   .mask = graph.GetTexture(targets.rayMask)});
                 rayReflections->Bind({.depth = graph.GetTexture(targets.sceneDepth),
                                       .normals = graph.GetTexture(targets.gbufferNormals),
+                                      .motion = graph.GetTexture(targets.motion),
                                       .rays = graph.GetTexture(targets.reflectionRays),
                                       .weight = graph.GetTexture(targets.reflectionWeight),
                                       .filtered = graph.GetTexture(targets.reflectionFiltered),
@@ -350,8 +354,12 @@ namespace Flux {
         }
 
         // Prépare les renderers pour la caméra (envois au GPU, calculs de l'image). Avant Record, à chaque image.
-        bool Prepare(const Scene& scene, const Camera& camera, Entity hidden, std::uint32_t frameIndex) {
+        bool Prepare(const Scene& scene, const Camera& sceneCamera, Entity hidden, std::uint32_t frameIndex) {
             PrepareView();
+            // Angle élargi de la marge de FSR : la scène visible garde exactement son cadrage, donc le clic et les
+            // repères de l'interface, calculés sans cette marge, tombent toujours juste.
+            Camera camera = sceneCamera;
+            camera.verticalFov = WidenFov(camera.verticalFov, frame.scene3d.height, frame.view.height);
             const float aspect = static_cast<float>(frame.view.width) / static_cast<float>(frame.view.height);
             const Math::Matrix4f viewProjection = camera.GetProjectionMatrix(aspect) * camera.GetViewMatrix();
             PrepareTemporal(camera, aspect, viewProjection);
@@ -374,15 +382,16 @@ namespace Flux {
         }
 
         // Enregistre les commandes de l'image (le graphe). serial : numéro de l'image présentée (tramage).
-        void Record(RHI::CommandList& commands, std::uint32_t serial, bool detailedTimings, JobSystem* workers) {
+        void Record(RHI::CommandList& commands, std::uint32_t serial, GpuStamps stamps, JobSystem* workers) {
             frame.serial = serial;
-            graph.Execute(commands, detailedTimings, workers);
+            graph.Execute(commands, stamps, workers);
             timings.recordLists = graph.GetListCount();
         }
 
         // Heures du GPU relues pour l'image qu'il vient de finir.
         void ReadGpuTimings() {
             timings.gpu = graph.ReadTimings(device->GetTimestamps());
+            timings.gpuFrame = graph.ReadFrameMilliseconds(device->GetTimestamps());
         }
         // Ombres de contact calculées à cette image : réglées, et pas d'ombres en rayons (elles voient déjà ces contacts).
         bool ContactShadowsActive() const {
@@ -394,12 +403,10 @@ namespace Flux {
         void PrepareView() {
             frame.scene3d = SceneRect();
             RHI::Extent view{frame.scene3d.width, frame.scene3d.height};
-            // Vue de taille impaire (panneaux de l'éditeur) : FSR 4 laissait sa dernière ligne et sa dernière colonne sans
-            // les écrire, noires ou de couleurs quelconques que le bloom étalait (RX 7700 XT, 1163 x 627, 2026-12-22). Un
-            // pixel de plus est calculé, que le cadrage de l'image finale coupe.
+            // Vue multiple de FsrViewAlignment ; ce qui dépasse, réparti autour de la scène, est coupé par le cadrage de
+            // l'image finale.
             if (IsFsr(upscaling) && !upscalerFailed) {
-                view.width += view.width % 2;
-                view.height += view.height % 2;
+                view = {AlignFsrView(view.width), AlignFsrView(view.height)};
             }
             frame.view = view;
             frame.fsr = sceneVisible && PrepareUpscaler(view);
@@ -507,7 +514,7 @@ namespace Flux {
             meshes->SetBurstJobSystem(jobs); // les tuiles de planète, même sans les fils (V-Sync : jusqu'à 21 ms sur un fil)
             // Niveaux de détail comptés en pixels de l'image affichée : FSR y reconstruit les détails, la taille de
             // rendu (1,7 fois plus petite en « Équilibré ») simplifiait les modèles trop près.
-            meshes->SetViewHeight(static_cast<float>(frame.scene3d.height));
+            meshes->SetViewHeight(static_cast<float>(frame.view.height));
             meshes->Prepare(scene, camera, aspect, hidden, skyLighting, temporal, assetsDirectory, frameIndex);
             sky->SetUnderwater(frameIndex, meshes->GetOcean().GetUnderwaterFrame());
             // Après les entités : elles disent quels écrans sont dans le champ.
@@ -529,6 +536,7 @@ namespace Flux {
             }
             clouds->SetCameraHeight(meshes->GetCloudHeight());
             thrusters->Prepare(meshes->GetThrusters(), camera, aspect, temporal.jitter, temporal.noiseFrame, frame.preExposure);
+            lawnTest->Prepare(frameIndex);
             decals->Prepare(meshes->GetDecals(), camera, assetsDirectory, frameIndex);
             if (workers) {
                 workers->Wait(tracersDone);
@@ -564,6 +572,8 @@ namespace Flux {
             timings.groundMeshThreads = tiles.meshThreads;
             timings.grassTiles = meshes->GetGrassTileCount();
             timings.grassMeshShaders = meshes->IsGrassMeshPath();
+            timings.lawnPatches = lawnTest->GetStats().patches;
+            timings.lawnTriangles = lawnTest->GetStats().triangles;
             timings.terrainShadowTiles = tiles.terrainShadowTiles;
             timings.terrainShadowTriangles = tiles.terrainShadowTriangles;
             timings.shadowTiles = tiles.shadowTiles;
@@ -694,6 +704,8 @@ namespace Flux {
                 .Step("tri des arbres", [this](RHI::CommandList& commands) { meshes->GetTrees().Cull(commands, frame.index); })
                 .Step("objets cachés", [this](RHI::CommandList& commands) { meshes->CullHidden(commands, frame.index); })
                 .Step("formes des personnages", [this](RHI::CommandList& commands) { meshes->MorphModels(commands, frame.index); })
+                .Step("pelouse (essai) : tri", [this](RHI::CommandList& commands) { lawnTest->Compute(commands, frame.index); },
+                      [this] { return lawnTest->IsActive(); })
                 .Step("vagues de l'océan", [this](RHI::CommandList& commands) { meshes->GetOcean().Simulate(commands); },
                       [this] { return meshes->GetOcean().NeedsStep(); });
             // Structures du ray tracing : celles des modèles qui viennent d'apparaître, puis celle de la scène, refaite à
@@ -833,6 +845,10 @@ namespace Flux {
                 .Step("objets", [this](RHI::CommandList& commands) { meshes->DrawOpaque(commands, frame.index); })
                 .Step("arbres", [this](RHI::CommandList& commands) { meshes->DrawVegetation(commands, frame.index); })
                 .Step("herbe", [this](RHI::CommandList& commands) { meshes->DrawGrass(commands, frame.index); })
+                .Step("pelouse (essai) : brins", [this](RHI::CommandList& commands) { lawnTest->DrawBlades(commands, frame.index); },
+                      [this] { return lawnTest->IsActive(); })
+                .Step("pelouse (essai) : sol", [this](RHI::CommandList& commands) { lawnTest->DrawGround(commands, frame.index); },
+                      [this] { return lawnTest->HasGround(); })
                 .Step("sol", [this](RHI::CommandList& commands) { meshes->DrawGround(commands, frame.index); });
             // Litière au pied des arbres de près (LitterRenderer) : la couleur de base du sol peinte, avant que l'occlusion
             // et l'éclairage la lisent.
@@ -921,7 +937,8 @@ namespace Flux {
             // Les pixels du G-buffer éclairés en compute, avec le code du rendu direct (LightingRenderer).
             auto lightingPass = graph.AddPass("éclairage");
             if (rayShadows) {
-                lightingPass.Writes(targets.sceneSun, RHI::TextureAccess::Storage)
+                lightingPass.Reads(motion)
+                    .Writes(targets.sceneSun, RHI::TextureAccess::Storage)
                     .Writes(targets.reflectionRays, RHI::TextureAccess::Storage)
                     .Writes(targets.reflectionWeight, RHI::TextureAccess::Storage);
             }
@@ -970,6 +987,7 @@ namespace Flux {
                     .Reads(targets.reflectionWeight)
                     .Reads(targets.reflectionFiltered)
                     .Reads(targets.reflectionHistory)
+                    .Reads(motion)
                     .Writes(targets.reflectionHistory, RHI::TextureAccess::Storage)
                     .Writes(sceneColor, RHI::TextureAccess::Storage)
                     .Prepare([this] { frame.reflectionCopy = graph.GetWriteCopy(targets.reflectionHistory); })
@@ -1255,7 +1273,11 @@ namespace Flux {
                                               .clearDepth = 0.0f, .colorTarget = offscreen ? output.get() : nullptr});
                 })
                 .Step("scène", [this](RHI::CommandList& commands) {
-                    commands.SetViewport({static_cast<float>(frame.scene3d.x), static_cast<float>(frame.scene3d.y),
+                    // Marge de FSR autour de la scène (PrepareView) : en pixels entiers, l'image n'est pas rééchantillonnée.
+                    const std::uint32_t marginX = (frame.view.width - frame.scene3d.width) / 2;
+                    const std::uint32_t marginY = (frame.view.height - frame.scene3d.height) / 2;
+                    commands.SetViewport({static_cast<float>(frame.scene3d.x) - static_cast<float>(marginX),
+                                          static_cast<float>(frame.scene3d.y) - static_cast<float>(marginY),
                                           static_cast<float>(frame.view.width), static_cast<float>(frame.view.height)});
                     commands.SetScissor(frame.scene3d);
                     post->Composite(commands, bloom, frame.exposure / frame.preExposure, frame.serial);
@@ -1456,6 +1478,10 @@ namespace Flux {
                     })
                     .and_then([&] { return take(view->lighting, LightingRenderer::Create(gpu, *view->meshes)); })
                     .and_then([&] { return take(view->litter, LitterRenderer::Create(gpu, *view->meshes)); })
+                    .and_then([&]() -> std::expected<void, std::string> {
+                        view->lawnTest = std::make_unique<LawnTestRenderer>(gpu, *view->meshes, sceneFormat, motionFormat, DepthFormat);
+                        return {};
+                    })
                     .and_then([&] { return take(view->decals, DecalRenderer::Create(gpu, *view->meshes)); })
                     .and_then([&] { return take(view->ambientOcclusion, AmbientOcclusionRenderer::Create(gpu)); })
                     .and_then([&] { return take(view->contactShadows, ContactShadowRenderer::Create(gpu)); })
@@ -1560,7 +1586,7 @@ namespace Flux {
                 if (!view->Prepare(viewScene, viewCamera, NullEntity, frameIndex)) {
                     return false;
                 }
-                view->Record(commands, presentedFrame + 1, false, workers);
+                view->Record(commands, presentedFrame + 1, GpuStamps::None, workers);
                 commands.Use(*view->output, RHI::TextureAccess::Sampled);
                 view->outputDrawn = true;
                 if (view->readRequested && !view->pendingRead) {
@@ -1573,7 +1599,8 @@ namespace Flux {
             }
             recordStart = Clock::now();
             main.timings.prepare = Milliseconds(recordStart - prepareStart);
-            main.Record(commands, ++presentedFrame, std::exchange(detailedTimings, false), workers);
+            const GpuStamps stamps = std::exchange(detailedTimings, false) ? GpuStamps::Steps : GpuStamps::Frame;
+            main.Record(commands, ++presentedFrame, stamps, workers);
             executeMs = Milliseconds(Clock::now() - recordStart);
             return true;
         }

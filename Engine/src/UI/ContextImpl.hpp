@@ -169,6 +169,7 @@ namespace Flux::UI {
 
         const Font& font;
         Style style;
+        std::vector<Style> styleStack; // styles à remettre (PushStyle), le premier est celui de l'interface
         DrawList measure; // mesure du texte hors de tout panneau
 
         // Entrées de la frame.
@@ -257,6 +258,16 @@ namespace Flux::UI {
             float contentTop = 0.0f; // haut du contenu sans défilement
         };
         std::vector<ChildFrame> childStack;
+
+        // Cartes (BeginCard) : hauteur de la dernière frame, cartes en cours de description.
+        std::unordered_map<WidgetId, float> cardHeights;
+        struct CardFrame {
+            Layout parent;
+            WidgetId id = 0;
+            Vector2f min;
+            float width = 0.0f;
+        };
+        std::vector<CardFrame> cardStack;
 
         // Ancrage (Docking.cpp) : arbre de zones stocké à plat, la racine en 0.
         std::vector<DockNode> dockNodes;
@@ -352,6 +363,7 @@ namespace Flux::UI {
         // l'affichent en grisé après la valeur.
         std::string nextUnit;
         std::string rowUnit;
+        bool accentButton = false; // le prochain Button est de la couleur d'accent (Tab, AccentButton)
         Icon nextPanelIcon = Icon::None;
         // Info-bulle : widget survolé et depuis quand ; texte à dessiner à la fin de la frame (vide : aucune).
         WidgetId tooltipId = 0;
@@ -374,6 +386,15 @@ namespace Flux::UI {
 
         float LineHeight() const { return font.GetLineHeight() * style.fontSize; }
         float FrameHeight() const { return LineHeight() + 2.0f * style.framePadding.y; }
+        // Barre de titre d'un panneau flottant.
+        float TitleBarHeight() const {
+            return style.panelTitleSize > 0.0f ? std::round(TitleFont().font->GetLineHeight() * style.panelTitleSize + 2.0f * style.framePadding.y)
+                                               : FrameHeight();
+        }
+        FontRef TitleFont() const { return style.titleFont.font ? style.titleFont : FontRef{&font, FontTexture}; }
+        // Taille d'un texte dans TitleFont, scale fois celle du texte ordinaire.
+        float TitleTextSize(float scale = 1.0f) const { return style.titleFont.font ? std::round(style.fontSize * scale * style.titleScale)
+                                                                                    : style.fontSize * scale; }
         float ToolBarHeight() const { return std::round(FrameHeight() * 1.5f); }
         float RowWidth() const { return contentMaxX - (contentMin.x + indent); }
         float TreeRowHeight() const { return LineHeight() + 6.0f; }
@@ -475,6 +496,72 @@ namespace Flux::UI {
         // Fond d'un bouton, d'un champ ou d'une case : coins arrondis du thème.
         void FrameRect(Vector2f min, Vector2f max, LinearColor color) {
             panel->content.AddRoundedRect(min, max, color, style.frameRounding);
+        }
+
+        // Ce qui dépasse (bouton, carte, ligne choisie) : ombre portée, dégradé et arête éclairée du thème.
+        void Raised(Vector2f min, Vector2f max, LinearColor color) {
+            const Relief& relief = style.relief;
+            DrawList& list = panel->content;
+            if (relief.dropSize > 0.0f) {
+                list.AddDropShadow(min, max, relief.drop, style.frameRounding, relief.dropSize, relief.dropSize * 0.4f);
+            }
+            if (relief.gradient > 0.0f) {
+                list.AddRoundedRect(min, max, color, Darkened(color, relief.gradient), style.frameRounding);
+            } else {
+                list.AddRoundedRect(min, max, color, style.frameRounding);
+            }
+            if (relief.outline.a > 0.0f) {
+                list.AddRoundedRectOutline(min, max, relief.outline, style.frameRounding);
+            }
+            list.AddTopHighlight(min, max, relief.highlight, style.frameRounding);
+        }
+
+        // Ce qui est en creux (liste, jauge) : ombre intérieure du thème.
+        void Hollow(Vector2f min, Vector2f max, LinearColor color, float rounding) {
+            panel->content.AddRoundedRect(min, max, color, rounding);
+            if (style.relief.hollowSize > 0.0f) {
+                panel->content.AddInnerShadow(min, max, style.relief.hollow, rounding, style.relief.hollowSize,
+                                              style.relief.hollowSize * 0.25f);
+            }
+        }
+
+        static LinearColor Faded(LinearColor color, float alpha) { return {color.r, color.g, color.b, color.a * alpha}; }
+
+        static LinearColor Darkened(LinearColor color, float amount) {
+            const float kept = 1.0f - amount;
+            return {color.r * kept, color.g * kept, color.b * kept, color.a};
+        }
+
+        // Texte renvoyé à la ligne à la largeur de la zone.
+        void WrappedText(std::string_view text, float size, LinearColor color);
+
+        // Carte dont le contenu commence top pixels sous son bord ; draw(min, max) dessine son fond, dès que sa hauteur est connue.
+        template <typename Draw>
+        void OpenCard(WidgetId id, float top, Draw&& draw) {
+            const float width = RowWidth();
+            const Vector2f min = ItemRect({width, 0.0f}); // sa vraie taille est donnée par EndCard
+            if (const auto known = cardHeights.find(id); known != cardHeights.end()) {
+                draw(min, min + Vector2f{width, known->second});
+            }
+            cardStack.push_back({SaveLayout(), id, min, width});
+            idStack.push_back(id);
+            contentMin = min + Vector2f{style.panelPadding, top};
+            contentMaxX = min.x + width - style.panelPadding;
+            cursorY = contentMin.y;
+            indent = 0.0f;
+            sameLine = false;
+        }
+
+        // Fond et comportement d'un bouton ; l'appelant écrit dessus. accent : de la couleur d'accent.
+        Interaction ButtonBox(WidgetId id, Vector2f min, Vector2f max, bool accent = false) {
+            const Interaction interaction = Behavior(id, min, max);
+            const bool pressed = interaction.held && interaction.hovered;
+            LinearColor color = pressed ? style.buttonActive : interaction.hovered ? style.buttonHovered : style.button;
+            if (accent) {
+                color = pressed ? Darkened(style.checkMark, 0.35f) : interaction.hovered ? style.checkMark : Darkened(style.checkMark, 0.12f);
+            }
+            Raised(min, max, color);
+            return interaction;
         }
 
         // Libellé à gauche d'une ligne de champ ; retourne le rectangle restant pour le champ.

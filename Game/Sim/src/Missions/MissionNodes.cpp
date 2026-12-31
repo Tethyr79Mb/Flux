@@ -10,6 +10,7 @@
 #include <Flux/Scene/Scene.hpp>
 
 #include <algorithm>
+#include <cmath>
 #include <format>
 #include <limits>
 #include <type_traits>
@@ -132,7 +133,7 @@ namespace Game {
                         objective.distance = distance;
                     }
                 }
-                objective.text = std::format("{}/{} détruits", target->total - alive, target->total);
+                objective.text = std::format("{}/{} ennemis détruits", target->total - alive, target->total);
                 return objective;
             }
 
@@ -212,13 +213,12 @@ namespace Game {
 
             std::optional<MissionObjective> Describe(const Scene& scene, const ActiveMission& mission, const MissionStepState& state,
                                                      const Math::WorldPosition& eye) const override {
-                if (!scene.IsValid(state.place)) {
+                if (!scene.IsValid(state.place) || !scene.IsValid(mission.giver)) {
                     return std::nullopt;
                 }
-                const double center = Math::Length(Math::Delta(eye, scene.GetWorldPosition(state.place)));
-                return MissionObjective{.text = "posez-vous",
-                                        .distance = std::max(center - static_cast<double>(scene.Get<PlanetComponent>(state.place).radius), 0.0),
-                                        .marker = GetWarpPoint(scene, mission, state)};
+                // Au sol, et non au point de warp, qui est dans l'espace.
+                const Math::WorldPosition ground = Missions::GetLandingPoint(scene, state.place, Missions::GetStation(scene, mission.giver));
+                return MissionObjective{.text = "posez-vous", .distance = Math::Length(Math::Delta(eye, ground)), .marker = ground};
             }
 
             std::optional<Math::WorldPosition> GetWarpPoint(const Scene& scene, const ActiveMission& mission,
@@ -269,10 +269,25 @@ namespace Game {
         struct TimerNode final : MissionNode
         {
             float seconds = 10.0f;
+            std::string text; // montré au joueur avec le temps restant ; vide : une attente cachée
 
             Result Start(MissionRun&, MissionStepState&) const override { return Waiting; }
             Result Update(MissionRun&, MissionStepState& state) const override {
                 return state.seconds >= static_cast<double>(seconds) ? 0 : Waiting;
+            }
+
+            std::optional<MissionObjective> Describe(const Scene&, const ActiveMission&, const MissionStepState& state,
+                                                     const Math::WorldPosition&) const override {
+                if (text.empty()) {
+                    return std::nullopt;
+                }
+                const int left = static_cast<int>(std::ceil(std::max(static_cast<double>(seconds) - state.seconds, 0.0)));
+                return MissionObjective{.text = std::format("{} : {}:{:02}", text, left / 60, left % 60)};
+            }
+
+            std::string Summarize(const MissionGraph&) const override {
+                const int total = static_cast<int>(std::ceil(seconds));
+                return text.empty() ? std::string{} : std::format("{} : {}:{:02}", text, total / 60, total % 60);
             }
         };
 
@@ -328,7 +343,8 @@ namespace Game {
             Add<GateNode>(list, "all", "Attendre toutes", Logic, {{"done", "Ensuite"}}, MissionArrival::All);
             Add<GateNode>(list, "first", "La première arrivée", Logic, {{"done", "Ensuite"}}, MissionArrival::First);
             Add<TimerNode>(list, "timer", "Minuterie", Logic)
-                .Field("seconds", "Durée (s)", &TimerNode::seconds, {.speed = 0.1, .min = 0.0, .max = 86400.0, .decimals = 1});
+                .Field("seconds", "Durée (s)", &TimerNode::seconds, {.speed = 0.1, .min = 0.0, .max = 86400.0, .decimals = 1})
+                .Field("text", "Texte montré (vide : caché)", &TimerNode::text);
             Add<SuccessNode>(list, "success", "Réussite", End, {});
             Add<FailureNode>(list, "failure", "Échec", End, {});
             return list;
@@ -384,6 +400,16 @@ namespace Game {
                 }
             }
             return count > 1 ? std::nullopt : std::optional{reward};
+        }
+
+        std::int32_t CountEnemies(const MissionGraph& graph) {
+            std::int32_t count = 0;
+            for (const MissionStep& step : graph.steps) {
+                if (const auto* spawn = dynamic_cast<const SpawnNode*>(step.node.get())) {
+                    count += spawn->count;
+                }
+            }
+            return count;
         }
     }
 }

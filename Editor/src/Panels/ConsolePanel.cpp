@@ -162,7 +162,7 @@ namespace FluxEditor {
         ui.EndPanel();
     }
 
-    void ConsolePanel::DrawStatusBar(Engine& engine, std::string_view details, const Badge& badge) {
+    void ConsolePanel::DrawStatusBar(Engine& engine, std::string_view performance, std::string_view details, const Badge& badge) {
         Read();
         UI::Context& ui = engine.GetUi();
         if (!ui.BeginStatusBar()) {
@@ -171,12 +171,14 @@ namespace FluxEditor {
         const UI::Style& style = ui.GetStyle();
         const float screenWidth = static_cast<float>(engine.GetWindow().GetSize().x);
 
-        // À droite : témoin, avertissements et erreurs (s'il y en a), puis les détails de la scène.
+        // À droite : performance (en premier : sa largeur change sans déplacer le reste), témoin,
+        // avertissements et erreurs (s'il y en a), puis les détails de la scène.
         const std::string warnings = std::to_string(m_counts[Index(LogLevel::Warning)]);
         const std::string errors = std::to_string(m_counts[Index(LogLevel::Error)]);
         const bool showWarnings = m_counts[Index(LogLevel::Warning)] > 0;
         const bool showErrors = m_counts[Index(LogLevel::Error)] > 0;
         float rightWidth = BarItemWidth(ui, details, false) + style.panelPadding * 0.5f;
+        rightWidth += BarItemWidth(ui, performance, false) + style.itemSpacing;
         if (!badge.label.empty()) {
             rightWidth += BarItemWidth(ui, badge.label, true) + style.itemSpacing;
         }
@@ -202,6 +204,9 @@ namespace FluxEditor {
         }
 
         ui.SetMenuBarCursor(rightX);
+        ui.MenuBarText(performance, UI::Icon::None, true);
+        ui.SetItemTooltip("Moyennes sur une demi-seconde ; GPU : la vue et l'interface. Avec la V-Sync (Paramètres), les images/s "
+                          "ne dépassent pas la fréquence de l'écran. À juger en Release.");
         if (!badge.label.empty()) {
             if (ui.MenuBarButton(badge.label, badge.highlighted, UI::Icon::Console)) {
                 Open(engine, LogLevel::Info);

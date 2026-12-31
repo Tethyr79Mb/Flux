@@ -187,6 +187,7 @@ namespace Flux {
         constexpr std::uint32_t FirstWaveSlopesSlot = 28;
         constexpr std::uint32_t TileBoxSlot = 31; // boîtes des sommets compacts des tuiles (PlanetTileCompute::GetBoxes)
         constexpr std::uint32_t MorphSlot = 32;   // écarts des formes des modèles animés (MorphTargets)
+        constexpr float LawnMaxPlanetRange = 300.0f; // m, comme l'herbe (PlanetTileDraws::MakeGrass)
         // Près de la capture d'une sonde, les faces du cube commencent à ce point (m) : plus près, un objet est coupé.
         constexpr float ProbeNearPlane = 0.05f;
         // Groupes de la page de modèles lue par les mesh shaders, un par page : bien au-delà de ce qu'une scène charge
@@ -336,7 +337,8 @@ namespace Flux {
             RHI::Binding{AirRayleighSlot, RHI::BindingType::Texture, both}, // lue par sommet (sol, eau, arbres) et par pixel
             RHI::Binding{AirMieSlot, RHI::BindingType::Texture, both},
             RHI::Binding{PyramidSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
-            RHI::Binding{TileCommandSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
+            // En calcul aussi, avec les boîtes des tuiles : pelouse instanciée des planètes (LawnPlanet.slang).
+            RHI::Binding{TileCommandSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex | RHI::ShaderStage::Compute},
             RHI::Binding{MeshTaskSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
             RHI::Binding{MeshletStatSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
             RHI::Binding{TerrainShadowMapSlot, RHI::BindingType::Texture, pixels},
@@ -355,7 +357,7 @@ namespace Flux {
             RHI::Binding{FirstWaveSlopesSlot + 0, RHI::BindingType::Texture, pixels},
             RHI::Binding{FirstWaveSlopesSlot + 1, RHI::BindingType::Texture, pixels},
             RHI::Binding{FirstWaveSlopesSlot + 2, RHI::BindingType::Texture, pixels},
-            RHI::Binding{TileBoxSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
+            RHI::Binding{TileBoxSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex | RHI::ShaderStage::Compute},
             RHI::Binding{MorphSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
             // En dernier : absente sans ray tracing.
             RHI::Binding{SceneStructureSlot, RHI::BindingType::AccelerationStructure, pixels},
@@ -1002,6 +1004,7 @@ namespace Flux {
         m_probeList.clear();
         m_thrusters.clear();
         m_decals.clear();
+        m_lawnTest = {};
         m_planetData.clear();
         m_hasClouds = false;
         m_cloudHeight = std::numeric_limits<float>::max();
@@ -1042,7 +1045,8 @@ namespace Flux {
                 const Clock::time_point planetStart = Clock::now();
                 AddPlanet(transform, *planet, scene.TryGet<CraterComponent>(transform.entity), scene.TryGet<ErosionComponent>(transform.entity),
                           scene.TryGet<RimLightComponent>(transform.entity),
-                          scene.TryGet<CloudsComponent>(transform.entity), scene.TryGet<VegetationComponent>(transform.entity), view,
+                          scene.TryGet<CloudsComponent>(transform.entity), scene.TryGet<VegetationComponent>(transform.entity),
+                          scene.TryGet<LawnTestComponent>(transform.entity), view,
                           assetsDirectory, frameIndex);
                 groundMilliseconds += since(planetStart);
             }
@@ -1054,6 +1058,10 @@ namespace Flux {
             }
             if (const auto* decal = scene.TryGet<DecalComponent>(transform.entity)) {
                 m_decals.push_back({transform, decal});
+            }
+            if (const auto* lawn = scene.TryGet<LawnTestComponent>(transform.entity); lawn && !m_lawnTest.component
+                && !scene.TryGet<PlanetComponent>(transform.entity)) {
+                m_lawnTest = {.component = lawn, .position = Math::Vector3f(transform.position)};
             }
             if (const auto* interior = scene.TryGet<InteriorComponent>(transform.entity)) {
                 // Distance de la caméra (l'origine) à la boîte : 0 dedans.
@@ -1514,7 +1522,8 @@ namespace Flux {
     // GPU ne voit que des sommets proches de ce centre.
     void MeshRenderer::AddPlanet(const RelativeTransform& transform, const PlanetComponent& planet, const CraterComponent* craters,
                                  const ErosionComponent* erosion, const RimLightComponent* rim,
-                                 const CloudsComponent* clouds, const VegetationComponent* vegetation, const ViewCone& view,
+                                 const CloudsComponent* clouds, const VegetationComponent* vegetation, const LawnTestComponent* lawn,
+                                 const ViewCone& view,
                                  const std::filesystem::path& assetsDirectory, std::uint32_t frameIndex) {
         m_planetTiles.clear();
         m_plains.clear();
@@ -1555,7 +1564,17 @@ namespace Flux {
         if (const Planetology::Terrain* terrain = m_planets->FindTerrain(transform.entity); trees && terrain == known) {
             m_trees->SetPlanet(transform.entity, *terrain, planet, *vegetation, biomes, transform.rotation, m_plains);
             // L'herbe de la même planète.
-            m_tileDraws->SetGrass(Planetology::PlanetTileDraws::MakeGrass(*vegetation, m_grassMesh != nullptr));
+            Planetology::PlanetTileDraws::Grass settings = Planetology::PlanetTileDraws::MakeGrass(*vegetation, m_grassMesh != nullptr || lawn);
+            if (lawn && !m_lawnTest.component) {
+                // Pelouse instanciée à sa place (LawnTestRenderer) : mêmes tuiles, choisies à sa portée.
+                settings.density = std::max(lawn->density, 0.0f);
+                settings.range = std::clamp(lawn->range, 5.0f, LawnMaxPlanetRange);
+                const double mesh = 0.5 * std::numbers::pi * terrain->GetRadius()
+                                  / (static_cast<double>(Planetology::TileQuads) * static_cast<double>(1u << terrain->GetMaxLevel()));
+                m_lawnTest = {.component = lawn, .position = Math::Vector3f(transform.position), .planet = true,
+                              .up = Math::Vector3f(Math::Normalize(-transform.position)), .cellSize = static_cast<float>(mesh)};
+            }
+            m_tileDraws->SetGrass(settings);
             grass = m_tileDraws->GetGrass().density > 0.0f && m_tileDraws->GetGrass().range > 1.0f;
         }
         const Math::Matrix4f rotation = transform.rotation.ToMatrix();
@@ -1567,7 +1586,8 @@ namespace Flux {
         const std::uint32_t index = static_cast<std::uint32_t>(std::min(m_planetData.size(), MaxPlanets - 1));
         const bool added = m_planetData.size() < MaxPlanets;
         if (added) {
-            m_planetData.push_back(Planetology::MakePlanetGpu(planet, m_groundGroup != nullptr, grass ? m_tileDraws->GetGrass().range : 0.0f));
+            const float lawnDistance = grass && lawn && m_lawnTest.planet ? std::clamp(lawn->fullDistance, 1.0f, 100.0f) : 0.0f;
+            m_planetData.push_back(Planetology::MakePlanetGpu(planet, m_groundGroup != nullptr, lawnDistance));
             Planetology::PlanetGpu& data = m_planetData.back();
             Planetology::SetPlanetLight(data, planet, craters, erosion, clouds, transform.position);
             if (rim) {
@@ -1639,10 +1659,19 @@ namespace Flux {
             // pas encore calculées) n'en a pas : des kilomètres carrés de brins.
             const float distance = Math::Length(sphere) - tile.radius;
             const bool whole = tile.indexCount == 4 * Planetology::TileQuarterIndices;
-            const bool grassTile = grass && !tile.shadowOnly && (whole || m_grassMesh) && tile.edge <= Planetology::PlanetTileDraws::GrassMaxTileEdge
-                                && distance < m_tileDraws->GetGrass().range;
+            const bool grassTile = grass && !tile.shadowOnly && (whole || m_grassMesh || m_lawnTest.planet)
+                                && tile.edge <= Planetology::PlanetTileDraws::GrassMaxTileEdge && distance < m_tileDraws->GetGrass().range;
             m_tileDraws->Add({tile.tile, static_cast<std::uint32_t>(m_tileData.size()), sphere, tile.radius, tile.edge,
                                    distance, water, tile.firstIndex, tile.indexCount, tile.shadowOnly, grassTile});
+            // Pelouse instanciée : première case de la tuile sur sa face, comptée au niveau le plus fin, et leur écart de
+            // niveaux. Un quart de tuile porte la clé de l'enfant qu'il remplace.
+            std::array<float, 4> cells{};
+            if (grassTile && m_lawnTest.planet) {
+                const std::uint32_t parent = whole ? 0u : 1u;
+                const std::uint32_t split = known->GetMaxLevel() - (tile.key.level - parent);
+                cells = {std::bit_cast<float>(((tile.key.x >> parent) * Planetology::TileQuads) << split),
+                         std::bit_cast<float>(((tile.key.y >> parent) * Planetology::TileQuads) << split), std::bit_cast<float>(split), 0.0f};
+            }
             m_tileData.push_back({Math::Matrix4f::Translation(center) * rotation,
                                   // normal[1].w : écart entre deux sommets (m), le niveau des textures des vagues
                                   // qu'ils peuvent suivre sans crénelage (vertexOcean).
@@ -1655,7 +1684,8 @@ namespace Flux {
                                    // que 0,5 m, trop peu pour des strates de 1 m (StrataCoordinate).
                                    static_cast<float>(Math::Length(tile.local) - static_cast<double>(planet.radius))},
                                   // tint.x : profondeur des jupes, que l'eau remonte au bord (vertexOcean).
-                                  TileBoxColumns(tile.tile), {tile.skirt, 0.0f, 0.0f, 0.0f}, {}, {}});
+                                  TileBoxColumns(tile.tile), {tile.skirt, 0.0f, 0.0f, 0.0f},
+                                  cells, {}}); // emissive : LawnPlanet.slang
         }
         if (ocean) {
             m_ocean->SetSeen(transform.entity, seaSeen);
@@ -2216,7 +2246,7 @@ namespace Flux {
         Planetology::PlanetTileDraws::Options options{
             .castsShadow = [this](const Math::Vector3f& center, float radius, std::size_t pass) { return TileCastsShadow(center, radius, pass); },
             .groundMesh = m_planetMesh != nullptr,
-            .grassMesh = m_grassMesh != nullptr,
+            .grassMesh = m_grassMesh != nullptr || m_lawnTest.planet,
             .frameGroup = m_frameGroups[frameIndex].get(),
             .commandSlot = TileCommandSlot};
         for (std::size_t c = 0; m_lightShadowGround && c < ShadowCascadeCount; ++c) {
@@ -2772,7 +2802,7 @@ namespace Flux {
     // réglages dans les constantes (voir shaders/Grass.slang). Le sol neutre ou ses textures au groupe 0 : la couleur
     // des brins est la moyenne de l'image de l'herbe.
     void MeshRenderer::DrawGrass(RHI::CommandList& commands, std::uint32_t frameIndex) const {
-        if (m_tileDraws->GetGrassBatches().empty()) {
+        if (m_tileDraws->GetGrassBatches().empty() || m_lawnTest.planet) { // LawnTestRenderer la dessine
             return;
         }
         BindState state;
@@ -2832,6 +2862,8 @@ namespace Flux {
             commands.DrawIndexed(m_rivers->GetIndexCount(frameIndex), 0, static_cast<std::uint32_t>(m_drawData.size()) + m_riverData);
         }
     }
+
+    const RHI::Buffer& MeshRenderer::GetTilePage(std::uint32_t page) const { return m_planets->GetTiles().GetVertices(page); }
 
     std::array<const RHI::BindGroupLayout*, 3> MeshRenderer::GetSceneLayouts() const {
         return {&m_models->GetGroundLayout(), m_frameLayout.get(), &m_models->GetSceneLayout()};

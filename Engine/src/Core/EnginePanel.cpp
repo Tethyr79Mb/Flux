@@ -61,11 +61,7 @@ namespace Flux {
             ui.LabelText("Mise à l'échelle", upscaler.empty() ? std::string_view("Natif") : upscaler);
 
             // Une ligne par passe du graphe de rendu ; ses étapes à part, repliées (une vingtaine de lignes).
-            double gpuTotal = 0.0;
-            for (const FrameStats::Row& row : stats.GetGpu()) {
-                gpuTotal += !row.step && row.average > 0.0 ? row.average : 0.0;
-            }
-            ui.LabelText("GPU", FormatCost(gpuTotal));
+            ui.LabelText("GPU", FormatCost(stats.Get(GpuCost)));
             if (ui.CollapsingHeader("Temps du GPU")) {
                 for (const FrameStats::Row& row : stats.GetGpu()) {
                     if (!row.step) {
@@ -193,6 +189,10 @@ namespace Flux {
                                                         render.shadowTriangles[2], render.shadowTriangles[3]));
                 ui.LabelText("Herbe", std::format("{} tuiles, par {}", render.grassTiles,
                                                   render.grassMeshShaders ? "mesh shaders" : "les sommets"));
+                if (render.lawnPatches > 0) {
+                    ui.LabelText("Pelouse (essai)", std::format("{} carrés, {:.2f} M de triangles", render.lawnPatches,
+                                                                 static_cast<double>(render.lawnTriangles) * 1.0e-6));
+                }
                 ui.LabelText("Arbres", std::format("{} près, {} simplifiés, {} loin", render.trees[0], render.trees[1], render.trees[2]));
                 ui.LabelText("  cachés", std::format("{}", render.hiddenTrees));
                 ui.LabelText("  ombres, plaines", std::format("{}, {} (+{} à semer, {} d'avance)", render.shadowTrees,
@@ -236,10 +236,8 @@ namespace Flux {
                        {"recordMs", stats.Get(RecordCost)},
                        {"waitGpuMs", stats.Get(WaitGpuCost)},
                        {"waitScreenMs", stats.Get(WaitImageCost)}};
-        double gpuTotal = 0.0;
         Json passes = Json::array();
         for (const FrameStats::Row& row : stats.GetGpu()) {
-            gpuTotal += !row.step && row.average > 0.0 ? row.average : 0.0;
             passes.push_back({{"name", row.name}, {"step", row.step}, {"ms", row.average}});
         }
         Json recording = Json::array();
@@ -248,7 +246,7 @@ namespace Flux {
                 recording.push_back({{"name", pass.name}, {"cpuMs", pass.cpuMilliseconds}});
             }
         }
-        json["gpu"] = {{"totalMs", passes.empty() ? -1.0 : gpuTotal}, {"passes", std::move(passes)}};
+        json["gpu"] = {{"totalMs", stats.Get(GpuCost)}, {"passes", std::move(passes)}};
         json["recording"] = {{"parallel", renderer.IsParallelRecording()}, {"workers", renderer.IsUsingWorkers()},
                              {"lists", render.recordLists},
                              {"passes", std::move(recording)}};
@@ -269,6 +267,8 @@ namespace Flux {
                          {"planetPendingTiles", render.planetPendingTiles},
                          {"groundMeshThreads", render.groundMeshThreads},
                          {"grassTiles", render.grassTiles},
+                         {"lawnPatches", render.lawnPatches},
+                         {"lawnTriangles", render.lawnTriangles},
                          {"shadowTiles", render.shadowTiles},
                          {"shadowTriangles", render.shadowTriangles},
                          {"lightShadowGround", renderer.IsLightShadowGround()},

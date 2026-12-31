@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 namespace Flux {
     class Engine;
 }
@@ -11,6 +13,7 @@ namespace Game {
     // scène que le serveur lui dit, y applique les instantanés reçus (interpolés, 100 ms en retard) et lui envoie les
     // commandes du joueur. Coupé, le monde reste figé derrière la fenêtre « Connexion perdue » (texte lié « Raison de la
     // coupure ») ; « Quitter le serveur » ramène à la scène d'où l'on a rejoint.
-    void RegisterServerConnection(Flux::Engine& engine);
+    // Renvoie de quoi quitter le serveur sans repasser par cette scène : vrai si une connexion était ouverte.
+    std::function<bool(Flux::Engine&)> RegisterServerConnection(Flux::Engine& engine);
     void UnregisterServerConnection(Flux::Engine& engine);
 }

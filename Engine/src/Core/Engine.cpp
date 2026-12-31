@@ -37,6 +37,7 @@
 #include "Flux/UI/Context.hpp"
 #include "Flux/UI/DrawList.hpp"
 #include "Core/EnginePanel.hpp"
+#include "Core/HitchLog.hpp"
 #include "Core/InterfaceBindings.hpp"
 #include "Core/LoadingScreen.hpp"
 #include "Core/LocalPlayerCommand.hpp"
@@ -303,7 +304,7 @@ namespace Flux {
         // F5 / F6 servent déjà à l'éditeur (jouer, pause).
         m_actions.quickSave = actions.Add("Sauvegarde rapide", "Partie", Key::F8);
         m_actions.quickLoad = actions.Add("Chargement rapide", "Partie", Key::F9);
-        // Repartir du début au prochain lancement (la sauvegarde est sinon reprise, voir ResumeQuickSave).
+        // Oublier la sauvegarde rapide (« Continuer » du menu ne la reprend plus).
         m_actions.deleteSave = actions.Add("Effacer la sauvegarde", "Partie", Key::F7);
         m_impacts.reserve(ReservedImpacts);
         if (std::ifstream file(InputActionsFile(), std::ios::binary); file) {
@@ -360,6 +361,7 @@ namespace Flux {
         }
         view.position = m_camera.position;
         view.forward = m_camera.GetForward();
+        view.mouseFree = !m_mouseMuted;
         m_simulation.SetLocalCommand(Flux::SampleLocalCommand(*m_stepInput, *m_inputActions, IsKeyboardFree(), view,
                                                               {m_actions.forward, m_actions.back, m_actions.left, m_actions.right},
                                                               m_simulation.GetClock().GetStep(), m_injected.get()));
@@ -458,6 +460,7 @@ namespace Flux {
 
         FrameStats& stats = *m_frameStats;
         MeasureRecorder measures;
+        HitchLog hitches;
         // Temps du CPU de l'image précédente pour le relevé (négatif : pas mesuré, jeu arrêté).
         double updateMilliseconds = -1.0;
         double gameMilliseconds = -1.0;
@@ -506,7 +509,20 @@ namespace Flux {
             stats.Add(PrepareUploadsCost, render.prepareUploads);
             stats.Add(WaitGpuCost, render.waitGpu);
             stats.Add(WaitImageCost, render.waitImage + render.present);
+            stats.Add(GpuCost, render.gpuFrame);
             stats.AddGpu(render.gpu);
+            // gameSteps : ceux de l'image précédente, celle qu'on compte ici.
+            const bool playing = gameSteps >= 0 && m_gameState == GameState::Running && !m_loadingScreen->IsActive();
+            if (!playing) {
+                hitches.Reset();
+            } else if (const std::string& line = hitches.Add({.total = frameMilliseconds, .update = updateMilliseconds, .game = gameMilliseconds,
+                                                              .prepare = render.prepare, .ground = render.prepareGround, .record = render.record,
+                                                              .waitGpu = render.waitGpu, .waitImage = render.waitImage + render.present,
+                                                              .gpu = render.gpuFrame, .passes = render.gpu, .steps = gameSteps,
+                                                              .computedTiles = render.planetComputedTiles});
+                       !line.empty()) {
+                Log::Info("{}", line);
+            }
             if (automaticMeasure > 0.0 && !m_loadingScreen->IsActive()) {
                 measures.Start(std::exchange(automaticMeasure, 0.0));
             }
@@ -557,6 +573,10 @@ namespace Flux {
             m_interfaceWantsKeyboard = std::exchange(m_interfaceKeyboardNow, false);
             m_interfacePaused = std::exchange(m_interfacePausedNow, false);
             m_interfaceCovered = std::exchange(m_interfaceCoversNow, false);
+            m_cursorHeld = std::exchange(m_cursorHeldNow, false);
+            const Input& mouse = m_window->GetInput();
+            m_mouseMuted = m_cursorHeld
+                        || (m_mouseMuted && (mouse.IsMouseButtonDown(MouseButton::Left) || mouse.IsMouseButtonDown(MouseButton::Right)));
             m_escapeUsed = false;
             m_keyCaptured = false;
             if (!m_rebindingAction.empty()) {
@@ -686,7 +706,7 @@ namespace Flux {
             if (m_showDebugOverlay) {
                 DrawEnginePanel(*m_ui, *m_renderer, stats, measures, m_camera, m_freeCamera ? &m_cameraController : nullptr);
             }
-            if (measures.IsRecording()) {
+            if (measures.IsRecording() || (playing && hitches.WantsPasses())) {
                 m_renderer->RequestDetailedTimings(); // heures du GPU même panneau fermé
             }
             m_ui->EndFrame(m_renderer->GetOverlay());
@@ -712,6 +732,10 @@ namespace Flux {
             RunGameSaves(); // après le changement de scène : F9 l'emporte sur une scène demandée à la même image
         }
         return 0;
+    }
+
+    double Engine::GetGpuMilliseconds() const {
+        return m_frameStats->Get(GpuCost);
     }
 
     std::string Engine::GetStatsJson() const {
@@ -981,6 +1005,11 @@ namespace Flux {
         return m_gameState != GameState::Stopped ? m_interfaces->FindInInstances(name) : nullptr;
     }
 
+    void Engine::HoldCursor(bool mouseOver) {
+        m_cursorHeldNow = true;
+        m_interfaceMouseNow = m_interfaceMouseNow || mouseOver;
+    }
+
     void Engine::SetGameUpdate(UpdateFunction update) {
         m_gameUpdate = std::move(update);
     }
@@ -1058,6 +1087,10 @@ namespace Flux {
 
     void Engine::SetCloseRequestHandler(CloseFunction handler) {
         m_closeRequestHandler = std::move(handler);
+    }
+
+    void Engine::RequestGameQuit() {
+        m_interfaceBindings->QueueAction(Interface::ButtonAction::Quit, {});
     }
 
     void Engine::RequestQuit() {
@@ -1142,7 +1175,8 @@ namespace Flux {
                                .released = input.WasMouseButtonReleased(MouseButton::Left),
                                .enabled = !m_ui->WantsMouse() && !m_window->IsCursorLocked(),
                                // Une seule interface par Échap : la première dessinée qui s'en sert.
-                               .escape = input.WasKeyPressed(Key::Escape) && !m_ui->WantsKeyboard() && !m_escapeUsed,
+                               .escape = input.WasKeyPressed(Key::Escape) && !m_ui->WantsKeyboard() && !m_escapeUsed
+                                       && !m_cursorHeld,
                                .wheel = input.GetWheelDelta(),
                                .typed = m_ui->WantsKeyboard() ? std::string_view{} : input.GetTextInput(),
                                .backspace = input.WasKeyTyped(Key::Backspace) && !m_ui->WantsKeyboard(),

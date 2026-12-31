@@ -14,10 +14,10 @@
         "gravity": 9.81,
         "velocity": [0.0, 0.0, 0.0],
         "angularVelocity": [0.0, 0.0, 0.0],
-        "maxSpeed": 150.0,
-        "acceleration": 40.0,
-        "turnRates": [70.0, 70.0, 70.0],
-        "turnAccelerations": [360.0, 360.0, 360.0],
+        "maxSpeed": 140.0,
+        "acceleration": 24.0,
+        "turnRates": [55.0, 45.0, 90.0],
+        "turnAccelerations": [130.0, 110.0, 200.0],
         "strafeSpeed": 10.0,
         "levelAssist": false,
         "levelRate": 1.5,
@@ -28,8 +28,16 @@
         "fallsWithoutPilot": false
       },
       "health": {
-        "health": 150.0,
-        "maxHealth": 150.0
+        "health": 500.0,
+        "maxHealth": 500.0
+      },
+      "combatAI": {
+        "detectionRange": 6000.0,
+        "preferredRange": 800.0,
+        "aggression": 0.5,
+        "inaccuracy": 1.0,
+        "fleeHealth": 0.0,
+        "patrolRadius": 300.0
       }
     },
     {
@@ -144,7 +152,7 @@
         "projectileSpeed": 1200.0,
         "range": 2000.0,
         "damage": 5.0,
-        "cone": 30.0,
+        "cone": 15.0,
         "turnRate": 120.0,
         "muzzle": 3.05,
         "color": [1.0, 0.25, 0.15, 1.0],
