@@ -48,7 +48,7 @@ namespace {
 bool RunPlaceItemsTests() {
     EditorExtensions extensions;
     Game::RegisterPlaceItems(extensions);
-    CHECK(extensions.GetPlaceItems().size() == 8);
+    CHECK(extensions.GetPlaceItems().size() == 9);
     CHECK(extensions.FindPlaceItem("Rien de tel") == nullptr);
 
     {
@@ -125,6 +125,27 @@ bool RunPlaceItemsTests() {
         CHECK(Count<Game::LiftComponent>(scene) == 1 && Count<Game::LiftHatchComponent>(scene) == 2);
         // Posée sur ses patins dès la première fois, avant l'arrivée de ses modèles.
         CHECK(extensions.FindPlaceItem("Frégate Bulwark")->foot > 5.0);
+    }
+    {
+        // Cargo : quatre sièges dont un de pilote, seize conteneurs de chaque côté. Un tir sur un conteneur abîme le cargo.
+        Scene scene;
+        Entity freighter = NullEntity;
+        CHECK(Build(extensions, "Cargo Drover", scene, freighter));
+        CHECK(scene.Get<ShipComponent>(freighter).fallsWithoutPilot && scene.TryGet<Game::WarpDriveComponent>(freighter));
+        CHECK(Count<Game::LiftComponent>(scene) == 1 && Game::LandingGear::Find(scene, freighter));
+        CHECK(Count<SeatComponent>(scene) == 4 && Count<ThrusterComponent>(scene) == 10 && Count<Game::TurretComponent>(scene) == 4);
+        int port = 0;
+        int starboard = 0;
+        CHECK(Count<HealthComponent>(scene) == 1);
+        for (const auto [entity, name] : scene.GetRegistry().view<const NameComponent>().each()) {
+            if (!name.name.starts_with("Conteneur")) {
+                continue;
+            }
+            CHECK(scene.GetParent(entity) == freighter && scene.TryGet<ColliderComponent>(entity) && scene.TryGet<ModelComponent>(entity));
+            CHECK(Game::Weapons::FindTarget(scene, entity) == freighter);
+            (scene.Get<TransformComponent>(entity).position.x < 0.0 ? port : starboard) += 1;
+        }
+        CHECK(port == 16 && starboard == 16);
     }
     {
         Scene scene;
