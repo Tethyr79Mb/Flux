@@ -118,6 +118,7 @@ namespace Game {
         RegisterMissionsHud(engine);
         RegisterAttributesHud(engine);
         RegisterPlayerWeaponsHud(engine);
+        RegisterGunshots(engine);
         RegisterLiftHud(engine);
         RegisterTerminalHud(engine);
         RegisterGameMenu(engine); // après les autres : dessiné dessus
@@ -144,6 +145,7 @@ namespace Game {
         UnregisterMissionsHud(engine);
         UnregisterAttributesHud(engine);
         UnregisterPlayerWeaponsHud(engine);
+        UnregisterGunshots(engine);
         UnregisterLiftHud(engine);
         UnregisterTerminalHud(engine);
         UnregisterGameMenu(engine);

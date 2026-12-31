@@ -4,6 +4,7 @@
 #include <Flux/Scene/Components/Core.hpp>
 
 #include <cstdint>
+#include <string>
 
 namespace Flux {
     class ComponentRegistry;
@@ -27,10 +28,12 @@ namespace Game {
         float projectileSpeed = 250.0f; // m/s
         float spread = 1.2f;            // °, écart des coups autour de la cible (à la course, on les évite)
         Flux::Math::LinearColor color{1.0f, 0.25f, 0.2f}; // traçante
+        std::string sound = "Sons/CoupDeFeu.wav"; // coup de feu
         // Pendant le jeu (non enregistrés) : temps avant le prochain coup, joueur visé, tirage de l'écart.
         float cooldown = 0.0f;
         Flux::Entity target = Flux::NullEntity;
         std::uint32_t noise = 0;
+        std::uint32_t unheardShots = 0; // comme HandWeaponComponent
     };
 
     void RegisterGroundCombat(Flux::ComponentRegistry& registry);

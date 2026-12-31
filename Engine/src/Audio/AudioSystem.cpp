@@ -211,23 +211,25 @@ namespace Flux {
         return found != m_impl->voices.end() && found->second.sound && ma_sound_is_playing(&found->second.sound->sound);
     }
 
-    void AudioSystem::PlayOnce(std::string_view file, float volume) {
+    void AudioSystem::PlayOnce(std::string_view file, float volume, float pitch) {
         if (!m_impl->available || file.empty()) {
             return;
         }
         if (std::unique_ptr<Sound> sound = m_impl->Load(file, false)) {
             ma_sound_set_volume(&sound->sound, volume);
+            ma_sound_set_pitch(&sound->sound, pitch);
             ma_sound_start(&sound->sound);
             m_impl->oneShots.push_back({std::move(sound), std::nullopt});
         }
     }
 
-    void AudioSystem::PlayOnce(std::string_view file, const Math::WorldPosition& position, float volume) {
+    void AudioSystem::PlayOnce(std::string_view file, const Math::WorldPosition& position, float volume, float pitch) {
         if (!m_impl->available || file.empty()) {
             return;
         }
         if (std::unique_ptr<Sound> sound = m_impl->Load(file, true)) {
             ma_sound_set_volume(&sound->sound, volume);
+            ma_sound_set_pitch(&sound->sound, pitch);
             ma_sound_set_min_distance(&sound->sound, 2.0f);
             ma_sound_set_max_distance(&sound->sound, 60.0f);
             // Placé par la prochaine mise à jour, avant que miniaudio ne joue le premier bloc (quelques ms plus tard).

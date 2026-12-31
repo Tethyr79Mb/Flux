@@ -115,6 +115,7 @@ namespace Game {
             projectile.ship = entity; // ne se touche pas lui-même
             simulation.GetProjectiles().push_back(projectile);
             raider.cooldown = raider.fireRate > 0.0f ? 1.0f / raider.fireRate : 1.0f;
+            ++raider.unheardShots;
             return true;
         }
     }
@@ -129,7 +130,8 @@ namespace Game {
             .Field("projectileSpeed", "Vitesse des projectiles (m/s)", &RaiderComponent::projectileSpeed,
                    {.speed = 5.0, .min = 10.0, .max = 1.0e4, .decimals = 0})
             .Field("spread", "Écart des coups (°)", &RaiderComponent::spread, {.speed = 0.1, .min = 0.0, .max = 45.0, .decimals = 1})
-            .Field("color", "Couleur des traçantes", &RaiderComponent::color, {.alpha = false});
+            .Field("color", "Couleur des traçantes", &RaiderComponent::color, {.alpha = false})
+            .Asset("sound", "Coup de feu", &RaiderComponent::sound, AssetType::Sound);
     }
 
     namespace GroundCombat {
@@ -181,6 +183,7 @@ namespace Game {
             auto& registry = scene.GetRegistry();
             for (const auto [entity, raider] : registry.view<RaiderComponent>().each()) {
                 raider.cooldown = 0.0f;
+                raider.unheardShots = 0;
                 raider.target = NullEntity;
             }
             registry.clear<PlayerVitalsComponent>();

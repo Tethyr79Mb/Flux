@@ -443,13 +443,14 @@ namespace {
         CHECK(scene.Get<ModelComponent>(gun).visible && parameter("armed") == 1.0f);
         step({actions.fire}, {actions.aim});
         CHECK(simulation.GetProjectiles().size() == 1 && parameter("fire") == 1.0f && parameter("aiming") == 1.0f);
+        CHECK(scene.Get<Game::HandWeaponComponent>(gun).unheardShots == 1); // à faire entendre par l'affichage
         const Projectile& shot = simulation.GetProjectiles().front();
         CHECK(shot.ship == hero && shot.velocity.z < 0.0f && shot.velocity.y > 0.0f); // vers le point visé, plus haut
         step({actions.fire}); // trop tôt après le premier (4 coups par seconde)
         CHECK(simulation.GetProjectiles().size() == 1 && parameter("fire") == 0.0f && parameter("aiming") == 0.0f);
         // Fin du jeu : de nouveau visible, comme posé dans l'éditeur.
         simulation.Stop();
-        CHECK(scene.Get<ModelComponent>(gun).visible);
+        CHECK(scene.Get<ModelComponent>(gun).visible && scene.Get<Game::HandWeaponComponent>(gun).unheardShots == 0);
         Game::UnregisterSimulation(simulation);
         return true;
     }

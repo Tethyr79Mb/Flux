@@ -63,7 +63,7 @@ namespace Flux {
 
         // De from (-1 : depuis n'importe quel autre état) vers to quand toutes ses conditions sont vraies ; avec atEnd,
         // seulement une fois l'animation (non bouclée) de from finie. Essayées dans l'ordre du fichier, la première
-        // valable l'emporte. Fondu de duration secondes.
+        // valable l'emporte. Fondu de duration secondes. from et to identiques : l'état est rejoué du début.
         struct Transition
         {
             int from = -1;
