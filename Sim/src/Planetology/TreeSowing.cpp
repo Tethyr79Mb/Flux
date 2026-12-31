@@ -285,6 +285,15 @@ namespace Flux::Planetology {
         return blocks;
     }
 
+    TreeShape GetTreeShape(const VegetationSet::Species& species, float angle) {
+        const auto draw = [angle](float turns) { return angle * turns - std::floor(angle * turns); };
+        const float bend = draw(41.7f);
+        const float lean = species.lean * bend * bend; // au carré : peu d'arbres vraiment penchés
+        const float side = draw(17.9f) * 2.0f * std::numbers::pi_v<float>;
+        return {1.0f + species.widthVariation * (2.0f * draw(7.3f) - 1.0f),
+                {std::sin(lean) * std::cos(side), std::cos(lean), std::sin(lean) * std::sin(side)}};
+    }
+
     void SowPlain(const Terrain& terrain, const SowSettings& settings, const VegetationSet& set, TileKey plain,
                   std::vector<SownTree>& trees) {
         trees.clear();

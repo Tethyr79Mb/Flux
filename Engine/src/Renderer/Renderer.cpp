@@ -146,6 +146,7 @@ namespace Flux {
         bool temporalAA = true;
         Upscaling upscaling = DefaultUpscaling;
         float sharpness = DefaultSharpness;
+        TextureDetail textureDetail;
         RHI::Extent renderExtent; // de la dernière image
         Clock::time_point previousFrame;
         JobSystem* jobs = nullptr; // Renderer::SetJobSystem
@@ -191,6 +192,7 @@ namespace Flux {
             std::uint32_t index = 0;
             std::uint32_t serial = 0; // presentedFrame de cette image
             RHI::Rect scene3d;
+            RHI::Extent view; // taille calculée : celle de scene3d, plus une marge en FSR (PrepareView)
             RHI::Extent render; // taille de rendu
             float exposure = 1.0f;
             // Multiplie la lumière écrite dans l'image de la scène (Radiance dans shaders/Mesh.slang) : l'exposition
@@ -271,7 +273,8 @@ namespace Flux {
                             .ambientOcclusion = graph.GetTexture(targets.occlusion),
                             .contactShadows = graph.GetTexture(targets.contactShadows),
                             .reflectionRays = rayShadows ? graph.GetTexture(targets.reflectionRays) : nullptr,
-                            .reflectionWeight = rayShadows ? graph.GetTexture(targets.reflectionWeight) : nullptr});
+                            .reflectionWeight = rayShadows ? graph.GetTexture(targets.reflectionWeight) : nullptr,
+                            .motion = graph.GetTexture(targets.motion)});
             litter->Bind({.depth = graph.GetTexture(targets.sceneDepth), .normals = graph.GetTexture(targets.gbufferNormals),
                           .surface = graph.GetTexture(targets.gbufferSurface)});
             decals->Bind({.depth = graph.GetTexture(targets.sceneDepth), .base = graph.GetTexture(targets.gbufferBase),
@@ -289,6 +292,7 @@ namespace Flux {
                                   .mask = graph.GetTexture(targets.rayMask)});
                 rayReflections->Bind({.depth = graph.GetTexture(targets.sceneDepth),
                                       .normals = graph.GetTexture(targets.gbufferNormals),
+                                      .motion = graph.GetTexture(targets.motion),
                                       .rays = graph.GetTexture(targets.reflectionRays),
                                       .weight = graph.GetTexture(targets.reflectionWeight),
                                       .filtered = graph.GetTexture(targets.reflectionFiltered),
@@ -348,9 +352,13 @@ namespace Flux {
         }
 
         // Prépare les renderers pour la caméra (envois au GPU, calculs de l'image). Avant Record, à chaque image.
-        bool Prepare(const Scene& scene, const Camera& camera, Entity hidden, std::uint32_t frameIndex) {
+        bool Prepare(const Scene& scene, const Camera& sceneCamera, Entity hidden, std::uint32_t frameIndex) {
             PrepareView();
-            const float aspect = static_cast<float>(frame.scene3d.width) / static_cast<float>(frame.scene3d.height);
+            // Angle élargi de la marge de FSR : la scène visible garde exactement son cadrage, donc le clic et les
+            // repères de l'interface, calculés sans cette marge, tombent toujours juste.
+            Camera camera = sceneCamera;
+            camera.verticalFov = WidenFov(camera.verticalFov, frame.scene3d.height, frame.view.height);
+            const float aspect = static_cast<float>(frame.view.width) / static_cast<float>(frame.view.height);
             const Math::Matrix4f viewProjection = camera.GetProjectionMatrix(aspect) * camera.GetViewMatrix();
             PrepareTemporal(camera, aspect, viewProjection);
             frame.exposure = 1.0f;
@@ -372,15 +380,16 @@ namespace Flux {
         }
 
         // Enregistre les commandes de l'image (le graphe). serial : numéro de l'image présentée (tramage).
-        void Record(RHI::CommandList& commands, std::uint32_t serial, bool detailedTimings, JobSystem* workers) {
+        void Record(RHI::CommandList& commands, std::uint32_t serial, GpuStamps stamps, JobSystem* workers) {
             frame.serial = serial;
-            graph.Execute(commands, detailedTimings, workers);
+            graph.Execute(commands, stamps, workers);
             timings.recordLists = graph.GetListCount();
         }
 
         // Heures du GPU relues pour l'image qu'il vient de finir.
         void ReadGpuTimings() {
             timings.gpu = graph.ReadTimings(device->GetTimestamps());
+            timings.gpuFrame = graph.ReadFrameMilliseconds(device->GetTimestamps());
         }
         // Ombres de contact calculées à cette image : réglées, et pas d'ombres en rayons (elles voient déjà ces contacts).
         bool ContactShadowsActive() const {
@@ -391,7 +400,13 @@ namespace Flux {
         // Zone de la scène dans la fenêtre, FSR et taille de rendu de l'image.
         void PrepareView() {
             frame.scene3d = SceneRect();
-            const RHI::Extent view{frame.scene3d.width, frame.scene3d.height};
+            RHI::Extent view{frame.scene3d.width, frame.scene3d.height};
+            // Vue multiple de FsrViewAlignment ; ce qui dépasse, réparti autour de la scène, est coupé par le cadrage de
+            // l'image finale.
+            if (IsFsr(upscaling) && !upscalerFailed) {
+                view = {AlignFsrView(view.width), AlignFsrView(view.height)};
+            }
+            frame.view = view;
             frame.fsr = sceneVisible && PrepareUpscaler(view);
             // Comme FSR la calcule : la vue divisée par le rapport du mode, arrondie en dessous.
             const float scale = frame.fsr ? GetRenderScale(upscaling) : 1.0f;
@@ -411,6 +426,10 @@ namespace Flux {
         void PrepareTemporal(const Camera& camera, float aspect, const Math::Matrix4f& viewProjection) {
             TemporalView& temporal = frame.temporal;
             temporal = {};
+            if (frame.fsr) {
+                temporal.mipScale = GetMipScale(upscaling, textureDetail.color);
+                temporal.reliefMipScale = GetMipScale(upscaling, textureDetail.relief);
+            }
             frame.reprojection = Math::Matrix4f::Identity();
             if (sceneVisible) {
                 const Math::Vector3d moved = Math::Delta(previousPosition, camera.position);
@@ -446,8 +465,7 @@ namespace Flux {
 
         // Ciel, objets, nuages, flammes et traçantes préparés pour la caméra (envois au GPU, calculs de l'image).
         bool PrepareScene(const Scene& scene, const Camera& camera, float aspect, Entity hidden, std::uint32_t frameIndex) {
-            const RHI::Extent view{frame.scene3d.width, frame.scene3d.height};
-            if (auto resized = ResizeViewTargets(view, frame.render); !resized) {
+            if (auto resized = ResizeViewTargets(frame.view, frame.render); !resized) {
                 Log::Error("{}", resized.error());
                 return false;
             }
@@ -494,9 +512,9 @@ namespace Flux {
             meshes->SetBurstJobSystem(jobs); // les tuiles de planète, même sans les fils (V-Sync : jusqu'à 21 ms sur un fil)
             // Niveaux de détail comptés en pixels de l'image affichée : FSR y reconstruit les détails, la taille de
             // rendu (1,7 fois plus petite en « Équilibré ») simplifiait les modèles trop près.
-            meshes->SetViewHeight(static_cast<float>(frame.scene3d.height));
+            meshes->SetViewHeight(static_cast<float>(frame.view.height));
             meshes->Prepare(scene, camera, aspect, hidden, skyLighting, temporal, assetsDirectory, frameIndex);
-            sky->SetUnderwater(frameIndex, meshes->GetUnderwater());
+            sky->SetUnderwater(frameIndex, meshes->GetOcean().GetUnderwaterFrame());
             // Après les entités : elles disent quels écrans sont dans le champ.
             if (!worldScreens->Upload(frameIndex)) {
                 return false;
@@ -515,7 +533,7 @@ namespace Flux {
                 rayReflections->ResetHistory(); // de même pour les reflets en rayons
             }
             clouds->SetCameraHeight(meshes->GetCloudHeight());
-            thrusters->Prepare(meshes->GetThrusters(), camera, aspect, temporal.jitter, frame.preExposure);
+            thrusters->Prepare(meshes->GetThrusters(), camera, aspect, temporal.jitter, temporal.noiseFrame, frame.preExposure);
             decals->Prepare(meshes->GetDecals(), camera, assetsDirectory, frameIndex);
             if (workers) {
                 workers->Wait(tracersDone);
@@ -681,8 +699,8 @@ namespace Flux {
                 .Step("tri des arbres", [this](RHI::CommandList& commands) { meshes->CullTrees(commands, frame.index); })
                 .Step("objets cachés", [this](RHI::CommandList& commands) { meshes->CullHidden(commands, frame.index); })
                 .Step("formes des personnages", [this](RHI::CommandList& commands) { meshes->MorphModels(commands, frame.index); })
-                .Step("vagues de l'océan", [this](RHI::CommandList& commands) { meshes->SimulateOcean(commands); },
-                      [this] { return meshes->NeedsOceanStep(); });
+                .Step("vagues de l'océan", [this](RHI::CommandList& commands) { meshes->GetOcean().Simulate(commands); },
+                      [this] { return meshes->GetOcean().NeedsStep(); });
             // Structures du ray tracing : celles des modèles qui viennent d'apparaître, puis celle de la scène, refaite à
             // chaque image. Avant les passes qui y lanceront des rayons.
             const auto rayScene = graph.AddResource("scène du ray tracing");
@@ -908,7 +926,8 @@ namespace Flux {
             // Les pixels du G-buffer éclairés en compute, avec le code du rendu direct (LightingRenderer).
             auto lightingPass = graph.AddPass("éclairage");
             if (rayShadows) {
-                lightingPass.Writes(targets.sceneSun, RHI::TextureAccess::Storage)
+                lightingPass.Reads(motion)
+                    .Writes(targets.sceneSun, RHI::TextureAccess::Storage)
                     .Writes(targets.reflectionRays, RHI::TextureAccess::Storage)
                     .Writes(targets.reflectionWeight, RHI::TextureAccess::Storage);
             }
@@ -957,6 +976,7 @@ namespace Flux {
                     .Reads(targets.reflectionWeight)
                     .Reads(targets.reflectionFiltered)
                     .Reads(targets.reflectionHistory)
+                    .Reads(motion)
                     .Writes(targets.reflectionHistory, RHI::TextureAccess::Storage)
                     .Writes(sceneColor, RHI::TextureAccess::Storage)
                     .Prepare([this] { frame.reflectionCopy = graph.GetWriteCopy(targets.reflectionHistory); })
@@ -1242,8 +1262,12 @@ namespace Flux {
                                               .clearDepth = 0.0f, .colorTarget = offscreen ? output.get() : nullptr});
                 })
                 .Step("scène", [this](RHI::CommandList& commands) {
-                    commands.SetViewport({static_cast<float>(frame.scene3d.x), static_cast<float>(frame.scene3d.y),
-                                          static_cast<float>(frame.scene3d.width), static_cast<float>(frame.scene3d.height)});
+                    // Marge de FSR autour de la scène (PrepareView) : en pixels entiers, l'image n'est pas rééchantillonnée.
+                    const std::uint32_t marginX = (frame.view.width - frame.scene3d.width) / 2;
+                    const std::uint32_t marginY = (frame.view.height - frame.scene3d.height) / 2;
+                    commands.SetViewport({static_cast<float>(frame.scene3d.x) - static_cast<float>(marginX),
+                                          static_cast<float>(frame.scene3d.y) - static_cast<float>(marginY),
+                                          static_cast<float>(frame.view.width), static_cast<float>(frame.view.height)});
                     commands.SetScissor(frame.scene3d);
                     post->Composite(commands, bloom, frame.exposure / frame.preExposure, frame.serial);
                 }, scene)
@@ -1323,6 +1347,7 @@ namespace Flux {
             to.temporalAA = from.temporalAA;
             to.upscaling = from.upscaling;
             to.sharpness = from.sharpness;
+            to.textureDetail = from.textureDetail;
             to.jobs = from.jobs;
             to.graph.SetParallelism(GetParallelism(), 100.0);
             MeshRenderer& meshes = *to.meshes;
@@ -1546,7 +1571,7 @@ namespace Flux {
                 if (!view->Prepare(viewScene, viewCamera, NullEntity, frameIndex)) {
                     return false;
                 }
-                view->Record(commands, presentedFrame + 1, false, workers);
+                view->Record(commands, presentedFrame + 1, GpuStamps::None, workers);
                 commands.Use(*view->output, RHI::TextureAccess::Sampled);
                 view->outputDrawn = true;
                 if (view->readRequested && !view->pendingRead) {
@@ -1559,7 +1584,8 @@ namespace Flux {
             }
             recordStart = Clock::now();
             main.timings.prepare = Milliseconds(recordStart - prepareStart);
-            main.Record(commands, ++presentedFrame, std::exchange(detailedTimings, false), workers);
+            const GpuStamps stamps = std::exchange(detailedTimings, false) ? GpuStamps::Steps : GpuStamps::Frame;
+            main.Record(commands, ++presentedFrame, stamps, workers);
             executeMs = Milliseconds(Clock::now() - recordStart);
             return true;
         }
@@ -1851,6 +1877,15 @@ namespace Flux {
 
     float Renderer::GetSharpness() const {
         return m_impl->MainView().sharpness;
+    }
+
+    void Renderer::SetTextureDetail(const TextureDetail& detail) {
+        const TextureDetail clamped{std::clamp(detail.color, 0.0f, 1.0f), std::clamp(detail.relief, 0.0f, 1.0f)};
+        m_impl->ForEachView([&](RenderView& view) { view.textureDetail = clamped; });
+    }
+
+    TextureDetail Renderer::GetTextureDetail() const {
+        return m_impl->MainView().textureDetail;
     }
 
     Math::Vector2i Renderer::GetRenderSize() const {

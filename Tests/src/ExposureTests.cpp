@@ -6,6 +6,9 @@
 
 #include "Flux/Graphics/Camera.hpp"
 #include "Flux/Renderer/RHI/RHI.hpp"
+#include "Flux/Scene/Components/Planet.hpp"
+#include "Flux/Scene/Components/Render.hpp"
+#include "Flux/Scene/Components/Sky.hpp"
 #include "Flux/Scene/Scene.hpp"
 #include "Renderer/Exposure.hpp"
 #include "Renderer/ExposureRenderer.hpp"

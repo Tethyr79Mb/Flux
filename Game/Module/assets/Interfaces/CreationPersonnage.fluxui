@@ -1,0 +1,1961 @@
+{
+  "format": "flux.ui",
+  "version": 1,
+  "nextId": 50,
+  "elements": [
+    {
+      "id": 10,
+      "type": "window",
+      "name": "Création du personnage",
+      "anchor": "left",
+      "position": [
+        30.0,
+        0.0
+      ],
+      "size": [
+        380.0,
+        420.0
+      ],
+      "text": "Création du personnage",
+      "fontSize": 24.0,
+      "textColor": [
+        0.80695236,
+        0.8549927,
+        0.90466136,
+        1.0
+      ],
+      "titleHeight": 0.0,
+      "titleColor": [
+        0.010329823,
+        0.017641952,
+        0.03189603,
+        1.0
+      ],
+      "background": [
+        0.001517635,
+        0.002731743,
+        0.0047769533,
+        0.92
+      ],
+      "border": [
+        0.06124607,
+        0.5775805,
+        0.79129803,
+        0.6
+      ],
+      "borderWidth": 1.0,
+      "radius": 10.0,
+      "shadow": true,
+      "movable": false,
+      "closeButton": false,
+      "closeOnEscape": false,
+      "openOnEscape": false,
+      "pausesGame": false,
+      "openAction": "",
+      "children": [
+        {
+          "id": 1,
+          "type": "text",
+          "name": "Titre",
+          "anchor": "top",
+          "position": [
+            0.0,
+            24.0
+          ],
+          "size": [
+            360.0,
+            40.0
+          ],
+          "text": "CRÉATION DU PERSONNAGE",
+          "fontSize": 28.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "center",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 2,
+          "type": "text",
+          "name": "Aide 1",
+          "anchor": "top",
+          "position": [
+            0.0,
+            80.0
+          ],
+          "size": [
+            340.0,
+            26.0
+          ],
+          "text": "Clique sur une zone du visage",
+          "fontSize": 18.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 3,
+          "type": "text",
+          "name": "Aide 2",
+          "anchor": "top",
+          "position": [
+            0.0,
+            106.0
+          ],
+          "size": [
+            340.0,
+            26.0
+          ],
+          "text": "pour la régler.",
+          "fontSize": 18.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 4,
+          "type": "text",
+          "name": "Aide 3",
+          "anchor": "top",
+          "position": [
+            0.0,
+            140.0
+          ],
+          "size": [
+            340.0,
+            26.0
+          ],
+          "text": "Clic droit glissé : tourner.",
+          "fontSize": 18.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 5,
+          "type": "text",
+          "name": "Aide 4",
+          "anchor": "top",
+          "position": [
+            0.0,
+            166.0
+          ],
+          "size": [
+            340.0,
+            26.0
+          ],
+          "text": "Molette : approcher.",
+          "fontSize": 18.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 6,
+          "type": "button",
+          "name": "Aléatoire",
+          "anchor": "top",
+          "position": [
+            0.0,
+            214.0
+          ],
+          "size": [
+            340.0,
+            48.0
+          ],
+          "text": "Aléatoire",
+          "fontSize": 22.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "center",
+          "background": [
+            0.00699541,
+            0.012983031,
+            0.023153365,
+            1.0
+          ],
+          "hoverColor": [
+            0.017641952,
+            0.08021983,
+            0.13843162,
+            1.0
+          ],
+          "pressedColor": [
+            0.012983031,
+            0.30498737,
+            0.5149178,
+            1.0
+          ],
+          "border": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            0.6
+          ],
+          "borderWidth": 1.0,
+          "radius": 8.0,
+          "action": "callFunction",
+          "target": "Personnage aléatoire",
+          "binding": ""
+        },
+        {
+          "id": 7,
+          "type": "button",
+          "name": "Réinitialiser",
+          "anchor": "top",
+          "position": [
+            0.0,
+            272.0
+          ],
+          "size": [
+            340.0,
+            48.0
+          ],
+          "text": "Réinitialiser",
+          "fontSize": 22.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "center",
+          "background": [
+            0.00699541,
+            0.012983031,
+            0.023153365,
+            1.0
+          ],
+          "hoverColor": [
+            0.017641952,
+            0.08021983,
+            0.13843162,
+            1.0
+          ],
+          "pressedColor": [
+            0.012983031,
+            0.30498737,
+            0.5149178,
+            1.0
+          ],
+          "border": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            0.6
+          ],
+          "borderWidth": 1.0,
+          "radius": 8.0,
+          "action": "callFunction",
+          "target": "Réinitialiser le personnage",
+          "binding": ""
+        },
+        {
+          "id": 8,
+          "type": "button",
+          "name": "Valider",
+          "anchor": "bottom",
+          "position": [
+            -87.0,
+            -24.0
+          ],
+          "size": [
+            166.0,
+            52.0
+          ],
+          "text": "Valider",
+          "fontSize": 22.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "center",
+          "background": [
+            0.00699541,
+            0.012983031,
+            0.023153365,
+            1.0
+          ],
+          "hoverColor": [
+            0.017641952,
+            0.08021983,
+            0.13843162,
+            1.0
+          ],
+          "pressedColor": [
+            0.012983031,
+            0.30498737,
+            0.5149178,
+            1.0
+          ],
+          "border": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            0.6
+          ],
+          "borderWidth": 1.0,
+          "radius": 8.0,
+          "action": "callFunction",
+          "target": "Valider le personnage",
+          "binding": ""
+        },
+        {
+          "id": 9,
+          "type": "button",
+          "name": "Retour",
+          "anchor": "bottom",
+          "position": [
+            87.0,
+            -24.0
+          ],
+          "size": [
+            166.0,
+            52.0
+          ],
+          "text": "Retour",
+          "fontSize": 22.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "center",
+          "background": [
+            0.00699541,
+            0.012983031,
+            0.023153365,
+            1.0
+          ],
+          "hoverColor": [
+            0.017641952,
+            0.08021983,
+            0.13843162,
+            1.0
+          ],
+          "pressedColor": [
+            0.012983031,
+            0.30498737,
+            0.5149178,
+            1.0
+          ],
+          "border": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            0.6
+          ],
+          "borderWidth": 1.0,
+          "radius": 8.0,
+          "action": "changeScene",
+          "target": "scenes/Selection.scene.json",
+          "binding": ""
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "type": "window",
+      "name": "Zone Nez",
+      "anchor": "right",
+      "position": [
+        -30.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        292.0
+      ],
+      "visible": false,
+      "text": "Nez",
+      "fontSize": 24.0,
+      "textColor": [
+        0.80695236,
+        0.8549927,
+        0.90466136,
+        1.0
+      ],
+      "titleHeight": 44.0,
+      "titleColor": [
+        0.010329823,
+        0.017641952,
+        0.03189603,
+        1.0
+      ],
+      "background": [
+        0.001517635,
+        0.002731743,
+        0.0047769533,
+        0.92
+      ],
+      "border": [
+        0.06124607,
+        0.5775805,
+        0.79129803,
+        0.6
+      ],
+      "borderWidth": 1.0,
+      "radius": 10.0,
+      "shadow": true,
+      "movable": false,
+      "closeButton": true,
+      "closeOnEscape": false,
+      "openOnEscape": false,
+      "pausesGame": false,
+      "openAction": "",
+      "children": [
+        {
+          "id": 11,
+          "type": "text",
+          "name": "Nez long",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            64.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "text": "Nez long",
+          "fontSize": 18.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 12,
+          "type": "slider",
+          "name": "Curseur Nez long",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            94.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "background": [
+            0.009134057,
+            0.015996292,
+            0.027320892,
+            1.0
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "accent": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            1.0
+          ],
+          "binding": "Forme : Nez long",
+          "value": 0.0,
+          "minimum": -1.0,
+          "maximum": 1.0
+        },
+        {
+          "id": 13,
+          "type": "text",
+          "name": "Nez large",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            136.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "text": "Nez large",
+          "fontSize": 18.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 14,
+          "type": "slider",
+          "name": "Curseur Nez large",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            166.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "background": [
+            0.009134057,
+            0.015996292,
+            0.027320892,
+            1.0
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "accent": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            1.0
+          ],
+          "binding": "Forme : Nez large",
+          "value": 0.0,
+          "minimum": -1.0,
+          "maximum": 1.0
+        },
+        {
+          "id": 15,
+          "type": "text",
+          "name": "Nez bosse",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            208.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "text": "Nez bosse",
+          "fontSize": 18.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 16,
+          "type": "slider",
+          "name": "Curseur Nez bosse",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            238.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "background": [
+            0.009134057,
+            0.015996292,
+            0.027320892,
+            1.0
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "accent": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            1.0
+          ],
+          "binding": "Forme : Nez bosse",
+          "value": 0.0,
+          "minimum": -1.0,
+          "maximum": 1.0
+        }
+      ]
+    },
+    {
+      "id": 26,
+      "type": "window",
+      "name": "Zone Yeux",
+      "anchor": "right",
+      "position": [
+        -30.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        364.0
+      ],
+      "visible": false,
+      "text": "Yeux",
+      "fontSize": 24.0,
+      "textColor": [
+        0.80695236,
+        0.8549927,
+        0.90466136,
+        1.0
+      ],
+      "titleHeight": 44.0,
+      "titleColor": [
+        0.010329823,
+        0.017641952,
+        0.03189603,
+        1.0
+      ],
+      "background": [
+        0.001517635,
+        0.002731743,
+        0.0047769533,
+        0.92
+      ],
+      "border": [
+        0.06124607,
+        0.5775805,
+        0.79129803,
+        0.6
+      ],
+      "borderWidth": 1.0,
+      "radius": 10.0,
+      "shadow": true,
+      "movable": false,
+      "closeButton": true,
+      "closeOnEscape": false,
+      "openOnEscape": false,
+      "pausesGame": false,
+      "openAction": "",
+      "children": [
+        {
+          "id": 18,
+          "type": "text",
+          "name": "Yeux grands",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            64.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "text": "Yeux grands",
+          "fontSize": 18.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 19,
+          "type": "slider",
+          "name": "Curseur Yeux grands",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            94.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "background": [
+            0.009134057,
+            0.015996292,
+            0.027320892,
+            1.0
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "accent": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            1.0
+          ],
+          "binding": "Forme : Yeux grands",
+          "value": 0.0,
+          "minimum": -1.0,
+          "maximum": 1.0
+        },
+        {
+          "id": 20,
+          "type": "text",
+          "name": "Yeux écartés",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            136.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "text": "Yeux écartés",
+          "fontSize": 18.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 21,
+          "type": "slider",
+          "name": "Curseur Yeux écartés",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            166.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "background": [
+            0.009134057,
+            0.015996292,
+            0.027320892,
+            1.0
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "accent": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            1.0
+          ],
+          "binding": "Forme : Yeux écartés",
+          "value": 0.0,
+          "minimum": -1.0,
+          "maximum": 1.0
+        },
+        {
+          "id": 22,
+          "type": "text",
+          "name": "Yeux bridés",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            208.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "text": "Yeux bridés",
+          "fontSize": 18.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 23,
+          "type": "slider",
+          "name": "Curseur Yeux bridés",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            238.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "background": [
+            0.009134057,
+            0.015996292,
+            0.027320892,
+            1.0
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "accent": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            1.0
+          ],
+          "binding": "Forme : Yeux bridés",
+          "value": 0.0,
+          "minimum": -1.0,
+          "maximum": 1.0
+        },
+        {
+          "id": 24,
+          "type": "text",
+          "name": "Sourcils hauts",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            280.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "text": "Sourcils hauts",
+          "fontSize": 18.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 25,
+          "type": "slider",
+          "name": "Curseur Sourcils hauts",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            310.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "background": [
+            0.009134057,
+            0.015996292,
+            0.027320892,
+            1.0
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "accent": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            1.0
+          ],
+          "binding": "Forme : Sourcils hauts",
+          "value": 0.0,
+          "minimum": -1.0,
+          "maximum": 1.0
+        }
+      ]
+    },
+    {
+      "id": 31,
+      "type": "window",
+      "name": "Zone Bouche",
+      "anchor": "right",
+      "position": [
+        -30.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        220.0
+      ],
+      "visible": false,
+      "text": "Bouche",
+      "fontSize": 24.0,
+      "textColor": [
+        0.80695236,
+        0.8549927,
+        0.90466136,
+        1.0
+      ],
+      "titleHeight": 44.0,
+      "titleColor": [
+        0.010329823,
+        0.017641952,
+        0.03189603,
+        1.0
+      ],
+      "background": [
+        0.001517635,
+        0.002731743,
+        0.0047769533,
+        0.92
+      ],
+      "border": [
+        0.06124607,
+        0.5775805,
+        0.79129803,
+        0.6
+      ],
+      "borderWidth": 1.0,
+      "radius": 10.0,
+      "shadow": true,
+      "movable": false,
+      "closeButton": true,
+      "closeOnEscape": false,
+      "openOnEscape": false,
+      "pausesGame": false,
+      "openAction": "",
+      "children": [
+        {
+          "id": 27,
+          "type": "text",
+          "name": "Bouche large",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            64.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "text": "Bouche large",
+          "fontSize": 18.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 28,
+          "type": "slider",
+          "name": "Curseur Bouche large",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            94.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "background": [
+            0.009134057,
+            0.015996292,
+            0.027320892,
+            1.0
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "accent": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            1.0
+          ],
+          "binding": "Forme : Bouche large",
+          "value": 0.0,
+          "minimum": -1.0,
+          "maximum": 1.0
+        },
+        {
+          "id": 29,
+          "type": "text",
+          "name": "Lèvres épaisses",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            136.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "text": "Lèvres épaisses",
+          "fontSize": 18.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 30,
+          "type": "slider",
+          "name": "Curseur Lèvres épaisses",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            166.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "background": [
+            0.009134057,
+            0.015996292,
+            0.027320892,
+            1.0
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "accent": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            1.0
+          ],
+          "binding": "Forme : Lèvres épaisses",
+          "value": 0.0,
+          "minimum": -1.0,
+          "maximum": 1.0
+        }
+      ]
+    },
+    {
+      "id": 38,
+      "type": "window",
+      "name": "Zone Menton",
+      "anchor": "right",
+      "position": [
+        -30.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        292.0
+      ],
+      "visible": false,
+      "text": "Menton",
+      "fontSize": 24.0,
+      "textColor": [
+        0.80695236,
+        0.8549927,
+        0.90466136,
+        1.0
+      ],
+      "titleHeight": 44.0,
+      "titleColor": [
+        0.010329823,
+        0.017641952,
+        0.03189603,
+        1.0
+      ],
+      "background": [
+        0.001517635,
+        0.002731743,
+        0.0047769533,
+        0.92
+      ],
+      "border": [
+        0.06124607,
+        0.5775805,
+        0.79129803,
+        0.6
+      ],
+      "borderWidth": 1.0,
+      "radius": 10.0,
+      "shadow": true,
+      "movable": false,
+      "closeButton": true,
+      "closeOnEscape": false,
+      "openOnEscape": false,
+      "pausesGame": false,
+      "openAction": "",
+      "children": [
+        {
+          "id": 32,
+          "type": "text",
+          "name": "Mâchoire large",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            64.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "text": "Mâchoire large",
+          "fontSize": 18.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 33,
+          "type": "slider",
+          "name": "Curseur Mâchoire large",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            94.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "background": [
+            0.009134057,
+            0.015996292,
+            0.027320892,
+            1.0
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "accent": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            1.0
+          ],
+          "binding": "Forme : Mâchoire large",
+          "value": 0.0,
+          "minimum": -1.0,
+          "maximum": 1.0
+        },
+        {
+          "id": 34,
+          "type": "text",
+          "name": "Menton avancé",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            136.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "text": "Menton avancé",
+          "fontSize": 18.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 35,
+          "type": "slider",
+          "name": "Curseur Menton avancé",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            166.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "background": [
+            0.009134057,
+            0.015996292,
+            0.027320892,
+            1.0
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "accent": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            1.0
+          ],
+          "binding": "Forme : Menton avancé",
+          "value": 0.0,
+          "minimum": -1.0,
+          "maximum": 1.0
+        },
+        {
+          "id": 36,
+          "type": "text",
+          "name": "Menton long",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            208.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "text": "Menton long",
+          "fontSize": 18.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 37,
+          "type": "slider",
+          "name": "Curseur Menton long",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            238.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "background": [
+            0.009134057,
+            0.015996292,
+            0.027320892,
+            1.0
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "accent": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            1.0
+          ],
+          "binding": "Forme : Menton long",
+          "value": 0.0,
+          "minimum": -1.0,
+          "maximum": 1.0
+        }
+      ]
+    },
+    {
+      "id": 43,
+      "type": "window",
+      "name": "Zone Joues",
+      "anchor": "right",
+      "position": [
+        -30.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        220.0
+      ],
+      "visible": false,
+      "text": "Joues",
+      "fontSize": 24.0,
+      "textColor": [
+        0.80695236,
+        0.8549927,
+        0.90466136,
+        1.0
+      ],
+      "titleHeight": 44.0,
+      "titleColor": [
+        0.010329823,
+        0.017641952,
+        0.03189603,
+        1.0
+      ],
+      "background": [
+        0.001517635,
+        0.002731743,
+        0.0047769533,
+        0.92
+      ],
+      "border": [
+        0.06124607,
+        0.5775805,
+        0.79129803,
+        0.6
+      ],
+      "borderWidth": 1.0,
+      "radius": 10.0,
+      "shadow": true,
+      "movable": false,
+      "closeButton": true,
+      "closeOnEscape": false,
+      "openOnEscape": false,
+      "pausesGame": false,
+      "openAction": "",
+      "children": [
+        {
+          "id": 39,
+          "type": "text",
+          "name": "Pommettes hautes",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            64.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "text": "Pommettes hautes",
+          "fontSize": 18.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 40,
+          "type": "slider",
+          "name": "Curseur Pommettes hautes",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            94.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "background": [
+            0.009134057,
+            0.015996292,
+            0.027320892,
+            1.0
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "accent": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            1.0
+          ],
+          "binding": "Forme : Pommettes hautes",
+          "value": 0.0,
+          "minimum": -1.0,
+          "maximum": 1.0
+        },
+        {
+          "id": 41,
+          "type": "text",
+          "name": "Joues creuses",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            136.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "text": "Joues creuses",
+          "fontSize": 18.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 42,
+          "type": "slider",
+          "name": "Curseur Joues creuses",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            166.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "background": [
+            0.009134057,
+            0.015996292,
+            0.027320892,
+            1.0
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "accent": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            1.0
+          ],
+          "binding": "Forme : Joues creuses",
+          "value": 0.0,
+          "minimum": -1.0,
+          "maximum": 1.0
+        }
+      ]
+    },
+    {
+      "id": 46,
+      "type": "window",
+      "name": "Zone Front",
+      "anchor": "right",
+      "position": [
+        -30.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        148.0
+      ],
+      "visible": false,
+      "text": "Front",
+      "fontSize": 24.0,
+      "textColor": [
+        0.80695236,
+        0.8549927,
+        0.90466136,
+        1.0
+      ],
+      "titleHeight": 44.0,
+      "titleColor": [
+        0.010329823,
+        0.017641952,
+        0.03189603,
+        1.0
+      ],
+      "background": [
+        0.001517635,
+        0.002731743,
+        0.0047769533,
+        0.92
+      ],
+      "border": [
+        0.06124607,
+        0.5775805,
+        0.79129803,
+        0.6
+      ],
+      "borderWidth": 1.0,
+      "radius": 10.0,
+      "shadow": true,
+      "movable": false,
+      "closeButton": true,
+      "closeOnEscape": false,
+      "openOnEscape": false,
+      "pausesGame": false,
+      "openAction": "",
+      "children": [
+        {
+          "id": 44,
+          "type": "text",
+          "name": "Front haut",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            64.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "text": "Front haut",
+          "fontSize": 18.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 45,
+          "type": "slider",
+          "name": "Curseur Front haut",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            94.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "background": [
+            0.009134057,
+            0.015996292,
+            0.027320892,
+            1.0
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "accent": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            1.0
+          ],
+          "binding": "Forme : Front haut",
+          "value": 0.0,
+          "minimum": -1.0,
+          "maximum": 1.0
+        }
+      ]
+    },
+    {
+      "id": 49,
+      "type": "window",
+      "name": "Zone Oreilles",
+      "anchor": "right",
+      "position": [
+        -30.0,
+        0.0
+      ],
+      "size": [
+        420.0,
+        148.0
+      ],
+      "visible": false,
+      "text": "Oreilles",
+      "fontSize": 24.0,
+      "textColor": [
+        0.80695236,
+        0.8549927,
+        0.90466136,
+        1.0
+      ],
+      "titleHeight": 44.0,
+      "titleColor": [
+        0.010329823,
+        0.017641952,
+        0.03189603,
+        1.0
+      ],
+      "background": [
+        0.001517635,
+        0.002731743,
+        0.0047769533,
+        0.92
+      ],
+      "border": [
+        0.06124607,
+        0.5775805,
+        0.79129803,
+        0.6
+      ],
+      "borderWidth": 1.0,
+      "radius": 10.0,
+      "shadow": true,
+      "movable": false,
+      "closeButton": true,
+      "closeOnEscape": false,
+      "openOnEscape": false,
+      "pausesGame": false,
+      "openAction": "",
+      "children": [
+        {
+          "id": 47,
+          "type": "text",
+          "name": "Oreilles décollées",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            64.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "text": "Oreilles décollées",
+          "fontSize": 18.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "left",
+          "background": [
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ],
+          "radius": 0.0,
+          "binding": ""
+        },
+        {
+          "id": 48,
+          "type": "slider",
+          "name": "Curseur Oreilles décollées",
+          "anchor": "topLeft",
+          "position": [
+            20.0,
+            94.0
+          ],
+          "size": [
+            380.0,
+            26.0
+          ],
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "background": [
+            0.009134057,
+            0.015996292,
+            0.027320892,
+            1.0
+          ],
+          "hoverColor": [
+            1.0,
+            1.0,
+            1.0,
+            1.0
+          ],
+          "accent": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            1.0
+          ],
+          "binding": "Forme : Oreilles décollées",
+          "value": 0.0,
+          "minimum": -1.0,
+          "maximum": 1.0
+        }
+      ]
+    }
+  ]
+}

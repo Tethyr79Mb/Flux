@@ -31,6 +31,7 @@ namespace Flux {
         {
             const RHI::Texture* depth = nullptr;
             const RHI::Texture* normals = nullptr; // G-buffer
+            const RHI::Texture* motion = nullptr;  // mouvement propre des objets (PostRenderer::MotionFormat)
             const RHI::Texture* rays = nullptr;    // écrites par la passe d'éclairage
             const RHI::Texture* weight = nullptr;
             const RHI::Texture* filtered = nullptr;

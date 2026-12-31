@@ -819,7 +819,7 @@
         "projectileSpeed": 1500.0,
         "range": 2500.0,
         "damage": 10.0,
-        "cone": 0.0,
+        "cone": 3.0,
         "turnRate": 120.0,
         "muzzle": 0.0,
         "color": [1.0, 0.55, 0.2, 1.0],
@@ -859,7 +859,7 @@
         "projectileSpeed": 1500.0,
         "range": 2500.0,
         "damage": 10.0,
-        "cone": 0.0,
+        "cone": 3.0,
         "turnRate": 120.0,
         "muzzle": 0.0,
         "color": [1.0, 0.55, 0.2, 1.0],
@@ -882,11 +882,11 @@
     },
     {
       "id": "5d0a7e3c91b24f68",
-      "name": "Donneur de missions",
+      "name": "Chasseur de primes",
       "parent": "a6da4e6a283a5949",
       "transform": {
         "position": [40.0, -0.5, 41.0],
-        "rotation": [0.0, -0.2672384, 0.0, 0.9636305],
+        "rotation": [0.0, -0.2667594, 0.0, 0.9637632],
         "scale": [1.0, 1.0, 1.0]
       },
       "model": {
@@ -919,13 +919,171 @@
         "loop": true
       },
       "missionGiver": {
+        "kind": "destroy",
         "title": "Chasse aux pirates",
         "briefing": "Des pirates rôdent près de la station. Détruisez tout le groupe.",
-        "enemyPrefab": "",
+        "enemyPrefab": "Prefabs/Pirate.prefab.json",
         "enemyCount": 3,
+        "reward": 5000,
         "distance": 500000.0,
         "spread": 60.0,
-        "reach": 2.5
+        "reach": 2.5,
+        "arrival": 2000.0,
+        "destination": ""
+      },
+      "worldLabel": {
+        "text": "Chasseur de primes",
+        "size": 20.0,
+        "color": [1.0, 0.85, 0.4, 1.0],
+        "height": 2.1,
+        "maxDistance": 40.0,
+        "background": true
+      }
+    },
+    {
+      "id": "5d0a7e3c91b24f69",
+      "name": "Officier de patrouille",
+      "parent": "a6da4e6a283a5949",
+      "transform": {
+        "position": [34.0, -0.5, 45.0],
+        "rotation": [0.0, -0.1661814, 0.0, 0.9860952],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "models/Personnage-Anime (2).glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0
+      },
+      "character": {
+        "radius": 0.3,
+        "height": 1.8,
+        "walkSpeed": 2.0,
+        "runSpeed": 5.0,
+        "jumpSpeed": 4.5,
+        "acceleration": 10.0,
+        "player": false
+      },
+      "animator": {
+        "animation": "Marche",
+        "idleAnimation": "Repos",
+        "runAnimation": "Course",
+        "airAnimation": "Chute",
+        "sitDownAnimation": "S'asseoir",
+        "seatedAnimation": "Assis",
+        "standUpAnimation": "Se lever",
+        "speed": 1.0,
+        "loop": true
+      },
+      "missionGiver": {
+        "kind": "reach",
+        "title": "Patrouille avancée",
+        "briefing": "Un écho inconnu a été repéré loin devant la station. Allez voir sur place, puis rentrez.",
+        "enemyPrefab": "",
+        "enemyCount": 3,
+        "reward": 2500,
+        "distance": 200000.0,
+        "spread": 60.0,
+        "reach": 2.5,
+        "arrival": 2000.0,
+        "destination": ""
+      },
+      "worldLabel": {
+        "text": "Officier de patrouille",
+        "size": 20.0,
+        "color": [1.0, 0.85, 0.4, 1.0],
+        "height": 2.1,
+        "maxDistance": 40.0,
+        "background": true
+      }
+    },
+    {
+      "id": "5d0a7e3c91b24f6a",
+      "name": "Intendante",
+      "parent": "a6da4e6a283a5949",
+      "transform": {
+        "position": [46.0, -0.5, 41.0],
+        "rotation": [0.0, -0.3654025, 0.0, 0.9308496],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "models/Personnage-Anime (2).glb",
+        "tint": [1.0, 1.0, 1.0, 1.0],
+        "overrideMaterial": false,
+        "metallic": 1.0,
+        "roughness": 0.3,
+        "farModel": "",
+        "farDistance": 2000.0
+      },
+      "character": {
+        "radius": 0.3,
+        "height": 1.8,
+        "walkSpeed": 2.0,
+        "runSpeed": 5.0,
+        "jumpSpeed": 4.5,
+        "acceleration": 10.0,
+        "player": false
+      },
+      "animator": {
+        "animation": "Marche",
+        "idleAnimation": "Repos",
+        "runAnimation": "Course",
+        "airAnimation": "Chute",
+        "sitDownAnimation": "S'asseoir",
+        "seatedAnimation": "Assis",
+        "standUpAnimation": "Se lever",
+        "speed": 1.0,
+        "loop": true
+      },
+      "missionGiver": {
+        "kind": "deliver",
+        "title": "Ravitaillement de Sol",
+        "briefing": "Le campement de Sol attend des vivres. Posez votre vaisseau n'importe où sur la planète pour livrer.",
+        "enemyPrefab": "",
+        "enemyCount": 3,
+        "reward": 4000,
+        "distance": 500000.0,
+        "spread": 60.0,
+        "reach": 2.5,
+        "arrival": 2000.0,
+        "destination": "Sol"
+      },
+      "worldLabel": {
+        "text": "Intendante",
+        "size": 20.0,
+        "color": [1.0, 0.85, 0.4, 1.0],
+        "height": 2.1,
+        "maxDistance": 40.0,
+        "background": true
+      }
+    },
+    {
+      "id": "5d0a7e3c91b24f6b",
+      "name": "Terminal de service",
+      "parent": "a6da4e6a283a5949",
+      "transform": {
+        "position": [0.0, 0.4, 158.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "terminal": {
+        "reach": 2.5,
+        "shipRange": 150.0,
+        "repairPrice": 5,
+        "missilePrice": 250,
+        "armorPrice": 6000,
+        "gunsPrice": 8000
+      },
+      "worldLabel": {
+        "text": "Terminal de service",
+        "size": 20.0,
+        "color": [1.0, 0.85, 0.4, 1.0],
+        "height": 0.8,
+        "maxDistance": 40.0,
+        "background": true
       }
     }
   ]

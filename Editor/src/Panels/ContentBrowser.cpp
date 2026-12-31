@@ -1,6 +1,7 @@
 #include "Panels/ContentBrowser.hpp"
 
 #include "Document/SceneDocument.hpp"
+#include "Graph/GraphEditor.hpp"
 #include "Interface/InterfaceEditor.hpp"
 #include "Panels/MaterialPanel.hpp"
 #include "Panels/ModelViewer.hpp"
@@ -9,6 +10,7 @@
 #include "Search.hpp"
 
 #include <Flux/Audio/AudioSystem.hpp>
+#include <Flux/Core/EditorExtensions.hpp>
 #include <Flux/Core/Engine.hpp>
 #include <Flux/Interface/Interface.hpp>
 #include <Flux/Platform/Dialogs.hpp>
@@ -28,6 +30,7 @@
 #include <chrono>
 #include <format>
 #include <cmath>
+#include <memory>
 #include <optional>
 #include <system_error>
 #include <string>
@@ -256,7 +259,7 @@ namespace FluxEditor {
             }
             m_root = root;
             m_sinceScan = 0.0;
-            Scan(root);
+            Scan(engine, root);
         }
         // Dossier affiché supprimé ou renommé hors de l'éditeur : retour à la racine.
         const Entry* folder = FindFolder(m_tree, m_folder);
@@ -354,6 +357,14 @@ namespace FluxEditor {
                         m_requestPath = m_folder;
                         m_requestName = "Nouveau matériau";
                     }
+                    for (const GraphKind& kind : engine.GetEditorExtensions().GetGraphKinds()) {
+                        if (m_graphs && ui.MenuItem(kind.newLabel + "...", {}, !document.IsLocked())) {
+                            m_request = NameRequest::NewGraph;
+                            m_requestPath = m_folder;
+                            m_requestName = kind.newLabel;
+                            m_requestExtension = kind.extension;
+                        }
+                    }
                     if (ui.MenuItem("Afficher dans l'explorateur")) {
                         Platform::ShowInExplorer(m_folder);
                     }
@@ -403,15 +414,17 @@ namespace FluxEditor {
         return m_results;
     }
 
-    void ContentBrowser::Scan(const std::filesystem::path& root) {
+    void ContentBrowser::Scan(Engine& engine, const std::filesystem::path& root) {
         ++m_scanCount;
+        const EditorExtensions& extensions = engine.GetEditorExtensions();
         // Récursif ; erreurs ignorées (fichier supprimé pendant la lecture, droits) : l'entrée manque, c'est tout.
         m_scenes.clear();
         m_prefabs.clear();
         m_interfaceFiles.clear();
+        m_graphFiles.clear();
         m_biomeFiles.clear();
         m_speciesFiles.clear();
-        const auto read = [this](const auto& self, const std::filesystem::path& directory) -> std::vector<Entry> {
+        const auto read = [&](const auto& self, const std::filesystem::path& directory) -> std::vector<Entry> {
             std::vector<Entry> entries;
             std::error_code error;
             for (auto it = std::filesystem::directory_iterator(directory, error);
@@ -420,11 +433,13 @@ namespace FluxEditor {
                 entry.path = it->path();
                 entry.name = Platform::ToUtf8(entry.path.filename());
                 entry.directory = it->is_directory(error);
+                const GraphKind* graph = entry.directory ? nullptr : extensions.FindGraphKind(entry.name);
                 entry.type = entry.directory                       ? std::string("Dossier")
                            : IsScene(entry.path)                   ? std::string("Scène")
                            : VegetationPanel::IsBiome(entry.path)   ? std::string("Biome")
                            : VegetationPanel::IsSpecies(entry.path) ? std::string("Espèce")
                            : MaterialPanel::IsMaterial(entry.path)  ? std::string("Matériau")
+                           : graph                                  ? graph->name
                                                                     : Badge(entry).first;
                 if (!entry.directory) {
                     entry.size = SizeText(it->file_size(error));
@@ -437,6 +452,8 @@ namespace FluxEditor {
                     m_scenes.push_back(entry.path);
                 } else if (IsInterface(entry.path)) {
                     m_interfaceFiles.push_back(entry.path);
+                } else if (graph) {
+                    m_graphFiles.push_back(entry.path);
                 } else if (VegetationPanel::IsBiome(entry.path)) {
                     m_biomeFiles.push_back(entry.path);
                 } else if (VegetationPanel::IsSpecies(entry.path)) {
@@ -554,6 +571,7 @@ namespace FluxEditor {
             const bool biome = !entry.directory && VegetationPanel::IsBiome(entry.path);
             const bool species = !entry.directory && VegetationPanel::IsSpecies(entry.path);
             const bool material = !entry.directory && MaterialPanel::IsMaterial(entry.path);
+            const GraphKind* graph = entry.directory ? nullptr : engine.GetEditorExtensions().FindGraphKind(entry.name);
             const UI::Icon icon = entry.directory ? UI::Icon::Folder
                                 : scene           ? UI::Icon::Scene
                                 : interfaceFile   ? UI::Icon::Window
@@ -561,8 +579,9 @@ namespace FluxEditor {
                                 : biome           ? UI::Icon::Biome
                                 : species         ? UI::Icon::Tree
                                 : material        ? UI::Icon::Image
+                                : graph           ? graph->icon
                                                   : UI::Icon::File;
-            const bool ownIcon = scene || interfaceFile || prefab || biome || species || material;
+            const bool ownIcon = scene || interfaceFile || prefab || biome || species || material || graph;
             const bool selected = scene ? entry.path.lexically_normal() == openScene : entry.path == m_selected;
             ui.PushId(entry.name);
             const UI::Context::ListColumn cells[] = {{entry.type, 7.0f * em}, {entry.size, 5.5f * em}, {entry.date, 9.0f * em}};
@@ -605,6 +624,9 @@ namespace FluxEditor {
             }
             if (tile.doubleClicked && (biome || species) && m_vegetation) {
                 m_vegetation->Open(engine, entry.path);
+            }
+            if (tile.doubleClicked && graph && m_graphs) {
+                m_graphs->Open(engine, entry.path);
             }
             if (tile.doubleClicked && material && m_materials) {
                 m_materials->Open(engine, entry.path);
@@ -672,6 +694,9 @@ namespace FluxEditor {
         if (!entry.directory && MaterialPanel::IsMaterial(entry.path) && m_materials && ui.MenuItem("Régler dans le panneau Matériau")) {
             m_materials->Open(engine, entry.path);
         }
+        if (!entry.directory && m_graphs && engine.GetEditorExtensions().FindGraphKind(entry.name) && ui.MenuItem("Ouvrir le graphe")) {
+            m_graphs->Open(engine, entry.path);
+        }
         if (!entry.directory && ModelViewer::IsModel(entry.path) && m_models && ui.MenuItem("Ouvrir dans le visualiseur")) {
             m_models->Open(engine, entry.path);
         }
@@ -703,11 +728,13 @@ namespace FluxEditor {
         const Math::Vector2i screen = engine.GetWindow().GetSize();
         const float width = 400.0f;
         const bool create = m_request != NameRequest::Rename;
+        const GraphKind* graph = m_request == NameRequest::NewGraph ? engine.GetEditorExtensions().FindGraphKind(m_requestExtension) : nullptr;
         const std::string_view title = m_request == NameRequest::NewFolder      ? "Nouveau dossier"
                                        : m_request == NameRequest::NewInterface ? "Nouvelle interface"
                                        : m_request == NameRequest::NewBiome     ? "Nouveau biome"
                                        : m_request == NameRequest::NewSpecies   ? "Nouvelle espèce"
                                        : m_request == NameRequest::NewMaterial  ? "Nouveau matériau"
+                                       : graph                                  ? std::string_view(graph->newLabel)
                                                                                 : "Renommer";
         if (ui.BeginPanel(title, {(static_cast<float>(screen.x) - width) * 0.5f,
                                                                     static_cast<float>(screen.y) * 0.3f},
@@ -727,6 +754,10 @@ namespace FluxEditor {
                     }
                 } else if (m_request == NameRequest::NewMaterial) {
                     if (CreateMaterialFile(engine)) {
+                        m_request = NameRequest::None;
+                    }
+                } else if (m_request == NameRequest::NewGraph) {
+                    if (CreateGraphFile(engine)) {
                         m_request = NameRequest::None;
                     }
                 } else if (m_request == NameRequest::NewInterface) {
@@ -790,6 +821,31 @@ namespace FluxEditor {
         m_sinceScan = ScanInterval;
         m_selected = file;
         m_materials->Open(engine, file);
+        return true;
+    }
+
+    bool ContentBrowser::CreateGraphFile(Engine& engine) {
+        const GraphKind* kind = engine.GetEditorExtensions().FindGraphKind(m_requestExtension);
+        if (!kind) {
+            return true; // jeu rechargé sans cette sorte : plus rien à créer
+        }
+        std::string name = m_requestName;
+        if (!name.ends_with(kind->extension)) {
+            name += kind->extension;
+        }
+        const std::filesystem::path file = m_requestPath / Platform::PathFromUtf8(name);
+        std::error_code error;
+        if (std::filesystem::exists(file, error)) {
+            Platform::ShowError(engine.GetWindow(), kind->newLabel, "« " + name + " » existe déjà.");
+            return false;
+        }
+        if (auto written = SceneSerializer::WriteFile(file, kind->create()->Write()); !written) {
+            Platform::ShowError(engine.GetWindow(), kind->newLabel, written.error());
+            return false;
+        }
+        m_sinceScan = ScanInterval;
+        m_selected = file;
+        m_graphs->Open(engine, file);
         return true;
     }
 
@@ -959,6 +1015,28 @@ namespace FluxEditor {
         if (m_vegetation) {
             m_vegetation->FileMoved(from, to, oldReference, newReference);
         }
+        // Prefabs désignés par les graphes du jeu (les ennemis d'une mission).
+        for (const std::filesystem::path& graphPath : m_graphFiles) {
+            const std::filesystem::path path = moved(graphPath).value_or(graphPath);
+            const GraphKind* kind = engine.GetEditorExtensions().FindGraphKind(Platform::ToUtf8(path.filename()));
+            if (!kind) {
+                continue;
+            }
+            std::vector<std::uint8_t> bytes;
+            const std::unique_ptr<GraphDocument> graph = kind->create();
+            if (!Platform::ReadFileBytes(path, bytes)
+                || !graph->Read(std::string_view(reinterpret_cast<const char*>(bytes.data()), bytes.size()))) {
+                failures.push_back(Platform::ToUtf8(path.filename()));
+                continue;
+            }
+            if (GraphEditor::ReplaceReferences(*kind, *graph, oldReference, newReference)
+                && !SceneSerializer::WriteFile(path, graph->Write())) {
+                failures.push_back(Platform::ToUtf8(path.filename()));
+            }
+        }
+        if (m_graphs) {
+            m_graphs->FileMoved(from, to, oldReference, newReference);
+        }
         if (m_materials) {
             m_materials->FileMoved(engine, from, to);
         }
@@ -1046,6 +1124,9 @@ namespace FluxEditor {
         }
         if (m_materials) {
             m_materials->FileDeleted(engine, path);
+        }
+        if (m_graphs) {
+            m_graphs->FileDeleted(path);
         }
         if (m_models) {
             m_models->FileDeleted(path);

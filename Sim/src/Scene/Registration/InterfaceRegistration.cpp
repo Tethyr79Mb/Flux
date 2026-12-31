@@ -1,3 +1,6 @@
+#include "Flux/Scene/Components/Audio.hpp"
+#include "Flux/Scene/Components/Interface.hpp"
+
 #include "Scene/Registration/Registration.hpp"
 
 // Interface à l'écran, sons et changements de scène.

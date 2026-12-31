@@ -9,6 +9,7 @@
 #include <Flux/Platform/Filesystem.hpp>
 #include <Flux/Platform/Input.hpp>
 #include <Flux/Platform/Window.hpp>
+#include <Flux/Renderer/Renderer.hpp>
 #include <Flux/Scene/Scene.hpp>
 
 #include <Flux/UI/Context.hpp>
@@ -19,6 +20,7 @@
 #include "Document/UndoHistory.hpp"
 #include "Document/ViewTabs.hpp"
 #include "EditorLayout.hpp"
+#include "Graph/GraphEditor.hpp"
 #include "Interface/InterfaceEditor.hpp"
 #include "Mcp/EditorTools.hpp"
 #include "Mcp/McpServer.hpp"
@@ -45,8 +47,10 @@
 #include <cstdint>
 #include <cstdio>
 #include <filesystem>
+#include <format>
 #include <optional>
 #include <string>
+#include <utility>
 
 namespace {
     // FluxEditor.exe [projet.fluxproject] : sans argument, le projet du dépôt (à défaut, celui copié dans bin/).
@@ -76,15 +80,20 @@ namespace {
         sceneEditor.Select(scene, entity ? scene.FindById(entity) : Flux::NullEntity);
     }
 
-    // Menu « Édition » : celui de l'interface affichée, ou de la scène.
+    // Menu « Édition » : celui de l'interface ou du graphe affiché, ou de la scène.
     void DrawEditMenu(Flux::Engine& engine, FluxEditor::UndoHistory& history, FluxEditor::SceneEditor& sceneEditor,
-                      FluxEditor::InterfaceEditor& interfaceEditor) {
+                      FluxEditor::InterfaceEditor& interfaceEditor, FluxEditor::GraphEditor& graphEditor) {
         Flux::UI::Context& ui = engine.GetUi();
         if (!ui.BeginMenu("Édition")) {
             return;
         }
         if (interfaceEditor.IsActive()) {
             interfaceEditor.DrawEditMenuItems(ui);
+            ui.EndMenu();
+            return;
+        }
+        if (graphEditor.IsActive()) {
+            graphEditor.DrawEditMenuItems(ui);
             ui.EndMenu();
             return;
         }
@@ -106,21 +115,24 @@ namespace {
         ui.EndMenu();
     }
 
-    // Barre d'outils : l'espace de travail (Scène, Interface, Modèle) puis fichier et annuler / rétablir à gauche (de
+    // Barre d'outils : l'espace de travail (Scène, Interface, Modèle, Mission) puis fichier et annuler / rétablir à gauche (de
     // l'interface affichée, ou de la scène), Jouer et Pause au milieu suivis de Recompiler le jeu et Code, Paramètres à
     // droite.
     void DrawToolBar(Flux::Engine& engine, FluxEditor::SceneDocument& document, FluxEditor::UndoHistory& history,
                      FluxEditor::SceneEditor& sceneEditor, FluxEditor::InterfaceEditor& interfaceEditor,
-                     FluxEditor::ModelViewer& modelViewer, FluxEditor::ViewTabs& viewTabs, FluxEditor::PlayMode& playMode,
+                     FluxEditor::ModelViewer& modelViewer, FluxEditor::GraphEditor& graphEditor, FluxEditor::ViewTabs& viewTabs,
+                     FluxEditor::PlayMode& playMode,
                      FluxEditor::GameBuild& game, FluxEditor::SettingsWindow& settings, FluxEditor::TextTools& textTools) {
         Flux::UI::Context& ui = engine.GetUi();
         if (!ui.BeginToolBar()) {
             return;
         }
-        viewTabs.DrawWorkspaces(ui, interfaceEditor, modelViewer, playMode.IsPlaying());
+        viewTabs.DrawWorkspaces(ui, interfaceEditor, modelViewer, graphEditor, playMode.IsPlaying());
         ui.ToolBarSeparator();
         if (interfaceEditor.IsActive()) {
             interfaceEditor.DrawToolBarItems(ui, engine);
+        } else if (graphEditor.IsActive()) {
+            graphEditor.DrawToolBarItems(ui, engine);
         } else {
             document.DrawToolBarItems(ui, engine);
             ui.ToolBarSeparator();
@@ -153,6 +165,18 @@ namespace {
         ui.EndToolBar();
     }
 
+    // Barre d'état : cadence et temps du GPU. La V-Sync est dite : elle plafonne les images/s, seul le temps du GPU compare.
+    std::string StatusPerformance(Flux::Engine& engine) {
+        std::string text = std::format("{:.0f} images/s", engine.GetFps());
+        if (engine.GetRenderer().IsVSyncEnabled()) {
+            text += " (V-Sync)";
+        }
+        if (const double gpu = engine.GetGpuMilliseconds(); gpu > 0.0) {
+            text += std::format("   ·   GPU {:.2f} ms", gpu);
+        }
+        return text;
+    }
+
     // Droite de la barre d'état : mode, scène ouverte, nombre d'objets, sélection.
     std::string StatusDetails(Flux::Engine& engine, const FluxEditor::SceneDocument& document,
                               const FluxEditor::SceneEditor& sceneEditor, bool playing) {
@@ -165,6 +189,19 @@ namespace {
             details += "   ·   Sélection : " + scene.Get<Flux::NameComponent>(selected).name;
         }
         return details;
+    }
+
+    // Claude pilote l'éditeur (MCP) : la caméra ou la scène peuvent bouger seules, autant le voir.
+    FluxEditor::ConsolePanel::Badge ClaudeBadge(const FluxEditor::McpServer& mcp) {
+        const FluxEditor::McpActivity activity = mcp.GetActivity();
+        if (!activity.connected) {
+            return {};
+        }
+        std::string tooltip = activity.lastTool.empty()
+                                  ? std::string("Claude est relié à l'éditeur (MCP)")
+                                  : std::format("Claude pilote l'éditeur (MCP). Dernière commande : {}, il y a {} s",
+                                                activity.lastTool, activity.idle.count());
+        return {.label = "Claude connecté", .tooltip = std::move(tooltip), .highlighted = activity.working};
     }
 
     // Ctrl+Z annule, Ctrl+Y ou Ctrl+Maj+Z rétablit (par la lettre de la touche : Z reste Z en AZERTY).
@@ -206,6 +243,7 @@ int main(int argc, char** argv) {
     FluxEditor::MaterialPanel materialPanel;
     FluxEditor::MaterialLibrary materialLibrary;
     FluxEditor::ModelViewer modelViewer;
+    FluxEditor::GraphEditor graphEditor; // missions et autres graphes du jeu
     FluxEditor::ThumbnailAtlas thumbnails; // aperçus de Contenu et de la bibliothèque de matériaux
     FluxEditor::ModelThumbnails modelThumbnails; // les modèles de ces aperçus, dessinés hors écran
     FluxEditor::ViewTabs viewTabs;
@@ -216,12 +254,13 @@ int main(int argc, char** argv) {
                           .drawScreenUi = false, .loadingScreen = false, // la vue dessine l'interface de la scène
                           .uiFont = "Inter.ttf"}); // dessinée pour les écrans, plus lisible qu'Arimo en petit
     engine.SetGameState(Flux::GameState::Stopped); // on édite : le jeu ne tourne qu'avec « Jouer »
-    FluxEditor::GameBuild game; // après le moteur, donc détruit avant lui : le jeu se retire du moteur en partant
+    FluxEditor::GameBuild game(graphEditor); // après le moteur, donc détruit avant lui : le jeu se retire du moteur en partant
     settings.Load(engine); // thème de l'interface choisi la dernière fois
     contentBrowser.SetInterfaceEditor(&interfaceEditor);
     contentBrowser.SetVegetationPanel(&vegetationPanel);
     contentBrowser.SetMaterialPanel(&materialPanel);
     contentBrowser.SetModelViewer(&modelViewer);
+    contentBrowser.SetGraphEditor(&graphEditor);
     contentBrowser.SetThumbnails(&thumbnails);
     materialLibrary.SetThumbnails(&thumbnails);
     modelViewer.SetMaterialPanel(&materialPanel);
@@ -238,6 +277,7 @@ int main(int argc, char** argv) {
     FluxEditor::RegisterInterfaceTools(mcp, toolContext, interfaceEditor);
     FluxEditor::RegisterModelTools(mcp, toolContext, modelViewer);
     mcp.Start(McpPort());
+    bool wasPlaying = false;
     engine.SetEditorUpdate([&](Flux::Engine& e, double deltaSeconds) {
         game.Update(e, playMode.IsPlaying()); // module recompilé : rechargé avant que quoi que ce soit décrive la scène
         // Barre de menus d'abord : « Ouvrir » ou « Arrêter » remplacent la scène avant que les panneaux la décrivent.
@@ -249,7 +289,12 @@ int main(int argc, char** argv) {
         if (playMode.IsPlaying() || viewOnly) {
             interfaceEditor.ShowScene(); // le jeu se joue dans la vue de la scène, et la vue seule la montre
             modelViewer.ShowScene();
+            graphEditor.ShowScene();
         }
+        if (playMode.IsPlaying() && !wasPlaying) {
+            graphEditor.OfferSaveBeforePlay(e);
+        }
+        wasPlaying = playMode.IsPlaying();
         document.SetLocked(playMode.IsPlaying());
         // Raccourcis des panneaux Végétation et Matériau (Ctrl+Z quand la souris est dessus ; Ctrl+S pour les deux),
         // puis de l'interface affichée, sinon ceux de la scène.
@@ -259,6 +304,10 @@ int main(int argc, char** argv) {
         if (interfaceEditor.IsActive()) {
             if (!vegetationShortcut) {
                 interfaceEditor.HandleShortcuts(e);
+            }
+        } else if (graphEditor.IsActive()) {
+            if (!vegetationShortcut) {
+                graphEditor.HandleShortcuts(e);
             }
         } else {
             document.HandleShortcuts(e);
@@ -272,6 +321,9 @@ int main(int argc, char** argv) {
                 if (interfaceEditor.IsActive()) {
                     interfaceEditor.DrawFileMenuItems(ui, e);
                     ui.Separator();
+                } else if (graphEditor.IsActive()) {
+                    graphEditor.DrawFileMenuItems(ui, e);
+                    ui.Separator();
                 }
                 document.DrawSceneMenuItems(ui, e);
                 ui.Separator();
@@ -282,7 +334,7 @@ int main(int argc, char** argv) {
                 document.DrawQuitMenuItem(ui, e);
                 ui.EndMenu();
             }
-            DrawEditMenu(e, history, sceneEditor, interfaceEditor);
+            DrawEditMenu(e, history, sceneEditor, interfaceEditor, graphEditor);
             layout.DrawWindowMenu(e, materialLibrary);
             if (ui.MenuBarButton("Monde", world.IsOpen(), Flux::UI::Icon::Planet)) {
                 world.Toggle();
@@ -291,9 +343,10 @@ int main(int argc, char** argv) {
             ui.EndMainMenuBar();
         }
         if (!viewOnly) {
-            DrawToolBar(e, document, history, sceneEditor, interfaceEditor, modelViewer, viewTabs, playMode, game, settings,
+            DrawToolBar(e, document, history, sceneEditor, interfaceEditor, modelViewer, graphEditor, viewTabs, playMode, game, settings,
                         textTools);
-            console.DrawStatusBar(e, StatusDetails(e, document, sceneEditor, playMode.IsPlaying()));
+            console.DrawStatusBar(e, StatusPerformance(e), StatusDetails(e, document, sceneEditor, playMode.IsPlaying()),
+                                  ClaudeBadge(mcp));
         }
         document.SetLocked(playMode.IsPlaying());
         if (document.TakeReplaced()) {
@@ -321,9 +374,9 @@ int main(int argc, char** argv) {
             capture.Update(e, view);
         } else {
             // Onglets au-dessus de la vue : la scène, une interface ou un modèle ouverts (qui remplacent alors la scène).
-            const Flux::UI::Rect view = viewTabs.Draw(e, layout.Update(e), document, interfaceEditor, modelViewer);
+            const Flux::UI::Rect view = viewTabs.Draw(e, layout.Update(e), document, interfaceEditor, modelViewer, graphEditor);
             toolContext.view = view;
-            const bool sceneShown = !interfaceEditor.IsActive() && !modelViewer.IsActive();
+            const bool sceneShown = !interfaceEditor.IsActive() && !modelViewer.IsActive() && !graphEditor.IsActive();
             if (sceneShown) {
                 placePanel.Update(e, sceneEditor, history, view, contentBrowser.GetPrefabs(), viewport.IsDroppingToGround()); // « Placer » pose dans la vue 3D
             }
@@ -333,6 +386,7 @@ int main(int argc, char** argv) {
             }
             interfaceEditor.Update(e, view);
             modelViewer.Update(e, view); // après l'éditeur d'interface : il reprend la vue s'il affiche un modèle
+            graphEditor.Update(e, view);
             vegetationPanel.Update(e);
             materialPanel.Update(e);
             materialLibrary.Update(e);
@@ -362,7 +416,8 @@ int main(int argc, char** argv) {
     engine.SetGameQuitHandler([&](Flux::Engine& e) { playMode.Stop(e); });
     engine.SetCloseRequestHandler([&](Flux::Engine& e) {
         playMode.Stop(e); // la question porte sur la scène éditée, pas sur sa copie en jeu
-        return document.ConfirmClose(e) && interfaceEditor.ConfirmClose(e) && vegetationPanel.ConfirmClose(e) && materialPanel.ConfirmClose(e);
+        return document.ConfirmClose(e) && interfaceEditor.ConfirmClose(e) && vegetationPanel.ConfirmClose(e) && materialPanel.ConfirmClose(e)
+               && graphEditor.ConfirmClose(e);
     });
 
     // Sans projet, l'éditeur démarre quand même, sur une scène vide : on peut toujours ouvrir un fichier.

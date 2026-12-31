@@ -65,9 +65,9 @@ namespace Flux::Planetology {
             return result.IsValid() ? result.Get() : nullptr;
         }
 
-        // Axe x du modèle d'un arbre dont le haut est up (repère de la planète), tourné de angle autour de lui : Align
-        // puis la rotation autour de y de computeCull (shaders/Vegetation.slang).
-        Math::Vector3d LyingAxis(const Math::Vector3d& up, float angle) {
+        // v (repère d'un arbre) dans celui de la planète : la rotation qui amène +y sur up, comme Align
+        // (shaders/Vegetation.slang).
+        Math::Vector3d AlignToUp(const Math::Vector3d& up, const Math::Vector3d& v) {
             // Align : le quaternion qui amène +y sur up ; xyz, w.
             double qx = up.z, qy = 0.0, qz = -up.x, qw = 1.0 + up.y;
             if (up.y < -0.9999) {
@@ -75,15 +75,20 @@ namespace Flux::Planetology {
             }
             const double length = std::sqrt(qx * qx + qz * qz + qw * qw);
             qx /= length, qz /= length, qw /= length;
-            // x tourné de angle autour de y, puis par Align (v' = v + 2w (q x v) + 2 q x (q x v)).
-            const Math::Vector3d v{std::cos(static_cast<double>(angle)), 0.0, -std::sin(static_cast<double>(angle))};
+            // v' = v + 2w (q x v) + 2 q x (q x v).
             const Math::Vector3d q{qx, qy, qz};
             const Math::Vector3d t = Math::Cross(q, v) * 2.0;
             return Math::Normalize(v + t * qw + Math::Cross(q, t));
         }
 
+        // Axe x du modèle d'un arbre dont le haut est up (repère de la planète), tourné de angle autour de lui, comme
+        // computeCull (shaders/Vegetation.slang).
+        Math::Vector3d LyingAxis(const Math::Vector3d& up, float angle) {
+            return AlignToUp(up, {std::cos(static_cast<double>(angle)), 0.0, -std::sin(static_cast<double>(angle))});
+        }
+
         // Troncs des arbres d'une plaine (SowPlain), relatifs à `center` (repère de la planète) : une capsule chacun,
-        // du pied jusqu'à sa hauteur, droite (vers le haut de la planète). nullptr sans arbre.
+        // du pied jusqu'à sa hauteur, penchée et élargie comme l'arbre dessiné (GetTreeShape). nullptr sans arbre.
         JPH::RefConst<JPH::Shape> BuildTrees(const Terrain& terrain, const SowSettings& sow, const VegetationSet& set, TileKey key,
                                              Math::Vector3d& center, int& count) {
             thread_local std::vector<SownTree> trees;
@@ -93,7 +98,8 @@ namespace Flux::Planetology {
             JPH::StaticCompoundShapeSettings compound;
             for (const SownTree& tree : trees) {
                 const VegetationSet::Species& species = set.species[tree.species];
-                const float radius = species.trunkRadius * tree.scale;
+                const TreeShape shape = GetTreeShape(species, tree.angle);
+                const float radius = species.trunkRadius * tree.scale * shape.width;
                 const float height = species.trunkHeight * tree.scale;
                 if (radius < 0.01f || height < 2.0f * radius) {
                     continue;
@@ -116,11 +122,12 @@ namespace Flux::Planetology {
                     ++count;
                     continue;
                 }
-                const Math::Vector3d middle = tree.position + up * (0.5 * height) - center;
-                // Rotation qui amène +y (l'axe des capsules de Jolt) sur le haut, comme Align dans shaders/Vegetation.slang.
-                const JPH::Quat rotation = up.y < -0.9999 ? JPH::Quat(1.0f, 0.0f, 0.0f, 0.0f)
-                                                          : JPH::Quat(static_cast<float>(up.z), 0.0f, static_cast<float>(-up.x),
-                                                                      static_cast<float>(1.0 + up.y)).Normalized();
+                const Math::Vector3d trunk = AlignToUp(up, {shape.trunk.x, shape.trunk.y, shape.trunk.z});
+                const Math::Vector3d middle = tree.position + trunk * (0.5 * height) - center;
+                // Rotation qui amène +y (l'axe des capsules de Jolt) sur le tronc, comme Align dans shaders/Vegetation.slang.
+                const JPH::Quat rotation = trunk.y < -0.9999 ? JPH::Quat(1.0f, 0.0f, 0.0f, 0.0f)
+                                                             : JPH::Quat(static_cast<float>(trunk.z), 0.0f, static_cast<float>(-trunk.x),
+                                                                         static_cast<float>(1.0 + trunk.y)).Normalized();
                 compound.AddShape(JPH::Vec3(static_cast<float>(middle.x), static_cast<float>(middle.y), static_cast<float>(middle.z)),
                                   rotation, new JPH::CapsuleShape(0.5f * height - radius, radius));
                 ++count;

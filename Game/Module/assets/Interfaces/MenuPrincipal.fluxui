@@ -1,0 +1,20 @@
+{
+  "format": "flux.ui",
+  "version": 1,
+  "nextId": 2,
+  "elements": [
+    {
+      "id": 1,
+      "type": "frame",
+      "name": "Menu principal",
+      "anchor": "stretch",
+      "position": [0.0, 0.0],
+      "size": [0.0, 0.0],
+      "background": [0.0, 0.0, 0.0, 0.0],
+      "border": [0.0, 0.0, 0.0, 0.0],
+      "borderWidth": 0.0,
+      "radius": 0.0,
+      "binding": "Menu principal"
+    }
+  ]
+}

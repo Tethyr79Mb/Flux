@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <format>
+#include <limits>
 
 namespace Flux {
     RenderGraph::PassBuilder& RenderGraph::PassBuilder::Reads(ResourceId resource) {
@@ -287,7 +288,7 @@ namespace Flux {
         return group;
     }
 
-    void RenderGraph::RecordPasses(RHI::CommandList& commands, std::uint32_t first, std::uint32_t last, bool timestamps) {
+    void RenderGraph::RecordPasses(RHI::CommandList& commands, std::uint32_t first, std::uint32_t last, std::uint32_t firstStamp) {
         using Clock = std::chrono::steady_clock;
         for (std::uint32_t p = first; p < last; ++p) {
             Pass& pass = m_passes[p];
@@ -296,14 +297,14 @@ namespace Flux {
                 commands.UseTextures({m_planned.data() + pass.firstUse, pass.useCount});
             }
             if (pass.active && pass.parallelDesc) {
-                RecordParallelSteps(commands, pass, timestamps);
+                RecordParallelSteps(commands, pass, firstStamp);
             } else {
                 if (pass.active && pass.begin) {
                     pass.begin(commands);
                 }
                 std::uint32_t slot = pass.firstSlot;
                 for (const Step& step : pass.steps) {
-                    RecordStep(commands, step, slot++, timestamps);
+                    RecordStep(commands, step, slot++, firstStamp);
                 }
                 if (pass.active && pass.begin) {
                     commands.EndRenderPass();
@@ -314,29 +315,29 @@ namespace Flux {
         }
     }
 
-    void RenderGraph::RecordStep(RHI::CommandList& commands, const Step& step, std::uint32_t slot, bool timestamps) {
+    void RenderGraph::RecordStep(RHI::CommandList& commands, const Step& step, std::uint32_t slot, std::uint32_t firstStamp) {
         if (step.active) {
             commands.BeginStep(step.name);
             step.record(commands);
         }
-        if (timestamps) {
+        if (slot >= firstStamp) {
             commands.WriteTimestamp(slot);
         }
     }
 
-    void RenderGraph::RecordParallelSteps(RHI::CommandList& commands, const Pass& pass, bool timestamps) {
+    void RenderGraph::RecordParallelSteps(RHI::CommandList& commands, const Pass& pass, std::uint32_t firstStamp) {
         const auto count = static_cast<std::uint32_t>(pass.steps.size());
         const RHI::RenderPassDesc desc = pass.parallelDesc();
         const std::span<RHI::CommandList* const> lists = m_jobs ? commands.BeginParallelRenderPass(desc, count)
                                                                  : std::span<RHI::CommandList* const>{};
         if (lists.size() == count) {
             // Une étape par liste : chacune ne touche que la sienne (heure comprise, notée à la fin de l'étape).
-            m_jobs->ParallelFor(count, 1, [&pass, lists, timestamps](std::uint32_t begin, std::uint32_t end) {
+            m_jobs->ParallelFor(count, 1, [&pass, lists, firstStamp](std::uint32_t begin, std::uint32_t end) {
                 for (std::uint32_t i = begin; i < end; ++i) {
                     if (pass.setup) {
                         pass.setup(*lists[i]);
                     }
-                    RecordStep(*lists[i], pass.steps[i], pass.firstSlot + i, timestamps);
+                    RecordStep(*lists[i], pass.steps[i], pass.firstSlot + i, firstStamp);
                 }
             });
         } else {
@@ -347,17 +348,20 @@ namespace Flux {
                 pass.setup(commands);
             }
             for (std::uint32_t i = 0; i < count; ++i) {
-                RecordStep(commands, pass.steps[i], pass.firstSlot + i, timestamps);
+                RecordStep(commands, pass.steps[i], pass.firstSlot + i, firstStamp);
             }
         }
         commands.EndRenderPass();
     }
 
-    void RenderGraph::Execute(RHI::CommandList& commands, bool timestamps, JobSystem* jobs) {
+    void RenderGraph::Execute(RHI::CommandList& commands, GpuStamps stamps, JobSystem* jobs) {
         m_jobs = jobs;
-        if (timestamps) {
+        if (stamps != GpuStamps::None) {
             commands.WriteTimestamp(0);
         }
+        const std::uint32_t firstStamp = stamps == GpuStamps::Steps   ? 0
+                                         : stamps == GpuStamps::Frame ? m_stepCount // la dernière étape
+                                                                      : std::numeric_limits<std::uint32_t>::max();
         Plan(commands);
         const auto count = static_cast<std::uint32_t>(m_passes.size());
         m_listCount = 1;
@@ -366,16 +370,16 @@ namespace Flux {
             const std::span<RHI::CommandList* const> lists = commands.Fork(groups);
             if (lists.size() == groups) {
                 // Le fil d'Execute fait le premier groupe ; chaque passe n'est touchée que par le fil de son groupe.
-                jobs->ParallelFor(groups, 1, [this, lists, timestamps](std::uint32_t begin, std::uint32_t end) {
+                jobs->ParallelFor(groups, 1, [this, lists, firstStamp](std::uint32_t begin, std::uint32_t end) {
                     for (std::uint32_t g = begin; g < end; ++g) {
-                        RecordPasses(*lists[g], m_bounds[g], m_bounds[g + 1], timestamps);
+                        RecordPasses(*lists[g], m_bounds[g], m_bounds[g + 1], firstStamp);
                     }
                 });
                 m_listCount = groups;
                 return;
             }
         }
-        RecordPasses(commands, 0, count, timestamps);
+        RecordPasses(commands, 0, count, firstStamp);
     }
 
     std::span<const RenderGraph::Timing> RenderGraph::ReadTimings(std::span<const double> stamps) {
@@ -396,5 +400,9 @@ namespace Flux {
             slot += count;
         }
         return m_timings;
+    }
+
+    double RenderGraph::ReadFrameMilliseconds(std::span<const double> stamps) const {
+        return m_stepCount < stamps.size() && stamps[0] >= 0.0 && stamps[m_stepCount] >= 0.0 ? stamps[m_stepCount] - stamps[0] : -1.0;
     }
 }

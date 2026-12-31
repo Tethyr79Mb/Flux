@@ -61,11 +61,7 @@ namespace Flux {
             ui.LabelText("Mise à l'échelle", upscaler.empty() ? std::string_view("Natif") : upscaler);
 
             // Une ligne par passe du graphe de rendu ; ses étapes à part, repliées (une vingtaine de lignes).
-            double gpuTotal = 0.0;
-            for (const FrameStats::Row& row : stats.GetGpu()) {
-                gpuTotal += !row.step && row.average > 0.0 ? row.average : 0.0;
-            }
-            ui.LabelText("GPU", FormatCost(gpuTotal));
+            ui.LabelText("GPU", FormatCost(stats.Get(GpuCost)));
             if (ui.CollapsingHeader("Temps du GPU")) {
                 for (const FrameStats::Row& row : stats.GetGpu()) {
                     if (!row.step) {
@@ -132,6 +128,15 @@ namespace Flux {
                 bool cascades = renderer.IsShowingShadowCascades();
                 if (ui.Checkbox("Cartes d'ombre en couleur", cascades)) {
                     renderer.SetShowShadowCascades(cascades);
+                }
+                if (!renderer.GetActiveUpscaler().empty()) {
+                    // 0 : comme sans FSR ; 1 : tout le biais conseillé par AMD.
+                    TextureDetail detail = renderer.GetTextureDetail();
+                    bool changed = ui.DragFloat("Finesse des couleurs (FSR)", detail.color, 0.01f, 0.0, 1.0);
+                    changed |= ui.DragFloat("Finesse des reliefs (FSR)", detail.relief, 0.01f, 0.0, 1.0);
+                    if (changed) {
+                        renderer.SetTextureDetail(detail);
+                    }
                 }
                 int gbufferView = static_cast<int>(renderer.GetGBufferView());
                 if (ui.Choice("G-buffer des objets", gbufferView, GBufferViewLabels)) {
@@ -227,10 +232,8 @@ namespace Flux {
                        {"recordMs", stats.Get(RecordCost)},
                        {"waitGpuMs", stats.Get(WaitGpuCost)},
                        {"waitScreenMs", stats.Get(WaitImageCost)}};
-        double gpuTotal = 0.0;
         Json passes = Json::array();
         for (const FrameStats::Row& row : stats.GetGpu()) {
-            gpuTotal += !row.step && row.average > 0.0 ? row.average : 0.0;
             passes.push_back({{"name", row.name}, {"step", row.step}, {"ms", row.average}});
         }
         Json recording = Json::array();
@@ -239,7 +242,7 @@ namespace Flux {
                 recording.push_back({{"name", pass.name}, {"cpuMs", pass.cpuMilliseconds}});
             }
         }
-        json["gpu"] = {{"totalMs", passes.empty() ? -1.0 : gpuTotal}, {"passes", std::move(passes)}};
+        json["gpu"] = {{"totalMs", stats.Get(GpuCost)}, {"passes", std::move(passes)}};
         json["recording"] = {{"parallel", renderer.IsParallelRecording()}, {"workers", renderer.IsUsingWorkers()},
                              {"lists", render.recordLists},
                              {"passes", std::move(recording)}};

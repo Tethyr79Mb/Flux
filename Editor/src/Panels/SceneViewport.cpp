@@ -9,6 +9,14 @@
 #include <Flux/Platform/Input.hpp>
 #include <Flux/Platform/Window.hpp>
 #include <Flux/Renderer/Renderer.hpp>
+#include <Flux/Scene/Components/Audio.hpp>
+#include <Flux/Scene/Components/Character.hpp>
+#include <Flux/Scene/Components/Interface.hpp>
+#include <Flux/Scene/Components/Physics.hpp>
+#include <Flux/Scene/Components/Planet.hpp>
+#include <Flux/Scene/Components/Render.hpp>
+#include <Flux/Scene/Components/Ship.hpp>
+#include <Flux/Scene/Components/Sky.hpp>
 #include <Flux/Scene/Picking.hpp>
 #include <Flux/UI/DrawList.hpp>
 #include <Flux/UI/Icons.hpp>
@@ -1024,9 +1032,10 @@ namespace FluxEditor {
         }
         const Math::LinearColor selectionColor = Math::LinearColor::FromSrgb8(255, 165, 40);
         if (const auto* thruster = scene.TryGet<ThrusterComponent>(selected)) {
-            // Place de la flamme à pleine poussée : sortie de la tuyère à l'origine, vers le +z.
-            const Math::Box3f flame{{-0.5f * thruster->width, -0.5f * thruster->height, 0.0f},
-                                    {0.5f * thruster->width, 0.5f * thruster->height, thruster->length}};
+            // Place de la flamme à pleine poussée : du fond de la tuyère à ce qui en dépasse, la sortie à l'origine.
+            const float diameter = std::sqrt(thruster->width * thruster->height);
+            const Math::Box3f flame{{-0.5f * thruster->width, -0.5f * thruster->height, -thruster->depth * diameter},
+                                    {0.5f * thruster->width, 0.5f * thruster->height, thruster->reach * diameter}};
             DrawBoxEdges(list, projection, *selectedTransform, flame, Math::LinearColor::FromSrgb8(120, 200, 255));
         }
         if (const auto* decal = scene.TryGet<DecalComponent>(selected)) {

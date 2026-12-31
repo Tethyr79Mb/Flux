@@ -2,16 +2,21 @@
 // sans connaître leurs composants.
 #include "../Check.hpp"
 
-#include "Docking.hpp"
-#include "LandingGear.hpp"
-#include "Lift.hpp"
-#include "MissionGiver.hpp"
-#include "Turrets.hpp"
-#include "Warp.hpp"
+#include "Navigation/Docking.hpp"
+#include "Ship/LandingGear.hpp"
+#include "Ship/Lift.hpp"
+#include "Missions/MissionGiver.hpp"
+#include "Combat/Turrets.hpp"
+#include "Navigation/Warp.hpp"
 #include "PlaceItems.hpp"
-#include "Weapons.hpp"
+#include "Combat/Weapons.hpp"
 
 #include "Flux/Core/EditorExtensions.hpp"
+#include "Flux/Scene/Components/Character.hpp"
+#include "Flux/Scene/Components/Interface.hpp"
+#include "Flux/Scene/Components/Physics.hpp"
+#include "Flux/Scene/Components/Render.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
 #include "Flux/Scene/Scene.hpp"
 
 #include <cstddef>

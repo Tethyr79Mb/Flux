@@ -1,7 +1,7 @@
 {
   "format": "flux.ui",
   "version": 1,
-  "nextId": 229,
+  "nextId": 230,
   "elements": [
     {
       "id": 1,
@@ -8817,7 +8817,7 @@
           "name": "Reprendre",
           "anchor": "bottom",
           "position": [
-            -170.0,
+            -340.0,
             -48.0
           ],
           "size": [
@@ -8864,12 +8864,64 @@
           "binding": ""
         },
         {
+          "id": 229,
+          "type": "button",
+          "name": "Menu principal",
+          "anchor": "bottom",
+          "position": [
+            0.0,
+            -48.0
+          ],
+          "size": [
+            300.0,
+            60.0
+          ],
+          "text": "Menu principal",
+          "fontSize": 26.0,
+          "textColor": [
+            0.80695236,
+            0.8549927,
+            0.90466136,
+            1.0
+          ],
+          "align": "center",
+          "background": [
+            0.00699541,
+            0.012983031,
+            0.023153365,
+            1.0
+          ],
+          "hoverColor": [
+            0.017641952,
+            0.08021983,
+            0.13843162,
+            1.0
+          ],
+          "pressedColor": [
+            0.012983031,
+            0.30498737,
+            0.5149178,
+            1.0
+          ],
+          "border": [
+            0.06124607,
+            0.5775805,
+            0.79129803,
+            0.6
+          ],
+          "borderWidth": 1.0,
+          "radius": 8.0,
+          "action": "callFunction",
+          "target": "Menu principal",
+          "binding": ""
+        },
+        {
           "id": 117,
           "type": "button",
           "name": "Quitter le jeu",
           "anchor": "bottom",
           "position": [
-            170.0,
+            340.0,
             -48.0
           ],
           "size": [

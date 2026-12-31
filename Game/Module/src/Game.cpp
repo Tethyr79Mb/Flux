@@ -1,9 +1,14 @@
 #include "Game.hpp"
 
-#include "CockpitScreens.hpp"
-#include "FlightInfo.hpp"
+#include "Player/CharacterCreation.hpp"
+#include "Ship/CockpitScreens.hpp"
+#include "Ship/FlightInfo.hpp"
+#include "GameMenu.hpp"
+#include "GameSession.hpp"
 #include "GameSim.hpp"
 #include "Hud.hpp"
+#include "MainMenu.hpp"
+#include "Missions/MissionEditor.hpp"
 #include "PlaceItems.hpp"
 #include "ServerConnection.hpp"
 
@@ -32,7 +37,7 @@ namespace {
     void BindKeys(InputActions& actions) {
         // Comme Star Citizen : Espace monte, Ctrl descend, X freine ; Maj boost et Tab mode voyage, comme X4.
         // Manette (son bouton à part du clavier) : sticks pour avancer, glisser et tourner ; A/B monter/descendre, LB/RB
-        // roulis, X frein, Y mode voyage, LT boost, RT et la croix pour les groupes d'armes 1 à 5.
+        // roulis, X frein, Y mode voyage, LT boost, RT tire, la croix active les groupes d'armes 1 à 4.
         actions.Add(std::string(Piloting::Brake), "Vaisseau", Key::X, Key::Unknown, Key::GamepadX);
         actions.Add(std::string(Piloting::Boost), "Vaisseau", Key::LeftShift, Key::Unknown, Key::GamepadLeftTrigger);
         actions.Add(std::string(Piloting::Travel), "Vaisseau", Key::Tab, Key::Unknown, Key::GamepadY);
@@ -42,14 +47,14 @@ namespace {
         actions.Add(std::string(Piloting::RollRight), "Vaisseau", Key::E, Key::Unknown, Key::GamepadRightShoulder);
         actions.Add(std::string(Piloting::Level), "Vaisseau", Key::H, Key::Unknown, Key::GamepadLeftThumb);
         // Près d'une station : se faire conduire au quai libre le plus proche ; amarré : repartir (choix de Bruno).
-        actions.Add(std::string(Navigation::AutopilotAction), "Vaisseau", Key::L);
+        actions.Add(std::string(Navigation::AutopilotAction), "Vaisseau", Key::P);
         // Vers la destination que vise le nez (station, planète, objectif de mission) ; en warp : le couper.
         actions.Add(std::string(Navigation::WarpAction), "Vaisseau", Key::J);
         actions.Add(std::string(LandingGear::Action), "Vaisseau", Key::G);
         constexpr std::array GroupKeys{Key::Digit1, Key::Digit2, Key::Digit3, Key::Digit4, Key::Digit5,
                                        Key::Digit6, Key::Digit7, Key::Digit8, Key::Digit9, Key::Digit0};
-        constexpr std::array GroupPadKeys{Key::GamepadRightTrigger, Key::GamepadUp, Key::GamepadRight, Key::GamepadDown,
-                                          Key::GamepadLeft};
+        constexpr std::array GroupPadKeys{Key::GamepadUp, Key::GamepadRight, Key::GamepadDown, Key::GamepadLeft};
+        actions.Add(std::string(PlayerWeapons::FireAction), "Vaisseau", Key::MouseLeft, Key::Unknown, Key::GamepadRightTrigger);
         for (std::size_t group = 0; group < GroupKeys.size(); ++group) {
             actions.Add(std::string(PlayerWeapons::GroupActions[group]), "Vaisseau", GroupKeys[group], Key::Unknown,
                         group < GroupPadKeys.size() ? GroupPadKeys[group] : Key::Unknown);
@@ -71,6 +76,7 @@ namespace {
         for (const std::string_view name : PlayerWeapons::GroupActions) {
             actions.Remove(name);
         }
+        actions.Remove(PlayerWeapons::FireAction);
         actions.Remove(HandWeapons::DrawAction);
         actions.Remove(HandWeapons::AimAction);
         actions.Remove(HandWeapons::FireAction);
@@ -110,11 +116,17 @@ namespace Game {
         RegisterNavigationHud(engine);
         RegisterCockpitScreens(engine);
         RegisterMissionsHud(engine);
+        RegisterAttributesHud(engine);
         RegisterPlayerWeaponsHud(engine);
         RegisterLiftHud(engine);
-        RegisterServerConnection(engine);
+        RegisterTerminalHud(engine);
+        RegisterGameMenu(engine); // après les autres : dessiné dessus
+        RegisterGameSession(engine, RegisterServerConnection(engine));
+        RegisterMainMenu(engine);
+        RegisterCharacterCreation(engine);
         RegisterPlaceItems(engine.GetEditorExtensions()); // retirés par le moteur au déchargement
         RegisterWeaponMount(engine.GetEditorExtensions());
+        RegisterMissionEditor(engine.GetEditorExtensions());
         // Exemple d'action « Fonction C++ » d'un bouton d'interface (cible : « Exemple »).
         engine.RegisterInterfaceFunction("Exemple", [](Engine&) { Log::Info("bouton d'interface : fonction Exemple appelée"); });
         // Exemple de liaison : un curseur lié à « Vitesse de la démo » la change, un texte ou une barre l'affiche.
@@ -130,9 +142,15 @@ namespace Game {
         UnregisterNavigationHud(engine);
         UnregisterCockpitScreens(engine);
         UnregisterMissionsHud(engine);
+        UnregisterAttributesHud(engine);
         UnregisterPlayerWeaponsHud(engine);
         UnregisterLiftHud(engine);
+        UnregisterTerminalHud(engine);
+        UnregisterGameMenu(engine);
+        UnregisterGameSession(engine);
+        UnregisterMainMenu(engine);
         UnregisterServerConnection(engine);
+        UnregisterCharacterCreation(engine);
         UnregisterFlightInfo(engine);
         engine.UnregisterInterfaceFunction("Exemple");
         engine.UnbindInterfaceValue("Vitesse de la démo");

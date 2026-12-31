@@ -1,5 +1,7 @@
 #include "Flux/Scene/Scene.hpp"
 
+#include "Flux/Scene/Components/Ship.hpp"
+
 #include <string>
 
 namespace Flux {

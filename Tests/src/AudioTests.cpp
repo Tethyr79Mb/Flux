@@ -5,7 +5,8 @@
 #include "Flux/Audio/AudioSystem.hpp"
 #include "Flux/Graphics/Camera.hpp"
 #include "Flux/Scene/ComponentRegistry.hpp"
-#include "Flux/Scene/Components.hpp"
+#include "Flux/Scene/Components/Audio.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
 #include "Flux/Scene/Scene.hpp"
 #include "Flux/Scene/SceneSerializer.hpp"
 
@@ -113,6 +114,45 @@ bool RunAudioTests() {
     audio.Update(scene, camera, false, false, 0.016);
     CHECK(!audio.IsPlaying(loop));
     audio.Update(scene, camera, true, false, 0.016);
+    CHECK(audio.IsPlaying(loop));
+
+    // Bruit des moteurs : en pause à l'arrêt, repris dès que ça pousse, puis coupé après un fondu.
+    const auto update = [&](double seconds, bool paused = false) {
+        for (double t = 0.0; t < seconds; t += 0.016) {
+            audio.Update(scene, camera, true, paused, paused ? 0.0 : 0.016);
+        }
+    };
+    const Entity ship = scene.CreateEntity("Vaisseau");
+    scene.Add<ShipComponent>(ship);
+    const Entity engines = scene.CreateEntity("Moteurs", ship);
+    scene.Add<SoundComponent>(engines, SoundComponent{.file = "la.wav", .loop = true, .followShipSpeed = true});
+    update(0.1);
+    CHECK(!audio.IsPlaying(engines));
+    scene.Get<ShipComponent>(ship).throttle = 0.5f;
+    update(0.1);
+    CHECK(audio.IsPlaying(engines));
+    scene.Get<ShipComponent>(ship).throttle = 0.0f;
+    update(0.1);
+    CHECK(audio.IsPlaying(engines)); // encore dans le fondu
+    update(3.0);
+    CHECK(!audio.IsPlaying(engines));
+    // La pause du jeu ne le réveille pas, et un arrêt demandé par le jeu reste un arrêt.
+    update(0.05, true);
+    update(0.05);
+    CHECK(!audio.IsPlaying(engines));
+    audio.Stop(engines);
+    scene.Get<ShipComponent>(ship).velocity = {0.0f, 0.0f, -20.0f};
+    update(0.1);
+    CHECK(!audio.IsPlaying(engines));
+    audio.Play(engines);
+    update(0.1);
+    CHECK(audio.IsPlaying(engines));
+    // Boucle trop loin pour être entendue : en pause aussi, reprise en revenant.
+    scene.Get<TransformComponent>(loop).position = {500.0, 0.0, 0.0};
+    update(0.1);
+    CHECK(!audio.IsPlaying(loop));
+    scene.Get<TransformComponent>(loop).position = {};
+    update(0.1);
     CHECK(audio.IsPlaying(loop));
 
     audio.PlayOnce("la.wav", 0.5f);

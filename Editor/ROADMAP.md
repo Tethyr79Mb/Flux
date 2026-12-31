@@ -79,6 +79,7 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
   caméra, panneau Placer, capture d'écran PNG, ouverture d'une scène (`open_scene`), vue de débogage des ombres
   (`debug_view`), mode Jouer (`play`), sièges (`sit` : aux commandes sans clavier), commandes du joueur tenues un temps donné (`input` : touches et manche) et état de vol d'un vaisseau (`ship_state`), interfaces `.fluxui` (lister, ouvrir, lire, ajouter, régler, déplacer,
   supprimer, enregistrer sur demande). Tout passe par l'historique ; seul `save_interface` écrit sur le disque.
+  « Claude connecté » dans la barre d'état jusqu'à 2 min après sa dernière commande, allumé pendant qu'il agit.
   À améliorer : capture avec la grille et le gizmo, pas de réglages du rendu (V-Sync, FSR…) ni de relevé de mesures
   de 10 s, rien dans le jeu (Ars Solaris.exe), port réglable seulement par `FLUX_MCP_PORT`.
 - ⬜ Prioritaire : captures avant/après sur le même cadrage, un réglage changé entre les deux.
@@ -96,6 +97,7 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
 - ✅ Inspecteur : en-tête de l'objet (icône, nom, genre), filtre des réglages sur tous les composants, unités en
   grisé dans les champs (tirées du libellé « (m) »), menu ⋮ par composant (valeurs par défaut, copier, coller,
   revenir au prefab, retirer).
+- ✅ Barre d'état : images/s (V-Sync signalée) et temps du GPU, en moyenne sur une demi-seconde.
 - 🔧 Panneau Scène en vraie hiérarchie (nœud de la scène, racines dans l'ordre de la scène), filtre par type, marque
   des exemplaires de prefab, œil de visibilité ; scènes dans Contenu, ouvertes en onglets au-dessus de la vue (une
   seule chargée, l'onglet la remplace), retrouvés au lancement suivant avec la scène affichée. Limites : l'œil
@@ -146,8 +148,8 @@ Légende : ✅ atteint · 🔧 à améliorer (fait, avec des limites connues, di
 - 🔧 Graphe d'animation choisi dans l'inspecteur (champ « Graphe » de l'Animation, fichiers `.fluxanim`). À améliorer : le graphe s'écrit à la main dans son fichier.
 - ⬜ Panneau du graphe d'animation : états et transitions en nœuds, aperçu du personnage, paramètres réglables pendant l'aperçu ; même widget de nœuds que le graphe de missions.
 
-### Missions (Bruno, 2026-11-08 ; après le multijoueur)
-- ⬜ Éditeur de graphe de nœuds (étapes, déclencheurs, conditions, récompenses), enregistré en `.fluxmission` (JSON) ; nœuds déclarés par le jeu.
+### Missions (Bruno, 2026-11-08 ; étape 2 du plan de `Engine/ROADMAP.md`)
+- 🔧 Éditeur de missions en nœuds : `.fluxmission` ouvert d'un double-clic dans le Contenu (ou « Nouvelle mission »), dans un onglet au-dessus de la vue ; ajouter, relier, insérer sur un lien, déplacer, supprimer, annuler, Ctrl+S ; réglages de l'étape dans le panneau « Mission », défauts écrits sur l'étape et listés. Sortes d'étapes déclarées par le jeu (`EditorExtensions::AddGraphKind`), vue réutilisable pour d'autres graphes. Limites : groupes et lieux tapés à la main, ordre de mission sur une seule ligne, ni copier-coller ni étape en cours allumée pendant Jouer.
 
 ## Plus tard
 - ⬜ Mise à l'échelle DPI (écrans 125 %, 150 %).

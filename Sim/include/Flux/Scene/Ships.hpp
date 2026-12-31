@@ -1,7 +1,8 @@
 #pragma once
 
+#include "Flux/Scene/Components/Core.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
 #include "Flux/SimExport.hpp"
-#include "Flux/Scene/Components.hpp"
 
 #include <span>
 #include <utility>
@@ -19,6 +20,7 @@ namespace Flux {
         bool boost = false;    // Maj : ShipComponent::boost, vers l'avant
         bool travel = false;   // Tab (pressée cette image) : allumer ou éteindre le mode voyage
         bool brake = false;    // X : ralentir jusqu'à l'arrêt
+        float agile = 0.0f;    // du glissement doux, fait pour se poser (0), au vif (1 : ShipComponent::agileStrafe)
         // Manche (le pointeur de la souris) : -1 à 1, lacet vers la gauche, tangage nez vers le haut. Une vitesse de
         // rotation demandée, en fraction de ShipComponent::turnRate, gardée tant que le manche reste incliné.
         float stickYaw = 0.0f;
@@ -70,6 +72,10 @@ namespace Flux {
         FLUX_SIM_API void Update(Scene& scene, std::span<const std::pair<Entity, ShipInput>> piloted, double deltaSeconds);
         // Un seul vaisseau piloté (NullEntity : aucun).
         FLUX_SIM_API void Update(Scene& scene, Entity piloted, double deltaSeconds, const ShipInput& input);
+
+        // Poussée au-delà de celle d'une vitesse constante, de 0 (vitesse tenue, ralentissement, arrêt) à 1 (accélération,
+        // boost, mode voyage) : les flammes s'animent plus vite.
+        FLUX_SIM_API float GetSurge(const ShipComponent& ship);
 
         // Vaisseau du poste de pilotage où le joueur est assis, NullEntity sinon.
         FLUX_SIM_API Entity GetPilotedShip(const Scene& scene, Entity player);

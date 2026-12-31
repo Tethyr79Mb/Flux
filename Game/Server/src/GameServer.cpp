@@ -1,8 +1,9 @@
 #include "GameServer.hpp"
 
+#include "Player/Appearance.hpp"
 #include "GameProtocol.hpp"
 #include "GameSim.hpp"
-#include "SpawnPoint.hpp"
+#include "Player/SpawnPoint.hpp"
 
 #include <Flux/Core/Log.hpp>
 #include <Flux/Platform/Filesystem.hpp>
@@ -11,6 +12,7 @@
 #include <algorithm>
 #include <chrono>
 #include <format>
+#include <optional>
 #include <thread>
 #include <utility>
 
@@ -101,6 +103,7 @@ namespace Game {
                         }
                         case MessageType::Join: Join(event.connection, client->second, reader); break;
                         case MessageType::Command: ReadCommands(client->second, reader); break;
+                        case MessageType::MissionRequest: ReadMissionRequest(client->second, reader); break;
                         default: break; // message du serveur ou inconnu : ignoré
                     }
                     break;
@@ -121,6 +124,7 @@ namespace Game {
     void GameServer::Join(Flux::Net::ConnectionId connection, Client& client, Flux::ByteReader& reader) {
         std::string name = reader.ReadString();
         const std::string prefab = reader.ReadString();
+        const std::string appearance = reader.ReadString();
         if (!reader.IsValid()) {
             Flux::Log::Warning("Client {} : demande pour rejoindre abîmée", connection);
             return;
@@ -137,6 +141,8 @@ namespace Game {
             Flux::Log::Error("Client {} ({}) : pas de personnage, {}", connection, name, spawned.error());
             return;
         }
+        // Avant EntitySpawn (instantané suivant) : les autres joueurs le reçoivent avec ses formes.
+        Appearance::Apply(m_simulation.GetScene(), *spawned, appearance);
         client.name = std::move(name);
         client.player = *spawned;
         Flux::Log::Info("{} a rejoint la zone (client {})", client.name, connection);
@@ -171,9 +177,19 @@ namespace Game {
         }
     }
 
+    void GameServer::ReadMissionRequest(const Client& client, Flux::ByteReader& reader) {
+        const auto kind = reader.Read<std::uint8_t>();
+        const auto mission = reader.Read<std::uint32_t>();
+        PlayerStateComponent* state = FindPlayerState(m_simulation.GetScene(), client.player);
+        if (reader.IsValid() && kind <= static_cast<std::uint8_t>(MissionRequest::Kind::Track) && state) {
+            state->missions.request = {static_cast<MissionRequest::Kind>(kind), mission}; // vérifiée et faite au prochain pas
+        }
+    }
+
     void GameServer::Leave(Client& client) {
         Flux::Scene& scene = m_simulation.GetScene();
         if (client.player != Flux::NullEntity && scene.IsValid(client.player)) {
+            Missions::AbandonAll(m_simulation, client.player); // ses ennemis partent avec lui
             scene.DestroyEntity(client.player);
             Flux::Log::Info("{} a quitté la zone", client.name);
         }
@@ -220,6 +236,18 @@ namespace Game {
         }
     }
 
+    void GameServer::SendMission(Flux::Net::ConnectionId connection, const Client& client) {
+        PlayerStateComponent* state = FindPlayerState(m_simulation.GetScene(), client.player);
+        const std::optional<std::string> update = state ? Missions::TakeUpdate(m_simulation.GetScene(), state->missions) : std::nullopt;
+        if (!update) {
+            return;
+        }
+        m_message.Clear();
+        m_message.Write(MessageType::MissionUpdate);
+        m_message.WriteString(*update);
+        m_network.Send(connection, m_message.GetBytes(), Flux::Net::Delivery::Reliable);
+    }
+
     void GameServer::Replicate() {
         if (m_clients.empty()) {
             return; // personne à qui l'envoyer : pas d'instantané pris
@@ -228,6 +256,7 @@ namespace Game {
         m_capturer.Capture(m_simulation.GetScene(), m_schema, state);
         for (auto& [connection, client] : m_clients) {
             SendSpawns(connection, client, state);
+            SendMission(connection, client); // nomme des entités que SendSpawns vient d'envoyer
             // Différences depuis le dernier instantané reçu, s'il est encore dans l'historique ; sinon en entier.
             const Flux::Replication::WorldState* baseline = m_history.Find(client.acknowledged);
             m_message.Clear();

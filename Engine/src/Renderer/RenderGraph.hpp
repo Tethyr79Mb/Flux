@@ -17,6 +17,13 @@
 namespace Flux {
     class JobSystem;
 
+    // Heures du GPU notées par RenderGraph::Execute.
+    enum class GpuStamps : std::uint8_t {
+        None,
+        Frame, // au début et à la fin de l'image : presque gratuit, noté à chaque image
+        Steps, // après chaque étape aussi : empêche le GPU d'enchaîner les étapes d'une passe, sur demande
+    };
+
     // Graphe de rendu : l'image décrite comme une suite de passes qui disent ce qu'elles lisent et écrivent, au lieu
     // d'appels enchaînés à la main. Décrit une fois (AddPass, puis Compile qui vérifie les dépendances), joué à chaque
     // image (Execute) : pas d'allocation par image.
@@ -121,10 +128,12 @@ namespace Flux {
         // exemplaires), heures du GPU en nombre suffisant. Le message dit quelle passe et quelle ressource.
         std::expected<void, std::string> Compile();
 
-        // Joue les passes dans l'ordre, chacune précédée des barrières de ses textures. `timestamps` : une heure du GPU au début puis après chaque étape (même une
-        // étape sautée, qui compte alors pour 0) : les cases restent celles de ReadTimings d'une image à l'autre.
+        // Joue les passes dans l'ordre, chacune précédée des barrières de ses textures.
+        // GpuStamps::Steps : une heure du GPU au début puis après chaque étape (même une étape sautée, qui compte alors
+        // pour 0) ; Frame : la première et la dernière seulement. Les cases restent celles de ReadTimings d'une image à
+        // l'autre.
         // jobs : fils qui enregistrent les groupes de passes (SetParallelism) ; nul : tout dans `commands`.
-        void Execute(RHI::CommandList& commands, bool timestamps, JobSystem* jobs = nullptr);
+        void Execute(RHI::CommandList& commands, GpuStamps stamps, JobSystem* jobs = nullptr);
         // Au plus `maxLists` listes par image (0 ou 1 : une seule), une par tranche de `listMicroseconds` de temps
         // CPU d'enregistrement : couper coûte une liste de plus, inutile pour des passes qui s'enregistrent vite.
         void SetParallelism(std::uint32_t maxLists, double listMicroseconds);
@@ -137,6 +146,8 @@ namespace Flux {
         // la description : une passe, puis ses étapes si elle en a plusieurs. Le temps CPU d'enregistrement de chaque
         // passe aussi (moyenne glissante), sur sa ligne.
         std::span<const Timing> ReadTimings(std::span<const double> stamps);
+        // Temps du GPU pour toute l'image, négatif s'il est inconnu (GpuStamps::None, GPU sans heures).
+        double ReadFrameMilliseconds(std::span<const double> stamps) const;
         // Heures du GPU qu'utilise Execute.
         std::uint32_t GetTimestampCount() const { return m_stepCount + 1; }
 
@@ -192,10 +203,11 @@ namespace Flux {
         std::uint32_t CollectUses(const Pass& pass, RHI::TextureUse* uses) const;
         // Groupes de passes à enregistrer chacun dans sa liste (bornes dans m_bounds) ; 1 : tout dans une liste.
         std::uint32_t ChooseGroups();
-        void RecordPasses(RHI::CommandList& commands, std::uint32_t first, std::uint32_t last, bool timestamps);
+        // firstStamp : seules les cases à partir de celle-ci sont notées.
+        void RecordPasses(RHI::CommandList& commands, std::uint32_t first, std::uint32_t last, std::uint32_t firstStamp);
         // Passe de BeginParallel : ses étapes dans des listes secondaires remplies par m_jobs (sinon dans `commands`).
-        void RecordParallelSteps(RHI::CommandList& commands, const Pass& pass, bool timestamps);
-        static void RecordStep(RHI::CommandList& commands, const Step& step, std::uint32_t slot, bool timestamps);
+        void RecordParallelSteps(RHI::CommandList& commands, const Pass& pass, std::uint32_t firstStamp);
+        static void RecordStep(RHI::CommandList& commands, const Step& step, std::uint32_t slot, std::uint32_t firstStamp);
         const RHI::Texture* ReadTexture(const Resource& resource) const;
         const RHI::Texture* WriteTexture(const Resource& resource) const;
 

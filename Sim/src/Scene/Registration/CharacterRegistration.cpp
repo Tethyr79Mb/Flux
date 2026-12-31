@@ -1,3 +1,6 @@
+#include "Flux/Scene/Components/Character.hpp"
+#include "Flux/Scene/Components/Physics.hpp"
+
 #include "Scene/Registration/Registration.hpp"
 
 // Collisions, personnages et animations.

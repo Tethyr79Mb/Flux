@@ -30,6 +30,8 @@
 // rgb : ce qui multiplie le reflet lissé avant de l'ajouter à l'image (Fresnel, occlusion, part des rayons face à la
 // sonde, air) ; a : rugosité, -1 sans reflet en rayon.
 [[vk::binding(9, 3)]] [[vk::image_format("rgba16f")]] RWTexture2D<float4> reflectionWeight;
+// Mouvement propre des objets (Motion dans Mesh.slang), écrit par la passe « G-buffer », texel par texel.
+[[vk::binding(16, 3)]] Sampler2D reflectionMotion;
 #endif
 
 static const uint LightingGroupSize = 8; // LightingRenderer.cpp
@@ -110,8 +112,19 @@ static const float ImpostorBacklitLeak = 0.5;
 static const float TracedReflectionFade = 0.45;
 static const float TracedReflectionRoughness = 0.6;
 static const float MaxTracedReflection = 5000.0;
-// Rayons par pixel là où le sol vient d'apparaître (JustRevealed) : pas d'historique pour y moyenner le grain.
-static const int NewPixelRays = 4;
+// Au-delà de cette rugosité, un pixel sur quatre tire son rayon (chacun son tour) là où l'historique existe : le reflet est
+// flou, le lissage prend les rayons des voisins. Un rayon par pixel partout, et quatre sur une surface neuve, coûtaient
+// jusqu'à 47 ms sur la RX 7700 XT près de la Bulwark, toute en métal (journal de Bruno, 2026-12-30).
+static const float SparseReflectionRoughness = 0.15;
+// Pixel sans rayon à cette image (reflectionRays.a) : le lissage le saute.
+static const float NoReflectionRay = -1.0;
+
+// Pixel qui tire son rayon à cette image, dans le carré de quatre où est `pixel` : chacun son tour, en croix.
+uint2 SparseReflectionPixel(uint2 pixel, uint frameNumber)
+{
+    static const uint2 order[4] = {uint2(0u, 0u), uint2(1u, 1u), uint2(1u, 0u), uint2(0u, 1u)};
+    return (pixel & ~1u) + order[frameNumber & 3u];
+}
 
 uint64_t RayAddress(uint2 address)
 {
@@ -224,6 +237,8 @@ float3 BoundRay(float3 radiance)
 
 // Le pixel vient-il d'apparaître ? Son chemin des dernières images (4 fois le dernier pas) sort de l'écran, ou passe sous un
 // objet nettement plus proche (le personnage que suit la caméra). Approché : le Resolve seul connaît l'historique.
+// Avec le mouvement propre de l'objet : sans lui, le cockpit d'un vaisseau en vol, tenu pour immobile dans le monde,
+// passait en grande partie pour une surface neuve à chaque image (Bruno, 2026-12-30).
 bool JustRevealed(uint2 pixel, uint2 size, float3 worldPosition)
 {
     const FrameData f = frame[0];
@@ -232,9 +247,9 @@ bool JustRevealed(uint2 pixel, uint2 size, float3 worldPosition)
         return true;
     }
     const float2 now = (float2(pixel) + 0.5) / float2(size);
-    const float2 step = before.xy / before.w * 0.5 + 0.5 - now;
+    const float2 step = before.xy / before.w * 0.5 + 0.5 + reflectionMotion.Load(int3(pixel, 0)).xy - now;
     if (length(step * float2(size)) < 0.25) {
-        return false; // caméra fixe
+        return false; // fixe à l'écran : caméra immobile, ou cockpit qui avance avec elle
     }
     const float depth = lightingDepth.Load(int3(pixel, 0)).r;
     for (int k = 1; k <= 4; ++k) {
@@ -318,8 +333,10 @@ Surface RayGroundSurface(PlanetVertexOutput input, float3 toEye)
     const float3 localNormal = float3(dot(normal, draw.normal[0].xyz), dot(normal, draw.normal[1].xyz), dot(normal, draw.normal[2].xyz));
     const float flatness = dot(localNormal, up);
     const float distance = length(v.worldPosition);
-    const GroundCover cover = GetGroundCover(planet, local, flatness, altitude, float3(input.climate, input.geology.w), input.riverBed,
-                                             input.forest, distance);
+    GroundCover cover = GetGroundCover(planet, local, flatness, altitude, float3(input.climate, input.geology.w), input.riverBed,
+                                       input.forest, distance);
+    const float cliff = CliffShare(input.geology.xyz, flatness, cover);
+    BareCliff(cover, cliff);
     // Sans dérivées : les bancs fondus en leur teinte moyenne (un demi-banc par pixel), les groupes et formations gardés.
     const Strata strata = RockStrataAt(planet, StrataPosition(input.strata, local, distance), 0.5, input.geology.xyz, distance);
     Surface surface;
@@ -333,7 +350,6 @@ Surface RayGroundSurface(PlanetVertexOutput input, float3 toEye)
         CoverGround(weights, GroundLitter, cover.litter);
         CoverGround(weights, GroundSoil, cover.foot);
         CoverGround(weights, planet.beach.z > 0.0 ? GroundMoon : GroundRock, cover.rock);
-        const float cliff = CliffShare(input.geology.xyz, flatness);
         weights[GroundCliff] = weights[GroundRock] * cliff;
         weights[GroundRock] *= 1.0 - cliff;
         CoverGround(weights, GroundScree, cover.scree);
@@ -659,17 +675,26 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
         const float3 traceWeight = ambientSpecularColor * occlusion; // celle de la matière seule
         const float3 previous = ambientSpecular;
         const float3 sky = ambientSkySpecular;
-        const float3 mainDirection = ambientReflectDirection; // les rayons touchés réécrivent la variable globale
-        float3 direction = ReflectionSample(surface.normal, surface.toEye, surface.roughness, ReflectionNoise(id.xy, f.lightCount.w));
-        if (dot(direction, geometryNormal) <= 0.0) {
-            direction = mainDirection; // tirée sous la face : la direction principale du lobe
-        }
-        const float pixelAngle = 2.0 * length(f.cameraUp.xyz) / float(size.y);
-        float3 traced;
-        float distance;
-        if (!TracedReflection(worldPosition, geometryNormal, direction, pixelAngle + surface.roughness * surface.roughness,
-                              traced, distance)) {
-            traced = sky;
+        // Une image sur quatre seulement sur une surface assez rugueuse, sauf là où elle vient d'apparaître.
+        const uint frameNumber = f.lightCount.w;
+        const bool sparse = surface.roughness > SparseReflectionRoughness;
+        const bool traces = !sparse || all(SparseReflectionPixel(id.xy, frameNumber) == id.xy) || JustRevealed(id.xy, size, worldPosition);
+        // Sans rayon : la sonde ou le ciel, si aucun voisin de même surface n'en a non plus (computeReflectionFilter).
+        float3 traced = previous;
+        float distance = NoReflectionRay;
+        if (traces) {
+            const float3 mainDirection = ambientReflectDirection; // les rayons touchés réécrivent la variable globale
+            // Un pas de bruit par rayon tiré : pris une image sur quatre, le premier nombre n'avançait presque plus.
+            const uint sample = sparse ? frameNumber / 4u : frameNumber;
+            float3 direction = ReflectionSample(surface.normal, surface.toEye, surface.roughness, ReflectionNoise(id.xy, sample));
+            if (dot(direction, geometryNormal) <= 0.0) {
+                direction = mainDirection; // tirée sous la face : la direction principale du lobe
+            }
+            const float pixelAngle = 2.0 * length(f.cameraUp.xyz) / float(size.y);
+            if (!TracedReflection(worldPosition, geometryNormal, direction, pixelAngle + surface.roughness * surface.roughness,
+                                  traced, distance)) {
+                traced = sky;
+            }
         }
         const float keep = 1.0 - smoothstep(TracedReflectionFade, TracedReflectionRoughness, surface.roughness);
         lit -= weight * previous * keep;
@@ -677,28 +702,6 @@ void computeLighting(uint3 id : SV_DispatchThreadID)
         // son bruit, multiplié après le lissage, redonnait du grain à un reflet propre (vu par Bruno le 2026-12-22).
         reflected = traceWeight * keep;
         reflectedRay = float4(BoundRay(Radiance(traced)), distance);
-        if (surface.roughness > 0.02 && JustRevealed(id.xy, size, worldPosition)) {
-            // Moyenne pondérée comme celle du lissage (ReflectionLumaWeight) : une moyenne simple serait plus claire que
-            // le sol déjà stabilisé autour.
-            float total = ReflectionLumaWeight(reflectedRay.rgb);
-            float4 sum = float4(reflectedRay.rgb, 1.0 / max(distance, 1.0e-3)) * total;
-            for (int i = 1; i < NewPixelRays; ++i) {
-                direction = ReflectionSample(surface.normal, surface.toEye, surface.roughness,
-                                             ReflectionNoise(id.xy, f.lightCount.w + uint(i) * 13u));
-                if (dot(direction, geometryNormal) <= 0.0) {
-                    direction = mainDirection;
-                }
-                if (!TracedReflection(worldPosition, geometryNormal, direction,
-                                      pixelAngle + surface.roughness * surface.roughness, traced, distance)) {
-                    traced = sky;
-                }
-                const float3 radiance = BoundRay(Radiance(traced));
-                const float w = ReflectionLumaWeight(radiance);
-                sum += float4(radiance, 1.0 / max(distance, 1.0e-3)) * w;
-                total += w;
-            }
-            reflectedRay = float4(sum.rgb / total, total / sum.a);
-        }
     }
 #endif
     // Sous la mer, la lumière du jour s'éteint en descendant (couleur par couleur).
@@ -831,10 +834,19 @@ void computeReflectionFilter(uint3 id : SV_DispatchThreadID)
     if (weight.a < 0.0) {
         return; // pas de reflet en rayon : rien ne lira ce pixel
     }
-    const float4 center = reflectionRaysRead.Load(int3(pixel, 0));
+    // Pixel sans rayon à cette image (SparseReflectionRoughness) : la distance touchée est celle du pixel de son carré qui
+    // en a tiré un ; sa couleur, celle des voisins.
+    const uint frameNumber = frame[0].lightCount.w;
+    float4 center = reflectionRaysRead.Load(int3(pixel, 0));
+    const bool traced = center.a >= 0.0;
     const float roughness = weight.a;
     const float alpha = roughness * roughness;
     const float viewDepth = ReflectionViewDepth(pixel);
+    if (!traced) {
+        const int2 near = min(int2(SparseReflectionPixel(id.xy, frameNumber)), int2(size) - 1);
+        const float nearDistance = reflectionWeightRead.Load(int3(near, 0)).a >= 0.0 ? reflectionRaysRead.Load(int3(near, 0)).a : -1.0;
+        center.a = nearDistance >= 0.0 ? nearDistance : viewDepth;
+    }
     const float3 normal = DecodeOctahedron(gbufferNormals.Load(int3(pixel, 0)).xy);
     const float3 position = ReflectionPosition(id.xy, size, viewDepth);
     // Flou du reflet vu de la caméra : le lobe (alpha, en radians à peu près) ouvert sur la distance du point touché,
@@ -843,7 +855,9 @@ void computeReflectionFilter(uint3 id : SV_DispatchThreadID)
     const float spread = alpha * center.a / (viewDepth + center.a) / pixelAngle;
     // Au moins 1,5 pixel dès que la surface n'est pas un miroir parfait : sur la vitre du hangar (rugosité ~0,05),
     // le flou calculé restait sous un demi-pixel, le lissage était sauté et le grain des rayons restait.
-    const float radius = min(max(0.5 * spread, roughness > 0.02 ? 1.5 : 0.0), MaxReflectionRadius);
+    // Rayons espacés : au moins 2,5, pour en lire plusieurs.
+    const float smallest = roughness > SparseReflectionRoughness ? 2.5 : (roughness > 0.02 ? 1.5 : 0.0);
+    const float radius = min(max(0.5 * spread, smallest), MaxReflectionRadius);
     if (radius < 0.75) {
         reflectionFiltered[id.xy] = center;
         return;
@@ -851,7 +865,8 @@ void computeReflectionFilter(uint3 id : SV_DispatchThreadID)
     // Spirale de voisins (angle d'or), tournée par pixel et par image : le motif change, l'historique le moyenne.
     const float rotation = ReflectionNoise(id.xy + uint2(13u, 71u), frame[0].lightCount.w + 7u).x * 2.0 * Pi;
     const float normalPower = 8.0 / max(alpha, 0.02);
-    float centerWeight = ReflectionLumaWeight(center.rgb);
+    // Sans rayon, presque rien : sa couleur (la sonde) ne sert que si aucun voisin ne convient.
+    const float centerWeight = ReflectionLumaWeight(center.rgb) * (traced ? 1.0 : 1.0e-3);
     // Distance du point touché en moyenne des inverses : un rayon sorti par la porte (5 km) noyait ceux qui touchent
     // un mur à quelques mètres ; elle sert à retrouver l'image réfléchie à l'image précédente.
     float4 sum = float4(center.rgb, 1.0 / max(center.a, 1.0e-3)) * centerWeight;
@@ -859,14 +874,22 @@ void computeReflectionFilter(uint3 id : SV_DispatchThreadID)
     for (int i = 0; i < ReflectionTaps; ++i) {
         const float r = radius * sqrt((float(i) + 0.5) / float(ReflectionTaps));
         const float angle = rotation + float(i) * 2.39996;
-        const int2 tap = clamp(pixel + int2(round(float2(cos(angle), sin(angle)) * r)), int2(0), int2(size) - 1);
-        const float4 tapWeight = reflectionWeightRead.Load(int3(tap, 0));
+        int2 tap = clamp(pixel + int2(round(float2(cos(angle), sin(angle)) * r)), int2(0), int2(size) - 1);
+        float4 tapWeight = reflectionWeightRead.Load(int3(tap, 0));
         if (tapWeight.a < 0.0) {
             continue;
         }
+        float4 value = reflectionRaysRead.Load(int3(tap, 0));
+        if (value.a < 0.0) { // sans rayon : le pixel de son carré qui en a tiré un
+            tap = min(int2(SparseReflectionPixel(uint2(tap), frameNumber)), int2(size) - 1);
+            tapWeight = reflectionWeightRead.Load(int3(tap, 0));
+            value = reflectionRaysRead.Load(int3(tap, 0));
+            if (tapWeight.a < 0.0 || value.a < 0.0) {
+                continue;
+            }
+        }
         const float3 tapPosition = ReflectionPosition(uint2(tap), size, ReflectionViewDepth(tap));
         const float3 tapNormal = DecodeOctahedron(gbufferNormals.Load(int3(tap, 0)).xy);
-        const float4 value = reflectionRaysRead.Load(int3(tap, 0));
         // Même surface : le voisin est dans le plan du pixel (écart le long de la normale). L'écart de profondeur
         // rejetait presque tous les voisins d'un sol vu en rasant (la profondeur y change vite d'un pixel à l'autre) :
         // le rayon seul du pixel restait, d'où le grain qui scintille.
@@ -916,7 +939,7 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
             }
         }
     }
-    // Historique au même point de la surface à l'image précédente (caméra seulement : les modèles tracés sont fixes ;
+    // Historique au même point de la surface à l'image précédente (caméra et mouvement propre de l'objet ;
     // y vers le bas, comme le clip de Vulkan). Son alpha garde la profondeur du pixel et le nombre
     // d'images mêlées (0 : pas de reflet là).
     const float viewDepth = ReflectionViewDepth(pixel);
@@ -929,7 +952,10 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
     float motion = 0.0; // pixels parcourus par le reflet depuis l'image précédente
     if (params.color.w > 0.0) {
         const float4 clip = Transform(f.previousViewProjection, position + f.cameraDelta.xyz);
-        const float2 surfaceUv = clip.w > 0.0 ? clip.xy / clip.w * 0.5 + 0.5 : float2(-1.0);
+        const float2 own = reflectionMotion.Load(int3(pixel, 0)).xy;
+        // Un objet qui bouge (plus d'un quart de pixel) : le plus souvent le vaisseau où l'on est, qui emporte la caméra.
+        const bool moving = length(own * float2(size)) > 0.25;
+        const float2 surfaceUv = clip.w > 0.0 ? clip.xy / clip.w * 0.5 + 0.5 + own : float2(-1.0);
         // Un reflet net bouge avec l'image réfléchie, pas avec la surface : sur une vitre ou un sol lisse, il est
         // repris là où était l'image réfléchie (le rayon de la caméra prolongé de la distance du point touché, derrière
         // le miroir). Sans cela, la part de l'historique devait rester faible sur ces surfaces (il traînait) et le
@@ -939,7 +965,9 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
         const float2 virtualUv = virtualClip.w > 0.0 ? virtualClip.xy / virtualClip.w * 0.5 + 0.5 : surfaceUv;
         // Jusqu'à la fin des reflets en rayons (0,6) : à 0,35 (sol du hangar), suivre la surface faisait glisser un
         // ancien reflet mal placé sur le sol quand la caméra bougeait (bord du reflet de la porte en retard, taches).
-        const float2 previousUv = lerp(virtualUv, surfaceUv, smoothstep(0.45, 0.7, roughness));
+        // À bord d'un vaisseau en vol, la caméra ne bouge presque pas par rapport au miroir : l'image réfléchie, sur le
+        // même rayon que la surface, était au même endroit qu'elle.
+        const float2 previousUv = moving ? surfaceUv : lerp(virtualUv, surfaceUv, smoothstep(0.45, 0.7, roughness));
         // Glissement du reflet sur la surface seulement : caméra qui tourne sur place, l'historique est exact.
         motion = length((previousUv - surfaceUv) * float2(size));
         if (clip.w > 0.0) {
@@ -957,13 +985,15 @@ void computeReflectionResolve(uint3 id : SV_DispatchThreadID)
             const float iy0 = down > 0.0 ? 1.0 / down - inverse : 0.0;
             const float iy1 = up > 0.0 ? inverse - 1.0 / up : 0.0;
             const float2 gradient = float2(abs(ix0) < abs(ix1) ? ix0 : ix1, abs(iy0) < abs(iy1) ? iy0 : iy1);
-            const float expectedInverse = 1.0 / clip.w + dot(gradient, (previousUv - surfaceUv) * float2(size));
+            // Profondeur du point à l'image précédente : le mouvement propre ne la dit pas, celle d'à présent en est proche.
+            const float previousDepth = moving ? viewDepth : clip.w;
+            const float expectedInverse = 1.0 / previousDepth + dot(gradient, (previousUv - surfaceUv) * float2(size));
             history = ReadReflectionHistory(previousUv, float2(size), roughness, normal, expectedInverse, slope, valid, frames);
             // Image refléchie perdue (hors de l'écran, sur une grille, un joint) : la surface elle-même.
             if (valid < 0.5) {
                 float surfaceValid;
                 float surfaceFrames;
-                const float3 surfaceHistory = ReadReflectionHistory(surfaceUv, float2(size), roughness, normal, 1.0 / clip.w, slope,
+                const float3 surfaceHistory = ReadReflectionHistory(surfaceUv, float2(size), roughness, normal, 1.0 / previousDepth, slope,
                                                                     surfaceValid, surfaceFrames);
                 if (surfaceValid > valid) {
                     history = surfaceHistory;

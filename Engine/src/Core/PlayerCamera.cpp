@@ -4,6 +4,9 @@
 #include "Flux/Physics/PhysicsWorld.hpp"
 #include "Flux/Platform/Input.hpp"
 #include "Flux/Platform/Window.hpp"
+#include "Flux/Scene/Components/Character.hpp"
+#include "Flux/Scene/Components/Render.hpp"
+#include "Flux/Scene/Components/Ship.hpp"
 #include "Flux/Scene/Seats.hpp"
 #include "Flux/UI/Context.hpp"
 
@@ -47,10 +50,10 @@ namespace Flux {
         constexpr float Sensitivity = 0.0025f;
         const Math::Vector2f mouse = input.GetMouseDelta();
         // Aux commandes, sans clic droit : la souris dirige le vaisseau, curseur caché. Alt maintenu le libère (panneaux
-        // de l'éditeur), comme un menu qui met le jeu en pause.
+        // de l'éditeur), comme un menu qui met le jeu en pause ou une fenêtre du jeu (HoldCursor).
         const bool piloting = Seats::GetPilotSeat(scene, player) != NullEntity;
         const bool steering = piloting && !m_followRotating && window.HasFocus() && !engine.IsInterfacePausing()
-                           && engine.GetGameState() == GameState::Running && !input.IsKeyDown(Key::LeftAlt)
+                           && !engine.IsCursorHeld() && engine.GetGameState() == GameState::Running && !input.IsKeyDown(Key::LeftAlt)
                            && !input.IsKeyDown(Key::RightAlt);
         // La première image où le curseur se cache, son déplacement vient d'avant : ignoré.
         const bool wasLocked = window.IsCursorLocked();

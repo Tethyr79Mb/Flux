@@ -28,6 +28,7 @@ namespace Flux {
         constexpr std::uint32_t ContactSlot = 7;
         constexpr std::uint32_t ReflectionRaysSlot = 8;
         constexpr std::uint32_t ReflectionWeightSlot = 9;
+        constexpr std::uint32_t MotionSlot = 16;
         constexpr std::uint32_t GroupSize = 8; // comme dans Lighting.slang
     }
 
@@ -54,10 +55,11 @@ namespace Flux {
             RHI::Binding{SunSlot, RHI::BindingType::StorageTexture, compute},
             RHI::Binding{ReflectionRaysSlot, RHI::BindingType::StorageTexture, compute},
             RHI::Binding{ReflectionWeightSlot, RHI::BindingType::StorageTexture, compute},
+            RHI::Binding{MotionSlot, RHI::BindingType::Texture, compute},
         };
-        // La lumière du soleil à part et les reflets en rayons (les trois dernières) n'existent qu'avec le ray tracing
+        // La lumière du soleil à part et les reflets en rayons (les quatre dernières) n'existent qu'avec le ray tracing
         // (LightingRays.slang).
-        const std::span<const RHI::Binding> used = renderer->m_rayTracing ? std::span(bindings) : std::span(bindings).first(bindings.size() - 3);
+        const std::span<const RHI::Binding> used = renderer->m_rayTracing ? std::span(bindings) : std::span(bindings).first(bindings.size() - 4);
         auto layout = device.CreateBindGroupLayout({.bindings = used, .maxGroups = 1});
         if (!layout) {
             return std::unexpected(layout.error());
@@ -93,6 +95,7 @@ namespace Flux {
             m_group->SetStorageTexture(SunSlot, *targets.sun);
             m_group->SetStorageTexture(ReflectionRaysSlot, *targets.reflectionRays);
             m_group->SetStorageTexture(ReflectionWeightSlot, *targets.reflectionWeight);
+            m_group->SetTexture(MotionSlot, *targets.motion, *m_pointSampler);
         }
     }
 

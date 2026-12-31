@@ -92,6 +92,6 @@ float4 fragmentLitter(LitterVertexOutput input) : SV_Target0
     // Image en mètres, décalée pour chaque arbre ; lue avant de décider (dérivées des pixels voisins).
     const MaterialData material = materials[params.material];
     const float2 uv = local.xz * placement.w / LitterTile + float2(seed, seed * 0.37);
-    const float4 litter = SampleMaterial(material.baseColorImage, uv) * material.color;
+    const float4 litter = SampleMaterialView(material.baseColorImage, uv) * material.color;
     return float4(litter.rgb, saturate(alpha * litter.a));
 }

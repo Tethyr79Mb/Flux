@@ -9,6 +9,7 @@
 #include "Planetology/TreeSowing.hpp"
 #include "Planetology/VegetationRenderer.hpp"
 #include "Flux/Renderer/RHI/RHI.hpp"
+#include "Flux/Scene/Components/Planet.hpp"
 
 #include <algorithm>
 #include <array>

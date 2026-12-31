@@ -28,6 +28,8 @@ struct CullFrame
     float4 distances; // x : simplifiés au-delà ; y : imposteurs au-delà ; z : plus rien au-delà ; w : 1 / sqrt(1 + tangente verticale²)
     float4 spheres[MaxSpecies]; // sphère du modèle détaillé de chaque espèce : centre (repère du modèle), rayon
     float4 tints[MaxSpecies / 4]; // écart de teinte de chaque espèce (TreeSpecies::tint)
+    float4 widths[MaxSpecies / 4]; // écart de largeur (TreeSpecies::widthVariation)
+    float4 leans[MaxSpecies / 4];  // inclinaison la plus forte (radians, TreeSpecies::lean)
     float4 rotation;  // de la planète (quaternion xyzw)
     float4 cascades[16];    // comme FrameData::cascades (shaders/Mesh.slang)
     float4 cascadeLimits[4]; // x : 1 / demi-côté ; y : 1 / profondeur couverte ; z : rayon minimal (m) ; w : fin de la tranche (m)
@@ -61,8 +63,8 @@ struct CullCell
 [[vk::binding(1, 0)]] StructuredBuffer<CullCell> cells;
 [[vk::binding(2, 0)]] StructuredBuffer<float4> trees;  // computeTrees : 2 par arbre
 [[vk::binding(3, 0)]] StructuredBuffer<uint> treeCounts;
-// Deux float4 par arbre retenu, rangés par espèce : position relative à la caméra, taille ; rotation (quaternion de
-// w positif : xyz seulement), w : espèce, teinte et pente du sol rangées en bits (PackTree). Lus par vertexTree.
+// Deux float4 par arbre retenu, rangés par espèce : position relative à la caméra, taille (largeur et couleur dans ses
+// derniers bits, PackScale) ; rotation (quaternion de w positif : xyz seulement), w : espèce, teinte et pente du sol rangées en bits (PackTree). Lus par vertexTree.
 [[vk::binding(4, 0)]] RWStructuredBuffer<float4> instances;
 // Commandes de dessin (5 entiers chacune, RHI::DrawIndexedCommand), puis les compteurs : arbres de chaque liste, de
 // chaque espèce de chaque liste, place suivante de chaque espèce (computeScatter).
@@ -107,6 +109,26 @@ float PackTree(uint species, float tint, float3 ground)
     const uint2 g = uint2(saturate(ground.xz / 1.5 + 0.5) * 127.0 + 0.5);
     return asfloat(0x3F000000u | (min(species, 31u) << 19) | (t << 14) | (g.x << 7) | g.y);
 }
+
+// Forme propre à un arbre, tirée de son angle (radians) : largeur (x celle du modèle) et direction du tronc dans son
+// repère (y : le haut). Comme GetTreeShape (Planetology/TreeSowing.cpp), qui en fait la collision.
+float TreeShape(uint species, float angle, out float3 trunk)
+{
+    const float bend = frac(angle * 41.7);
+    const float lean = frame.leans[species / 4][species % 4] * bend * bend; // au carré : peu d'arbres vraiment penchés
+    const float side = frac(angle * 17.9) * 6.2831853;
+    trunk = float3(sin(lean) * cos(side), cos(lean), sin(lean) * sin(side));
+    return 1.0 + frame.widths[species / 4][species % 4] * (2.0 * frac(angle * 7.3) - 1.0);
+}
+
+// Taille dont les 12 derniers bits de la mantisse portent la largeur (7 bits, de 0,5 à 1,5) et l'écart de couleur
+// (5 bits, de -0,5 à 0,5) : elle se lit toujours telle quelle, à 0,05 % près. Lus par TreeWidth et TreeTint (Mesh.slang).
+uint PackShape(float width, float hue)
+{
+    return (min(uint(saturate(width - 0.5) * 128.0 + 0.5), 127u) << 5) | uint(saturate(hue + 0.5) * 31.0 + 0.5);
+}
+
+float PackScale(float scale, uint shape) { return asfloat((asuint(scale) & ~0xFFFu) | shape); }
 
 uint TreeSpecies(float packed) { return (asuint(packed) >> 19) & 31u; }
 
@@ -202,13 +224,13 @@ bool Hidden(float3 center, float radius)
 uint FirstInstance(uint list) { return frame.firstInstances[list / 4][list % 4]; }
 uint Capacity(uint list) { return frame.capacities[list / 4][list % 4]; }
 
-void Append(uint list, uint species, float packed, float3 position, float scale, float4 rotation)
+void Append(uint list, uint species, float packed, float3 position, float scale, uint shape, float4 rotation)
 {
     uint index;
     InterlockedAdd(commands[ListCounters + list], 1u, index);
     if (index < Capacity(list)) {
         const uint at = (FirstInstance(list) + index) * 2;
-        staged[at + 0] = float4(position, scale);
+        staged[at + 0] = float4(position, PackScale(scale, shape));
         staged[at + 1] = float4(rotation.xyz * (rotation.w < 0.0 ? -1.0 : 1.0), packed);
         InterlockedAdd(commands[SpeciesCounters + list * MaxSpecies + species], 1u);
     }
@@ -240,14 +262,22 @@ void computeCull(uint thread : SV_GroupIndex, uint3 group : SV_GroupID)
         // simplifiés (pas d'imposteur).
         const uint packed = uint(up.w / 8.0);
         const uint species = min(packed % MaxSpecies, MaxSpecies - 1);
-        const float angle = 0.5 * (up.w - float(packed) * 8.0);
+        const float turn = up.w - float(packed) * 8.0;
+        const float angle = 0.5 * turn;
         const bool plant = ((frame.counts.z >> species) & 1u) != 0u;
         const float end = plant ? distances.y : packed >= MaxSpecies ? frame.forest.z : distances.z;
         const float4 sphere = frame.spheres[species];
-        const float tint = (Random(placed.xyz + 0.37) - 0.5) * frame.tints[species / 4][species % 4] * 2.0;
-        // Haut de l'arbre : radial (le semis garde la normale du sol à sa place).
-        const float3 normal = Rotate(planet, normalize(cell.appear.yzw + placed.xyz));
-        const float4 rotation = Multiply(Align(normal), float4(0.0, sin(angle), 0.0, cos(angle)));
+        const float variation = frame.tints[species / 4][species % 4] * 2.0;
+        const float tint = (Random(placed.xyz + 0.37) - 0.5) * variation;
+        float3 trunk;
+        const float width = TreeShape(species, turn, trunk);
+        const uint shape = PackShape(width, (Random(placed.xyz + 0.19) - 0.5) * variation);
+        // Haut de l'arbre : radial (le semis garde la normale du sol à sa place), puis un peu penché.
+        // Calculé dans le repère de la planète, comme la collision (PlanetGround.cpp), puis tourné avec elle.
+        const float3 localUp = normalize(cell.appear.yzw + placed.xyz);
+        const float3 normal = Rotate(planet, localUp);
+        const float4 standing = Multiply(Multiply(Align(localUp), Align(trunk)), float4(0.0, sin(angle), 0.0, cos(angle)));
+        const float4 rotation = Multiply(planet, standing);
         // Normale du sol dans le repère de l'arbre : le bas du modèle y est plaqué (TreePosition, Mesh.slang).
         const float3 ground = Rotate(float4(-rotation.xyz, rotation.w), Rotate(planet, up.xyz));
         const float bits = PackTree(species, tint, ground);
@@ -261,8 +291,8 @@ void computeCull(uint thread : SV_GroupIndex, uint3 group : SV_GroupID)
             continue;
         }
         const float scale = placed.w * grow;
-        const float3 center = position + Rotate(rotation, sphere.xyz * scale);
-        const float radius = sphere.w * scale;
+        const float3 center = position + Rotate(rotation, sphere.xyz * float3(width, 1.0, width) * scale);
+        const float radius = sphere.w * max(width, 1.0) * scale;
         const float distance = length(center);
         if (distance - radius > end) {
             continue;
@@ -276,7 +306,7 @@ void computeCull(uint thread : SV_GroupIndex, uint3 group : SV_GroupID)
             if (distance < distances.y) {
                 // Une plante rapetisse jusqu'à disparaître avant la fin des modèles simplifiés (elle n'a pas d'imposteur).
                 const float fade = plant ? saturate((end - distance) / max(0.2 * end, 1.0)) : 1.0;
-                Append(distance < distances.x ? 0 : 1, species, bits, position, scale * fade, rotation);
+                Append(distance < distances.x ? 0 : 1, species, bits, position, scale * fade, shape, rotation);
             }
             // Dans la bande avant farDistance, l'imposteur aussi, qui s'efface en approchant (ImpostorFade).
             if (!plant && distance >= distances.y * (1.0 - ImpostorFadeShare) && draw < frame.keep.x) {
@@ -284,7 +314,7 @@ void computeCull(uint thread : SV_GroupIndex, uint3 group : SV_GroupID)
                 // approchant (on n'en gardait qu'une part, qui grandissait avec la proximité). Près de la portée, ils
                 // rapetissent jusqu'à disparaître ; la couleur des forêts sur le sol (fragmentPlanet) prend le relais.
                 const float shrink = saturate((end - distance) / max(0.15 * end, 1.0));
-                Append(2, species, bits, position, scale * shrink, rotation);
+                Append(2, species, bits, position, scale * shrink, shape, rotation);
             }
         } else if (!plant && distance + radius > frame.forest.x && distance - radius < frame.forest.y && draw < frame.keep.y) {
             // Hors du champ ou caché, au loin : son ombre peut tomber dans le champ (soleil de côté, arbre derrière une
@@ -295,7 +325,7 @@ void computeCull(uint thread : SV_GroupIndex, uint3 group : SV_GroupID)
             const float length = sunHeight > 0.0 ? min(frame.toSun.w, 2.0 * top / sunHeight) : frame.toSun.w;
             if (ReachesSlice(center, radius, length, frame.forest.x, frame.forest.y)) {
                 const float shrink = saturate((end - distance) / max(0.15 * end, 1.0));
-                Append(7, species, bits, position, scale * shrink, rotation);
+                Append(7, species, bits, position, scale * shrink, shape, rotation);
             }
         }
         // Ombres : le modèle simplifié, dans chaque cascade qu'il touche et dont la tranche peut recevoir son ombre.
@@ -308,7 +338,7 @@ void computeCull(uint thread : SV_GroupIndex, uint3 group : SV_GroupID)
             [unroll]
             for (uint c = 0; c < 4; ++c) {
                 if (InCascade(center, radius, c) && ReachesView(center, radius, length, c)) {
-                    Append(3 + c, species, bits, position, scale, rotation);
+                    Append(3 + c, species, bits, position, scale, shape, rotation);
                 }
             }
         }

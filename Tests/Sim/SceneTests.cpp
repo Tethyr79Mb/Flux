@@ -1,6 +1,8 @@
 // Tests de la scène : hiérarchie, transformations composées, secteurs.
 #include "Check.hpp"
 
+#include "Flux/Scene/Components/Planet.hpp"
+#include "Flux/Scene/Components/Sky.hpp"
 #include "Flux/Scene/Orbits.hpp"
 #include "Flux/Scene/Scene.hpp"
 

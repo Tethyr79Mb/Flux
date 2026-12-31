@@ -1,6 +1,7 @@
 #include "Flux/UI/DrawList.hpp"
 
 #include "Flux/Graphics/Font.hpp"
+#include "Flux/UI/Perspective.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -36,6 +37,7 @@ namespace Flux::UI {
     DrawList::DrawList(const Font& font) : m_font(&font) {}
 
     void DrawList::Clear() {
+        m_clipStack.clear();
         m_vertices.clear();
         m_commands.clear();
         ResetClipRect();
@@ -51,6 +53,26 @@ namespace Flux::UI {
         m_clipping = false;
     }
 
+    void DrawList::PushClipRect(Math::Vector2f min, Math::Vector2f max) {
+        m_clipStack.push_back({m_clipping, m_clipMin, m_clipMax});
+        if (m_clipping) {
+            min = {std::max(min.x, m_clipMin.x), std::max(min.y, m_clipMin.y)};
+            max = {std::min(max.x, m_clipMax.x), std::min(max.y, m_clipMax.y)};
+        }
+        SetClipRect(min, max);
+    }
+
+    void DrawList::PopClipRect() {
+        if (m_clipStack.empty()) {
+            return;
+        }
+        const Clip& clip = m_clipStack.back();
+        m_clipping = clip.active;
+        m_clipMin = clip.min;
+        m_clipMax = clip.max;
+        m_clipStack.pop_back();
+    }
+
     void DrawList::PushVertices(TextureId texture, std::span<const Vertex> vertices) {
         if (vertices.empty()) {
             return;
@@ -62,45 +84,49 @@ namespace Flux::UI {
         m_commands.back().vertexCount += static_cast<std::uint32_t>(vertices.size());
     }
 
-    void DrawList::AddQuad(Math::Vector2f min, Math::Vector2f max, Math::Vector2f uvMin, Math::Vector2f uvMax,
-                           Math::LinearColor color, TextureId texture, const Shape& shape, float feather) {
-        // Centre de la forme pris avant la découpe : local reste juste dans la partie gardée.
-        const Math::Vector2f center = (min + max) * 0.5f;
+    void DrawList::AddQuad(Quad quad) {
         if (m_clipping) {
-            // Quad aligné sur les axes : on rogne la géométrie et on interpole les UV d'autant.
-            const float clippedMinX = std::max(min.x, m_clipMin.x);
-            const float clippedMinY = std::max(min.y, m_clipMin.y);
-            const float clippedMaxX = std::min(max.x, m_clipMax.x);
-            const float clippedMaxY = std::min(max.y, m_clipMax.y);
-            if (clippedMinX >= clippedMaxX || clippedMinY >= clippedMaxY) {
+            // Quad aligné sur les axes : on rogne la géométrie et on interpole les UV et le dégradé d'autant.
+            const Math::Vector2f min{std::max(quad.min.x, m_clipMin.x), std::max(quad.min.y, m_clipMin.y)};
+            const Math::Vector2f max{std::min(quad.max.x, m_clipMax.x), std::min(quad.max.y, m_clipMax.y)};
+            if (min.x >= max.x || min.y >= max.y) {
                 return;
             }
             const auto lerp = [](float a, float b, float t) { return a + (b - a) * t; };
-            const float width = max.x - min.x;
-            const float height = max.y - min.y;
-            const Math::Vector2f newUvMin{lerp(uvMin.x, uvMax.x, (clippedMinX - min.x) / width),
-                                          lerp(uvMin.y, uvMax.y, (clippedMinY - min.y) / height)};
-            const Math::Vector2f newUvMax{lerp(uvMin.x, uvMax.x, (clippedMaxX - min.x) / width),
-                                          lerp(uvMin.y, uvMax.y, (clippedMaxY - min.y) / height)};
-            min = {clippedMinX, clippedMinY};
-            max = {clippedMaxX, clippedMaxY};
-            uvMin = newUvMin;
-            uvMax = newUvMax;
+            const Math::Vector2f size = quad.max - quad.min;
+            const Math::Vector2f from{(min.x - quad.min.x) / size.x, (min.y - quad.min.y) / size.y};
+            const Math::Vector2f to{(max.x - quad.min.x) / size.x, (max.y - quad.min.y) / size.y};
+            const Math::Vector2f uvMin = quad.uvMin;
+            const Math::Vector2f uvMax = quad.uvMax;
+            quad.uvMin = {lerp(uvMin.x, uvMax.x, from.x), lerp(uvMin.y, uvMax.y, from.y)};
+            quad.uvMax = {lerp(uvMin.x, uvMax.x, to.x), lerp(uvMin.y, uvMax.y, to.y)};
+            if (quad.top != quad.bottom) {
+                const Math::LinearColor top = quad.top;
+                const Math::LinearColor bottom = quad.bottom;
+                const auto mix = [&](float t) {
+                    return Math::LinearColor{lerp(top.r, bottom.r, t), lerp(top.g, bottom.g, t), lerp(top.b, bottom.b, t),
+                                             lerp(top.a, bottom.a, t)};
+                };
+                quad.top = mix(from.y);
+                quad.bottom = mix(to.y);
+            }
+            quad.min = min;
+            quad.max = max;
         }
-        const auto vertex = [&](Math::Vector2f position, Math::Vector2f uv) {
-            return Vertex{position, uv, color, position - center, feather, 0.0f, shape};
+        const auto vertex = [&](Math::Vector2f position, Math::Vector2f uv, Math::LinearColor color) {
+            return Vertex{position, uv, color, position - quad.center, quad.feather, quad.shadowOffset, quad.shape, 1.0f};
         };
-        const Vertex topLeft = vertex(min, uvMin);
-        const Vertex topRight = vertex({max.x, min.y}, {uvMax.x, uvMin.y});
-        const Vertex bottomLeft = vertex({min.x, max.y}, {uvMin.x, uvMax.y});
-        const Vertex bottomRight = vertex(max, uvMax);
-        const Vertex quad[] = {topLeft, topRight, bottomRight, topLeft, bottomRight, bottomLeft};
-        PushVertices(texture, quad);
+        const Vertex topLeft = vertex(quad.min, quad.uvMin, quad.top);
+        const Vertex topRight = vertex({quad.max.x, quad.min.y}, {quad.uvMax.x, quad.uvMin.y}, quad.top);
+        const Vertex bottomLeft = vertex({quad.min.x, quad.max.y}, {quad.uvMin.x, quad.uvMax.y}, quad.bottom);
+        const Vertex bottomRight = vertex(quad.max, quad.uvMax, quad.bottom);
+        const Vertex corners[] = {topLeft, topRight, bottomRight, topLeft, bottomRight, bottomLeft};
+        PushVertices(quad.texture, corners);
     }
 
     void DrawList::AddRect(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color) {
         const Math::Vector2f uv = m_font->GetSolidUV();
-        AddQuad(min, max, uv, uv, color);
+        AddQuad({.min = min, .max = max, .uvMin = uv, .uvMax = uv, .top = color, .bottom = color});
     }
 
     void DrawList::AddRectOutline(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color, float thickness) {
@@ -110,53 +136,85 @@ namespace Flux::UI {
         AddRect({max.x - thickness, min.y + thickness}, {max.x, max.y - thickness}, color);
     }
 
-    void DrawList::AddShape(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color, const Shape& shape, float margin,
-                            float feather) {
-        if (min.x >= max.x || min.y >= max.y || color.a <= 0.0f) {
+    void DrawList::AddShape(Math::Vector2f min, Math::Vector2f max, Math::LinearColor top, Math::LinearColor bottom,
+                            const Shape& shape, float margin, float feather, float shadowOffset) {
+        if (min.x >= max.x || min.y >= max.y || (top.a <= 0.0f && bottom.a <= 0.0f)) {
             return;
         }
         const Math::Vector2f uv = m_font->GetSolidUV();
         const Math::Vector2f grow{margin, margin};
-        AddQuad(min - grow, max + grow, uv, uv, color, FontTexture, shape, feather);
+        AddQuad({.min = min - grow, .max = max + grow, .uvMin = uv, .uvMax = uv, .top = top, .bottom = bottom, .shape = shape,
+                 .center = (min + max) * 0.5f, .feather = feather, .shadowOffset = shadowOffset});
     }
 
     namespace {
         Shape RoundedShape(Math::Vector2f min, Math::Vector2f max, float radius, float border) {
             const Math::Vector2f half = (max - min) * 0.5f;
-            return {half, std::clamp(radius, 0.0f, std::min(half.x, half.y)), std::max(0.0f, border)};
+            const float largest = std::min(half.x, half.y);
+            return {half, std::clamp(radius, -largest, largest), std::max(0.0f, border)};
         }
     }
 
     void DrawList::AddRoundedRect(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color, float radius) {
-        if (radius <= 0.0f) {
+        if (radius == 0.0f) {
             AddRect(min, max, color);
             return;
         }
-        AddShape(min, max, color, RoundedShape(min, max, radius, 0.0f), 0.5f, 1.0f);
+        AddRoundedRect(min, max, color, color, radius);
+    }
+
+    void DrawList::AddRoundedRect(Math::Vector2f min, Math::Vector2f max, Math::LinearColor top, Math::LinearColor bottom,
+                                  float radius) {
+        AddShape(min, max, top, bottom, RoundedShape(min, max, radius, 0.0f), 0.5f, 1.0f);
+    }
+
+    void DrawList::AddTopHighlight(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color, float radius) {
+        if (min.x >= max.x || min.y >= max.y || color.a <= 0.0f) {
+            return;
+        }
+        const Math::Vector2f uv = m_font->GetSolidUV();
+        Math::LinearColor faded = color;
+        faded.a = 0.0f;
+        // Le contour entier, mais dessiné seulement sur une bande en haut.
+        const float band = std::min(std::max(std::abs(radius), 1.0f), max.y - min.y);
+        AddQuad({.min = {min.x - 0.5f, min.y - 0.5f}, .max = {max.x + 0.5f, min.y + band}, .uvMin = uv, .uvMax = uv,
+                 .top = color, .bottom = faded, .shape = RoundedShape(min, max, radius, 1.0f), .center = (min + max) * 0.5f});
     }
 
     void DrawList::AddRoundedRectOutline(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color, float radius,
                                          float thickness) {
-        if (radius <= 0.0f) {
+        if (radius == 0.0f) {
             AddRectOutline(min, max, color, thickness);
             return;
         }
-        AddShape(min, max, color, RoundedShape(min, max, radius, thickness), 0.5f, 1.0f);
+        AddShape(min, max, color, color, RoundedShape(min, max, radius, thickness), 0.5f, 1.0f);
     }
 
     void DrawList::AddCircle(Math::Vector2f center, float radius, Math::LinearColor color) {
         const Math::Vector2f half{radius, radius};
-        AddShape(center - half, center + half, color, {half, radius, 0.0f}, 0.5f, 1.0f);
+        AddShape(center - half, center + half, color, color, {half, radius, 0.0f}, 0.5f, 1.0f);
     }
 
     void DrawList::AddCircleOutline(Math::Vector2f center, float radius, Math::LinearColor color, float thickness) {
         const Math::Vector2f half{radius, radius};
-        AddShape(center - half, center + half, color, {half, radius, std::max(0.0f, thickness)}, 0.5f, 1.0f);
+        AddShape(center - half, center + half, color, color, {half, radius, std::max(0.0f, thickness)}, 0.5f, 1.0f);
     }
 
     void DrawList::AddShadow(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color, float radius, float blur) {
         blur = std::max(1.0f, blur);
-        AddShape(min, max, color, RoundedShape(min, max, radius, 0.0f), blur, 2.0f * blur);
+        AddShape(min, max, color, color, RoundedShape(min, max, radius, 0.0f), blur, 2.0f * blur);
+    }
+
+    void DrawList::AddDropShadow(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color, float radius, float blur,
+                                 float offset) {
+        blur = std::max(1.0f, blur);
+        const Math::Vector2f down{0.0f, std::max(0.01f, offset)}; // 0 ne serait plus une ombre percée
+        AddShape(min + down, max + down, color, color, RoundedShape(min, max, radius, 0.0f), blur, 2.0f * blur, -down.y);
+    }
+
+    void DrawList::AddInnerShadow(Math::Vector2f min, Math::Vector2f max, Math::LinearColor color, float radius, float blur,
+                                  float offset) {
+        AddShape(min, max, color, color, RoundedShape(min, max, radius, 0.0f), 0.5f, std::max(1.0f, blur), std::max(0.01f, offset));
     }
 
     void DrawList::AddTriangle(Math::Vector2f a, Math::Vector2f b, Math::Vector2f c, Math::LinearColor color) {
@@ -253,13 +311,21 @@ namespace Flux::UI {
         if (min.x >= max.x || min.y >= max.y) {
             return; // rectangle vide (ou retourné) : rien à dessiner, et pas de division par zéro à la découpe
         }
-        AddQuad(min, max, uvMin, uvMax, tint, texture);
+        AddQuad({.min = min, .max = max, .uvMin = uvMin, .uvMax = uvMax, .top = tint, .bottom = tint, .texture = texture});
     }
 
     void DrawList::Append(const DrawList& other) {
         const std::span<const Vertex> vertices = other.m_vertices;
         for (const DrawCommand& command : other.m_commands) {
             PushVertices(command.texture, vertices.subspan(command.firstVertex, command.vertexCount));
+        }
+    }
+
+    void DrawList::ApplyPerspective(std::size_t firstVertex, const Perspective& perspective) {
+        for (std::size_t i = firstVertex; i < m_vertices.size(); ++i) {
+            const Perspective::Projected projected = perspective.Project(m_vertices[i].position);
+            m_vertices[i].position = projected.position;
+            m_vertices[i].depth = projected.depth;
         }
     }
 
@@ -305,12 +371,14 @@ namespace Flux::UI {
         return LayoutText(*font.font, topLeft, utf8, pixelSize, [&](const Glyph& glyph, Math::Vector2f pen) {
             const Math::Vector2f min{pen.x + glyph.planeMin.x * pixelSize, pen.y + glyph.planeMin.y * pixelSize};
             const Math::Vector2f max{pen.x + glyph.planeMax.x * pixelSize, pen.y + glyph.planeMax.y * pixelSize};
-            AddQuad(min, max, glyph.uvMin, glyph.uvMax, color, font.texture);
+            AddQuad({.min = min, .max = max, .uvMin = glyph.uvMin, .uvMax = glyph.uvMax, .top = color, .bottom = color,
+                     .texture = font.texture});
         });
     }
 
     void DrawList::AddGlyph(const Glyph& glyph, Math::Vector2f origin, float pixelSize, Math::LinearColor color) {
-        AddQuad(origin + glyph.planeMin * pixelSize, origin + glyph.planeMax * pixelSize, glyph.uvMin, glyph.uvMax, color);
+        AddQuad({.min = origin + glyph.planeMin * pixelSize, .max = origin + glyph.planeMax * pixelSize, .uvMin = glyph.uvMin,
+                 .uvMax = glyph.uvMax, .top = color, .bottom = color});
     }
 
     Math::Vector2f DrawList::MeasureText(std::string_view utf8, float pixelSize) const {
