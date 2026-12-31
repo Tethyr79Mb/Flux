@@ -6,6 +6,7 @@
 #include "Flux/Renderer/RHI/RHITypes.hpp"
 #include "Renderer/RHI/Vulkan/Vulkan.hpp"
 #include "Renderer/RHI/Vulkan/VulkanRhiPipeline.hpp"
+#include "Renderer/RHI/Vulkan/VulkanTimestamps.hpp"
 
 #include <array>
 #include <atomic>
@@ -104,7 +105,7 @@ namespace Flux::Vk {
         // Note la fin de l'étape en cours, s'il y en a une (fin de l'image).
         void EndStep();
         // Cases écrites pendant l'image (bit i : case i).
-        std::uint64_t GetWrittenTimestamps() const { return m_writtenTimestamps; }
+        const TimestampMask& GetWrittenTimestamps() const { return m_writtenTimestamps; }
 
         private:
         void BeginDepthOnlyPass(const RHI::RenderPassDesc& desc, VkRenderingFlags flags);
@@ -134,8 +135,7 @@ namespace Flux::Vk {
         VkShaderStageFlags m_pushStages = 0;
         PushedLayout m_pushedLayout; // du pipeline lié
         VkQueryPool m_queryPool = VK_NULL_HANDLE;
-        std::uint64_t m_writtenTimestamps = 0; // un bit par case
-        static_assert(RHI::MaxTimestamps <= 64);
+        TimestampMask m_writtenTimestamps;
         StepMarkers m_markers;
         std::uint32_t m_openStep = RHI::MaxSteps; // MaxSteps : aucune
         bool m_debugLabels = false;

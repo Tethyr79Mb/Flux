@@ -30,7 +30,7 @@ namespace Flux::Vk {
         m_pushStages = 0;
         m_pushedLayout = {};
         m_queryPool = queryPool;
-        m_writtenTimestamps = 0;
+        m_writtenTimestamps.reset();
         m_markers = {};
         m_openStep = RHI::MaxSteps;
         m_labelOpen = false;
@@ -53,7 +53,7 @@ namespace Flux::Vk {
         m_debugLabels = main.m_debugLabels;
         m_meshShaders = main.m_meshShaders;
         m_pushDescriptorSet = main.m_pushDescriptorSet;
-        m_writtenTimestamps = 0;
+        m_writtenTimestamps.reset();
         m_openStep = RHI::MaxSteps;
         m_labelOpen = false;
         m_pendingImageCount = 0;
@@ -150,7 +150,7 @@ namespace Flux::Vk {
             return;
         }
         vkCmdWriteTimestamp2(m_commandBuffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_queryPool, slot);
-        m_writtenTimestamps |= std::uint64_t{1} << slot;
+        m_writtenTimestamps.set(slot);
     }
 
     void RhiCommandList::SetStepMarkers(const StepMarkers& markers) {

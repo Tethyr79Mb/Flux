@@ -42,7 +42,7 @@ namespace Flux::Vk {
                                                            const VkCommandBufferInheritanceRenderingInfo& rendering,
                                                            std::uint32_t count);
         // Cases d'heures écrites par toutes les listes du lot (bit i : case i).
-        std::uint64_t GetWrittenTimestamps(const RhiCommandList& main) const;
+        TimestampMask GetWrittenTimestamps(const RhiCommandList& main) const;
 
         private:
         struct Slot
