@@ -86,9 +86,10 @@ namespace Flux::Vk {
             bool waitsCompute = false;
         };
         bool SubmitAndWait(std::span<const SubmitPart> parts, bool recorded);
-        // Soumet les morceaux dans l'ordre, les envois en attente devant le premier (graphique). waits et signals : du
-        // dernier morceau, graphique aussi (image de la swapchain), dont la valeur est celle de tout le lot. S'arrête
-        // au premier échec.
+        // Soumet les morceaux dans l'ordre, les envois en attente devant le premier (graphique). waits : du
+        // premier morceau (image de la swapchain) ; attendue par le dernier, l'écran ferait un trou au milieu de l'image,
+        // compté dans le temps du GPU avec la V-Sync. signals : du dernier, graphique aussi, dont la valeur est celle de
+        // tout le lot. S'arrête au premier échec.
         VkResult Submit(std::span<const SubmitPart> parts, std::span<const VkSemaphoreSubmitInfo> waits = {},
                         std::span<const VkSemaphoreSubmitInfo> signals = {});
 

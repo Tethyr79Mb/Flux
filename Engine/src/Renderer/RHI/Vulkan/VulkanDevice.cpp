@@ -267,7 +267,7 @@ namespace Flux::Vk {
             } else if (part.waitsCompute) {
                 partWaits[waitCount++] = m_compute.GetWait(m_compute.GetSubmitted());
             }
-            if (last) {
+            if (p == 0) {
                 for (const VkSemaphoreSubmitInfo& wait : waits.first(std::min(waits.size(), partWaits.size() - waitCount))) {
                     partWaits[waitCount++] = wait;
                 }

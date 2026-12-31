@@ -197,7 +197,7 @@ namespace Flux::Vk {
         renderFinished.semaphore = m_swapchain->GetRenderFinishedSemaphore(m_imageIndex);
         renderFinished.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
 
-        // Image de la swapchain attendue et rendue par le dernier morceau : le seul qui y dessine.
+        // Image de la swapchain attendue avant tout le reste, rendue par le dernier morceau.
         if (!m_crash->Check(m_device->Submit(batch.GetParts(), {&waitInfo, 1}, {&renderFinished, 1}), "vkQueueSubmit2")) {
             return false;
         }
