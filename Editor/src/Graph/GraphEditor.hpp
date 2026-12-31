@@ -80,6 +80,8 @@ namespace FluxEditor {
         bool ConfirmSave(Flux::Engine& engine, OpenGraph& open);
         void Undo(bool redo);
         void ReloadIfChanged(OpenGraph& open);
+        // Pendant Jouer : où en est chaque nœud du graphe affiché, dans m_states ; vide si le jeu ne le déroule pas.
+        void WatchGame(Flux::Engine& engine, OpenGraph& open);
         void DrawPanel(Flux::Engine& engine, OpenGraph& open);
 
         std::vector<std::unique_ptr<OpenGraph>> m_open;
@@ -87,5 +89,6 @@ namespace FluxEditor {
         bool m_opened = false;
         const OpenGraph* m_shown = nullptr; // affiché à l'image précédente
         std::chrono::steady_clock::time_point m_lastCheck{};
+        std::vector<Flux::GraphNodeState> m_states;
     };
 }

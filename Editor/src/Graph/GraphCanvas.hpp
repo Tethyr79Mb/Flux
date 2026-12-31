@@ -4,6 +4,7 @@
 #include <Flux/Math/Vector2.hpp>
 #include <Flux/UI/Context.hpp>
 
+#include <span>
 #include <string>
 #include <vector>
 
@@ -50,6 +51,9 @@ namespace FluxEditor {
         void FrameAll() { m_frame = Frame::All; }
         void ShowNode(int node); // le sélectionne et l'amène au centre
         const std::vector<Flux::GraphProblem>& GetProblems() const { return m_problems; }
+
+        // Pendant Jouer : où en est chaque nœud, un état par nœud ; vide : rien à montrer. À donner avant Update.
+        void SetStates(std::span<const Flux::GraphNodeState> states) { m_states.assign(states.begin(), states.end()); }
 
         // Place à l'écran, à la dernière image (tests).
         Flux::UI::Rect GetNodeRect(int node) const;
@@ -106,6 +110,7 @@ namespace FluxEditor {
 
         std::vector<Node> m_nodes;
         std::vector<Flux::GraphProblem> m_problems;
+        std::vector<Flux::GraphNodeState> m_states;
         bool m_stale = true;
         std::vector<int> m_selection;
         LinkRef m_link; // lien sélectionné ; from -1 : aucun

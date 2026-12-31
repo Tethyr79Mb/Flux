@@ -36,6 +36,8 @@ namespace FluxEditor {
 
         const LinearColor SelectionColor = LinearColor::FromSrgb8(255, 165, 40);
         const LinearColor ErrorColor = LinearColor::FromSrgb8(232, 84, 76);
+        const LinearColor ActiveColor = LinearColor::FromSrgb8(90, 190, 255);
+        const LinearColor DoneColor = LinearColor::FromSrgb8(86, 196, 120);
 
         double Now() { return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(); }
 
@@ -713,6 +715,14 @@ namespace FluxEditor {
         list.AddRoundedRect(min, {max.x, min.y + HeaderHeight * m_scale}, type.color, radius);
         list.AddRect({min.x, min.y + (HeaderHeight - 6.0f) * m_scale}, {max.x, min.y + HeaderHeight * m_scale}, type.color);
         const bool selected = IsSelected(index);
+        // Pendant Jouer : un halo autour de l'étape en cours, un contour sur les faites. Le contour habituel reste dessus.
+        const std::size_t at = static_cast<std::size_t>(index);
+        const GraphNodeState state = at < m_states.size() ? m_states[at] : GraphNodeState::Idle;
+        if (state == GraphNodeState::Active || state == GraphNodeState::Done) {
+            const bool active = state == GraphNodeState::Active;
+            const Vector2f margin{active ? 4.0f : 2.0f, active ? 4.0f : 2.0f};
+            list.AddRoundedRectOutline(min - margin, max + margin, active ? ActiveColor : DoneColor, radius + margin.x, active ? 4.0f : 2.0f);
+        }
         const LinearColor outline = selected ? SelectionColor : !node.problems.empty() ? ErrorColor : hovered ? style.text : style.panelBorder;
         list.AddRoundedRectOutline(min, max, outline, radius, selected ? 2.0f : 1.0f);
 
@@ -723,6 +733,13 @@ namespace FluxEditor {
                 list.AddText(min + Vector2f{x, y} * m_scale, value, textSize, color);
             };
             text(Padding, 0.5f * (HeaderHeight - TextSize) - 1.0f, node.title, light);
+            // Dit aussi par écrit, au-dessus : la couleur seule ne suffit pas à tout le monde.
+            switch (state) {
+                case GraphNodeState::Idle: break;
+                case GraphNodeState::Active: text(0.0f, -TextSize - 7.0f, "En cours", ActiveColor); break;
+                case GraphNodeState::Done: text(0.0f, -TextSize - 7.0f, "Faite", DoneColor); break;
+                case GraphNodeState::Stopped: text(0.0f, -TextSize - 7.0f, "Arrêtée", style.textDisabled); break;
+            }
             if (!node.problems.empty()) {
                 const float size = TextSize * m_scale;
                 UI::DrawIcon(list, UI::Icon::Error, {max.x - size - Padding * m_scale, min.y + 0.5f * (HeaderHeight * m_scale - size)}, size);

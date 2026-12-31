@@ -1,8 +1,11 @@
 #include "Missions/MissionEditor.hpp"
 
+#include "GameSim.hpp"
+#include "Missions/MissionGiver.hpp"
 #include "Missions/MissionGraph.hpp"
 
 #include <Flux/Core/EditorExtensions.hpp>
+#include <Flux/Scene/Scene.hpp>
 
 #include <algorithm>
 #include <format>
@@ -121,11 +124,43 @@ namespace Game {
 
             MissionGraph m_graph;
         };
+
+        GraphNodeState ToNodeState(MissionStepState::Status status) {
+            switch (status) {
+                case MissionStepState::Status::Idle: return GraphNodeState::Idle;
+                case MissionStepState::Status::Active: return GraphNodeState::Active;
+                case MissionStepState::Status::Done: return GraphNodeState::Done;
+                case MissionStepState::Status::Stopped: return GraphNodeState::Stopped;
+            }
+            return GraphNodeState::Idle;
+        }
+
+        bool Watch(Scene& scene, Entity player, std::string_view asset, const GraphDocument& document, std::vector<GraphNodeState>& states) {
+            const PlayerStateComponent* state = FindPlayerState(scene, player);
+            if (!state) {
+                return false;
+            }
+            for (const ActiveMission& mission : state->missions.active) {
+                const auto* giver = scene.IsValid(mission.giver) ? scene.TryGet<MissionGiverComponent>(mission.giver) : nullptr;
+                if (!giver || giver->mission != asset) {
+                    continue;
+                }
+                // Par nom : le fichier a pu changer depuis que la mission est acceptée.
+                states.assign(static_cast<std::size_t>(document.GetNodeCount()), GraphNodeState::Idle);
+                for (std::size_t node = 0; node < states.size(); ++node) {
+                    if (const int step = mission.graph->FindStep(document.GetNodeId(static_cast<int>(node))); step >= 0) {
+                        states[node] = ToNodeState(mission.steps[static_cast<std::size_t>(step)].status);
+                    }
+                }
+                return true;
+            }
+            return false;
+        }
     }
 
     void RegisterMissionEditor(EditorExtensions& extensions) {
         GraphKind kind{.name = "Mission", .newLabel = "Nouvelle mission", .extension = ".fluxmission", .icon = UI::Icon::Graph,
-                       .nodeTypes = {}, .create = [] { return std::make_unique<MissionDocument>(); }};
+                       .nodeTypes = {}, .create = [] { return std::make_unique<MissionDocument>(); }, .watch = Watch};
         for (const MissionNodeType& type : GetMissionNodeTypes()) {
             const bool start = type.family == MissionFamily::Start;
             GraphNodeType& node = kind.nodeTypes.emplace_back();
