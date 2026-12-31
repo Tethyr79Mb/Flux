@@ -590,6 +590,7 @@ namespace Flux {
             return fail("envoi des sommets au GPU");
         }
         model.animated = data.IsAnimated();
+        model.covers = data.covers;
         if (model.animated) {
             model.skeleton = data.skeleton;
         }

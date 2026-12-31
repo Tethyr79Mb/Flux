@@ -1920,8 +1920,20 @@ namespace Flux {
         for (Entity child = scene.GetRegistry().get<HierarchyComponent>(entity).firstChild; child != NullEntity;
              child = scene.GetRegistry().get<HierarchyComponent>(child).nextSibling) {
             const auto* garment = scene.TryGet<ModelComponent>(child);
-            if (garment && garment->followParent && garment->visible && !garment->covers.empty()) {
+            if (!garment || !garment->followParent || !garment->visible) {
+                continue;
+            }
+            if (!garment->covers.empty()) {
                 covered |= BodyZones::Parse(garment->covers);
+                continue;
+            }
+            // Sinon les zones posées dans le fichier du vêtement (fluxCovers) : son modèle parmi les dessins de
+            // l'image, cherché un par un (quelques vêtements par personnage).
+            const auto draw = std::ranges::find_if(m_entityDraws, [child](const EntityDraw& d) {
+                return d.transform->entity == child;
+            });
+            if (draw != m_entityDraws.end() && !draw->model->covers.empty()) {
+                covered |= BodyZones::Parse(draw->model->covers);
             }
         }
         if (covered == 0) {

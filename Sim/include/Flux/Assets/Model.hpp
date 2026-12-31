@@ -256,6 +256,10 @@ namespace Flux {
         std::vector<ModelSkinVertex> skinVertices; // un par sommet si le modèle est animé, sinon vide
         ModelMorphs morphs; // modèle animé seulement (vide pour un modèle statique : ses formes sont ignorées)
         ModelSkeleton skeleton;
+        // Vêtement : zones du corps qu'il cache (BodyZones), « fluxCovers » des extras d'un nœud du fichier (propriété
+        // de l'objet dans Blender, posée par Tools/Blender/vetement.py) ; vide sinon. Le champ « Zones du corps
+        // cachées » de l'objet, s'il est rempli, passe avant.
+        std::string covers;
         // Préparés pour le rendu (PrepareModel). Ombres : les primitives opaques qui se suivent et n'ont pas besoin de
         // leur matériau (sans seuil d'alpha, même sorte de faces, même bloc) réunies en une ; material : la première.
         std::vector<ModelPrimitive> shadowPrimitives;

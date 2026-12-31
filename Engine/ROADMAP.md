@@ -516,9 +516,13 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   cuisses, jambes, pieds), champ « Zones du corps cachées » du vêtement ; chaque sommet du corps suit la zone de ses
   os (Mixamo), la peau est jetée au pixel là où ses os cachés pèsent plus des trois quarts (pipeline à seuil pour le
   corps habillé seulement). Limites : noms tapés à la main (liste à cocher à l'étape 4), cheveux transparents jamais
-  cachés, ombre de la peau cachée gardée. À faire : (2b) zones peintes dans le glb (prioritaires), (3) objets
-  d'équipement et emplacements (aussi le serveur),
-  (4) éditeur, (5) inventaire en jeu ; plus tard, tissu simulé (cape).
+  cachés, ombre de la peau cachée gardée.
+  Fait (2b) : chaîne des vêtements `Tools/Blender/vetement.py` (Blender 5.2) : poids d'os recopiés de la peau la plus
+  proche tournée du même côté (4 os, normalisés), tissu repoussé hors de la peau, zones cachées calculées (93 % de la
+  peau sous le tissu) et écrites dans le fichier (`fluxCovers` des extras d'un nœud), lues quand le champ est vide ;
+  contrôles (os inconnus, sommets sans poids). Limites : même pose de repos que le personnage, zones par os et non
+  peintes. À faire : (3) objets d'équipement et emplacements (aussi le serveur), (4) éditeur, (5) tissu simulé par
+  le GPU (cape, manteau ; 2-3 PR), (6) inventaire en jeu.
 - 🔨 Création du personnage par formes (Bruno, 2026-12-21 : menu de création, visage d'abord). Fait (1) : morph
   targets des modèles animés (positions et normales), réunies par nom, poids par objet (« Formes » de l'inspecteur,
   un curseur par forme), mélangés par le GPU seulement quand un poids change ; un vêtement suit les formes du corps

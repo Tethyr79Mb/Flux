@@ -197,7 +197,9 @@ namespace {
     // .glb (JSON et binaire dans un seul fichier), sans normales ni matériau, avec une symétrie.
     bool RunBinaryGltfTests(const std::filesystem::path& directory) {
         const std::vector<std::uint8_t> buffer = TriangleBuffer(false);
-        std::string json = TriangleJson(false, buffer.size(), "", R"(, "scale": [-1, 1, 1])", "");
+        // Zones du corps cachées par un vêtement, posées sur le nœud par Tools/Blender/vetement.py.
+        std::string json = TriangleJson(false, buffer.size(), "",
+                                        R"(, "scale": [-1, 1, 1], "extras": {"fluxCovers": "Buste Ventre"})", "");
         json.resize((json.size() + 3) / 4 * 4, ' ');
 
         std::vector<std::uint8_t> glb;
@@ -237,6 +239,7 @@ namespace {
         CHECK(model->materials.size() == 1 && model->materials[0].baseColorImage == -1);
         CHECK(model->materials[0].baseColor.r == 1.0f && model->materials[0].alphaCutoff == 0.0f);
         CHECK(ListModelFiles(path) && ListModelFiles(path)->empty()); // .glb autonome
+        CHECK(model->covers == "Buste Ventre");
         return true;
     }
 
