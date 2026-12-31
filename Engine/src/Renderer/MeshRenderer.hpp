@@ -93,6 +93,21 @@ namespace Flux {
         std::span<const ThrusterDraw> GetThrusters() const { return m_thrusters; }
         // Décalcomanies de l'image préparée (DecalRenderer), celles de l'entité cachée (Prepare) comprises.
         std::span<const DecalDraw> GetDecals() const { return m_decals; }
+        // Pelouse d'essai de l'image préparée (LawnTestRenderer) ; component nul : aucune.
+        struct LawnTestDraw
+        {
+            const LawnTestComponent* component = nullptr;
+            Math::Vector3f position; // relative à la caméra
+            // Posée sur les tuiles de cette planète, à la place de son herbe (LawnTestComponent sur la même entité) ;
+            // sinon à plat.
+            bool planet = false;
+            Math::Vector3f up;       // planète : la verticale sous la caméra
+            float cellSize = 0.0f;   // planète : écart moyen entre les sommets de ses tuiles les plus fines (m)
+        };
+        const LawnTestDraw& GetLawnTest() const { return m_lawnTest; }
+        // Tuiles à herbe de l'image (commandes au groupe 1, TileCommandSlot ; une page par lot).
+        const Planetology::PlanetTileDraws& GetTileDraws() const { return *m_tileDraws; }
+        const RHI::Buffer& GetTilePage(std::uint32_t page) const;
         // Voir Renderer::SetThrusterPreview.
         void SetThrusterPreview(bool preview) { m_thrusterPreview = preview; }
         bool IsThrusterPreview() const { return m_thrusterPreview; }
@@ -538,8 +553,8 @@ namespace Flux {
         bool GrowBuffer(std::unique_ptr<RHI::Buffer>& buffer, std::uint32_t frameIndex, std::uint32_t slot, std::uint64_t size);
         void AddPlanet(const RelativeTransform& transform, const PlanetComponent& planet, const CraterComponent* craters,
                        const ErosionComponent* erosion, const RimLightComponent* rim,
-                       const CloudsComponent* clouds, const VegetationComponent* vegetation, const ViewCone& view,
-                       const std::filesystem::path& assetsDirectory, std::uint32_t frameIndex);
+                       const CloudsComponent* clouds, const VegetationComponent* vegetation, const LawnTestComponent* lawn,
+                       const ViewCone& view, const std::filesystem::path& assetsDirectory, std::uint32_t frameIndex);
         void PrepareRayTracing(std::uint32_t frameIndex);
         void PrepareVegetation(const Camera& camera, float aspect, const std::filesystem::path& assetsDirectory,
                                std::uint32_t frameIndex);
@@ -791,6 +806,7 @@ namespace Flux {
         std::vector<PreparedInterior> m_interiors;
         std::vector<ThrusterDraw> m_thrusters;
         std::vector<DecalDraw> m_decals;
+        LawnTestDraw m_lawnTest;
         bool m_thrusterPreview = false;
         const AnimationLibrary* m_animations = nullptr; // celle de la simulation (Renderer::SetAnimations)
         float m_rimScale = 1.0f; // 1 / pré-exposition de l'image en cours (lumière de contour)

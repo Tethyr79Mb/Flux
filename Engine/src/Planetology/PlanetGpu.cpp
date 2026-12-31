@@ -12,7 +12,7 @@
 #include <numbers>
 
 namespace Flux::Planetology {
-    PlanetGpu MakePlanetGpu(const PlanetComponent& planet, bool textured, float grassRange) {
+    PlanetGpu MakePlanetGpu(const PlanetComponent& planet, bool textured, float lawnDistance) {
         // Son sol, lu par fragmentPlanet ; sans zones, roche partout.
         const float roughness = std::clamp(planet.roughness, 0.0f, 1.0f);
         // Avec les textures du sol, la teinte de chaque matière à la place de sa couleur.
@@ -34,7 +34,7 @@ namespace Flux::Planetology {
                        textured ? 1.0f : 0.0f},
                        {planet.seaLevel * 0.01f * planet.relief, std::max(planet.beachHeight, 0.0f), planet.zones ? 0.0f : 1.0f,
                        std::clamp(planet.lithologyTint, 0.0f, 1.0f)}};
-        data.shape[3] = grassRange; // le sol y montre de la terre sous les brins (PlanetColor)
+        data.shape[3] = lawnDistance; // le sol s'y assombrit entre les touffes (PlanetGBuffer)
         // Strates de la roche (RockStrata dans PlanetRock.slang) ; pas sur les planètes sans zones (lunes : régolithe).
         if (planet.zones && planet.strata > 0.0f) {
             data.strata = {std::min(planet.strata, 1.0f), std::max(planet.strataThickness, 0.2f),

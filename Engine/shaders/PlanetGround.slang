@@ -211,11 +211,9 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
     // Sous l'herbe en brins (Grass.slang, avec la végétation) : la couleur moyenne du pré, la même de près et au loin (pas
     // de limite là où les brins s'arrêtent), avec le motif de l'image d'herbe s'il y en a.
     if (planet.forest.y > 0.0) {
-        // Face au soleil, on voit les brins par leur côté à l'ombre : le pré est plus sombre que de dos. Au loin, on ne voit
-        // plus que leurs pointes claires : il s'éclaircit.
         const float againstSun = saturate(dot(surface.toEye, -frame[0].toSun.xyz));
         const float3 meadow = GrassBaseColor(planet) * GrassDryTint(cover, 0.0) * (0.9 + macro * 0.4)
-                            * GrassMeadowShade * lerp(1.0, 0.6, againstSun) * lerp(1.0, 1.3, smoothstep(20.0, 150.0, distance))
+                            * MeadowLight(distance, againstSun)
                             * (planet.climate.w > 0.0 ? params.color.rgb : float3(1.0));
         const float meadowShare = saturate(GrassShare(cover) * 1.5);
         float3 underGrass = meadow;
@@ -227,6 +225,10 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
             const float3 grassAverage = GrassBaseColor(planet) * GrassDryTint(cover, 0.0);
             const float3 luma = float3(0.2126, 0.7152, 0.0722);
             underGrass *= clamp(dot(grassPattern, luma) / max(dot(grassAverage, luma), 1.0e-4), 0.25, 2.5);
+        }
+        // Sous une pelouse instanciée (LawnPlanet.slang) : l'ombre entre les touffes, puis leur dessin où elles se raréfient.
+        if (planet.shape.w > 0.0) {
+            underGrass *= LawnGroundTint(planet.shape.w, input.groundPosition, up, distance);
         }
         surface.diffuse = lerp(surface.diffuse, underGrass, meadowShare);
         // Ni reflet ni lustre : à contre-jour, le reflet rasant du sol faisait une bande claire entre les brins

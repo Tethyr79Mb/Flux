@@ -452,6 +452,18 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   pas d'ombre portée par l'herbe ; ne se couche pas sous les pas
   ni le souffle des réacteurs (étape 3) ; pas de réglage du joueur (étape 2) ; la couleur des brins est la moyenne de
   l'image d'herbe du sol (pas sa teinte locale) ; le mouvement du vent n'entre pas dans les vecteurs de mouvement (TAA).
+- 🔨 Herbe instanciée (essai, idée de Bruno du 2026-12-30 ; `shaders/Lawn.slang`, composant « Pelouse instanciée
+  (essai) ») : 8 carrés de touffes fabriqués une fois en compute et gardés en mémoire, choisis et placés à chaque image
+  par un second compute (champ, 16 niveaux de détail), un dessin indirect ; 2 000 brins/m² en touffes de quatre sortes
+  (fine, large, paille à épis, trèfle), vent jusqu'à 25 m. À plat (scène `Rendu/Pelouse`) ou sur les tuiles d'une planète à
+  la place de son herbe (`Rendu/PelousePlanete` : une case par maille des tuiles les plus fines, pied sur le sol dessiné,
+  couverture et teinte de la planète calculées par case) ; les autres planètes gardent la leur. Mesuré à plat (RX 7700 XT,
+  Release, vue de 1070 × 621 avec FSR, brins complets jusqu'à 6 m) : 0,88 ms à 1,7 m de haut contre 2,13 ms pour l'herbe
+  des planètes, 0,41 contre 1,63 ms à 30 m. Sur la planète (vue de 1920 × 1080
+  avec FSR, à pied) : 1,3 ms à 150 m de portée et 2,9 ms à 300 m contre 2,2 ms ; carrés lointains allégés depuis, à
+  remesurer. À faire : vérifier en mouvement. Limites : pas
+  d'ombre portée, carrés cachés derrière un obstacle dessinés quand même, brin calculé à chaque sommet (pas de mesh
+  shaders), pas de fleurs, une seule planète à la fois.
 - ⬜ Rochers et buissons posés sur le sol par règles (pente, climat, distance aux arbres), semés par le GPU comme les
   arbres (ProtonScatter, Horizon Zero Dawn GDC 2017).
 - ⬜ Mélange des matières par la hauteur des textures (displacement) plutôt qu'un fondu.

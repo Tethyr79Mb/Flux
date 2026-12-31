@@ -1,0 +1,152 @@
+{
+  "format": "flux.scene",
+  "version": 1,
+  "entities": [
+    {
+      "id": "a3c10b57e2d94f01",
+      "name": "Ciel (soleil à 35°)",
+      "transform": {
+        "position": [
+          0.0,
+          0.0,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "sky": {
+        "sunElevation": 35.0,
+        "sunAzimuth": 120.0,
+        "autoExposure": false,
+        "exposure": 0.7
+      }
+    },
+    {
+      "id": "a3c10b57e2d94f02",
+      "name": "Pelouse instanciée",
+      "transform": {
+        "position": [
+          0.0,
+          -1.7,
+          0.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "lawnTest": {
+        "method": "stored"
+      }
+    },
+    {
+      "id": "a3c10b57e2d94f03",
+      "name": "Repère : 1,80 m",
+      "transform": {
+        "position": [
+          -1.5,
+          -0.8,
+          -5.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          0.4,
+          1.8,
+          0.25
+        ]
+      },
+      "meshRenderer": {
+        "mesh": "cube",
+        "color": [
+          0.7,
+          0.35,
+          0.15,
+          1.0
+        ]
+      }
+    },
+    {
+      "id": "a3c10b57e2d94f04",
+      "name": "Repère : cube de 1 m",
+      "transform": {
+        "position": [
+          2.5,
+          -1.2,
+          -7.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          1.0,
+          1.0,
+          1.0
+        ]
+      },
+      "meshRenderer": {
+        "mesh": "cube",
+        "color": [
+          0.6,
+          0.6,
+          0.6,
+          1.0
+        ]
+      }
+    },
+    {
+      "id": "a3c10b57e2d94f05",
+      "name": "Repère : mur de 3 m à 40 m",
+      "transform": {
+        "position": [
+          -8.0,
+          0.0,
+          -40.0
+        ],
+        "rotation": [
+          0.0,
+          0.0,
+          0.0,
+          1.0
+        ],
+        "scale": [
+          6.0,
+          4.0,
+          0.3
+        ]
+      },
+      "meshRenderer": {
+        "mesh": "cube",
+        "color": [
+          0.6,
+          0.6,
+          0.6,
+          1.0
+        ]
+      }
+    }
+  ]
+}

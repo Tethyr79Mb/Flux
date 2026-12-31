@@ -253,6 +253,40 @@ namespace Flux {
         float roughness = 0.9f;
     };
 
+    enum class LawnTestMethod : std::uint8_t {
+        Stored, // brins fabriqués une fois et gardés en mémoire vidéo
+        Direct, // les mêmes brins refaits à chaque image, pour mesurer la différence
+    };
+
+    // Essai d'une herbe instanciée (shaders/LawnTest.slang, scène Rendu/Pelouse) : quelques carrés de pelouse fabriqués
+    // une fois par le GPU, puis répétés autour de la caméra. Une pelouse carrée centrée sur l'entité (sa position seule
+    // compte), sur un relief en formule, sans collision. Une seule par scène : la première trouvée.
+    // Sur l'entité d'une planète qui a de la végétation (scène Rendu/PelousePlanete) : posée sur son sol à la place de son
+    // herbe, là où elle en montre. method, size, bare, relief, green et earth n'y servent pas : la planète les donne.
+    struct LawnTestComponent
+    {
+        LawnTestMethod method = LawnTestMethod::Stored;
+        float size = 400.0f;         // m, côté de la pelouse
+        std::int32_t variants = 8;   // carrés différents
+        float density = 2000.0f;     // brins par m²
+        float tuftBlades = 50.0f;    // brins par touffe : plus il y en a, plus les touffes sont grosses et espacées
+        float tuftRadius = 0.05f;    // m, du pied d'une touffe moyenne
+        float height = 0.22f;        // m, d'un brin moyen
+        float width = 0.008f;        // m
+        float disorder = 0.7f;       // 0 : touffes serrées et dressées, 1 : très ouvertes, brins en tous sens
+        float dry = 0.25f;           // part de brins secs
+        float bare = 0.15f;          // part de terre nue
+        float fullDistance = 6.0f;   // m : tous les brins jusque-là, puis moins et plus larges
+        float range = 150.0f;        // m : plus de brins au-delà (la couleur du pré reste sur le sol)
+        float wind = 0.3f;
+        float windDistance = 25.0f;  // m : brins immobiles au-delà
+        float reliefHeight = 1.5f;   // m
+        float reliefLength = 40.0f;  // m, longueur d'onde
+        Math::LinearColor green{0.065f, 0.135f, 0.03f};
+        Math::LinearColor dryColor{0.36f, 0.29f, 0.13f};
+        Math::LinearColor earth{0.13f, 0.09f, 0.055f};
+    };
+
     // Végétation d'une planète (sur l'entité de son PlanetComponent) : des arbres semés par le GPU autour de la caméra,
     // toujours aux mêmes endroits (Planetology/VegetationRenderer.hpp). Seulement là où pousserait l'herbe du sol : pente
     // douce, assez humide, ni plage, ni neige, ni gel ; en forêts (cover : part de ces plaines couverte) plutôt

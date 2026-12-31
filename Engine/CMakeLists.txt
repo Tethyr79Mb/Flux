@@ -79,6 +79,8 @@ flux_add_shaders(FluxShaders
         shaders/GrassMeshRays.slang
         shaders/GrassRays.slang
         shaders/Grid.slang
+        shaders/LawnPlanet.slang
+        shaders/LawnTest.slang
         shaders/Lighting.slang
         shaders/LightingRays.slang
         shaders/Litter.slang

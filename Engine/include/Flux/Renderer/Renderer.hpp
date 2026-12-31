@@ -84,6 +84,9 @@ namespace Flux {
         // Tuiles du sol où pousse l'herbe à cette image, et son chemin (mesh shaders, sinon sommets).
         std::uint32_t grassTiles = 0;
         bool grassMeshShaders = false;
+        // Pelouse d'essai (LawnTestComponent) deux images plus tôt : carrés et triangles dessinés ; 0 sans elle.
+        std::uint32_t lawnPatches = 0;
+        std::uint32_t lawnTriangles = 0;
         // Arbres des planètes deux images plus tôt : dessinés (détaillés, simplifiés, lointains) et dans les ombres ;
         // plaines triées à la dernière image, et en vue pas encore semées.
         std::array<std::uint32_t, 3> trees{};

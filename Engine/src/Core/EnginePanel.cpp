@@ -189,6 +189,10 @@ namespace Flux {
                                                         render.shadowTriangles[2], render.shadowTriangles[3]));
                 ui.LabelText("Herbe", std::format("{} tuiles, par {}", render.grassTiles,
                                                   render.grassMeshShaders ? "mesh shaders" : "les sommets"));
+                if (render.lawnPatches > 0) {
+                    ui.LabelText("Pelouse (essai)", std::format("{} carrés, {:.2f} M de triangles", render.lawnPatches,
+                                                                 static_cast<double>(render.lawnTriangles) * 1.0e-6));
+                }
                 ui.LabelText("Arbres", std::format("{} près, {} simplifiés, {} loin", render.trees[0], render.trees[1], render.trees[2]));
                 ui.LabelText("  cachés", std::format("{}", render.hiddenTrees));
                 ui.LabelText("  ombres, plaines", std::format("{}, {} (+{} à semer, {} d'avance)", render.shadowTrees,
@@ -263,6 +267,8 @@ namespace Flux {
                          {"planetPendingTiles", render.planetPendingTiles},
                          {"groundMeshThreads", render.groundMeshThreads},
                          {"grassTiles", render.grassTiles},
+                         {"lawnPatches", render.lawnPatches},
+                         {"lawnTriangles", render.lawnTriangles},
                          {"shadowTiles", render.shadowTiles},
                          {"shadowTriangles", render.shadowTriangles},
                          {"lightShadowGround", renderer.IsLightShadowGround()},
