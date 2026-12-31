@@ -47,6 +47,8 @@ namespace Game {
         Flux::InputActionId landingGear = Flux::NoInputAction;
         PlayerWeaponsState weapons;
         HandWeapons::Actions handWeapons;
+        Flux::InputActionId testSuit = Flux::NoInputAction;
+        std::vector<Flux::Entity> dressed; // personnages dont l'équipement a changé au pas (Equipment::Update)
         std::vector<std::string> destroyed; // noms des cibles détruites au pas, gardés d'un pas à l'autre
         std::vector<Flux::Entity> wrecked;  // vaisseaux de joueurs tombés à 0 au pas (remorqués), gardés aussi
         std::vector<Flux::Entity> combatTargets; // vaisseaux des joueurs visés par les ennemis, gardés aussi

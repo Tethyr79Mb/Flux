@@ -2,6 +2,7 @@
 
 #include "Player/Appearance.hpp"
 #include "Player/Attributes.hpp"
+#include "Player/Equipment.hpp"
 #include "Combat/Combat.hpp"
 #include "Combat/CombatAI.hpp"
 #include "Navigation/Docking.hpp"
@@ -75,12 +76,13 @@ namespace Game {
         constexpr std::string_view FireSystem = "Armes du joueur : tir";
         constexpr std::string_view HandWeaponSystem = "Arme de poing : tir";
         constexpr std::string_view EnemyFireSystem = "Combat : tirs des ennemis";
+        constexpr std::string_view EquipmentSystem = "Équipement : mettre et ôter";
         constexpr std::string_view SpinSystem = "Démo : rotations";
         constexpr std::string_view ResetSystem = "Jeu : oubli";
         constexpr std::array Systems{PilotSystem, MissionSystem, TravelSystem,    SteerSystem, DamageSystem,
                                      FireSystem,  HandWeaponSystem, EnemyFireSystem, SpinSystem, ResetSystem,
                                      GearSystem,  RemoteGearSystem, RemoteTurretSystem, LiftCallSystem, LiftSystem,
-                                     AttributesSystem, TerminalSystem};
+                                     AttributesSystem, TerminalSystem, EquipmentSystem};
     }
 
     PlayerStateComponent& GetPlayerState(Scene& scene, Entity player) {
@@ -116,6 +118,7 @@ namespace Game {
         RegisterTerminal(components);
         RegisterSpawnPoint(components);
         RegisterFaceZone(components);
+        RegisterEquipment(components);
         HandWeapons::Register(components);
 
         auto state = std::make_shared<SimState>();
@@ -125,6 +128,7 @@ namespace Game {
         PlayerWeapons::DeclareActions(state->weapons, actions);
         state->handWeapons = HandWeapons::DeclareActions(actions);
         state->landingGear = actions.Declare(LandingGear::Action);
+        state->testSuit = Equipment::DeclareActions(actions);
 
         using Stage = Simulation::Stage;
         simulation.AddSystem(Stage::Interaction, std::string(PilotSystem),
@@ -135,6 +139,11 @@ namespace Game {
         simulation.AddSystem(Stage::BeforePhysics, std::string(AttributesSystem), Attributes::Update);
         simulation.AddSystem(Stage::Interaction, std::string(TerminalSystem),
                              [](Simulation& s, double) { Terminals::Interact(s); });
+        // Avant l'animation du pas : le vêtement mis prend tout de suite la pose du personnage.
+        simulation.AddSystem(Stage::BeforePhysics, std::string(EquipmentSystem), [state](Simulation& s, double) {
+            state->dressed.clear();
+            Equipment::Update(s, state->testSuit, state->dressed);
+        });
         simulation.AddSystem(Stage::BeforePhysics, std::string(TravelSystem),
                              [state](Simulation& s, double dt) { Navigation::Travel(s, *state, dt); });
         // Après l'amarrage, qui fait sortir le train ; avant la physique, qui suit les collisions des roues.

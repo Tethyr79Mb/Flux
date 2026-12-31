@@ -2,6 +2,7 @@
 
 #include "GameProtocol.hpp"
 #include "GameSim.hpp"
+#include "Player/Equipment.hpp"
 #include "Player/PlayerProfile.hpp"
 
 #include <Flux/Core/ByteStream.hpp>
@@ -58,6 +59,8 @@ namespace Game {
             ByteWriter message; // accusés de réception et commandes, gardé d'un envoi à l'autre
             std::string playerName; // envoyé pour rejoindre la zone (Join)
             std::string appearance; // idem : formes du personnage, choisies dans le menu de création
+            std::string equipment;  // idem : objets portés (Equipment::Describe), réécrit dans Joueur.json s'il change
+            double equipmentCheck = 0.0; // s avant de regarder de nouveau ce que porte le personnage
             bool lost = false;      // coupée : le monde reste figé derrière la boîte de dialogue
             std::string scene;  // relative au dossier des assets, donnée par le serveur (Welcome)
             Uuid player;        // personnage de ce joueur, donné par le serveur (PlayerEntity) ; vide : pas encore
@@ -188,6 +191,7 @@ namespace Game {
             connection.message.WriteString(connection.playerName);
             connection.message.WriteString("");
             connection.message.WriteString(connection.appearance);
+            connection.message.WriteString(connection.equipment);
             connection.client.Send(connection.message.GetBytes(), Net::Delivery::Reliable);
             connection.sceneReady = IsServerScene(engine, connection);
             if (!connection.sceneReady) {
@@ -218,6 +222,25 @@ namespace Game {
                 WriteCommand(connection.message, connection.commands[i]);
             }
             connection.client.Send(connection.message.GetBytes(), Net::Delivery::Unreliable);
+        }
+
+        // Ce que porte le personnage, tel que le serveur l'a fait (touche d'essai, plus tard l'inventaire) : gardé dans
+        // Joueur.json pour la prochaine connexion. Une fois par seconde : l'objet retiré disparaît avec un instantané,
+        // pas avec un message, et le texte comparé n'a pas à être refait à chaque pas.
+        void SyncEquipment(Engine& engine, ServerConnection& connection, double deltaSeconds) {
+            connection.equipmentCheck -= deltaSeconds;
+            const Entity player = engine.GetSimulation().GetPlayer();
+            if (player == NullEntity || connection.equipmentCheck > 0.0) {
+                return;
+            }
+            connection.equipmentCheck = 1.0;
+            std::string equipment = Equipment::Describe(engine.GetScene(), player);
+            if (equipment != connection.equipment) {
+                connection.equipment = std::move(equipment);
+                PlayerProfile profile = LoadPlayerProfile();
+                profile.equipment = connection.equipment;
+                SavePlayerProfile(profile);
+            }
         }
 
         // Missions du joueur : celles du serveur copiées sur son personnage, où l'affichage les lit comme en solo, et ce
@@ -320,6 +343,7 @@ namespace Game {
             }
             SendCommand(engine, connection);
             SyncMission(engine, connection, deltaSeconds);
+            SyncEquipment(engine, connection, deltaSeconds);
             connection.client.Flush();
 
             if (!connection.sceneReady) {
@@ -401,7 +425,9 @@ namespace Game {
             auto connection = std::make_shared<ServerConnection>();
             // Sans nom, le serveur en donne un.
             connection->playerName = link->playerName;
-            connection->appearance = LoadPlayerProfile().appearance;
+            const PlayerProfile profile = LoadPlayerProfile();
+            connection->appearance = profile.appearance;
+            connection->equipment = profile.equipment;
             // Après l'enregistrement des composants du jeu (RegisterSimulation) : ses champs répliqués en font partie.
             connection->schema.Build(engine.GetComponents());
             const std::string address = link->address.empty() ? DefaultServerAddress : link->address;

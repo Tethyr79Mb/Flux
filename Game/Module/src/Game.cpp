@@ -1,6 +1,7 @@
 #include "Game.hpp"
 
 #include "Player/CharacterCreation.hpp"
+#include "Player/Equipment.hpp"
 #include "Ship/CockpitScreens.hpp"
 #include "Ship/FlightInfo.hpp"
 #include "GameMenu.hpp"
@@ -64,6 +65,8 @@ namespace {
         actions.Add(std::string(HandWeapons::DrawAction), "À pied", Key::Digit1, Key::Unknown, Key::GamepadY);
         actions.Add(std::string(HandWeapons::AimAction), "À pied", Key::MouseRight, Key::Unknown, Key::GamepadLeftTrigger);
         actions.Add(std::string(HandWeapons::FireAction), "À pied", Key::MouseLeft, Key::Unknown, Key::GamepadRightTrigger);
+        // En attendant l'inventaire : Y met ou ôte la combinaison de vol.
+        actions.Add(std::string(Equipment::TestSuitAction), "À pied", Key::Y);
     }
 
     void UnbindKeys(InputActions& actions) {
@@ -80,6 +83,7 @@ namespace {
         actions.Remove(HandWeapons::DrawAction);
         actions.Remove(HandWeapons::AimAction);
         actions.Remove(HandWeapons::FireAction);
+        actions.Remove(Equipment::TestSuitAction);
         actions.Remove(JumpAction);
     }
 
