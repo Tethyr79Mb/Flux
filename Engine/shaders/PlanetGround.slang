@@ -211,11 +211,9 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
     // Sous l'herbe en brins (Grass.slang, avec la végétation) : la couleur moyenne du pré, la même de près et au loin (pas
     // de limite là où les brins s'arrêtent), avec le motif de l'image d'herbe s'il y en a.
     if (planet.forest.y > 0.0) {
-        // Face au soleil, on voit les brins par leur côté à l'ombre : le pré est plus sombre que de dos. Au loin, on ne voit
-        // plus que leurs pointes claires : il s'éclaircit.
         const float againstSun = saturate(dot(surface.toEye, -frame[0].toSun.xyz));
         const float3 meadow = GrassBaseColor(planet) * GrassDryTint(cover, 0.0) * (0.9 + macro * 0.4)
-                            * GrassMeadowShade * lerp(1.0, 0.6, againstSun) * lerp(1.0, 1.3, smoothstep(20.0, 150.0, distance))
+                            * MeadowLight(distance, againstSun)
                             * (planet.climate.w > 0.0 ? params.color.rgb : float3(1.0));
         const float meadowShare = saturate(GrassShare(cover) * 1.5);
         float3 underGrass = meadow;

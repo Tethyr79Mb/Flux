@@ -35,9 +35,11 @@ struct LawnPlanetInstance
 // Commandes des tuiles à herbe (GrassMesh.slang) ; params.draw : première du lot.
 [[vk::binding(11, 1)]] StructuredBuffer<uint> tileCommands;
 
+// Vert des brins par rapport au pré : la paille mêlée, les bouts jaunis et l'ombre du pied, qui cache le ciel, donc le bleu,
+// les tiraient vers l'olive dès 5 m (RX 7700 XT, 2026-12-31 : vert / rouge 1,2 à 1,3, contre 1,4 pour le pré du fond).
+static const float3 LawnPlanetGreen = float3(0.88, 1.0, 1.15);
 static const int LawnCellWrap = 4096;    // cases : les taches ne perdent pas de précision loin du coin de la face
 static const uint LawnMaxSplit = 3;      // 2^3 cases par maille : tuiles de 320 m (PlanetTileDraws::GrassMaxTileEdge)
-static const float LawnMeadowLight = 1.25; // le pré s'éclaircit au loin, comme son sol
 static const float LawnPlanetShade = 0.75; // le pré garde la clarté du sol qui le prolonge (GrassMeadowShade)
 
 uint PackLawnColor(float3 color)
@@ -192,12 +194,14 @@ LawnVertexOutput vertexLawnPlanet(uint vertex : SV_VulkanVertexID, uint instance
     place.cover = AtCorners(instance.cover, f);
     place.height = AtCorners(instance.height, f);
     place.dryness = AtCorners(instance.dryness, f);
-    place.green = UnpackLawnColor(instance.color);
+    const float3 green = UnpackLawnColor(instance.color);
+    place.green = green * LawnPlanetGreen;
     place.straw = l.dry.rgb;
-    // Vers la portée, la couleur du pré qui continue au-delà (PlanetGBuffer), sans la paille ni le jaune des brins : sinon la
-    // pelouse s'arrête sur une limite olive.
-    place.far = 0.9 * smoothstep(0.25, 0.85, length(place.root) / l.distances.y);
-    place.meadow = place.green * LawnMeadowLight;
+    // Vers la portée, la couleur et la lumière du pré qui continue au-delà (PlanetGBuffer), sans la paille ni le jaune des
+    // brins : sinon la pelouse s'arrête sur une limite olive.
+    const float distance = length(place.root);
+    place.far = smoothstep(0.25, 0.85, distance / l.distances.y);
+    place.meadow = green / LawnPlanetShade * MeadowLight(distance, saturate(dot(place.root, frame[0].toSun.xyz) / max(distance, 1.0e-3)));
     return LawnBladeVertex(vertex % perBlade, index, segments, turn, blade, place);
 }
 

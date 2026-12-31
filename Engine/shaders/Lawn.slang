@@ -301,7 +301,7 @@ struct LawnVertexOutput
     float3 worldPosition : POSITION; // relatif à la caméra
     float4 normalAcross : NORMAL;    // w : place sur la largeur, de -1 à 1
     float4 tintHeight : TINT;        // rgb : couleur du brin ; a : hauteur relative
-    nointerpolation float3 side : SIDE;
+    nointerpolation float4 side : SIDE; // w : LawnPlace::far
 };
 
 // Quart de tour (bits 0 et 1) et miroir (bit 2) : le carré retombe exactement sur sa case.
@@ -323,7 +323,7 @@ LawnVertexOutput LawnNothing()
     output.worldPosition = float3(0.0);
     output.normalAcross = float4(0.0, 1.0, 0.0, 0.0);
     output.tintHeight = float4(0.0);
-    output.side = float3(1.0, 0.0, 0.0);
+    output.side = float4(1.0, 0.0, 0.0, 0.0);
     return output;
 }
 
@@ -341,7 +341,7 @@ struct LawnPlace
     float dryness;
     float3 green;    // couleurs linéaires
     float3 straw;
-    float far;       // part de la couleur moyenne `meadow` : 0, chaque brin la sienne
+    float far;       // 0 : chaque brin sa couleur et sa lumière ; 1 : celles du pré peint au sol (`meadow`)
     float3 meadow;
 };
 
@@ -415,7 +415,8 @@ LawnVertexOutput LawnBladeVertex(uint k, uint index, uint segments, uint turn, L
     // Penchée aussi du côté où le brin retombe, donc vers l'extérieur de sa touffe : un flanc au soleil, l'autre à l'ombre,
     // et la touffe se lit comme un volume.
     const float far = LawnFar(distance);
-    output.normalAcross = float4(normalize(facing * 0.7 + place.normal * 0.8 + outward * (0.9 - 0.5 * far)), across);
+    const float3 bladeNormal = normalize(facing * 0.7 + place.normal * 0.8 + outward * (0.9 - 0.5 * far));
+    output.normalAcross = float4(normalize(lerp(bladeNormal, place.normal, place.far)), across);
     // Vert ou sec, brin par brin selon la part locale : les deux se mêlent comme dans une vraie pelouse. Les verts
     // hésitent entre le jaune et le bleu, les secs entre paille et brun.
     const float dryness = place.dryness;
@@ -428,7 +429,7 @@ LawnVertexOutput LawnBladeVertex(uint k, uint index, uint segments, uint turn, L
                          // Le cœur de la touffe à l'ombre de ses propres brins.
                          * lerp(lerp(0.45, 1.0, frac(blade.shape)), 1.0, lerp(t, 0.7, far));
     output.tintHeight = float4(lerp(color, place.meadow, place.far), lerp(t, LawnMeanHeight, 0.6 * far));
-    output.side = sideDirection;
+    output.side = float4(sideDirection, place.far);
     return output;
 }
 
@@ -439,17 +440,20 @@ GBufferOutput LawnPixel(LawnVertexOutput input)
     const float across = input.normalAcross.w;
     const float pixel = max(fwidth(across), 1.0e-3);
     const float facet = clamp(across / max(pixel, 0.05), -1.0, 1.0);
-    normal = normalize(normal - input.side * (0.3 * facet * saturate(2.0 - pixel)));
+    // Au loin, éclairé comme le sol du pré qui prend la suite : l'ombre des voisins cachait le ciel, donc le bleu, et la
+    // pelouse virait à l'olive juste avant sa limite.
+    const float own = 1.0 - input.side.w;
+    normal = normalize(normal - input.side.xyz * (0.3 * own * facet * saturate(2.0 - pixel)));
     // Le contraste entre pied et pointe donne la profondeur.
-    const float2 shade = LawnShade(input.tintHeight.a);
+    const float2 shade = lerp(float2(1.0), LawnShade(input.tintHeight.a), own);
     const float3 diffuse = input.tintHeight.rgb * shade.x;
     const float occlusion = shade.y;
-    return GBufferResult(float3(0.0), float2(0.0), diffuse, GBufferGrass, normal, normal, float4(0.4, 0.55, occlusion, 0.35));
+    return GBufferResult(float3(0.0), float2(0.0), diffuse, GBufferGrass, normal, normal, float4(0.4 * own, lerp(1.0, 0.55, own), occlusion, 0.35 * own));
 }
 
 // Mesure (« Sol et herbe sans pixels ») : les brins sans leur éclairage, comme fragmentGrassGeometry.
 GBufferOutput LawnPixelGeometry(LawnVertexOutput input)
 {
-    const float unused = dot(input.worldPosition + input.normalAcross.xyz + input.side, float3(1.0)) + input.normalAcross.w;
+    const float unused = dot(input.worldPosition + input.normalAcross.xyz + input.side.xyz, float3(1.0)) + input.normalAcross.w;
     return GBufferUnlit(input.tintHeight.rgb * (0.3 + 0.7 * input.tintHeight.a) + unused * 1.0e-30);
 }
