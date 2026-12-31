@@ -275,7 +275,8 @@ namespace Flux {
                             .ambientOcclusion = graph.GetTexture(targets.occlusion),
                             .contactShadows = graph.GetTexture(targets.contactShadows),
                             .reflectionRays = rayShadows ? graph.GetTexture(targets.reflectionRays) : nullptr,
-                            .reflectionWeight = rayShadows ? graph.GetTexture(targets.reflectionWeight) : nullptr});
+                            .reflectionWeight = rayShadows ? graph.GetTexture(targets.reflectionWeight) : nullptr,
+                            .motion = graph.GetTexture(targets.motion)});
             litter->Bind({.depth = graph.GetTexture(targets.sceneDepth), .normals = graph.GetTexture(targets.gbufferNormals),
                           .surface = graph.GetTexture(targets.gbufferSurface)});
             decals->Bind({.depth = graph.GetTexture(targets.sceneDepth), .base = graph.GetTexture(targets.gbufferBase),
@@ -293,6 +294,7 @@ namespace Flux {
                                   .mask = graph.GetTexture(targets.rayMask)});
                 rayReflections->Bind({.depth = graph.GetTexture(targets.sceneDepth),
                                       .normals = graph.GetTexture(targets.gbufferNormals),
+                                      .motion = graph.GetTexture(targets.motion),
                                       .rays = graph.GetTexture(targets.reflectionRays),
                                       .weight = graph.GetTexture(targets.reflectionWeight),
                                       .filtered = graph.GetTexture(targets.reflectionFiltered),
@@ -380,15 +382,16 @@ namespace Flux {
         }
 
         // Enregistre les commandes de l'image (le graphe). serial : numéro de l'image présentée (tramage).
-        void Record(RHI::CommandList& commands, std::uint32_t serial, bool detailedTimings, JobSystem* workers) {
+        void Record(RHI::CommandList& commands, std::uint32_t serial, GpuStamps stamps, JobSystem* workers) {
             frame.serial = serial;
-            graph.Execute(commands, detailedTimings, workers);
+            graph.Execute(commands, stamps, workers);
             timings.recordLists = graph.GetListCount();
         }
 
         // Heures du GPU relues pour l'image qu'il vient de finir.
         void ReadGpuTimings() {
             timings.gpu = graph.ReadTimings(device->GetTimestamps());
+            timings.gpuFrame = graph.ReadFrameMilliseconds(device->GetTimestamps());
         }
         // Ombres de contact calculées à cette image : réglées, et pas d'ombres en rayons (elles voient déjà ces contacts).
         bool ContactShadowsActive() const {
@@ -934,7 +937,8 @@ namespace Flux {
             // Les pixels du G-buffer éclairés en compute, avec le code du rendu direct (LightingRenderer).
             auto lightingPass = graph.AddPass("éclairage");
             if (rayShadows) {
-                lightingPass.Writes(targets.sceneSun, RHI::TextureAccess::Storage)
+                lightingPass.Reads(motion)
+                    .Writes(targets.sceneSun, RHI::TextureAccess::Storage)
                     .Writes(targets.reflectionRays, RHI::TextureAccess::Storage)
                     .Writes(targets.reflectionWeight, RHI::TextureAccess::Storage);
             }
@@ -983,6 +987,7 @@ namespace Flux {
                     .Reads(targets.reflectionWeight)
                     .Reads(targets.reflectionFiltered)
                     .Reads(targets.reflectionHistory)
+                    .Reads(motion)
                     .Writes(targets.reflectionHistory, RHI::TextureAccess::Storage)
                     .Writes(sceneColor, RHI::TextureAccess::Storage)
                     .Prepare([this] { frame.reflectionCopy = graph.GetWriteCopy(targets.reflectionHistory); })
@@ -1581,7 +1586,7 @@ namespace Flux {
                 if (!view->Prepare(viewScene, viewCamera, NullEntity, frameIndex)) {
                     return false;
                 }
-                view->Record(commands, presentedFrame + 1, false, workers);
+                view->Record(commands, presentedFrame + 1, GpuStamps::None, workers);
                 commands.Use(*view->output, RHI::TextureAccess::Sampled);
                 view->outputDrawn = true;
                 if (view->readRequested && !view->pendingRead) {
@@ -1594,7 +1599,8 @@ namespace Flux {
             }
             recordStart = Clock::now();
             main.timings.prepare = Milliseconds(recordStart - prepareStart);
-            main.Record(commands, ++presentedFrame, std::exchange(detailedTimings, false), workers);
+            const GpuStamps stamps = std::exchange(detailedTimings, false) ? GpuStamps::Steps : GpuStamps::Frame;
+            main.Record(commands, ++presentedFrame, stamps, workers);
             executeMs = Milliseconds(Clock::now() - recordStart);
             return true;
         }

@@ -7,9 +7,12 @@
 #include <Flux/Scene/Scene.hpp>
 
 #include <cstdint>
+#include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 
 namespace Game {
@@ -20,6 +23,10 @@ namespace Game {
         constexpr const char* NewGameFunction = "Nouvelle partie";
         constexpr const char* AutosaveSystem = "Partie : sauvegarde automatique";
 
+        constexpr const char* MainMenuFunction = "Menu principal";
+        constexpr const char* LeaveSystem = "Partie : retour au menu";
+        constexpr const char* ResetSystem = "Partie : scène remplacée";
+        constexpr const char* OptionsWindow = "Options";
         constexpr const char* CreditsData = "Partie : crédits"; // dans la sauvegarde, pour le menu principal
 
         // Ce que le joueur avait la dernière fois qu'on l'a regardé : un changement de crédits est un progrès.
@@ -27,6 +34,14 @@ namespace Game {
         {
             Entity player = NullEntity;
             std::int32_t credits = 0;
+        };
+
+        struct Session
+        {
+            Progress progress;
+            bool kept = false;    // la partie en cours est dans une sauvegarde : reprise, ou sauvegardée depuis son début
+            bool written = false; // la sauvegarde demandée par le retour au menu est faite
+            bool leaving = false;
         };
 
         // La sauvegarde la plus récente entre la sauvegarde automatique et la rapide (F8).
@@ -53,6 +68,34 @@ namespace Game {
             }
             progress = {player, credits};
         }
+
+        void ReturnToMainMenu(Engine& engine, Session& session, const std::function<bool(Engine&)>& leaveServer) {
+            // Fermée d'abord : le menu a la même fenêtre, dont l'état passerait d'une scène à l'autre.
+            engine.SetInterfaceWindowOpen(OptionsWindow, false);
+            if (engine.GetScenePath().filename() == std::filesystem::path(MainMenuScene).filename()) {
+                return; // on y est déjà : fermer les options suffit
+            }
+            const Entity player = engine.GetPlayer();
+            const bool playing = player != NullEntity && engine.GetScene().IsValid(player);
+            if (leaveServer(engine) || !playing || (!session.kept && FindSavedGame())) {
+                engine.RequestScene(std::string(MainMenuScene));
+                return;
+            }
+            // Le moteur change de scène avant de sauvegarder : demandées à la même image, c'est le menu qui serait
+            // sauvegardé. La scène attend donc l'image suivante (FinishLeaving).
+            session.written = false;
+            session.leaving = true;
+            engine.GetGameSaves().RequestSave(std::string(AutoSlot));
+        }
+
+        void FinishLeaving(Engine& engine, Session& session) {
+            if (!std::exchange(session.leaving, false)) {
+                return;
+            }
+            if (session.written) {
+                engine.RequestScene(std::string(MainMenuScene));
+            } // sinon le moteur a dit pourquoi à l'écran : la partie continue plutôt que d'être perdue
+        }
     }
 
     std::optional<SavedGame> FindSavedGame() {
@@ -77,26 +120,36 @@ namespace Game {
         engine.RequestScene(std::string(NewGameScene));
     }
 
-    void RegisterGameSession(Engine& engine) {
+    void RegisterGameSession(Engine& engine, std::function<bool(Engine&)> leaveServer) {
+        auto session = std::make_shared<Session>();
         engine.RegisterInterfaceFunction(ContinueFunction, ContinueGame);
         engine.RegisterInterfaceFunction(NewGameFunction, StartNewGame);
         // La scène les garde déjà ; à part, le menu les lit sans charger la partie.
         engine.AddGameSaveData(
             CreditsData,
-            [](Engine& e) {
+            [session](Engine& e) {
+                session->kept = session->written = true;
                 const Entity player = e.GetPlayer();
                 return player != NullEntity && e.GetScene().IsValid(player) ? Wallet::Format(Wallet::GetCredits(e.GetScene(), player))
                                                                           : std::string{};
             },
-            nullptr);
-        auto progress = std::make_shared<Progress>();
-        engine.AddGameSystem(Engine::GameStage::Hud, AutosaveSystem, [progress](Engine& e, double) { Autosave(e, *progress); });
+            [session](Engine&, std::string_view) { session->kept = true; });
+        engine.AddGameSystem(Engine::GameStage::Hud, AutosaveSystem, [session](Engine& e, double) { Autosave(e, session->progress); });
+        engine.RegisterInterfaceFunction(MainMenuFunction, [session, leave = std::move(leaveServer)](Engine& e) {
+            ReturnToMainMenu(e, *session, leave);
+        });
+        engine.AddGameSystem(Engine::GameStage::Frame, LeaveSystem, [session](Engine& e, double) { FinishLeaving(e, *session); });
+        // Avant la reprise d'une sauvegarde, qui remet kept.
+        engine.AddGameSystem(Engine::GameStage::Reset, ResetSystem, [session](Engine&, double) { *session = {}; });
     }
 
     void UnregisterGameSession(Engine& engine) {
         engine.UnregisterInterfaceFunction(ContinueFunction);
         engine.UnregisterInterfaceFunction(NewGameFunction);
-        engine.RemoveGameSystem(AutosaveSystem);
+        engine.UnregisterInterfaceFunction(MainMenuFunction);
+        for (const char* system : {AutosaveSystem, LeaveSystem, ResetSystem}) {
+            engine.RemoveGameSystem(system);
+        }
         engine.RemoveGameSaveData(CreditsData);
     }
 }

@@ -123,7 +123,7 @@ namespace Flux::Vk {
         std::unique_ptr<CommandBatch> m_submitBatch;                             // ceux de Submit
         std::unique_ptr<Timestamps> m_timestamps;
         std::unique_ptr<CrashMarkers> m_crash;
-        std::array<std::uint32_t, RHI::FramesInFlight> m_writtenTimestamps{}; // cases écrites par chaque image
+        std::array<std::uint64_t, RHI::FramesInFlight> m_writtenTimestamps{}; // cases écrites par chaque image
         std::uint32_t m_frameIndex = 0;
         std::uint32_t m_imageIndex = 0;
         RHI::SwapchainDesc m_swapchainDesc;

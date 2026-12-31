@@ -150,7 +150,7 @@ namespace Flux::Vk {
             return;
         }
         vkCmdWriteTimestamp2(m_commandBuffer, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_queryPool, slot);
-        m_writtenTimestamps |= 1u << slot;
+        m_writtenTimestamps |= std::uint64_t{1} << slot;
     }
 
     void RhiCommandList::SetStepMarkers(const StepMarkers& markers) {

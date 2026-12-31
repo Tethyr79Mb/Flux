@@ -9,6 +9,7 @@
 #include <Flux/Platform/Filesystem.hpp>
 #include <Flux/Platform/Input.hpp>
 #include <Flux/Platform/Window.hpp>
+#include <Flux/Renderer/Renderer.hpp>
 #include <Flux/Scene/Scene.hpp>
 
 #include <Flux/UI/Context.hpp>
@@ -162,6 +163,18 @@ namespace {
         }
         ui.SetItemTooltip("Paramètres de l'éditeur");
         ui.EndToolBar();
+    }
+
+    // Barre d'état : cadence et temps du GPU. La V-Sync est dite : elle plafonne les images/s, seul le temps du GPU compare.
+    std::string StatusPerformance(Flux::Engine& engine) {
+        std::string text = std::format("{:.0f} images/s", engine.GetFps());
+        if (engine.GetRenderer().IsVSyncEnabled()) {
+            text += " (V-Sync)";
+        }
+        if (const double gpu = engine.GetGpuMilliseconds(); gpu > 0.0) {
+            text += std::format("   ·   GPU {:.2f} ms", gpu);
+        }
+        return text;
     }
 
     // Droite de la barre d'état : mode, scène ouverte, nombre d'objets, sélection.
@@ -332,7 +345,8 @@ int main(int argc, char** argv) {
         if (!viewOnly) {
             DrawToolBar(e, document, history, sceneEditor, interfaceEditor, modelViewer, graphEditor, viewTabs, playMode, game, settings,
                         textTools);
-            console.DrawStatusBar(e, StatusDetails(e, document, sceneEditor, playMode.IsPlaying()), ClaudeBadge(mcp));
+            console.DrawStatusBar(e, StatusPerformance(e), StatusDetails(e, document, sceneEditor, playMode.IsPlaying()),
+                                  ClaudeBadge(mcp));
         }
         document.SetLocked(playMode.IsPlaying());
         if (document.TakeReplaced()) {
