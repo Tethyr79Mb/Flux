@@ -384,6 +384,7 @@ namespace Flux {
             frame.serial = serial;
             graph.Execute(commands, stamps, workers);
             timings.recordLists = graph.GetListCount();
+            timings.asyncPasses = graph.GetAsyncPassCount();
         }
 
         // Heures du GPU relues pour l'image qu'il vient de finir.
@@ -706,7 +707,9 @@ namespace Flux {
             const auto rayScene = graph.AddResource("scène du ray tracing");
             graph.AddPass("ray tracing")
                 .When([this] { return sceneVisible && meshes->HasRayTracing(); })
+                .Async() // la file de calcul les construit pendant les ombres et le G-buffer
                 .Reads(cpu)
+                .Reads(tiles) // sol copié dans les rayons (RayGround)
                 .Writes(rayScene)
                 .Step("structures des modèles", [this](RHI::CommandList& commands) { meshes->BuildRayTracingModels(commands, frame.index); })
                 .Step("structure de la scène", [this](RHI::CommandList& commands) { meshes->BuildRayTracingScene(commands, frame.index); });
@@ -934,6 +937,7 @@ namespace Flux {
             lightingPass
                 .When(scene)
                 .Reads(cpu)
+                .Reads(rayScene)
                 .Reads(shadowMap)
                 .Reads(terrainShadowMap)
                 .Reads(forestShadowMap)
@@ -993,6 +997,7 @@ namespace Flux {
                 .Reads(cpu)
                 .Reads(tiles)
                 .Reads(culled)
+                .Reads(rayScene)
                 .Reads(shadowMap)
                 .Reads(terrainShadowMap)
                 .Reads(forestShadowMap)
@@ -1123,6 +1128,7 @@ namespace Flux {
                 .Reads(cpu)
                 .Reads(tiles)
                 .Reads(culled)
+                .Reads(rayScene)
                 .Reads(shadowMap)
                 .Reads(terrainShadowMap)
                 .Reads(forestShadowMap)
@@ -1305,6 +1311,7 @@ namespace Flux {
         bool detailedTimings = false; // heures du GPU demandées pour cette image seulement
         JobSystem* jobs = nullptr;     // Renderer::SetJobSystem
         bool parallelRecording = true;
+        bool asyncCompute = true; // Renderer::SetAsyncCompute
         // Fils de travail pris à cette image (ChooseWorkers) : seulement quand le CPU limite l'image.
         bool workersActive = true;
         double cpuWait = 0.0;          // ms, moyenne glissante du temps où le CPU attend (GPU, écran)
@@ -1664,6 +1671,8 @@ namespace Flux {
             return std::unexpected(view.error());
         }
         impl->views.push_back(std::move(*view));
+        // Vue principale seulement : les vues de plus sont petites, couper l'image pour elles coûterait plus que le gain.
+        impl->MainView().graph.SetAsyncCompute(impl->device->HasAsyncCompute());
 
         return std::unique_ptr<Renderer>(new Renderer(std::move(impl)));
     }
@@ -1921,6 +1930,19 @@ namespace Flux {
 
     bool Renderer::IsUsingWorkers() const {
         return m_impl->workersActive && m_impl->jobs != nullptr;
+    }
+
+    void Renderer::SetAsyncCompute(bool enabled) {
+        m_impl->asyncCompute = enabled;
+        m_impl->MainView().graph.SetAsyncCompute(enabled && HasAsyncCompute());
+    }
+
+    bool Renderer::IsAsyncCompute() const {
+        return m_impl->asyncCompute && HasAsyncCompute();
+    }
+
+    bool Renderer::HasAsyncCompute() const {
+        return m_impl->device->HasAsyncCompute();
     }
 
     bool Renderer::IsParallelRecording() const {

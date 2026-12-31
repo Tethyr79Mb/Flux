@@ -16,7 +16,7 @@ namespace Flux::Vk {
         // Facultatifs : l'image se dessine sans.
         if (windowed && device.HasBufferMarkers()) {
             auto buffer = Buffer::Create(device.GetAllocator(), RHI::FramesInFlight * RHI::MaxSteps * 2 * sizeof(std::uint32_t),
-                                         VK_BUFFER_USAGE_TRANSFER_DST_BIT, Buffer::Memory::Readback);
+                                         VK_BUFFER_USAGE_TRANSFER_DST_BIT, Buffer::Memory::Readback, device.GetSharedFamilies());
             if (buffer) {
                 m_buffer = std::move(*buffer);
             }

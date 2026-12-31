@@ -59,6 +59,9 @@ namespace Flux::RHI {
     // Listes secondaires au plus par soumission, toutes BeginParallelRenderPass comprises.
     inline constexpr std::uint32_t MaxSecondaryCommandLists = 64;
 
+    // Listes de calcul au plus par soumission (ForkAsync).
+    inline constexpr std::uint32_t MaxAsyncCommandLists = 4;
+
     // Commandes d'une image, enregistrées entre Device::BeginFrame et Device::EndFrame.
     class CommandList {
         public:
@@ -72,6 +75,18 @@ namespace Flux::RHI {
         // barrières sont prévues avant, par PlanTextures). Vide au-delà de MaxParallelCommandLists, ou sur une liste
         // parallèle : enregistrer alors dans cette liste-ci.
         virtual std::span<CommandList* const> Fork(std::uint32_t count) = 0;
+        // Liste jouée par la file de calcul du GPU (Device::HasAsyncCompute) : après tout ce que cette liste a enregistré
+        // jusqu'ici (Fork compris), et en même temps que ce qu'elle enregistre ensuite, jusqu'à JoinAsync. Calculs et
+        // constructions de ray tracing seulement, sur des buffers : pas de texture (elles appartiennent à la file
+        // graphique), pas de passe, pas de Fork. Rien de ce qui suit avant JoinAsync ne lit ce qu'elle écrit, ni n'écrit
+        // ce qu'elle lit ; deux de ces listes ne dépendent pas non plus l'une de l'autre sans JoinAsync entre elles.
+        // Mêmes règles que Fork pour les fils, et cette liste perd ensuite pipeline et groupes liés. Nul sans file de
+        // calcul, au-delà de MaxAsyncCommandLists ou ailleurs que sur la liste de l'image (ou de Submit) : enregistrer
+        // alors dans cette liste-ci.
+        virtual CommandList* ForkAsync() = 0;
+        // La suite de cette liste attend que les listes de ForkAsync soient finies ; sans effet s'il n'y en a pas. La fin
+        // de l'image (ou de Submit) les attend toujours.
+        virtual void JoinAsync() = 0;
         // Prépare chaque texture à son nouvel usage, en une barrière pour toutes : attend ce qui l'écrivait ou la
         // lisait avant, change son layout. Sans effet pour une texture déjà lue (Sampled) et relue. Hors d'une passe.
         // La barrière part avec la commande suivante, regroupée avec celles posées entre-temps (ComputeBarrier, fin

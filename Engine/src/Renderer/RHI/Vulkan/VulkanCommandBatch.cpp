@@ -6,21 +6,21 @@
 
 namespace Flux::Vk {
     CommandBatch::~CommandBatch() {
-        for (const std::vector<Slot>* slots : {&m_slots, &m_secondarySlots}) {
+        for (const std::vector<Slot>* slots : {&m_slots, &m_secondarySlots, &m_asyncSlots}) {
             for (const Slot& slot : *slots) {
                 vkDestroyCommandPool(m_device.GetHandle(), slot.pool, nullptr);
             }
         }
     }
 
-    bool CommandBatch::Reserve(std::vector<Slot>& slots, std::uint32_t count, VkCommandBufferLevel level) {
+    bool CommandBatch::Reserve(std::vector<Slot>& slots, std::uint32_t count, VkCommandBufferLevel level, std::uint32_t family) {
         const VkDevice device = m_device.GetHandle();
         while (slots.size() < count) {
             Slot slot;
             VkCommandPoolCreateInfo poolInfo{};
             poolInfo.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
             poolInfo.flags = VK_COMMAND_POOL_CREATE_TRANSIENT_BIT;
-            poolInfo.queueFamilyIndex = m_device.GetGraphicsQueueFamily();
+            poolInfo.queueFamilyIndex = family;
             if (!Check(vkCreateCommandPool(device, &poolInfo, nullptr, &slot.pool), "vkCreateCommandPool")) {
                 return false;
             }
@@ -48,8 +48,7 @@ namespace Flux::Vk {
         }
     }
 
-    CommandTarget CommandBatch::Open() {
-        const Slot& slot = m_slots[m_used++];
+    CommandTarget CommandBatch::Open(const Slot& slot) {
         const VkCommandBuffer buffer = slot.buffer;
         VkCommandBufferBeginInfo beginInfo{};
         beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
@@ -59,6 +58,19 @@ namespace Flux::Vk {
         return {buffer, slot.sets.get()};
     }
 
+    bool CommandBatch::Close(RhiCommandList& main) {
+        // Une étape ouverte finirait après les listes qui suivent : fermée ici, la suivante la remplace. Les barrières
+        // en attente partent avant elles, comme elles ont été posées.
+        main.FlushBarriers();
+        main.EndStep();
+        return Check(vkEndCommandBuffer(main.GetHandle()), "vkEndCommandBuffer");
+    }
+
+    void CommandBatch::BeginPart(bool compute, bool waitsCompute) {
+        m_parts.push_back({{}, compute, waitsCompute});
+        m_partStarts.push_back(m_order.size());
+    }
+
     CommandTarget CommandBatch::Begin() {
         for (std::uint32_t i = 0; i < m_used; ++i) {
             Reset(m_slots[i]);
@@ -66,27 +78,32 @@ namespace Flux::Vk {
         m_used = 0;
         m_listCount = 0;
         m_order.clear();
+        m_parts.clear();
+        m_partStarts.clear();
+        for (std::uint32_t i = 0; i < m_asyncUsed; ++i) {
+            Reset(m_asyncSlots[i]);
+        }
+        m_asyncUsed = 0;
+        m_asyncPending = false;
         for (std::uint32_t i = 0; i < m_secondaryUsed; ++i) {
             Reset(m_secondarySlots[i]);
         }
         m_secondaryUsed = 0;
-        if (!Reserve(m_slots, 1, VK_COMMAND_BUFFER_LEVEL_PRIMARY)) {
+        if (!Reserve(m_slots, 1, VK_COMMAND_BUFFER_LEVEL_PRIMARY, m_device.GetGraphicsQueueFamily())) {
             return {};
         }
         // Le plus grand lot possible, une fois : plus d'allocation ensuite.
-        m_order.reserve(2 * RHI::MaxParallelCommandLists + 1);
+        m_order.reserve(2 * RHI::MaxParallelCommandLists + 1 + 3 * RHI::MaxAsyncCommandLists);
+        BeginPart(false, false);
         return Open();
     }
 
     std::span<RHI::CommandList* const> CommandBatch::Fork(RhiCommandList& main, std::uint32_t count) {
-        if (count == 0 || m_listCount + count > RHI::MaxParallelCommandLists || !Reserve(m_slots, m_used + count + 1, VK_COMMAND_BUFFER_LEVEL_PRIMARY)) {
+        if (count == 0 || m_listCount + count > RHI::MaxParallelCommandLists
+            || !Reserve(m_slots, m_used + count + 1, VK_COMMAND_BUFFER_LEVEL_PRIMARY, m_device.GetGraphicsQueueFamily())) {
             return {};
         }
-        // Une étape ouverte finirait après les listes parallèles : fermée ici, la suivante la remplace. Les barrières
-        // en attente partent avant elles, comme elles ont été posées.
-        main.FlushBarriers();
-        main.EndStep();
-        if (!Check(vkEndCommandBuffer(main.GetHandle()), "vkEndCommandBuffer")) {
+        if (!Close(main)) {
             return {};
         }
         const std::uint32_t first = m_listCount;
@@ -99,12 +116,42 @@ namespace Flux::Vk {
         return {m_listPointers.data() + first, count};
     }
 
+    RHI::CommandList* CommandBatch::ForkAsync(RhiCommandList& main) {
+        if (!m_device.HasComputeQueue() || m_asyncUsed == RHI::MaxAsyncCommandLists
+            || !Reserve(m_asyncSlots, m_asyncUsed + 1, VK_COMMAND_BUFFER_LEVEL_PRIMARY, m_device.GetComputeQueue().GetFamily())
+            || !Reserve(m_slots, m_used + 1, VK_COMMAND_BUFFER_LEVEL_PRIMARY, m_device.GetGraphicsQueueFamily()) || !Close(main)) {
+            return nullptr;
+        }
+        BeginPart(true, false);
+        RhiCommandList& list = m_asyncLists[m_asyncUsed];
+        list.BeginAsync(Open(m_asyncSlots[m_asyncUsed]), main, m_device.HasComputeTimestamps());
+        ++m_asyncUsed;
+        BeginPart(false, false);
+        main.ContinueIn(Open());
+        m_asyncPending = true;
+        return &list;
+    }
+
+    void CommandBatch::JoinAsync(RhiCommandList& main) {
+        if (!m_asyncPending) {
+            return;
+        }
+        m_asyncPending = false;
+        if (!Reserve(m_slots, m_used + 1, VK_COMMAND_BUFFER_LEVEL_PRIMARY, m_device.GetGraphicsQueueFamily()) || !Close(main)) {
+            m_parts.back().waitsCompute = true; // sans nouveau morceau, celui-ci attend dès son début : juste, moins vite
+            return;
+        }
+        BeginPart(false, true);
+        main.ContinueIn(Open());
+    }
+
     std::span<RHI::CommandList* const> CommandBatch::OpenSecondaries(const RhiCommandList& owner,
                                                                     const VkCommandBufferInheritanceRenderingInfo& rendering,
                                                                     std::uint32_t count) {
         const std::scoped_lock lock(m_secondaryMutex);
         if (count == 0 || m_secondaryUsed + count > RHI::MaxSecondaryCommandLists
-            || !Reserve(m_secondarySlots, m_secondaryUsed + count, VK_COMMAND_BUFFER_LEVEL_SECONDARY)) {
+            || !Reserve(m_secondarySlots, m_secondaryUsed + count, VK_COMMAND_BUFFER_LEVEL_SECONDARY,
+                        m_device.GetGraphicsQueueFamily())) {
             return {};
         }
         VkCommandBufferInheritanceInfo inheritance{};
@@ -129,10 +176,18 @@ namespace Flux::Vk {
 
     bool CommandBatch::End(RhiCommandList& main) {
         bool ended = true;
+        if (std::exchange(m_asyncPending, false)) {
+            m_parts.back().waitsCompute = true; // la fin du lot couvre toujours ses calculs
+        }
+        for (std::size_t p = 0; p < m_parts.size(); ++p) {
+            const std::size_t end = p + 1 < m_parts.size() ? m_partStarts[p + 1] : m_order.size();
+            m_parts[p].commands = std::span(m_order).subspan(m_partStarts[p], end - m_partStarts[p]);
+        }
+        for (std::uint32_t i = 0; i < m_asyncUsed; ++i) {
+            ended = Close(m_asyncLists[i]) && ended;
+        }
         for (std::uint32_t i = 0; i < m_listCount; ++i) {
-            m_lists[i].FlushBarriers();
-            m_lists[i].EndStep();
-            ended = Check(vkEndCommandBuffer(m_lists[i].GetHandle()), "vkEndCommandBuffer") && ended;
+            ended = Close(m_lists[i]) && ended;
         }
         main.FlushBarriers();
         return Check(vkEndCommandBuffer(main.GetHandle()), "vkEndCommandBuffer") && ended;
@@ -142,6 +197,9 @@ namespace Flux::Vk {
         std::uint64_t written = main.GetWrittenTimestamps();
         for (std::uint32_t i = 0; i < m_listCount; ++i) {
             written |= m_lists[i].GetWrittenTimestamps();
+        }
+        for (std::uint32_t i = 0; i < m_asyncUsed; ++i) {
+            written |= m_asyncLists[i].GetWrittenTimestamps();
         }
         return written;
     }

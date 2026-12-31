@@ -556,7 +556,8 @@ namespace Flux {
                     .lightShadowGround = m_renderer->IsLightShadowGround(),
                     .groundMeshThreads = render.groundMeshThreads,
                     .modelMeshShaders = render.modelMeshShaders,
-                    .rayTracing = render.rayTracing};
+                    .rayTracing = render.rayTracing,
+                    .asyncPasses = render.asyncPasses};
                 if (auto written = measures.Write(Platform::GetExecutableDirectory() / "Mesures", context)) {
                     Log::Info("Mesures écrites dans {}", Platform::ToGenericUtf8(*written));
                     m_notice->Show("Mesures écrites dans Mesures/" + Platform::ToGenericUtf8(written->filename()));

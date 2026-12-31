@@ -13,6 +13,11 @@
 #include <vector>
 
 namespace Flux::Vk {
+    namespace {
+        // Attentes d'une soumission au plus : copies, autre file, image de la swapchain.
+        constexpr std::size_t MaxSubmitWaits = 4;
+    }
+
     std::expected<std::unique_ptr<Device>, std::string> Device::Create(void* nativeWindowHandle) {
         // Le constructeur est privé : pas de std::make_unique.
         std::unique_ptr<Device> device(new Device());
@@ -82,6 +87,27 @@ namespace Flux::Vk {
             }
         }
 
+        // File de calcul : d'une famille sans graphique (les Radeon et les GeForce en ont une), qui avance pendant que la
+        // file graphique dessine. Sans elle, les mêmes commandes restent sur la file graphique.
+        // FLUX_COMPUTE_QUEUE=0 l'ignore ; =1 sans famille à part : seconde Queue sur le VkQueue graphique, sans gain, pour
+        // tester la coupe de l'image et ses attentes sur un GPU (ou un pilote logiciel) à une seule file.
+        if (const auto wanted = Platform::ReadEnvironment("FLUX_COMPUTE_QUEUE"); wanted != "0") {
+            auto queue = device->m_device.get_dedicated_queue(vkb::QueueType::compute);
+            auto family = device->m_device.get_dedicated_queue_index(vkb::QueueType::compute);
+            if (!queue || !family) {
+                queue = device->m_device.get_queue(vkb::QueueType::compute); // graphique si aucune autre ne calcule
+                family = device->m_device.get_queue_index(vkb::QueueType::compute);
+            }
+            if (queue && family && (family.value() != graphicsFamily.value() || wanted == "1")) {
+                auto compute = Queue::Create(device->m_device.device, queue.value(), family.value());
+                if (!compute) {
+                    return std::unexpected(compute.error());
+                }
+                device->m_compute = std::move(*compute);
+                device->m_hasCompute = true;
+            }
+        }
+
         VmaVulkanFunctions vmaFunctions{};
         vmaFunctions.vkGetInstanceProcAddr = vkGetInstanceProcAddr;
         vmaFunctions.vkGetDeviceProcAddr = vkGetDeviceProcAddr;
@@ -111,6 +137,23 @@ namespace Flux::Vk {
             return std::unexpected(transfer.error());
         }
         device->m_transfer = std::move(*transfer);
+        // Partagés (CONCURRENT) : sans effet mesurable pour des buffers, et pas de transfert de propriété à placer.
+        std::vector<std::uint32_t>& families = device->m_sharedFamilies;
+        families = {device->m_graphics.GetFamily()};
+        for (const std::uint32_t family : {device->m_transfer->GetFamily(),
+                                           device->m_hasCompute ? device->m_compute.GetFamily() : families.front()}) {
+            if (!std::ranges::contains(families, family)) {
+                families.push_back(family);
+            }
+        }
+        if (families.size() < 2) {
+            families.clear();
+        }
+        if (device->m_hasCompute) {
+            Log::Info("Calculs du GPU : file de calcul à part (famille {})", device->m_compute.GetFamily());
+        } else {
+            Log::Info("Calculs du GPU : file graphique (pas de file de calcul à part)");
+        }
 
         Log::Info("Vulkan {} : {}", device->m_adapter.GetApiVersion(), device->m_adapter.GetName());
         if (!device->m_adapter.HasPushDescriptors()) {
@@ -126,6 +169,7 @@ namespace Flux::Vk {
         }
         m_transfer.reset(); // avant l'allocateur : son anneau et ses buffers d'envoi y sont pris
         m_immediateCommands = {};
+        m_compute = {};
         m_graphics = {}; // après Transfer et les recycleurs, qui le lisent
         if (m_allocator != VK_NULL_HANDLE) {
             vmaDestroyAllocator(m_allocator);
@@ -138,6 +182,10 @@ namespace Flux::Vk {
 
     float Device::GetTimestampPeriod() const {
         return m_adapter.GetTimestampPeriod(m_graphics.GetFamily());
+    }
+
+    bool Device::HasComputeTimestamps() const {
+        return m_hasCompute && m_adapter.GetTimestampPeriod(m_compute.GetFamily()) > 0.0f;
     }
 
     std::string Device::DescribeFault() const {
@@ -192,24 +240,61 @@ namespace Flux::Vk {
         Check(vkDeviceWaitIdle(m_device.device), "vkDeviceWaitIdle");
     }
 
-    bool Device::SubmitAndWait(std::span<const VkCommandBuffer> commandBuffers, bool recorded) {
-        bool success = recorded;
-
+    VkResult Device::Submit(std::span<const SubmitPart> parts, std::span<const VkSemaphoreSubmitInfo> waits,
+                            std::span<const VkSemaphoreSubmitInfo> signals) {
         // Les envois en attente d'abord : ces commandes les lisent peut-être.
         Transfer::GraphicsPart uploads = m_transfer->TakeGraphics();
-        if (success) {
-            std::vector<VkCommandBufferSubmitInfo> commandInfos;
-            commandInfos.reserve(uploads.commands.size() + commandBuffers.size());
-            for (VkCommandBuffer commands : uploads.commands) {
-                commandInfos.push_back({VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, nullptr, commands, 0});
+        VkResult result = VK_SUCCESS;
+        for (std::size_t p = 0; p < parts.size() && result == VK_SUCCESS; ++p) {
+            const SubmitPart& part = parts[p];
+            const bool last = p + 1 == parts.size();
+            std::array<VkSemaphoreSubmitInfo, MaxSubmitWaits> partWaits{};
+            std::size_t waitCount = 0;
+            m_commandInfos.clear();
+            if (p == 0) {
+                if (uploads.transferValue > 0) {
+                    partWaits[waitCount++] = m_transfer->GetWait(uploads);
+                }
+                for (VkCommandBuffer commands : uploads.commands) {
+                    m_commandInfos.push_back({VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, nullptr, commands, 0});
+                }
             }
-            for (VkCommandBuffer commands : commandBuffers) {
-                commandInfos.push_back({VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, nullptr, commands, 0});
+            for (VkCommandBuffer commands : part.commands) {
+                m_commandInfos.push_back({VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, nullptr, commands, 0});
             }
-            const VkSemaphoreSubmitInfo wait = m_transfer->GetWait(uploads);
-            success = Check(m_graphics.Submit({&wait, uploads.transferValue > 0 ? 1u : 0u}, commandInfos), "vkQueueSubmit2");
+            if (part.compute) {
+                partWaits[waitCount++] = m_graphics.GetWait(m_graphics.GetSubmitted());
+            } else if (part.waitsCompute) {
+                partWaits[waitCount++] = m_compute.GetWait(m_compute.GetSubmitted());
+            }
+            if (last) {
+                for (const VkSemaphoreSubmitInfo& wait : waits.first(std::min(waits.size(), partWaits.size() - waitCount))) {
+                    partWaits[waitCount++] = wait;
+                }
+            }
+            Queue& queue = part.compute ? m_compute : m_graphics;
+            result = queue.Submit(std::span(partWaits).first(waitCount), m_commandInfos,
+                                  last ? signals : std::span<const VkSemaphoreSubmitInfo>{});
+            if (p == 0) {
+                m_transfer->GraphicsSubmitted(uploads, result == VK_SUCCESS);
+            }
         }
-        m_transfer->GraphicsSubmitted(uploads, success);
+        return result;
+    }
+
+    bool Device::SubmitAndWait(std::span<const VkCommandBuffer> commandBuffers, bool recorded) {
+        const SubmitPart part{commandBuffers};
+        return SubmitAndWait({&part, 1}, recorded);
+    }
+
+    bool Device::SubmitAndWait(std::span<const SubmitPart> parts, bool recorded) {
+        bool success = recorded;
+        if (success) {
+            success = Check(Submit(parts), "vkQueueSubmit2");
+        } else {
+            Transfer::GraphicsPart uploads = m_transfer->TakeGraphics();
+            m_transfer->GraphicsSubmitted(uploads, false);
+        }
         // Seulement cette soumission (et ce qui la précède), pas toute la file comme vkQueueWaitIdle.
         success = success && Check(m_graphics.Wait(m_graphics.GetSubmitted()), "vkWaitSemaphores");
         if (!success) {

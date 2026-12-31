@@ -987,7 +987,8 @@ namespace FluxEditor {
                            "soleil est arrêté (avant le lissage), vert selon le soleil reçu (jaune : ombre ; vert seul : "
                            "soleil que rien n'arrête). geometry_only : sol et herbe sans leurs pixels (pixel presque vide), pour "
                            "séparer leur coût de géométrie de celui de leur éclairage dans engine_stats. parallel_recording : "
-                           "case « Rendu sur plusieurs fils » du jeu. gbuffer : à la place de l'éclairage des objets opaques, "
+                           "case « Rendu sur plusieurs fils » du jeu. async_compute : calculs confiés à la file de calcul du "
+                           "GPU pendant le dessin (true, par défaut si la carte en a une), pour comparer. gbuffer : à la place de l'éclairage des objets opaques, "
                            "une donnée de leur G-buffer (none, base_color, normals, metal_roughness : métal en rouge, "
                            "rugosité en vert, occlusion en bleu ; ambient_occlusion : l'occlusion ambiante GTAO en gris ; contact_shadows : les ombres de contact en gris). "
                            "texture_detail, relief_detail : finesse des textures en FSR, de 0 (aucun biais de mip) à 1 (celui "
@@ -997,6 +998,7 @@ namespace FluxEditor {
                                    {"shadow_cascades", {{"type", "boolean"}}}, {"ray_shadows", {{"type", "boolean"}}},
                                    {"ray_mask", {{"type", "boolean"}}}, {"geometry_only", {{"type", "boolean"}}},
                                    {"parallel_recording", {{"type", "boolean"}}},
+                                   {"async_compute", {{"type", "boolean"}}},
                                    {"gbuffer", {{"type", "string"}, {"enum", [] {
                                                     Json keys = Json::array();
                                                     for (const std::string_view key : GBufferViewKeys) {
@@ -1021,6 +1023,9 @@ namespace FluxEditor {
                 if (arguments.contains("parallel_recording")) {
                     renderer.SetParallelRecording(arguments.value("parallel_recording", true));
                 }
+                if (arguments.contains("async_compute")) {
+                    renderer.SetAsyncCompute(arguments.value("async_compute", true));
+                }
                 TextureDetail detail = renderer.GetTextureDetail();
                 detail.color = arguments.value("texture_detail", detail.color);
                 detail.relief = arguments.value("relief_detail", detail.relief);
@@ -1034,10 +1039,10 @@ namespace FluxEditor {
                     renderer.SetGBufferView(static_cast<GBufferView>(found - GBufferViewKeys.begin()));
                 }
                 return McpToolResult::Text(std::format("shadow_cascades : {}, ray_shadows : {}, ray_mask : {}, geometry_only : {}, "
-                                                       "parallel_recording : {}, gbuffer : {}, texture_detail : {}, relief_detail : {}",
+                                                       "parallel_recording : {}, async_compute : {}, gbuffer : {}, texture_detail : {}, relief_detail : {}",
                                                        renderer.IsShowingShadowCascades(), renderer.IsRayTracingShadows(),
                                                        renderer.IsShowingRayShadowMask(), renderer.IsGroundGeometryOnly(),
-                                                       renderer.IsParallelRecording(),
+                                                       renderer.IsParallelRecording(), renderer.IsAsyncCompute(),
                                                        GBufferViewKeys[static_cast<std::size_t>(renderer.GetGBufferView())],
                                                        renderer.GetTextureDetail().color, renderer.GetTextureDetail().relief));
             },

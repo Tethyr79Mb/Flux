@@ -39,6 +39,11 @@ namespace Flux {
         return *this;
     }
 
+    RenderGraph::PassBuilder& RenderGraph::PassBuilder::Async() {
+        m_graph.m_passes[m_pass].async = true;
+        return *this;
+    }
+
     RenderGraph::PassBuilder& RenderGraph::PassBuilder::Prepare(std::function<void()> prepare) {
         m_graph.m_passes[m_pass].prepare = std::move(prepare);
         return *this;
@@ -138,6 +143,7 @@ namespace Flux {
         }
         std::vector<bool> drawn(m_resources.size(), false); // texture de l'image déjà écrite par une passe
         m_stepCount = 0;
+        m_asyncDeclared = 0;
         m_timings.clear();
         for (const Resource& resource : m_resources) {
             if (resource.desc && resource.lifetime == Lifetime::External) {
@@ -153,6 +159,9 @@ namespace Flux {
             pass.continued.clear();
             if (pass.steps.empty()) {
                 return std::unexpected(std::format("graphe de rendu : la passe « {} » n'a aucune étape", pass.name));
+            }
+            if (pass.async && (pass.begin || pass.parallelDesc)) {
+                return std::unexpected(std::format("graphe de rendu : la passe « {} » dessine, la file de calcul ne le peut pas", pass.name));
             }
             for (const ResourceId resource : pass.reads) {
                 if (resource >= m_resources.size()) {
@@ -182,12 +191,26 @@ namespace Flux {
                 }
                 drawn[resource] = true;
             }
+            if (pass.async) {
+                // Une texture appartient à la file graphique : la confier demanderait un transfert de propriété.
+                const auto isTexture = [this](ResourceId resource) { return m_resources[resource].IsTexture(); };
+                if (std::ranges::any_of(pass.reads, isTexture) || std::ranges::any_of(pass.writes, isTexture)) {
+                    return std::unexpected(std::format("graphe de rendu : la passe « {} » de la file de calcul touche une texture", pass.name));
+                }
+                ++m_asyncDeclared;
+            }
             m_stepCount += static_cast<std::uint32_t>(pass.steps.size());
             m_timings.push_back({pass.name, -1.0, false, -1.0});
             if (pass.steps.size() > 1) {
                 for (const Step& step : pass.steps) {
                     m_timings.push_back({step.name, -1.0, true, -1.0});
                 }
+            }
+        }
+        std::uint32_t startSlot = m_stepCount + 1; // après les étapes : la case m_stepCount reste la fin de l'image
+        for (Pass& pass : m_passes) {
+            if (pass.async) {
+                pass.startSlot = startSlot++;
             }
         }
         m_planned.assign(uses, {});
@@ -253,6 +276,48 @@ namespace Flux {
         }
     }
 
+    bool RenderGraph::DependsOn(const Pass& pass, const Pass& earlier) {
+        const auto touches = [](const std::vector<ResourceId>& a, const std::vector<ResourceId>& b) {
+            return std::ranges::any_of(a, [&](ResourceId resource) { return std::ranges::contains(b, resource); });
+        };
+        return touches(pass.reads, earlier.writes) || touches(pass.writes, earlier.writes) || touches(pass.writes, earlier.reads);
+    }
+
+    void RenderGraph::PlanAsync() {
+        m_asyncPassCount = 0;
+        for (Pass& pass : m_passes) {
+            pass.onCompute = false;
+            pass.joinsCompute = false;
+        }
+        if (!m_asyncCompute) {
+            return;
+        }
+        for (std::size_t p = 0; p < m_passes.size() && m_asyncPassCount < RHI::MaxAsyncCommandLists; ++p) {
+            Pass& pass = m_passes[p];
+            if (!pass.async || !pass.active) {
+                continue;
+            }
+            // Utile seulement si la file graphique a du travail avant la première passe qui attend celle-ci. Sans aucune
+            // passe qui l'attende, elle reste à sa place : la fin de l'image devrait l'attendre.
+            bool overlaps = false;
+            for (std::size_t next = p + 1; next < m_passes.size(); ++next) {
+                Pass& later = m_passes[next];
+                if (!later.active) {
+                    continue;
+                }
+                if (DependsOn(later, pass)) {
+                    if (overlaps) {
+                        pass.onCompute = true;
+                        later.joinsCompute = true;
+                        ++m_asyncPassCount;
+                    }
+                    break;
+                }
+                overlaps = overlaps || !later.async;
+            }
+        }
+    }
+
     double RenderGraph::GetSerialMicroseconds() const {
         double total = 0.0;
         for (const Pass& pass : m_passes) {
@@ -261,12 +326,13 @@ namespace Flux {
         return total;
     }
 
-    std::uint32_t RenderGraph::ChooseGroups() {
-        const auto count = static_cast<std::uint32_t>(m_passes.size());
+    std::uint32_t RenderGraph::ChooseGroups(std::uint32_t first, std::uint32_t last) {
+        const std::uint32_t count = last - first;
+        const std::span<const Pass> passes = std::span(m_passes).subspan(first, count);
         // Une passe jouée compte au moins une microseconde : son premier enregistrement n'est pas encore mesuré.
         const auto cost = [](const Pass& pass) { return pass.active ? std::max(pass.cpuMicroseconds, 1.0) : 0.0; };
         double total = 0.0;
-        for (const Pass& pass : m_passes) {
+        for (const Pass& pass : passes) {
             total += cost(pass);
         }
         const double wanted = m_listMicroseconds > 0.0 ? total / m_listMicroseconds : static_cast<double>(m_maxLists);
@@ -277,14 +343,14 @@ namespace Flux {
         // Coupé dès qu'un groupe atteint sa part du total, en laissant au moins une passe à chaque groupe suivant.
         std::uint32_t group = 1;
         double sum = 0.0;
-        m_bounds[0] = 0;
+        m_bounds[0] = first;
         for (std::uint32_t i = 0; i + 1 < count && group < groups; ++i) {
-            sum += cost(m_passes[i]);
+            sum += cost(passes[i]);
             if (sum >= total * group / groups || count - (i + 1) == groups - group) {
-                m_bounds[group++] = i + 1;
+                m_bounds[group++] = first + i + 1;
             }
         }
-        m_bounds[group] = count;
+        m_bounds[group] = last;
         return group;
     }
 
@@ -293,6 +359,9 @@ namespace Flux {
         for (std::uint32_t p = first; p < last; ++p) {
             Pass& pass = m_passes[p];
             const Clock::time_point start = Clock::now();
+            if (pass.onCompute && firstStamp == 0) {
+                commands.WriteTimestamp(pass.startSlot);
+            }
             if (pass.useCount > 0) {
                 commands.UseTextures({m_planned.data() + pass.firstUse, pass.useCount});
             }
@@ -363,41 +432,88 @@ namespace Flux {
                                          : stamps == GpuStamps::Frame ? m_stepCount // la dernière étape
                                                                       : std::numeric_limits<std::uint32_t>::max();
         Plan(commands);
+        PlanAsync();
         const auto count = static_cast<std::uint32_t>(m_passes.size());
-        m_listCount = 1;
-        const std::uint32_t groups = jobs ? ChooseGroups() : 1;
+        m_chunkCount = 0;
+        // Les listes d'abord, dans l'ordre où le GPU les jouera ; les fils les remplissent ensuite.
+        std::uint32_t first = 0;
+        for (std::uint32_t p = 0; m_asyncPassCount > 0 && p < count; ++p) {
+            Pass& pass = m_passes[p];
+            if (pass.joinsCompute) {
+                AddPasses(commands, first, p, firstStamp);
+                first = p;
+                commands.JoinAsync();
+            }
+            if (!pass.onCompute) {
+                continue;
+            }
+            AddPasses(commands, first, p, firstStamp);
+            first = p;
+            if (RHI::CommandList* list = commands.ForkAsync()) {
+                m_chunks[m_chunkCount++] = {list, p, p + 1};
+                first = p + 1;
+            } else {
+                pass.onCompute = false; // pas de file de calcul : à sa place
+                --m_asyncPassCount;
+            }
+        }
+        AddPasses(commands, first, count, firstStamp);
+        m_listCount = std::max(m_chunkCount, 1u);
+        const auto record = [this, firstStamp](std::uint32_t begin, std::uint32_t end) {
+            for (std::uint32_t c = begin; c < end; ++c) {
+                RecordPasses(*m_chunks[c].list, m_chunks[c].first, m_chunks[c].last, firstStamp);
+            }
+        };
+        if (jobs && m_chunkCount > 1) {
+            // Le fil d'Execute fait le premier groupe ; chaque passe n'est touchée que par le fil de son groupe.
+            jobs->ParallelFor(m_chunkCount, 1, record);
+        } else {
+            record(0, m_chunkCount);
+        }
+    }
+
+    void RenderGraph::AddPasses(RHI::CommandList& commands, std::uint32_t first, std::uint32_t last, std::uint32_t firstStamp) {
+        if (first == last) {
+            return;
+        }
+        const std::uint32_t groups = m_jobs ? ChooseGroups(first, last) : 1;
         if (groups > 1) {
             const std::span<RHI::CommandList* const> lists = commands.Fork(groups);
             if (lists.size() == groups) {
-                // Le fil d'Execute fait le premier groupe ; chaque passe n'est touchée que par le fil de son groupe.
-                jobs->ParallelFor(groups, 1, [this, lists, firstStamp](std::uint32_t begin, std::uint32_t end) {
-                    for (std::uint32_t g = begin; g < end; ++g) {
-                        RecordPasses(*lists[g], m_bounds[g], m_bounds[g + 1], firstStamp);
-                    }
-                });
-                m_listCount = groups;
+                for (std::uint32_t g = 0; g < groups; ++g) {
+                    m_chunks[m_chunkCount++] = {lists[g], m_bounds[g], m_bounds[g + 1]};
+                }
                 return;
             }
         }
-        RecordPasses(commands, 0, count, firstStamp);
+        RecordPasses(commands, first, last, firstStamp);
     }
 
     std::span<const RenderGraph::Timing> RenderGraph::ReadTimings(std::span<const double> stamps) {
         const auto between = [&](std::uint32_t from, std::uint32_t to) {
             return to < stamps.size() && stamps[from] >= 0.0 && stamps[to] >= 0.0 ? stamps[to] - stamps[from] : -1.0;
         };
+        // Case où commence la passe : la fin de la précédente. Une passe partie sur la file de calcul a la sienne, et la
+        // suivante, qui ne l'a pas attendue, commence à la fin de la dernière de la file graphique.
+        std::uint32_t previous = 0;
         std::uint32_t slot = 0;
         std::size_t row = 0;
         for (const Pass& pass : m_passes) {
             const auto count = static_cast<std::uint32_t>(pass.steps.size());
+            // Lu dans les heures, qui datent d'une image plus ancienne que ce que le graphe vient de décider.
+            const bool onCompute = pass.async && pass.startSlot < stamps.size() && stamps[pass.startSlot] >= 0.0;
+            const std::uint32_t start = onCompute ? pass.startSlot : previous;
             m_timings[row].cpuMilliseconds = pass.cpuMicroseconds / 1000.0;
-            m_timings[row++].milliseconds = between(slot, slot + count);
+            m_timings[row++].milliseconds = between(start, slot + count);
             if (count > 1) {
                 for (std::uint32_t s = 0; s < count; ++s) {
-                    m_timings[row++].milliseconds = between(slot + s, slot + s + 1);
+                    m_timings[row++].milliseconds = between(s == 0 ? start : slot + s, slot + s + 1);
                 }
             }
             slot += count;
+            if (!onCompute) {
+                previous = slot;
+            }
         }
         return m_timings;
     }

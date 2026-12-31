@@ -39,6 +39,10 @@ namespace Flux {
     // (CommandList::PlanTextures) et les échanges d'historiques. Puis les passes, coupées en groupes qui se suivent,
     // chacun enregistré par un fil dans sa liste (CommandList::Fork), équilibrés sur le temps CPU de chaque passe aux
     // images précédentes. Les Record ne changent donc aucun état qu'une autre passe lit : ce changement va dans Prepare.
+    // File de calcul (PassBuilder::Async, SetAsyncCompute) : une telle passe est confiée à la file de calcul du GPU, en
+    // même temps que les passes qui la suivent, jusqu'à la première qui dépend d'elle (ce que disent Reads et Writes :
+    // une dépendance oubliée devient une vraie erreur). Elle reste à sa place, dans la file graphique, quand le GPU n'a
+    // pas cette file ou que rien ne se dessinerait entre-temps.
     // Textures de travail (CreateTexture) : créées par le graphe à la taille de la vue 3D ou de la fenêtre, recréées
     // quand elle change (ResizeTextures). Un historique (Lifetime::Previous) en a deux exemplaires : une passe lit le
     // dernier écrit et écrit l'autre, qui devient le dernier écrit ; rien à échanger à la main.
@@ -94,6 +98,9 @@ namespace Flux {
             PassBuilder& BeginParallel(std::function<RHI::RenderPassDesc()> desc, Record setup = {});
             // Passe jouée seulement quand `condition` est vraie (vérifiée à chaque image).
             PassBuilder& When(Condition condition);
+            // Passe de calcul (ou de construction de ray tracing) qui peut partir sur la file de calcul : pas de texture
+            // déclarée ni de passe de dessin (CommandList::ForkAsync).
+            PassBuilder& Async();
             // Appelé à chaque image où la passe joue, sur le fil d'Execute, avant tout enregistrement et dans l'ordre
             // des passes : l'état que lisent les passes suivantes (exemplaire d'historique écrit, sortie choisie).
             PassBuilder& Prepare(std::function<void()> prepare);
@@ -137,6 +144,10 @@ namespace Flux {
         // Au plus `maxLists` listes par image (0 ou 1 : une seule), une par tranche de `listMicroseconds` de temps
         // CPU d'enregistrement : couper coûte une liste de plus, inutile pour des passes qui s'enregistrent vite.
         void SetParallelism(std::uint32_t maxLists, double listMicroseconds);
+        // Passes Async sur la file de calcul quand le GPU en a une (non par défaut).
+        void SetAsyncCompute(bool enabled) { m_asyncCompute = enabled; }
+        // Passes parties sur la file de calcul à la dernière image.
+        std::uint32_t GetAsyncPassCount() const { return m_asyncPassCount; }
         // Listes remplies à la dernière image (1 : pas de parallèle).
         std::uint32_t GetListCount() const { return m_listCount; }
         // Temps CPU d'enregistrement des passes jouées, additionné (moyennes glissantes) : ce que coûterait
@@ -149,7 +160,7 @@ namespace Flux {
         // Temps du GPU pour toute l'image, négatif s'il est inconnu (GpuStamps::None, GPU sans heures).
         double ReadFrameMilliseconds(std::span<const double> stamps) const;
         // Heures du GPU qu'utilise Execute.
-        std::uint32_t GetTimestampCount() const { return m_stepCount + 1; }
+        std::uint32_t GetTimestampCount() const { return m_stepCount + 1 + m_asyncDeclared; }
 
         private:
         struct Resource
@@ -186,23 +197,43 @@ namespace Flux {
             Condition condition;
             std::function<void()> prepare;
             std::vector<Step> steps;
+            bool async = false;
+            std::uint32_t startSlot = 0; // passe Async : heure de son début sur la file de calcul (case après les étapes)
             // Rangé par Compile : ses barrières dans m_planned, ses heures du GPU.
             std::uint32_t firstUse = 0;
             std::uint32_t firstSlot = 0;
             // À chaque image : jouée, barrières prévues, temps CPU d'enregistrement (moyenne glissante).
             bool active = false;
             std::uint32_t useCount = 0;
+            bool onCompute = false;    // file de calcul (PlanAsync)
+            bool joinsCompute = false; // la première qui dépend d'une passe onCompute
             double cpuMicroseconds = 0.0;
         };
 
         static constexpr std::uint32_t MaxLists = 16;
+        // Suite de passes enregistrée dans une liste à part (Fork, ForkAsync).
+        struct Chunk
+        {
+            RHI::CommandList* list = nullptr;
+            std::uint32_t first = 0;
+            std::uint32_t last = 0;
+        };
+        static constexpr std::uint32_t MaxChunks = RHI::MaxParallelCommandLists + RHI::MaxAsyncCommandLists;
 
         // Premier temps d'Execute : conditions, Prepare, barrières prévues, historiques échangés.
         void Plan(RHI::CommandList& commands);
         // Barrières de la passe, dans `uses` ; leur nombre.
         std::uint32_t CollectUses(const Pass& pass, RHI::TextureUse* uses) const;
-        // Groupes de passes à enregistrer chacun dans sa liste (bornes dans m_bounds) ; 1 : tout dans une liste.
-        std::uint32_t ChooseGroups();
+        // Choisit les passes confiées à la file de calcul à cette image, et celles qui les attendent.
+        void PlanAsync();
+        // Passe qui lit ou écrit ce que `earlier` écrit, ou écrit ce qu'elle lit.
+        static bool DependsOn(const Pass& pass, const Pass& earlier);
+        // Groupes des passes [first, last[ à enregistrer chacun dans sa liste (bornes dans m_bounds) ; 1 : tout dans une
+        // liste.
+        std::uint32_t ChooseGroups(std::uint32_t first, std::uint32_t last);
+        // Passes [first, last[ de la file graphique : dans des listes de Fork ajoutées à m_chunks, ou tout de suite dans
+        // `commands`.
+        void AddPasses(RHI::CommandList& commands, std::uint32_t first, std::uint32_t last, std::uint32_t firstStamp);
         // firstStamp : seules les cases à partir de celle-ci sont notées.
         void RecordPasses(RHI::CommandList& commands, std::uint32_t first, std::uint32_t last, std::uint32_t firstStamp);
         // Passe de BeginParallel : ses étapes dans des listes secondaires remplies par m_jobs (sinon dans `commands`).
@@ -219,7 +250,12 @@ namespace Flux {
         std::uint32_t m_maxLists = 1;
         double m_listMicroseconds = 100.0;
         std::array<std::uint32_t, MaxLists + 1> m_bounds{};
+        std::array<Chunk, MaxChunks> m_chunks{};
+        std::uint32_t m_chunkCount = 0;
         std::uint32_t m_listCount = 1;
+        bool m_asyncCompute = false;
+        std::uint32_t m_asyncDeclared = 0; // passes Async de la description
+        std::uint32_t m_asyncPassCount = 0;
         JobSystem* m_jobs = nullptr; // de l'Execute en cours
     };
 }

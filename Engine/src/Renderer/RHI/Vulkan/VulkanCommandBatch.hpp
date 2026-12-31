@@ -2,6 +2,7 @@
 
 #include "Flux/Renderer/RHI/CommandList.hpp"
 #include "Renderer/RHI/Vulkan/Vulkan.hpp"
+#include "Renderer/RHI/Vulkan/VulkanDevice.hpp"
 #include "Renderer/RHI/Vulkan/VulkanRhiCommandList.hpp"
 #include "Renderer/RHI/Vulkan/VulkanTransientSets.hpp"
 
@@ -13,11 +14,10 @@
 #include <vector>
 
 namespace Flux::Vk {
-    class Device;
-
     // Command buffers d'une soumission (une image en vol, ou Device::Submit), dans l'ordre où le GPU les joue : la
     // liste principale, coupée à chaque Fork, et entre ses morceaux les listes parallèles. Un pool par command buffer,
     // parce qu'un pool ne sert qu'à un fil à la fois ; pools créés au premier besoin puis gardés (rien par image).
+    // Avec une file de calcul, ForkAsync et JoinAsync coupent cette suite en morceaux soumis à part (GetParts).
     class CommandBatch {
         public:
         explicit CommandBatch(const Device& device) : m_device(device) {}
@@ -32,9 +32,14 @@ namespace Flux::Vk {
         // RhiCommandList::Fork de la liste principale `main` : sa partie enregistrée est fermée, `count` listes
         // parallèles ouvertes à sa suite, et `main` continue dans un nouveau command buffer après elles.
         std::span<RHI::CommandList* const> Fork(RhiCommandList& main, std::uint32_t count);
-        // Ferme le dernier morceau de `main` et les listes parallèles. Ensuite : GetCommandBuffers, à soumettre.
+        // RhiCommandList::ForkAsync : morceau de calcul après la partie enregistrée de `main`, qui continue dans un
+        // nouveau morceau graphique. Nul sans file de calcul, au-delà de MaxAsyncCommandLists ou sur une erreur.
+        RHI::CommandList* ForkAsync(RhiCommandList& main);
+        // RhiCommandList::JoinAsync : `main` continue dans un morceau graphique qui attend les calculs.
+        void JoinAsync(RhiCommandList& main);
+        // Ferme le dernier morceau de `main` et les autres listes. Ensuite : GetParts, à soumettre.
         bool End(RhiCommandList& main);
-        std::span<const VkCommandBuffer> GetCommandBuffers() const { return m_order; }
+        std::span<const Device::SubmitPart> GetParts() const { return m_parts; }
         // RhiCommandList::BeginParallelRenderPass de `owner` (n'importe quelle liste primaire du lot, depuis n'importe
         // quel fil) : `count` listes secondaires ouvertes dans la passe décrite par `rendering`. Vide au-delà de
         // MaxSecondaryCommandLists ou sur une erreur.
@@ -58,14 +63,26 @@ namespace Flux::Vk {
         void Reset(const Slot& slot) const;
 
         // Au moins `count` command buffers de ce niveau prêts dans `slots` (pools créés) : un Fork n'échoue pas à moitié.
-        bool Reserve(std::vector<Slot>& slots, std::uint32_t count, VkCommandBufferLevel level);
+        bool Reserve(std::vector<Slot>& slots, std::uint32_t count, VkCommandBufferLevel level, std::uint32_t family);
         // Le command buffer suivant, ouvert et placé à la fin de l'ordre de soumission.
-        CommandTarget Open();
+        CommandTarget Open() { return Open(m_slots[m_used++]); }
+        CommandTarget Open(const Slot& slot);
+        // Ferme ce que `main` enregistre, avant de couper.
+        static bool Close(RhiCommandList& main);
+        // Commence un morceau au prochain command buffer ouvert.
+        void BeginPart(bool compute, bool waitsCompute);
 
         const Device& m_device;
         std::vector<Slot> m_slots;
         std::uint32_t m_used = 0;
         std::vector<VkCommandBuffer> m_order;
+        // Morceaux de m_order : leurs `commands` sont posés par End, m_order pouvant grandir d'ici là.
+        std::vector<Device::SubmitPart> m_parts;
+        std::vector<std::size_t> m_partStarts;
+        std::vector<Slot> m_asyncSlots; // pools de la famille de calcul
+        std::uint32_t m_asyncUsed = 0;
+        bool m_asyncPending = false; // un morceau de calcul que rien n'attend encore
+        std::array<RhiCommandList, RHI::MaxAsyncCommandLists> m_asyncLists;
         std::array<RhiCommandList, RHI::MaxParallelCommandLists> m_lists;
         std::array<RHI::CommandList*, RHI::MaxParallelCommandLists> m_listPointers{};
         std::uint32_t m_listCount = 0;

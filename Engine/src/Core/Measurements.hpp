@@ -49,6 +49,7 @@ namespace Flux {
             std::uint32_t groundMeshThreads = 0; // 0 : sol par les sommets
             bool modelMeshShaders = false;       // modèles fixes en mesh shaders
             bool rayTracing = false;             // GPU qui a le ray tracing (structures construites)
+            std::uint32_t asyncPasses = 0;       // jouées pendant le dessin (Renderer::SetAsyncCompute)
         };
 
         void Start(double seconds);

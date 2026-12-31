@@ -59,7 +59,7 @@ namespace Flux::Vk {
                                         VkDeviceSize{structure->m_maxInstances} * sizeof(VkAccelerationStructureInstanceKHR),
                                         VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_BUILD_INPUT_READ_ONLY_BIT_KHR
                                             | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-                                        Buffer::Memory::Upload, {}, 16); // adresse des instances : multiple de 16 (VUID 03715)
+                                        Buffer::Memory::Upload, device.GetSharedFamilies(), 16); // adresse des instances : multiple de 16 (VUID 03715)
         if (!instances) {
             return std::unexpected(instances.error());
         }
@@ -106,7 +106,7 @@ namespace Flux::Vk {
                                                 m_primitiveCounts.data(), &sizes);
         auto storage = Buffer::Create(device.GetAllocator(), std::max<VkDeviceSize>(sizes.accelerationStructureSize, 256),
                                       VK_BUFFER_USAGE_ACCELERATION_STRUCTURE_STORAGE_BIT_KHR | VK_BUFFER_USAGE_SHADER_DEVICE_ADDRESS_BIT,
-                                      Buffer::Memory::GpuOnly);
+                                      Buffer::Memory::GpuOnly, device.GetSharedFamilies());
         if (!storage) {
             return std::unexpected(storage.error());
         }

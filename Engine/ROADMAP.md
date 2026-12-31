@@ -66,12 +66,12 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
   image change.
 - ⬜ Niveaux de détail par bloc générés au chargement, chargement selon la distance.
 - ⬜ Physique : mondes des vaisseaux en parallèle (0,18 ms mesurées avec 30 ennemis : pas utile pour l'instant).
-- 🔨 Calcul asynchrone (accord de Bruno du 2026-10-26) : une seconde file du GPU pour les calculs (tuiles du sol,
-  semis des arbres, bruit et historique des nuages) qui tournent pendant le dessin, dans les trous qu'il laisse (gain
-  habituel de 5 à 15 %, surtout sur AMD). Le render graph décide quelles passes y partent et place les sémaphores et
-  les transferts de propriété. À mesurer avant (temps du GPU par passe) ; facultatif, le chemin à une file reste.
-  Fait : chaque file est un `Vk::Queue` avec son timeline (la file de calcul aura la même forme). Reste : la file, le
-  choix des passes par le render graph.
+- 🔨 Calcul asynchrone : une seconde file du GPU calcule pendant que la première dessine. Le render graph y envoie les
+  passes `Async`, coupe l'image en morceaux et fait attendre la première passe qui en dépend ; case « Calculs pendant le
+  dessin » au panneau Moteur, tout reste sur une file quand la carte n'en a pas d'autre. Fait : structures du ray tracing
+  pendant les ombres et le G-buffer. Limites : buffers seulement (pas de texture), vue principale seulement, gain à
+  mesurer. Reste : G-buffer avant les ombres pour calculer l'occlusion ambiante pendant celles-ci ; rayons des reflets
+  sortis de l'éclairage, pendant le ciel, l'océan et les nuages.
 
 ### Rendu
 - 🔨 Limiteur d'images par seconde réglable par le joueur et réduction de la latence (image préparée au dernier moment
@@ -79,7 +79,7 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
   réglages et panneau Moteur).
 - 🔨 Vulkan (volk, vk-bootstrap, VMA) derrière une couche RHI (`include/Flux/Renderer/RHI`) : un autre backend (DX12) reste
   possible. Manquent : une liste de commandes par fil (une seule aujourd'hui, sur le fil principal), plusieurs files
-  exposées au renderer (la file de transfert reste cachée dans le backend, pas de file de calcul), un cache de
+  exposées au renderer (la file de transfert reste cachée dans le backend), un cache de
   pipelines (`VkPipelineCache` enregistré sur disque), d'autres copies que `CopyBuffer` (buffer vers texture, texture
   vers texture). Jusqu'à 8 cibles de couleur par passe (`MaxColorTargets`, 2026-11-13). Ray tracing : structures
   d'accélération faites (2026-11-10), liaison aux shaders à faire.
