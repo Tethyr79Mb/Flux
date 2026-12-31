@@ -10,7 +10,6 @@
 #include <Flux/Platform/Window.hpp>
 
 #include <chrono>
-#include <cstdint>
 #include <initializer_list>
 #include <memory>
 #include <optional>
@@ -25,15 +24,14 @@ namespace Game {
         using Clock = std::chrono::steady_clock;
 
         constexpr const char* Drawing = "Menu principal";          // liaison du cadre
-        constexpr const char* FrameSystem = "Menu principal : images";
+        constexpr const char* ResetSystem = "Menu principal : scène remplacée";
         constexpr const char* OptionsWindow = "Options";           // MenuOptions.fluxui, posé dans la scène du menu
         constexpr const char* ServerScene = "scenes/Selection.scene.json";
         constexpr const char* Faction = "La Concorde";             // la seule qui se joue pour l'instant
 
         struct MainMenu
         {
-            std::uint64_t frame = 0;
-            std::optional<std::uint64_t> drawn; // dernière image où le menu était affiché
+            bool stale = true;                  // scène remplacée depuis la dernière ouverture : sauvegarde et profil à relire
             bool running = false;               // en jeu à cette image, pas affiché par l'éditeur
             Clock::time_point opened;
             MainMenuView::Content content;
@@ -43,6 +41,7 @@ namespace Game {
 
         // À l'ouverture seulement : lit la sauvegarde et le profil sur le disque.
         void Open(MainMenu& menu) {
+            menu.stale = false;
             menu.opened = Clock::now();
             menu.pressed.reset();
             const std::optional<SavedGame> saved = FindSavedGame();
@@ -116,11 +115,10 @@ namespace Game {
 
         void Draw(Engine& engine, MainMenu& menu, UI::DrawList& list, Math::Vector2f min, Math::Vector2f max) {
             const bool running = engine.GetGameState() == GameState::Running;
-            if (!menu.drawn || *menu.drawn + 1 < menu.frame || running != menu.running) {
+            if (menu.stale || running != menu.running) {
                 Open(menu);
             }
             menu.running = running;
-            menu.drawn = menu.frame;
             menu.content.seconds = std::chrono::duration<double>(Clock::now() - menu.opened).count();
 
             const MainMenuView::Layout layout(min, max);
@@ -150,15 +148,14 @@ namespace Game {
 
     void RegisterMainMenu(Engine& engine) {
         auto menu = std::make_shared<MainMenu>();
-        // Compte les images : une où le menu n'était pas dessiné veut dire qu'il vient de revenir (partie quittée).
-        engine.AddGameSystem(Engine::GameStage::Hud, FrameSystem, [menu](Engine&, double) { ++menu->frame; });
+        engine.AddGameSystem(Engine::GameStage::Reset, ResetSystem, [menu](Engine&, double) { menu->stale = true; });
         engine.BindInterfaceDrawing(Drawing, [menu, &engine](UI::DrawList& list, Math::Vector2f min, Math::Vector2f max, float) {
             Draw(engine, *menu, list, min, max);
         });
     }
 
     void UnregisterMainMenu(Engine& engine) {
-        engine.RemoveGameSystem(FrameSystem);
+        engine.RemoveGameSystem(ResetSystem);
         engine.UnbindInterfaceValue(Drawing);
     }
 }

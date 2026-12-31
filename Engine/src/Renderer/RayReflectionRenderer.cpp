@@ -24,6 +24,7 @@ namespace Flux {
         constexpr std::uint32_t FilteredReadSlot = 13;
         constexpr std::uint32_t HistorySlot = 14;
         constexpr std::uint32_t HistoryWriteSlot = 15;
+        constexpr std::uint32_t MotionSlot = 16;
         constexpr std::uint32_t GroupSize = 8; // LightingGroupSize
     }
 
@@ -48,6 +49,7 @@ namespace Flux {
             RHI::Binding{FilteredReadSlot, RHI::BindingType::Texture, compute},
             RHI::Binding{HistorySlot, RHI::BindingType::Texture, compute},
             RHI::Binding{HistoryWriteSlot, RHI::BindingType::StorageTexture, compute},
+            RHI::Binding{MotionSlot, RHI::BindingType::Texture, compute},
         };
         auto layout = device.CreateBindGroupLayout({.bindings = bindings, .maxGroups = 3});
         if (!layout) {
@@ -87,6 +89,7 @@ namespace Flux {
             group.SetTexture(DepthSlot, *targets.depth, *m_pointSampler);
             group.SetTexture(NormalSlot, *targets.normals, *m_pointSampler);
             group.SetTexture(WeightSlot, *targets.weight, *m_pointSampler);
+            group.SetTexture(MotionSlot, *targets.motion, *m_pointSampler);
             group.SetTexture(FilteredReadSlot, *targets.filtered, *m_pointSampler);
             group.SetTexture(HistorySlot, *targets.history[1 - target], *m_pointSampler); // lu texel par texel
             group.SetStorageTexture(HistoryWriteSlot, *targets.history[target]);

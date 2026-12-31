@@ -140,6 +140,10 @@ namespace Flux {
 
         Window& GetWindow();
         Renderer& GetRenderer();
+        // Cadence et temps du GPU par image, en moyenne sur une demi-seconde, mesurés même panneau Moteur fermé (temps du
+        // GPU négatif : inconnu).
+        double GetFps() const { return m_fps; }
+        double GetGpuMilliseconds() const;
         // Mesures du panneau Moteur (cadence, temps du CPU et du GPU, exposition, scène, mémoire), en JSON : outils
         // (serveur MCP de l'éditeur). Les temps du GPU passe par passe n'y sont que si Renderer::RequestDetailedTimings
         // a été demandé pendant la dernière demi-seconde.
@@ -472,7 +476,7 @@ namespace Flux {
         Entity m_coveringInterface = NullEntity;
         Entity m_coveringInterfaceNow = NullEntity;
         bool m_escapeUsed = false;         // Échap a déjà servi à une interface dans cette image
-        double m_fps = 0.0; // moyenne de la dernière seconde (« Images par seconde »)
+        double m_fps = 0.0; // moyenne de la dernière demi-seconde (« Images par seconde »)
         std::string m_rebindingAction; // action dont on attend la nouvelle touche
         bool m_rebindingGamepad = false; // ... ou le nouveau bouton de manette
         bool m_inputActionsDirty = false; // réglage de la manette changé : Touches.json à écrire, curseur lâché

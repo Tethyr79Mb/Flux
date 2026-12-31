@@ -69,6 +69,7 @@ namespace Flux {
         double waitImage = 0.0; // CPU arrêté : aucune image de la fenêtre libre (V-Sync, plafond du pilote)
         double present = 0.0;  // CPU : appel de présentation
         std::uint32_t recordLists = 1; // listes de commandes enregistrées en même temps (SetParallelRecording)
+        double gpuFrame = -1.0; // GPU : toute l'image de la vue principale, mesuré à chaque image
         // GPU : chaque passe du graphe de rendu dans l'ordre de l'image, suivie de ses étapes (step) quand elle en a
         // plusieurs. Rempli quand le panneau Moteur demande les heures (RequestDetailedTimings) ; valable jusqu'à
         // l'image suivante.
@@ -353,8 +354,8 @@ namespace Flux {
 
         const RenderTimings& GetTimings() const;
         // Temps du GPU étape par étape pour la prochaine image : à demander à chaque image où on les affiche (panneau
-        // Moteur). Sans, le GPU ne note aucune heure (GetTimings donne -1) : celles prises au milieu d'une passe
-        // l'empêchent d'enchaîner ses étapes.
+        // Moteur). Sans, le GPU ne note que le début et la fin de l'image (RenderTimings::gpuFrame ; -1 pour les
+        // étapes) : les heures prises au milieu d'une passe l'empêchent d'enchaîner ses étapes.
         void RequestDetailedTimings();
 
         // Capture d'écran de toute la fenêtre (interface comprise), telle que la prochaine image la présente : prête

@@ -37,6 +37,7 @@
 #include "Flux/UI/Context.hpp"
 #include "Flux/UI/DrawList.hpp"
 #include "Core/EnginePanel.hpp"
+#include "Core/HitchLog.hpp"
 #include "Core/InterfaceBindings.hpp"
 #include "Core/LoadingScreen.hpp"
 #include "Core/LocalPlayerCommand.hpp"
@@ -459,6 +460,7 @@ namespace Flux {
 
         FrameStats& stats = *m_frameStats;
         MeasureRecorder measures;
+        HitchLog hitches;
         // Temps du CPU de l'image précédente pour le relevé (négatif : pas mesuré, jeu arrêté).
         double updateMilliseconds = -1.0;
         double gameMilliseconds = -1.0;
@@ -507,7 +509,20 @@ namespace Flux {
             stats.Add(PrepareUploadsCost, render.prepareUploads);
             stats.Add(WaitGpuCost, render.waitGpu);
             stats.Add(WaitImageCost, render.waitImage + render.present);
+            stats.Add(GpuCost, render.gpuFrame);
             stats.AddGpu(render.gpu);
+            // gameSteps : ceux de l'image précédente, celle qu'on compte ici.
+            const bool playing = gameSteps >= 0 && m_gameState == GameState::Running && !m_loadingScreen->IsActive();
+            if (!playing) {
+                hitches.Reset();
+            } else if (const std::string& line = hitches.Add({.total = frameMilliseconds, .update = updateMilliseconds, .game = gameMilliseconds,
+                                                              .prepare = render.prepare, .ground = render.prepareGround, .record = render.record,
+                                                              .waitGpu = render.waitGpu, .waitImage = render.waitImage + render.present,
+                                                              .gpu = render.gpuFrame, .passes = render.gpu, .steps = gameSteps,
+                                                              .computedTiles = render.planetComputedTiles});
+                       !line.empty()) {
+                Log::Info("{}", line);
+            }
             if (automaticMeasure > 0.0 && !m_loadingScreen->IsActive()) {
                 measures.Start(std::exchange(automaticMeasure, 0.0));
             }
@@ -692,7 +707,7 @@ namespace Flux {
             if (m_showDebugOverlay) {
                 DrawEnginePanel(*m_ui, *m_renderer, stats, measures, m_camera, m_freeCamera ? &m_cameraController : nullptr);
             }
-            if (measures.IsRecording()) {
+            if (measures.IsRecording() || (playing && hitches.WantsPasses())) {
                 m_renderer->RequestDetailedTimings(); // heures du GPU même panneau fermé
             }
             m_ui->EndFrame(m_renderer->GetOverlay());
@@ -718,6 +733,10 @@ namespace Flux {
             RunGameSaves(); // après le changement de scène : F9 l'emporte sur une scène demandée à la même image
         }
         return 0;
+    }
+
+    double Engine::GetGpuMilliseconds() const {
+        return m_frameStats->Get(GpuCost);
     }
 
     std::string Engine::GetStatsJson() const {

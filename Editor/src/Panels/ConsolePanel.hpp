@@ -27,9 +27,10 @@ namespace FluxEditor {
             std::string tooltip;
             bool highlighted = false;
         };
-        // Barre d'état : le dernier message à gauche ; badge, le nombre d'avertissements et d'erreurs, puis details à droite.
+        // Barre d'état : le dernier message à gauche ; performance (images/s, GPU), badge, le nombre
+        // d'avertissements et d'erreurs, puis details à droite.
         // Avant la disposition des panneaux (EditorLayout::Update), qui laisse sa place en bas de l'écran.
-        void DrawStatusBar(Flux::Engine& engine, std::string_view details, const Badge& badge);
+        void DrawStatusBar(Flux::Engine& engine, std::string_view performance, std::string_view details, const Badge& badge);
 
         private:
         void Read();

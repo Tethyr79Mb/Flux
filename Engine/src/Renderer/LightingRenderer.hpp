@@ -45,6 +45,7 @@ namespace Flux {
             // Ray tracing seulement : rayon des reflets et son poids, lissés ensuite (RayReflectionRenderer::WorkFormat).
             const RHI::Texture* reflectionRays = nullptr;
             const RHI::Texture* reflectionWeight = nullptr;
+            const RHI::Texture* motion = nullptr; // mouvement propre des objets (PostRenderer::MotionFormat), lu
         };
         // Après chaque changement de taille des textures (GPU à l'arrêt).
         void Bind(const Targets& targets);

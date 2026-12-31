@@ -121,9 +121,8 @@ namespace Game {
         RegisterLiftHud(engine);
         RegisterTerminalHud(engine);
         RegisterGameMenu(engine); // après les autres : dessiné dessus
-        RegisterGameSession(engine);
+        RegisterGameSession(engine, RegisterServerConnection(engine));
         RegisterMainMenu(engine);
-        RegisterServerConnection(engine);
         RegisterCharacterCreation(engine);
         RegisterPlaceItems(engine.GetEditorExtensions()); // retirés par le moteur au déchargement
         RegisterWeaponMount(engine.GetEditorExtensions());
