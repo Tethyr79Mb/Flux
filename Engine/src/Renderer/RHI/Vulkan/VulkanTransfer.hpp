@@ -43,10 +43,10 @@ namespace Flux::Vk {
 
         // Copies sur une file à part (sinon sur la file graphique).
         bool HasDedicatedQueue() const { return m_separate; }
-        // Familles qui partagent les buffers remplis par envoi (VK_SHARING_MODE_CONCURRENT) ; vide avec une seule
-        // file. Les images, elles, changent de file par un transfert de propriété : partagées, elles perdraient leur
-        // compression (DCC des Radeon).
-        std::span<const std::uint32_t> GetSharedFamilies() const;
+        // Famille de la file des copies (celle de la file graphique sans file séparée). Les buffers remplis par envoi
+        // sont partagés avec elle (Device::GetSharedFamilies). Les images, elles, changent de file par un transfert de
+        // propriété : partagées, elles perdraient leur compression (DCC des Radeon).
+        std::uint32_t GetFamily() const { return m_families[1]; }
 
         // Envois asynchrones : ceux faits entre BeginAsync et EndAsync ne retiennent aucune image. Leur partie
         // graphique (prise des images, mipmaps) part avec la première soumission qui suit la fin de leurs copies,
@@ -98,7 +98,9 @@ namespace Flux::Vk {
 
         // Libération différée (RHI::Device::Retire) : une ressource lâchée maintenant peut servir à ce qui a été
         // soumis ou enregistré. Elle est libre quand la file graphique a atteint `graphics` et la file de transfert
-        // `transfer` (IsDone).
+        // `transfer` (IsDone). NextSubmission : l'image en préparation, dont la dernière valeur n'est connue qu'une fois
+        // soumise (elle peut partir en plusieurs morceaux) ; Device::Retire la remplace alors.
+        static constexpr std::uint64_t NextSubmission = UINT64_MAX;
         struct Marks
         {
             std::uint64_t graphics = 0;

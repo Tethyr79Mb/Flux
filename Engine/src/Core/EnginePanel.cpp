@@ -112,6 +112,12 @@ namespace Flux {
             }
 
             if (ui.CollapsingHeader("Scène", false)) {
+                if (renderer.HasAsyncCompute()) {
+                    bool async = renderer.IsAsyncCompute();
+                    if (ui.Checkbox("Calculs pendant le dessin (file de calcul)", async)) {
+                        renderer.SetAsyncCompute(async);
+                    }
+                }
                 // V-Sync et anticrénelage : dans Fichier > Paramètres (le panneau garde la mesure).
                 bool occlusion = renderer.IsOcclusionCullingEnabled();
                 if (ui.Checkbox("Objets cachés écartés", occlusion)) {
@@ -250,6 +256,8 @@ namespace Flux {
         json["recording"] = {{"parallel", renderer.IsParallelRecording()}, {"workers", renderer.IsUsingWorkers()},
                              {"lists", render.recordLists},
                              {"passes", std::move(recording)}};
+        json["asyncCompute"] = {{"available", renderer.HasAsyncCompute()}, {"enabled", renderer.IsAsyncCompute()},
+                                {"passes", render.asyncPasses}};
         Json exposure = {{"ev100", ExposureToEv100(render.exposure)}, {"exposure", render.exposure}};
         // 0 : exposition fixe, ou rien de mesurable (image noire).
         exposure["measuredLuminanceNits"] = render.sceneLuminance * Photometry::NitsPerUnit;

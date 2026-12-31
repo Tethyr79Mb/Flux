@@ -109,14 +109,16 @@ namespace Flux::Vk {
         // Source et destination de copie (CommandList::CopyBuffer, envois) : sans coût pour le GPU.
         const VkBufferUsageFlags copyUsage = usage | VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         if (desc.memory == RHI::MemoryType::Readback) {
-            auto buffer = Vk::Buffer::Create(m_device->GetAllocator(), desc.size, copyUsage, Vk::Buffer::Memory::Readback);
+            auto buffer = Vk::Buffer::Create(m_device->GetAllocator(), desc.size, copyUsage, Vk::Buffer::Memory::Readback,
+                                             m_device->GetSharedFamilies());
             if (!buffer) {
                 return std::unexpected(buffer.error());
             }
             return std::make_unique<RhiBuffer>(std::move(*buffer));
         }
         if (desc.memory == RHI::MemoryType::Upload) {
-            auto buffer = Vk::Buffer::Create(m_device->GetAllocator(), desc.size, usage, Vk::Buffer::Memory::Upload);
+            auto buffer = Vk::Buffer::Create(m_device->GetAllocator(), desc.size, usage, Vk::Buffer::Memory::Upload,
+                                             m_device->GetSharedFamilies());
             if (!buffer) {
                 return std::unexpected(buffer.error());
             }
@@ -126,7 +128,7 @@ namespace Flux::Vk {
             return std::make_unique<RhiBuffer>(std::move(*buffer));
         }
 
-        // Mémoire vidéo, remplie par la file de transfert (partagée avec elle : pas de transfert de propriété).
+        // Mémoire vidéo, remplie par la file de transfert (partagée entre les files : pas de transfert de propriété).
         auto buffer = Vk::Buffer::Create(m_device->GetAllocator(), desc.size, copyUsage, Vk::Buffer::Memory::GpuOnly,
                                          m_device->GetSharedFamilies());
         if (!buffer) {

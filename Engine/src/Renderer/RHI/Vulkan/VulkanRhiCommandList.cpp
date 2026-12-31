@@ -21,6 +21,7 @@ namespace Flux::Vk {
         m_sets = target.sets;
         m_batch = &batch;
         m_canFork = true;
+        m_computeQueue = false;
         m_secondaries = {};
         m_image = image;
         m_view = view;
@@ -44,6 +45,7 @@ namespace Flux::Vk {
     void RhiCommandList::BeginParallel(const CommandTarget& target, const RhiCommandList& main) {
         m_batch = main.m_batch;
         m_canFork = false;
+        m_computeQueue = false;
         m_secondaries = {};
         m_image = main.m_image;
         m_view = main.m_view;
@@ -59,6 +61,14 @@ namespace Flux::Vk {
         m_pendingImageCount = 0;
         m_memoryPending = false;
         ContinueIn(target);
+    }
+
+    void RhiCommandList::BeginAsync(const CommandTarget& target, const RhiCommandList& main, bool timestamps) {
+        BeginParallel(target, main);
+        m_computeQueue = true;
+        if (!timestamps) {
+            m_queryPool = VK_NULL_HANDLE;
+        }
     }
 
     void RhiCommandList::BeginSecondary(const CommandTarget& target, const RhiCommandList& owner) {
@@ -130,6 +140,20 @@ namespace Flux::Vk {
         if (!m_memoryPending && m_pendingImageCount == 0) {
             return;
         }
+        if (m_computeQueue) {
+            // Étapes et accès de dessin inconnus de cette file (interdits par Vulkan) : retirés. Ce qui dessine attend de
+            // toute façon la fin de cette liste, par le sémaphore de JoinAsync.
+            constexpr VkPipelineStageFlags2 Stages = VK_PIPELINE_STAGE_2_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_2_COPY_BIT
+                                                   | VK_PIPELINE_STAGE_2_HOST_BIT | VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT
+                                                   | VK_PIPELINE_STAGE_2_DRAW_INDIRECT_BIT
+                                                   | VK_PIPELINE_STAGE_2_ACCELERATION_STRUCTURE_BUILD_BIT_KHR;
+            constexpr VkAccessFlags2 DrawAccess = VK_ACCESS_2_VERTEX_ATTRIBUTE_READ_BIT | VK_ACCESS_2_INDEX_READ_BIT;
+            m_pendingMemory.srcStageMask &= Stages;
+            m_pendingMemory.dstStageMask &= Stages;
+            // Sans étape restante, Vulkan refuse aussi les accès.
+            m_pendingMemory.srcAccessMask = m_pendingMemory.srcStageMask != 0 ? m_pendingMemory.srcAccessMask & ~DrawAccess : 0;
+            m_pendingMemory.dstAccessMask = m_pendingMemory.dstStageMask != 0 ? m_pendingMemory.dstAccessMask & ~DrawAccess : 0;
+        }
         VkDependencyInfo dependency{};
         dependency.sType = VK_STRUCTURE_TYPE_DEPENDENCY_INFO;
         dependency.memoryBarrierCount = m_memoryPending ? 1 : 0;
@@ -143,6 +167,16 @@ namespace Flux::Vk {
 
     std::span<RHI::CommandList* const> RhiCommandList::Fork(std::uint32_t count) {
         return m_canFork ? m_batch->Fork(*this, count) : std::span<RHI::CommandList* const>{};
+    }
+
+    RHI::CommandList* RhiCommandList::ForkAsync() {
+        return m_canFork ? m_batch->ForkAsync(*this) : nullptr;
+    }
+
+    void RhiCommandList::JoinAsync() {
+        if (m_canFork) {
+            m_batch->JoinAsync(*this);
+        }
     }
 
     void RhiCommandList::WriteTimestamp(std::uint32_t slot) {

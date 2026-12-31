@@ -70,13 +70,6 @@ namespace Flux::Vk {
         m_graphicsCommands = {};
     }
 
-    std::span<const std::uint32_t> Transfer::GetSharedFamilies() const {
-        if (!m_separate) {
-            return {};
-        }
-        return m_families;
-    }
-
     std::expected<Transfer::Staged, std::string> Transfer::Stage(const void* data, VkDeviceSize size, VkDeviceSize alignment) {
         if (size <= RingSize / 2) {
             Collect();
@@ -431,7 +424,7 @@ namespace Flux::Vk {
     Transfer::Marks Transfer::GetMarks() const {
         // La prochaine soumission graphique emporte peut-être des commandes déjà enregistrées qui s'en servent ; les
         // lots ouverts prendront les valeurs transfert suivantes.
-        Marks marks{m_graphics->GetSubmitted() + 1, m_transfer.GetSubmitted()};
+        Marks marks{NextSubmission, m_transfer.GetSubmitted()};
         for (const Stream& stream : m_streams) {
             if (stream.batch.commands != VK_NULL_HANDLE) {
                 ++marks.transfer;
@@ -441,7 +434,7 @@ namespace Flux::Vk {
     }
 
     bool Transfer::IsDone(const Marks& marks) const {
-        return m_graphics->IsDone(marks.graphics) && m_transfer.IsDone(marks.transfer);
+        return marks.graphics != NextSubmission && m_graphics->IsDone(marks.graphics) && m_transfer.IsDone(marks.transfer);
     }
 
     void Transfer::Collect() {

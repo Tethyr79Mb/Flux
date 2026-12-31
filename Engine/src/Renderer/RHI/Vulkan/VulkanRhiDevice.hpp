@@ -37,6 +37,7 @@ namespace Flux::Vk {
         bool HasPushDescriptors() const override { return m_device->GetPushDescriptorSet() != nullptr; }
         std::uint32_t GetMeshPreferredThreads() const override { return m_device->GetMeshPreferredThreads(); }
         bool HasTextureCompressionBC() const override { return m_device->HasTextureCompressionBC(); }
+        bool HasAsyncCompute() const override { return m_device->HasComputeQueue(); }
         bool HasRayTracing() const override { return m_device->HasRayTracing(); }
         RHI::MemoryUsage GetMemoryUsage() const override;
         void WaitIdle() override;
@@ -109,6 +110,8 @@ namespace Flux::Vk {
         private:
         // Appelle les libérations différées dont le GPU a fini (toutes : après une attente complète).
         void RunRetired(bool all);
+        // L'image vient d'être soumise en entier : ce qui a été lâché pendant sa préparation attend sa fin.
+        void ResolveRetired();
 
         RhiDevice() = default;
         bool RecreateSwapchain();
@@ -137,7 +140,6 @@ namespace Flux::Vk {
         };
         std::deque<Retired> m_retired;
         bool m_asyncUploads = false; // entre BeginAsyncUploads et EndAsyncUploads, avec une fenêtre
-        std::vector<VkCommandBufferSubmitInfo> m_commandInfos; // de la soumission de l'image, réutilisé
         // Capture d'écran : demandée, copiée par l'image frameIndex (relue quand elle a fini), puis prête.
         bool m_captureRequested = false;
         struct PendingCapture

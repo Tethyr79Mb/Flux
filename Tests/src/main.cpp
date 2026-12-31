@@ -39,6 +39,7 @@ int main() {
         {"serveur HTTP local (outils MCP)", RunLocalHttpServerTests},
         {"planètes (cube-sphère)", RunPlanetTests},
         {"calculs sur le GPU (compute)", RunComputeTests},
+        {"file de calcul (calculs pendant le dessin)", RunAsyncComputeTests},
         {"ressources poussées (push descriptors et repli)", RunPushedResourcesTests},
         {"structures du ray tracing", RunRayTracingTests},
         {"envois vers le GPU (file de transfert)", RunTransferTests},

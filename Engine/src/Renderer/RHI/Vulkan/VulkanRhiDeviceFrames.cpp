@@ -56,6 +56,14 @@ namespace Flux::Vk {
         }
     }
 
+    void RhiDevice::ResolveRetired() {
+        const std::uint64_t submitted = m_device->GetGraphicsQueue().GetSubmitted();
+        for (auto retired = m_retired.rbegin();
+             retired != m_retired.rend() && retired->marks.graphics == Vk::Transfer::NextSubmission; ++retired) {
+            retired->marks.graphics = submitted;
+        }
+    }
+
     void RhiDevice::WaitIdle() {
         m_device->WaitIdle();
         RunRetired(true);
@@ -70,7 +78,7 @@ namespace Flux::Vk {
         m_submitList.Begin(first, VK_NULL_HANDLE, VK_NULL_HANDLE, {}, VK_NULL_HANDLE, *m_submitBatch);
         record(m_submitList);
         const bool recorded = m_submitBatch->End(m_submitList);
-        const bool submitted = m_device->SubmitAndWait(m_submitBatch->GetCommandBuffers(), recorded);
+        const bool submitted = m_device->SubmitAndWait(m_submitBatch->GetParts(), recorded);
         RunRetired(false);
         return submitted;
     }
@@ -183,33 +191,18 @@ namespace Flux::Vk {
         waitInfo.semaphore = frame.imageAvailable;
         waitInfo.stageMask = VK_PIPELINE_STAGE_2_COLOR_ATTACHMENT_OUTPUT_BIT;
 
-        // Les envois enregistrés pendant la préparation de l'image d'abord : elle dessine peut-être ce qu'ils copient.
-        Vk::Transfer& transfer = m_device->GetTransfer();
-        Vk::Transfer::GraphicsPart uploads = transfer.TakeGraphics();
-        std::array<VkSemaphoreSubmitInfo, 2> waitInfos{waitInfo, transfer.GetWait(uploads)};
-
         // Le timeline de la file graphique est signalé en plus par Queue::Submit (attente de cette image en vol).
         VkSemaphoreSubmitInfo renderFinished{};
         renderFinished.sType = VK_STRUCTURE_TYPE_SEMAPHORE_SUBMIT_INFO;
         renderFinished.semaphore = m_swapchain->GetRenderFinishedSemaphore(m_imageIndex);
         renderFinished.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
 
-        m_commandInfos.clear();
-        for (VkCommandBuffer commands : uploads.commands) {
-            m_commandInfos.push_back({VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, nullptr, commands, 0});
-        }
-        for (VkCommandBuffer commands : batch.GetCommandBuffers()) {
-            m_commandInfos.push_back({VK_STRUCTURE_TYPE_COMMAND_BUFFER_SUBMIT_INFO, nullptr, commands, 0});
-        }
-
-        Vk::Queue& graphics = m_device->GetGraphicsQueue();
-        const std::span<const VkSemaphoreSubmitInfo> waits(waitInfos.data(), uploads.transferValue > 0 ? 2 : 1);
-        const bool submitted = m_crash->Check(graphics.Submit(waits, m_commandInfos, {&renderFinished, 1}), "vkQueueSubmit2");
-        transfer.GraphicsSubmitted(uploads, submitted);
-        if (!submitted) {
+        // Image de la swapchain attendue avant tout le reste, rendue par le dernier morceau.
+        if (!m_crash->Check(m_device->Submit(batch.GetParts(), {&waitInfo, 1}, {&renderFinished, 1}), "vkQueueSubmit2")) {
             return false;
         }
-        m_frames->Submitted(m_frameIndex, graphics.GetSubmitted());
+        ResolveRetired();
+        m_frames->Submitted(m_frameIndex, m_device->GetGraphicsQueue().GetSubmitted());
         m_crash->Submitted(m_frameIndex);
 
         const auto presentStart = std::chrono::steady_clock::now();

@@ -50,6 +50,9 @@ namespace Flux::Vk {
         // Liste secondaire d'une passe de `owner` (BeginParallelRenderPass) : mêmes heures et repères ; pas de Fork ni
         // de passe.
         void BeginSecondary(const CommandTarget& target, const RhiCommandList& owner);
+        // Liste de la même soumission que `main` pour la file de calcul (ForkAsync) : barrières réduites aux étapes que
+        // cette file connaît ; pas de Fork ni de passe. timestamps faux : cette file ne note pas l'heure.
+        void BeginAsync(const CommandTarget& target, const RhiCommandList& main, bool timestamps);
         // Suite de cette liste dans un autre command buffer (après un Fork) : pipeline et groupes liés ne suivent pas.
         void ContinueIn(const CommandTarget& target);
         // Termine la passe vers la présentation : l'image de la swapchain passe en lecture pour l'écran.
@@ -65,6 +68,8 @@ namespace Flux::Vk {
         void FlushBarriers();
 
         std::span<RHI::CommandList* const> Fork(std::uint32_t count) override;
+        RHI::CommandList* ForkAsync() override;
+        void JoinAsync() override;
         void UseTextures(std::span<const RHI::TextureUse> uses) override;
         void PlanTextures(std::span<RHI::TextureUse> uses) override;
         void BeginRenderPass(const RHI::RenderPassDesc& desc) override;
@@ -140,6 +145,7 @@ namespace Flux::Vk {
         std::uint32_t m_openStep = RHI::MaxSteps; // MaxSteps : aucune
         bool m_debugLabels = false;
         bool m_meshShaders = false;
+        bool m_computeQueue = false; // BeginAsync
         bool m_labelOpen = false;                 // repère VK_EXT_debug_utils ouvert par BeginStep
         // Barrières en attente (QueueMemoryBarrier, QueueImageBarrier). 16 images suffisent à une passe (au-delà,
         // envoyées en plusieurs fois) ; tableau fixe : rien d'alloué par image.

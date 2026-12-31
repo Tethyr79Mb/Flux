@@ -68,6 +68,7 @@ namespace Flux {
         double waitGpu = 0.0;  // CPU arrêté : le GPU n'a pas fini l'image qui utilisait les mêmes ressources
         double waitImage = 0.0; // CPU arrêté : aucune image de la fenêtre libre (V-Sync, plafond du pilote)
         double present = 0.0;  // CPU : appel de présentation
+        std::uint32_t asyncPasses = 0; // passes parties sur la file de calcul (SetAsyncCompute)
         std::uint32_t recordLists = 1; // listes de commandes enregistrées en même temps (SetParallelRecording)
         double gpuFrame = -1.0; // GPU : toute l'image de la vue principale, mesuré à chaque image
         // GPU : chaque passe du graphe de rendu dans l'ordre de l'image, suivie de ses étapes (step) quand elle en a
@@ -250,6 +251,11 @@ namespace Flux {
         void SetParallelRecording(bool enabled);
         bool IsParallelRecording() const;
         bool IsUsingWorkers() const;
+        // Calculs confiés à la file de calcul du GPU, qui avance pendant le dessin (activé par défaut quand la carte en a
+        // une, HasAsyncCompute) ; désactivable pour comparer : tout repasse par la file graphique.
+        void SetAsyncCompute(bool enabled);
+        bool IsAsyncCompute() const;
+        bool HasAsyncCompute() const;
         // Grille au sol de l'éditeur (plan y = 0, lignes du mètre, des 10 m et des 100 m, axes X et Z en couleur),
         // cachée derrière les objets ; désactivée par défaut, le jeu ne la montre pas.
         void SetGridVisible(bool visible);

@@ -7,6 +7,7 @@
 #include "Flux/Core/JobSystem.hpp"
 #include "Renderer/RenderGraph.hpp"
 
+#include <algorithm>
 #include <array>
 #include <format>
 #include <map>
@@ -49,6 +50,18 @@ namespace {
             }
             return childPointers;
         }
+        // File de calcul : la liste des calculs à part, et dans `log` où elle part et où elle est attendue.
+        bool computes = false;
+        std::vector<std::unique_ptr<RecordingCommands>> asyncLists;
+        RHI::CommandList* ForkAsync() override {
+            if (!computes) {
+                return nullptr;
+            }
+            log.emplace_back("départ des calculs");
+            asyncLists.push_back(std::make_unique<RecordingCommands>());
+            return asyncLists.back().get();
+        }
+        void JoinAsync() override { log.emplace_back("attente des calculs"); }
         void PlanTextures(std::span<RHI::TextureUse> list) override {
             for (RHI::TextureUse& use : list) {
                 const auto found = noted.find(use.texture);
@@ -345,6 +358,73 @@ bool RunRenderGraphTests() {
         RecordingCommands refused;
         split.Execute(refused, GpuStamps::Steps, &jobs);
         CHECK(refused.log == alone.log);
+    }
+
+    // File de calcul : la passe Async part quand du dessin la sépare de la première qui la lit, et celle-ci l'attend ;
+    // sinon (réglage coupé, GPU sans cette file, rien à dessiner entre-temps, personne ne la lit) elle reste à sa place.
+    {
+        bool shadowsDrawn = true;
+        bool lit = true;
+        RenderGraph async;
+        const auto tiles = async.AddResource("tuiles");
+        const auto structures = async.AddResource("structures");
+        const auto shadowMap = async.AddResource("ombres");
+        const auto step = [](RHI::CommandList&) {};
+        async.AddPass("calculs").Writes(tiles).Step("calculs", step);
+        async.AddPass("ray tracing").Async().Reads(tiles).Writes(structures).Step("structures", step).Step("scène", step);
+        async.AddPass("ombres").When([&] { return shadowsDrawn; }).Reads(tiles).Writes(shadowMap).Step("ombres", step);
+        async.AddPass("éclairage").When([&] { return lit; }).Reads(structures).Reads(tiles).Step("éclairage", step);
+        async.AddPass("fin").Step("fin", step);
+        CHECK(async.Compile().has_value());
+        CHECK(async.GetTimestampCount() == 8); // début, 6 étapes, début de la passe Async
+
+        const std::vector<std::string> inPlace{"étape calculs", "étape structures", "étape scène", "étape ombres",
+                                               "étape éclairage", "étape fin"};
+        const auto execute = [&](bool computes) {
+            RecordingCommands recorded;
+            recorded.computes = computes;
+            async.Execute(recorded, GpuStamps::None);
+            return recorded.log;
+        };
+        CHECK(execute(true) == inPlace && async.GetAsyncPassCount() == 0); // non par défaut
+        async.SetAsyncCompute(true);
+        CHECK((execute(true) == std::vector<std::string>{"étape calculs", "départ des calculs", "étape ombres",
+                                                         "attente des calculs", "étape éclairage", "étape fin"}));
+        CHECK(async.GetAsyncPassCount() == 1);
+        std::vector<std::string> withoutQueue = execute(false);
+        std::erase(withoutQueue, "attente des calculs"); // sans effet quand rien n'est parti
+        CHECK(withoutQueue == inPlace && async.GetAsyncPassCount() == 0);
+        shadowsDrawn = false;
+        CHECK(!std::ranges::contains(execute(true), "départ des calculs"));
+        shadowsDrawn = true;
+        lit = false;
+        CHECK(!std::ranges::contains(execute(true), "départ des calculs"));
+        lit = true;
+
+        // Heures : la passe partie note son début ; la suivante compte depuis la fin de la file graphique.
+        RecordingCommands timed;
+        timed.computes = true;
+        async.Execute(timed, GpuStamps::Steps);
+        CHECK((timed.asyncLists[0]->log == std::vector<std::string>{"heure 7", "étape structures", "heure 2", "étape scène", "heure 3"}));
+        const auto parted = async.ReadTimings(std::vector<double>{0.0, 1.0, 4.0, 6.0, 5.0, 8.0, 9.0, 1.5});
+        CHECK(parted[1].milliseconds == 4.5 && parted[2].milliseconds == 2.5 && parted[3].milliseconds == 2.0);
+        CHECK(parted[4].milliseconds == 4.0 && parted[5].milliseconds == 3.0);
+        const auto placed = async.ReadTimings(std::vector<double>{0.0, 1.0, 4.0, 6.0, 7.0, 8.0, 9.0, -1.0});
+        CHECK(placed[1].milliseconds == 5.0 && placed[4].milliseconds == 1.0);
+        RecordingCommands frameOnly;
+        frameOnly.computes = true;
+        async.Execute(frameOnly, GpuStamps::Frame);
+        CHECK(!std::ranges::contains(frameOnly.asyncLists[0]->log, "heure 7"));
+
+        // Une texture ou une passe de dessin : refusées.
+        const NamedTexture colorTexture("couleur", RHI::Format::RGBA16Float);
+        RenderGraph textured;
+        const auto color = textured.AddTexture("couleur", Lifetime::Previous, [&] { return &colorTexture; });
+        textured.AddPass("occlusion").Async().Reads(color).Step("occlusion", step);
+        CHECK(!textured.Compile().has_value());
+        RenderGraph drawn;
+        drawn.AddPass("ombres").Async().Begin(step).Step("ombres", step);
+        CHECK(!drawn.Compile().has_value());
     }
 
     // Lire avant toute écriture de l'image : refusé, en nommant la passe et la ressource.

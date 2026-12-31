@@ -20,7 +20,7 @@
 #include <vector>
 
 namespace Flux::Vk {
-    // Device logique, ses files (graphique, présentation, transfert) et l'allocateur, sur l'instance, la surface et le
+    // Device logique, ses files (graphique, présentation, transfert, calcul) et l'allocateur, sur l'instance, la surface et le
     // GPU choisi (Adapter) qu'il possède : tout ce qui vit aussi longtemps que le renderer.
     class Device {
         public:
@@ -46,9 +46,14 @@ namespace Flux::Vk {
         Queue& GetGraphicsQueue() { return m_graphics; }
         const Queue& GetGraphicsQueue() const { return m_graphics; }
         uint32_t GetGraphicsQueueFamily() const { return m_graphics.GetFamily(); }
+        // File de calcul à part, qui travaille en même temps que la file graphique ; sans elle, tout y passe.
+        bool HasComputeQueue() const { return m_hasCompute; }
+        const Queue& GetComputeQueue() const { return m_compute; }
         VkQueue GetPresentQueue() const { return m_presentQueue; }
         // Nanosecondes par tic des heures du GPU ; 0 si la file graphique ne note pas l'heure.
         float GetTimestampPeriod() const;
+        // La file de calcul note aussi l'heure.
+        bool HasComputeTimestamps() const;
         // Fonctions facultatives du GPU (Adapter) et de l'instance.
         bool HasAnisotropy() const { return m_adapter.HasAnisotropy(); }
         bool HasMeshShaders() const { return m_adapter.HasMeshShaders(); }
@@ -72,6 +77,22 @@ namespace Flux::Vk {
         // enregistrement a échoué, rien n'est soumis (les envois en attente sont rendus).
         bool SubmitAndWait(std::span<const VkCommandBuffer> commandBuffers, bool recorded = true);
 
+        // Morceau d'un lot de commandes (CommandBatch), soumis d'un coup à une file. Un morceau de calcul attend les
+        // morceaux graphiques d'avant ; un morceau graphique qui a waitsCompute attend les morceaux de calcul d'avant.
+        struct SubmitPart
+        {
+            std::span<const VkCommandBuffer> commands;
+            bool compute = false;
+            bool waitsCompute = false;
+        };
+        bool SubmitAndWait(std::span<const SubmitPart> parts, bool recorded);
+        // Soumet les morceaux dans l'ordre, les envois en attente devant le premier (graphique). waits : du
+        // premier morceau (image de la swapchain) ; attendue par le dernier, l'écran ferait un trou au milieu de l'image,
+        // compté dans le temps du GPU avec la V-Sync. signals : du dernier, graphique aussi, dont la valeur est celle de
+        // tout le lot. S'arrête au premier échec.
+        VkResult Submit(std::span<const SubmitPart> parts, std::span<const VkSemaphoreSubmitInfo> waits = {},
+                        std::span<const VkSemaphoreSubmitInfo> signals = {});
+
         // Envois vers la mémoire vidéo (VulkanTransfer) : copiés par la file de transfert, attendus par la prochaine
         // soumission à la file graphique (image ou ImmediateSubmit), sans attendre le GPU. Sans envois différés
         // (SetDeferredUploads, pas de fenêtre), soumis et attendus tout de suite.
@@ -83,8 +104,9 @@ namespace Flux::Vk {
         void SetDeferredUploads(bool deferred) { m_deferUploads = deferred; }
         Transfer& GetTransfer() { return *m_transfer; }
         const Transfer& GetTransfer() const { return *m_transfer; }
-        // Familles de files qui se partagent les buffers remplis par envoi (Buffer::Create) ; vide avec une seule file.
-        std::span<const std::uint32_t> GetSharedFamilies() const { return m_transfer->GetSharedFamilies(); }
+        // Familles de files qui se partagent les buffers (Buffer::Create) : graphique, transfert, calcul ; vide quand
+        // tout passe par une seule famille.
+        std::span<const std::uint32_t> GetSharedFamilies() const { return m_sharedFamilies; }
 
         private:
         Device() = default;
@@ -98,6 +120,10 @@ namespace Flux::Vk {
 
         // Détruits à la main avant le device (~Device), dans l'ordre inverse.
         Queue m_graphics;
+        Queue m_compute; // vide sans file de calcul
+        bool m_hasCompute = false;
+        std::vector<std::uint32_t> m_sharedFamilies;
+        std::vector<VkCommandBufferSubmitInfo> m_commandInfos; // de Submit, réutilisé
         VkQueue m_presentQueue = VK_NULL_HANDLE;
         CommandRecycler m_immediateCommands;
         std::unique_ptr<Transfer> m_transfer;

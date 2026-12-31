@@ -10,7 +10,7 @@
 namespace Flux::Vk {
     // Une file de soumission et son sémaphore timeline : chaque soumission signale la valeur suivante, que le CPU ou
     // une autre file attend pour savoir que tout ce qui la précède est fini (images en vol, libérations différées,
-    // copies). File graphique et file de transfert aujourd'hui ; une file de calcul asynchrone prendra la même forme.
+    // copies). File graphique, file de transfert et file de calcul.
     // Deux Queue peuvent partager un VkQueue (copies sur la file graphique quand il n'y a pas de file de transfert) :
     // chacune garde son compteur. Fil principal seulement (une soumission demande l'accès exclusif au VkQueue).
     class Queue {
