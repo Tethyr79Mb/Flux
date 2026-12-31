@@ -6,6 +6,7 @@
 #include "Player/Attributes.hpp"
 #include "GameSim.hpp"
 #include "Combat/CombatAI.hpp"
+#include "Combat/GroundCombat.hpp"
 #include "Combat/HandWeapons.hpp"
 #include "Ship/LandingGear.hpp"
 #include "Missions/MissionGiver.hpp"
@@ -442,19 +443,20 @@ namespace {
         CHECK(scene.Get<ModelComponent>(gun).visible && parameter("armed") == 1.0f);
         step({actions.fire}, {actions.aim});
         CHECK(simulation.GetProjectiles().size() == 1 && parameter("fire") == 1.0f && parameter("aiming") == 1.0f);
+        CHECK(scene.Get<Game::HandWeaponComponent>(gun).unheardShots == 1); // à faire entendre par l'affichage
         const Projectile& shot = simulation.GetProjectiles().front();
         CHECK(shot.ship == hero && shot.velocity.z < 0.0f && shot.velocity.y > 0.0f); // vers le point visé, plus haut
         step({actions.fire}); // trop tôt après le premier (4 coups par seconde)
         CHECK(simulation.GetProjectiles().size() == 1 && parameter("fire") == 0.0f && parameter("aiming") == 0.0f);
         // Fin du jeu : de nouveau visible, comme posé dans l'éditeur.
         simulation.Stop();
-        CHECK(scene.Get<ModelComponent>(gun).visible);
+        CHECK(scene.Get<ModelComponent>(gun).visible && scene.Get<Game::HandWeaponComponent>(gun).unheardShots == 0);
         Game::UnregisterSimulation(simulation);
         return true;
     }
 
-    // La partie que lance « Nouvelle partie » : on y trouve, près du point d'apparition et dans la même station, un donneur
-    // de missions (pas un joueur : il reste quand le serveur retire les personnages posés).
+    // La partie que lance « Nouvelle partie » : elle commence à pied dans la citadelle, sur Sol, près du donneur du combat au
+    // sol (pas un joueur : il reste quand le serveur retire les personnages posés) ; les trois autres sont à la station.
     bool StartupScene() {
         const auto project = ProjectFile::Load(std::filesystem::path(FLUX_GAME_ASSETS).parent_path() / "Game.fluxproject");
         CHECK(project.has_value());
@@ -474,21 +476,53 @@ namespace {
         CHECK(point != NullEntity);
         // Une mission de chaque sorte, chacune possible : les pirates (prefab armé) apparaissent, la planète existe.
         int givers = 0;
+        int near = 0;
         std::vector<Entity> destroyers;
+        Entity raiders = NullEntity;
         for (const auto [giver, mission, character] :
              scene.GetRegistry().view<const Game::MissionGiverComponent, const CharacterComponent>().each()) {
             ++givers;
             CHECK(!character.player);
-            CHECK(scene.GetParent(giver) == scene.GetParent(point));
-            CHECK(Math::Length(Math::Delta(scene.GetWorldPosition(point), scene.GetWorldPosition(giver))) < 40.0);
-            CHECK(Game::Missions::LoadGraph(simulation, giver).has_value());
+            const Entity station = scene.GetShip(giver);
+            if (scene.GetParent(giver) == scene.GetParent(point)) {
+                ++near;
+                CHECK(station == NullEntity && !mission.mission.empty());
+                CHECK(Math::Length(Math::Delta(scene.GetWorldPosition(point), scene.GetWorldPosition(giver))) < 45.0);
+            } else {
+                CHECK(station != NullEntity && scene.Get<NameComponent>(station).name == "Station orbitale");
+            }
+            CHECK(Game::Missions::LoadGraph(simulation, giver).has_value()); // le lieu des pillards existe
             if (mission.kind == Game::MissionKind::Deliver) {
                 CHECK(Game::Missions::FindPlanet(scene, mission.destination) != NullEntity);
-            } else if (mission.kind == Game::MissionKind::Destroy) {
+            } else if (mission.mission.empty() && mission.kind == Game::MissionKind::Destroy) {
                 destroyers.push_back(giver);
             }
         }
-        CHECK(givers == 3 && destroyers.size() == 1);
+        CHECK(givers == 4 && near == 1 && destroyers.size() == 1);
+        // Joueur, apparition et Manta au sol de Sol, sur la citadelle (à la racine : la physique les y fait marcher et se poser).
+        const Entity sol = Game::Missions::FindPlanet(scene, "Sol");
+        CHECK(sol != NullEntity && scene.GetParent(point) == NullEntity);
+        Entity manta = NullEntity;
+        for (const auto [entity, name, ship] : scene.GetRegistry().view<const NameComponent, const ShipComponent>().each()) {
+            manta = name.name == "Manta" ? entity : manta;
+        }
+        CHECK(manta != NullEntity && scene.GetParent(manta) == NullEntity);
+        CHECK(Math::Length(Math::Delta(scene.GetWorldPosition(point), scene.GetWorldPosition(manta))) < 200.0);
+        const PlanetComponent& body = scene.Get<PlanetComponent>(sol);
+        const double altitude = Math::Length(Math::Delta(scene.GetWorldPosition(sol), scene.GetWorldPosition(point))) - body.radius;
+        CHECK(std::abs(altitude) < body.relief);
+        // Pillards : des personnages non joueurs, menés par l'IA à pied, avec des points de vie.
+        raiders = SceneSerializer::Instantiate(scene, simulation.GetComponents(), "Prefabs/Pillard.prefab.json",
+                                               simulation.GetPrefabReader()).value_or(NullEntity);
+        CHECK(raiders != NullEntity);
+        CHECK(scene.TryGet<Game::RaiderComponent>(raiders) && scene.TryGet<Game::HealthComponent>(raiders));
+        CHECK(!scene.Get<CharacterComponent>(raiders).player);
+        // Le joueur du solo a son pistolet (combat à pied).
+        int pistols = 0;
+        for (const auto [gun, weapon] : scene.GetRegistry().view<const Game::HandWeaponComponent>().each()) {
+            pistols += scene.TryGet<CharacterComponent>(scene.GetParent(gun)) && scene.Get<CharacterComponent>(scene.GetParent(gun)).player;
+        }
+        CHECK(pistols == 1);
         const Entity station = Game::Missions::GetStation(scene, destroyers.front());
         const auto pirates = Game::Missions::SpawnEnemies(scene, simulation.GetComponents(), simulation.GetPrefabReader(), station,
                                                           {.prefab = scene.Get<Game::MissionGiverComponent>(destroyers.front()).enemyPrefab});
@@ -499,16 +533,20 @@ namespace {
             CHECK(armed && scene.Get<Game::HealthComponent>(pirate).health == 500.0f);
             CHECK(scene.Get<Game::CombatAIComponent>(pirate).fleeHealth == 0.0f); // se bat jusqu'au bout (Bruno)
         }
-        // Le terminal du hangar sert le vaisseau garé (le Manta).
+        // Le terminal du hangar sert le vaisseau garé : aucun au départ, le Manta une fois rentré à la station.
         int terminals = 0;
         for (const auto [terminal, component] : scene.GetRegistry().view<const Game::TerminalComponent>().each()) {
             ++terminals;
+            CHECK(Game::Terminals::FindShip(scene, terminal) == NullEntity);
+            scene.GetRegistry().remove<SectorComponent>(manta);
+            scene.SetParent(manta, scene.GetShip(terminal));
+            scene.Get<TransformComponent>(manta).position = {10.4, 1.3, 78.6};
             const Entity ship = Game::Terminals::FindShip(scene, terminal);
             CHECK(ship != NullEntity && scene.Get<NameComponent>(ship).name == "Manta");
         }
         CHECK(terminals == 1);
         Game::SpawnPoints::RemovePlacedPlayers(scene);
-        CHECK(scene.GetRegistry().view<const Game::MissionGiverComponent>().size() == 3);
+        CHECK(scene.GetRegistry().view<const Game::MissionGiverComponent>().size() == 4);
         Game::UnregisterSimulation(simulation);
         return true;
     }
@@ -622,8 +660,8 @@ namespace {
         return true;
     }
 
-    // Vaisseau d'un joueur à 0 : pas détruit, remorqué sur le quai libre de la station, réparé ; le joueur à bord paie
-    // le remorquage et perd sa mission.
+    // Vaisseau d'un joueur à 0 : pas détruit, remorqué sur le quai libre de la station, réparé ; le joueur à bord
+    // perd sa mission, sans rien payer.
     bool TowWreck() {
         Simulation simulation;
         const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
@@ -661,11 +699,13 @@ namespace {
         CHECK(scene.GetParent(ship) == station && Game::Docking::IsDocked(scene, ship));
         CHECK(scene.Get<Game::HealthComponent>(ship).health == 400.0f);
         CHECK(Math::Length(scene.Get<ShipComponent>(ship).velocity) == 0.0f);
-        CHECK(Game::Wallet::GetCredits(scene, player) == 3000 - Game::Rescue::TowFee);
+        CHECK(Game::Wallet::GetCredits(scene, player) == 3000);
         CHECK(!Game::GetPlayerState(scene, player).missions.GetTracked() && !scene.IsValid(enemy));
-        // Sans assez de crédits : tout ce qu'il a, jamais en dessous de 0.
+        // Sans un crédit, il est remorqué aussi.
         Game::Wallet::Add(scene, player, -3000);
+        scene.Get<Game::HealthComponent>(ship).health = 0.0f;
         Game::Rescue::Tow(simulation, wrecked);
+        CHECK(scene.Get<Game::HealthComponent>(ship).health == 400.0f);
         CHECK(Game::Wallet::GetCredits(scene, player) == 0);
         simulation.Stop();
         Game::UnregisterSimulation(simulation);
@@ -928,6 +968,189 @@ namespace {
         Game::UnregisterSimulation(simulation);
         return true;
     }
+
+    // Combat à pied : un pillard voit le joueur, s'approche et lui tire dessus ; le joueur reçoit des points de vie,
+    // tombé à 0 il est évacué au point d'apparition, gratuitement ; ses coups abattent le pillard.
+    bool GroundCombat() {
+        Simulation simulation;
+        const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
+        Scene& scene = simulation.GetScene();
+        const Entity floor = scene.CreateEntity("Sol");
+        scene.Get<TransformComponent>(floor).position = {0.0, -0.5, 0.0};
+        scene.Get<TransformComponent>(floor).scale = {400.0f, 1.0f, 400.0f};
+        scene.Add<ColliderComponent>(floor);
+        const Entity station = scene.CreateEntity("Station");
+        scene.Get<TransformComponent>(station).position = {5000.0, 0.0, 0.0};
+        scene.Add<ShipComponent>(station, ShipComponent{.maxSpeed = 0.0f, .fallsWithoutPilot = false});
+        const Entity deck = scene.CreateEntity("Pont", station);
+        scene.Get<TransformComponent>(deck).position = {0.0, -0.5, 0.0};
+        scene.Get<TransformComponent>(deck).scale = {20.0f, 1.0f, 20.0f};
+        scene.Add<ColliderComponent>(deck);
+        const Entity point = scene.CreateEntity("Apparition", station);
+        scene.Get<TransformComponent>(point).position = {3.0, 0.0, 0.0};
+        scene.Add<Game::SpawnPointComponent>(point).prefab = "Prefabs/Joueur.prefab.json";
+        const Entity player = scene.CreateEntity("Joueur");
+        scene.Add<CharacterComponent>(player);
+        const Entity raider = scene.CreateEntity("Pillard");
+        scene.Get<TransformComponent>(raider).position = {0.0, 0.0, -45.0};
+        scene.Add<CharacterComponent>(raider).player = false;
+        scene.Add<Game::HealthComponent>(raider, Game::HealthComponent{.health = 60.0f, .maxHealth = 60.0f});
+        scene.Add<Game::RaiderComponent>(raider);
+        const Entity far = scene.CreateEntity("Pillard lointain");
+        scene.Get<TransformComponent>(far).position = {0.0, 0.0, 150.0}; // hors de vue (90 m)
+        scene.Add<CharacterComponent>(far).player = false;
+        scene.Add<Game::RaiderComponent>(far);
+        Game::Wallet::Add(scene, player, 5000);
+        simulation.Start();
+        const auto run = [&](double seconds) {
+            for (int step = 0; step < static_cast<int>(seconds / SimulationClock::StepSeconds); ++step) {
+                simulation.Step(SimulationClock::StepSeconds);
+            }
+        };
+        run(1.0);
+        const auto* health = scene.TryGet<Game::HealthComponent>(player);
+        CHECK(health && health->maxHealth == Game::GroundCombat::PlayerHealth);
+        CHECK(scene.Get<Game::RaiderComponent>(raider).target == player && scene.Get<Game::RaiderComponent>(far).target == NullEntity);
+        // Il court vers le joueur (à 45 m, hors de portée) ; le lointain reste où il est.
+        CHECK(Math::Length(Math::Delta(scene.GetWorldPosition(player), scene.GetWorldPosition(raider))) < 44.0);
+        CHECK(std::abs(scene.GetWorldPosition(far).offset.z - 150.0) < 0.5);
+        run(16.0); // à 2 m/s (à portée de tir, il marche)
+        const double distance = Math::Length(Math::Delta(scene.GetWorldPosition(player), scene.GetWorldPosition(raider)));
+        CHECK(distance > 13.0 && distance < 17.0); // s'arrête à keepDistance
+        CHECK(scene.Get<Game::HealthComponent>(player).health < Game::GroundCombat::PlayerHealth); // touché
+        // À bout de forces : le prochain coup l'évacue vers la station, soigné, sa mission perdue.
+        scene.Get<Game::HealthComponent>(player).health = 0.5f;
+        bool evacuated = false;
+        for (int step = 0; step < 600 && !evacuated; ++step) {
+            simulation.Step(SimulationClock::StepSeconds);
+            evacuated = scene.GetParent(player) == station;
+        }
+        CHECK(evacuated);
+        CHECK(scene.Get<Game::HealthComponent>(player).health == Game::GroundCombat::PlayerHealth);
+        CHECK(Game::Wallet::GetCredits(scene, player) == 5000);
+        CHECK(Math::Length(Math::Delta(scene.GetWorldPosition(point), scene.GetWorldPosition(player))) < 0.5);
+        run(0.5);
+        CHECK(scene.Get<Game::RaiderComponent>(raider).target == NullEntity); // trop loin désormais
+        CHECK(Math::Length(Math::Delta(scene.GetWorldPosition(point), scene.GetWorldPosition(player))) < 1.5); // refait là
+        // Les coups du joueur abattent le pillard (projectiles et dégâts des vaisseaux).
+        Math::WorldPosition muzzle = scene.GetWorldPosition(raider);
+        muzzle += Math::Vector3d{0.0, 1.0, 5.0};
+        for (int shot = 0; shot < 3; ++shot) {
+            Projectile projectile;
+            projectile.position = muzzle;
+            projectile.velocity = {0.0f, 0.0f, -350.0f};
+            projectile.life = 1.0f;
+            projectile.damage = 25.0f;
+            projectile.ship = player;
+            simulation.GetProjectiles().push_back(projectile);
+            run(0.1);
+        }
+        CHECK(!scene.IsValid(raider));
+        simulation.Stop();
+        Game::UnregisterSimulation(simulation);
+        return true;
+    }
+
+    // Ennemis au sol : rien n'apparaît avant que le joueur arrive au-dessus du lieu ; posés alors sur le relief, ils y
+    // tiennent, puis comptent comme les ennemis d'une destruction.
+    bool RaidMission() {
+        Simulation simulation;
+        const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
+        const std::filesystem::path assets = std::filesystem::temp_directory_path() / "FluxRaidTests";
+        std::filesystem::create_directories(assets / "Prefabs");
+        {
+            Scene source;
+            const Entity raider = source.CreateEntity("Pillard");
+            source.Add<CharacterComponent>(raider).player = false;
+            const auto prefab = SceneSerializer::SavePrefab(source, simulation.GetComponents(), raider,
+                                                            SceneSerializer::PrefabIds::ForInstance);
+            CHECK(prefab.has_value());
+            std::ofstream(assets / "Prefabs" / "Pillard.prefab.json") << *prefab;
+            std::ofstream(assets / "Raid.fluxmission") << R"({"format": "flux.mission", "version": 1, "title": "Raid", "steps": [
+                {"id": "a", "type": "start", "next": {"done": ["b"]}},
+                {"id": "b", "type": "groundSpawn", "next": {"done": ["c"]},
+                 "settings": {"group": "g", "prefab": "Prefabs/Pillard.prefab.json", "count": 4, "planet": "Sol", "spread": 20}},
+                {"id": "c", "type": "destroy", "settings": {"group": "g"}, "next": {"done": ["d"]}},
+                {"id": "d", "type": "pay", "settings": {"reward": 900}, "next": {"done": ["e"]}},
+                {"id": "e", "type": "success"}]})";
+        }
+        simulation.SetProject({.name = "test", .file = {}, .assetsDirectory = assets, .startupScene = {}});
+        Scene& scene = simulation.GetScene();
+        const Entity station = scene.CreateEntity("Station");
+        scene.Add<ShipComponent>(station, ShipComponent{.maxSpeed = 0.0f, .fallsWithoutPilot = false});
+        const Entity captain = scene.CreateEntity("Capitaine", station);
+        scene.Add<Game::MissionGiverComponent>(captain, Game::MissionGiverComponent{.mission = "Raid.fluxmission"});
+        const Entity sol = scene.CreateEntity("Sol");
+        scene.Get<TransformComponent>(sol).position = {0.0, -50000.0, 0.0};
+        scene.Add<PlanetComponent>(sol, PlanetComponent{.radius = 20000.0f, .relief = 300.0f, .ocean = false});
+        const Entity player = scene.CreateEntity("Joueur", station);
+        scene.Add<CharacterComponent>(player);
+        simulation.Start();
+        CHECK(Game::Missions::Accept(simulation, player, captain));
+        simulation.Step(SimulationClock::StepSeconds);
+        const Game::MissionState& missions = Game::GetPlayerState(scene, player).missions;
+        CHECK(missions.active.size() == 1 && missions.active[0].groups.empty()); // pas encore là
+        const auto objective = missions.active[0].graph->steps[1].node->Describe(scene, missions.active[0], missions.active[0].steps[1],
+                                                                                scene.GetWorldPosition(player));
+        CHECK(objective && objective->marker);
+        // Au-dessus du lieu, à 2 km du relief : ils apparaissent, au sol, autour de la marque.
+        scene.SetParent(player, NullEntity);
+        scene.Get<TransformComponent>(player).position = {100.0, -50000.0 + 22300.0, 0.0};
+        simulation.Step(SimulationClock::StepSeconds);
+        CHECK(missions.active.size() == 1 && missions.active[0].groups.size() == 1 && missions.active[0].groups[0].members.size() == 4);
+        const std::vector<Entity> raiders = missions.active[0].groups[0].members;
+        const auto heightOf = [&](Entity entity) {
+            return Math::Length(Math::Delta(scene.GetWorldPosition(sol), scene.GetWorldPosition(entity))) - 20000.0;
+        };
+        std::vector<double> heights;
+        for (const Entity raider : raiders) {
+            heights.push_back(heightOf(raider));
+            CHECK(heights.back() > -310.0 && heights.back() < 302.0);
+            const double aside = Math::Length(Math::Delta(*objective->marker, scene.GetWorldPosition(raider)));
+            CHECK(aside > 15.0 && aside < 40.0);
+            CHECK(scene.TryGet<Game::RaiderComponent>(raider) && scene.TryGet<Game::HealthComponent>(raider));
+            CHECK(!scene.Get<CharacterComponent>(raider).player);
+        }
+        // Loin du joueur, le sol est là quand même : ils ne tombent pas au travers.
+        for (int step = 0; step < 240; ++step) {
+            simulation.Step(SimulationClock::StepSeconds);
+        }
+        for (std::size_t i = 0; i < raiders.size(); ++i) {
+            CHECK(std::abs(heightOf(raiders[i]) - heights[i]) < 2.0);
+        }
+        // Tous abattus : accomplie, payée.
+        for (const Entity raider : raiders) {
+            scene.DestroyEntity(raider);
+        }
+        simulation.Step(SimulationClock::StepSeconds);
+        CHECK(Game::GetPlayerState(scene, player).missions.active.empty() && Game::Wallet::GetCredits(scene, player) == 900);
+        // Avec un lieu : au sol sous ce repère, pas sous la station ; sans ce repère, mission refusée.
+        std::ofstream(assets / "Camp.fluxmission") << R"({"format": "flux.mission", "version": 1, "title": "Camp", "steps": [
+            {"id": "a", "type": "start", "next": {"done": ["b"]}},
+            {"id": "b", "type": "groundSpawn", "next": {"done": ["c"]},
+             "settings": {"group": "g", "prefab": "Prefabs/Pillard.prefab.json", "count": 2, "planet": "Sol", "place": "Camp", "spread": 5}},
+            {"id": "c", "type": "destroy", "settings": {"group": "g"}, "next": {"done": ["d"]}},
+            {"id": "d", "type": "success"}]})";
+        scene.Get<Game::MissionGiverComponent>(captain).mission = "Camp.fluxmission";
+        scene.Get<TransformComponent>(player).position = {};
+        scene.SetParent(player, station);
+        CHECK(!Game::Missions::Accept(simulation, player, captain));
+        const Entity camp = scene.CreateEntity("Camp");
+        scene.Get<TransformComponent>(camp).position = {20400.0, -50000.0, 0.0};
+        CHECK(Game::Missions::Accept(simulation, player, captain));
+        scene.SetParent(player, NullEntity);
+        scene.Get<TransformComponent>(player).position = {20400.0, -50000.0 + 400.0, 0.0};
+        simulation.Step(SimulationClock::StepSeconds);
+        CHECK(missions.active.size() == 1 && missions.active[0].groups.size() == 1 && missions.active[0].groups[0].members.size() == 2);
+        for (const Entity raider : missions.active[0].groups[0].members) {
+            CHECK(Math::Length(Math::Delta(scene.GetWorldPosition(camp), scene.GetWorldPosition(raider))) < 710.0);
+            CHECK(heightOf(raider) > -310.0 && heightOf(raider) < 302.0);
+        }
+        simulation.Stop();
+        std::filesystem::remove_all(assets);
+        Game::UnregisterSimulation(simulation);
+        return true;
+    }
 }
 
 bool RunGameSimTests() {
@@ -979,5 +1202,6 @@ bool RunGameSimTests() {
     Game::UnregisterSimulation(first);
     CHECK(state.use_count() == 1);
     return SpawnPoints() && HandWeapon() && StartupScene() && MissionReward() && TowWreck() && RetractableGear() && Lift()
-           && LiftOnSlope() && CharacterAppearance() && CharacterAttributes() && OtherMissions() && ServiceTerminal();
+           && LiftOnSlope() && CharacterAppearance() && CharacterAttributes() && OtherMissions() && ServiceTerminal()
+           && GroundCombat() && RaidMission();
 }

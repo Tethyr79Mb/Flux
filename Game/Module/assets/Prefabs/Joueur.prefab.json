@@ -39,6 +39,32 @@
         "speed": 1.0,
         "loop": true
       }
+    },
+    {
+      "id": "5d0a7e3c91b24f6e",
+      "name": "Pistolet",
+      "parent": "420e44d849dee759",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "model": {
+        "model": "models/Glock17.glb"
+      },
+      "handWeapon": {
+        "fireRate": 4.0,
+        "projectileSpeed": 350.0,
+        "range": 150.0,
+        "damage": 20.0,
+        "muzzle": 0.16,
+        "color": [1.0, 0.8, 0.45, 1.0]
+      },
+      "boneAttachment": {
+        "bone": "RightHand",
+        "position": [0.058, 0.1, 0.027],
+        "rotation": [0.524364715, 0.524364715, -0.474385546, 0.474385546]
+      }
     }
   ]
 }

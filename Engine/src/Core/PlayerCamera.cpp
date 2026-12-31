@@ -22,6 +22,9 @@ namespace Flux {
         // Zone morte au centre : sans elle, un pointeur presque centré ferait dériver le vaisseau lentement.
         constexpr float PointerDeadZone = 0.06f;
 
+        // Retour d'une secousse (Kick), en 1/s : au plus fort après 1 / KickRate s, finie après environ 6 / KickRate.
+        constexpr float KickRate = 20.0f;
+
         // Inclinaison du manche, zone morte retirée (de 0 à son bord, puis linéaire jusqu'à 1).
         Math::Vector2f Stick(Math::Vector2f pointer) {
             const float length = std::hypot(pointer.x, pointer.y);
@@ -390,6 +393,12 @@ namespace Flux {
         m_followPitch = std::clamp(m_followPitch, -FollowMaxPitch, FollowMaxPitch);
         camera.SetRotation(m_followFrame * Math::Quaternionf::FromYawPitchRoll(m_followYaw, m_followPitch, 0.0f));
 
+        // Secousse : la vue seule tourne, une fois la caméra placée (elle ne se déplace pas autour du personnage).
+        const Math::Vector2f kick = AdvanceKick(deltaSeconds);
+        const auto shake = [&] {
+            camera.SetRotation(m_followFrame * Math::Quaternionf::FromYawPitchRoll(m_followYaw + kick.x, m_followPitch + kick.y, 0.0f));
+        };
+
         // Derrière le personnage, visant un peu sous le haut de sa tête.
         const auto* character = scene.TryGet<CharacterComponent>(player);
         const float eyeHeight = character ? character->height * 0.9f : 1.6f;
@@ -399,6 +408,7 @@ namespace Flux {
         if (m_firstPerson) {
             // Depuis ses yeux : rien entre la tête et la caméra, pas besoin de chercher les murs. Son ombre reste.
             camera.position = target;
+            shake();
             m_followShown = 0.0f;
             m_hiddenPlayer = player;
             return;
@@ -434,6 +444,7 @@ namespace Flux {
 
         camera.position = target;
         camera.position += Math::Vector3d(back) * static_cast<double>(m_followShown);
+        shake();
         // Caméra poussée contre la tête (dos au mur, sous une verrière) : on verrait l'intérieur du crâne, on ne
         // dessine plus le personnage (vue à la première personne), comme la vue cockpit.
         constexpr float HideDistance = 0.5f;
@@ -463,7 +474,24 @@ namespace Flux {
         return m_liftSpeed;
     }
 
+    void PlayerCamera::Kick(float pitch, float yaw) {
+        // Ressort amorti au plus juste : lancé à cette vitesse, il monte exactement jusqu'à l'angle demandé.
+        m_kickSpeed = m_kickSpeed + Math::Vector2f{yaw, pitch} * (KickRate * std::numbers::e_v<float>);
+    }
+
+    Math::Vector2f PlayerCamera::AdvanceKick(double deltaSeconds) {
+        // Solution exacte : la même secousse à 30 comme à 144 images par seconde.
+        const float time = static_cast<float>(deltaSeconds);
+        const Math::Vector2f drive = m_kickSpeed + m_kick * KickRate;
+        const float decay = std::exp(-KickRate * time);
+        m_kick = (m_kick + drive * time) * decay;
+        m_kickSpeed = drive * decay - m_kick * KickRate;
+        return m_kick;
+    }
+
     void PlayerCamera::Reset() {
+        m_kick = {};
+        m_kickSpeed = {};
         m_liftKnown = false;
         m_liftSpeed = 0.0f;
         m_followShown = -1.0f;

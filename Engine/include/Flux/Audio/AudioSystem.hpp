@@ -36,9 +36,9 @@ namespace Flux {
         bool IsPlaying(Entity entity) const;
         // Son ponctuel (une explosion, un clic) : joué une fois en entier, relatif aux assets ; à cette position du
         // monde, ou partout pareil sans position. Rien ne l'arrête avant la fin, sauf l'arrêt du jeu et StopAll.
-        // Aussi hors du jeu (l'éditeur fait écouter un son du Contenu).
-        void PlayOnce(std::string_view file, float volume = 1.0f);
-        void PlayOnce(std::string_view file, const Math::WorldPosition& position, float volume = 1.0f);
+        // pitch : vitesse de lecture, comme SoundComponent. Aussi hors du jeu (l'éditeur fait écouter un son du Contenu).
+        void PlayOnce(std::string_view file, float volume = 1.0f, float pitch = 1.0f);
+        void PlayOnce(std::string_view file, const Math::WorldPosition& position, float volume = 1.0f, float pitch = 1.0f);
 
         // Appelés par le moteur.
         void SetAssetsDirectory(const std::filesystem::path& directory);

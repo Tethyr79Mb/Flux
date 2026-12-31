@@ -1,6 +1,7 @@
 #include "Hud.hpp"
 
 #include "Combat/CombatAI.hpp"
+#include "Combat/GroundCombat.hpp"
 #include "GameSim.hpp"
 #include "HudBar.hpp"
 #include "Combat/Weapons.hpp"
@@ -8,6 +9,7 @@
 #include <Flux/Core/Engine.hpp>
 #include <Flux/Platform/Window.hpp>
 #include <Flux/Renderer/Renderer.hpp>
+#include <Flux/Scene/Components/Character.hpp>
 #include <Flux/Scene/Components/Ship.hpp>
 #include <Flux/Scene/Picking.hpp>
 #include <Flux/Scene/Scene.hpp>
@@ -81,9 +83,44 @@ namespace Game {
             }
         }
 
+        // À pied : barre de vie au-dessus des pillards proches, et santé du joueur en bas au centre (au-dessus du souffle)
+        // quand il y a des pillards ou qu'il est blessé.
+        void DrawVitals(Engine& engine, const HudView& view) {
+            const Scene& scene = engine.GetScene();
+            const Entity player = engine.GetPlayer();
+            const auto* character = player != NullEntity && scene.IsValid(player) ? scene.TryGet<CharacterComponent>(player) : nullptr;
+            const auto* health = character && character->seat == NullEntity ? scene.TryGet<HealthComponent>(player) : nullptr;
+            if (!health) {
+                return;
+            }
+            constexpr double RaiderBarDistance = 120.0; // m
+            constexpr Math::LinearColor RaiderColor{1.0f, 0.35f, 0.25f, 0.95f};
+            UI::DrawList& list = engine.GetRenderer().GetOverlay();
+            const Camera& camera = engine.GetCamera();
+            const ScreenProjection projection(camera, view.min, view.max);
+            bool danger = false;
+            for (const auto [entity, raider, raiderHealth] : scene.GetRegistry().view<const RaiderComponent, const HealthComponent>().each()) {
+                Math::WorldPosition head = scene.GetWorldPosition(entity);
+                head += Math::Vector3d(scene.GetWorldRotation(entity).Rotate(Math::Vector3f{0.0f, 2.1f, 0.0f}));
+                const Math::Vector3d offset = Math::Delta(camera.position, head);
+                if (Math::Length(offset) > RaiderBarDistance) {
+                    continue;
+                }
+                danger = true;
+                if (const auto point = projection.ToScreen(offset)) {
+                    DrawBar(list, {point->x - 20.0f, point->y - 3.0f}, {40.0f, 4.0f}, GetFraction(raiderHealth), RaiderColor);
+                }
+            }
+            const float fraction = GetFraction(*health);
+            if (danger || fraction < 1.0f) {
+                DrawBottomBar(engine, view, "Santé", fraction, fraction < 0.25f, 1);
+            }
+        }
+
         // Cible verrouillée : quatre coins autour d'elle, sa distance et sa barre de vie.
         void DrawLock(Engine& engine, double) {
             DrawHull(engine, engine.GetHudView());
+            DrawVitals(engine, engine.GetHudView());
             const Scene& scene = engine.GetScene();
             const PilotWeaponsComponent* state = PlayerWeapons::FindState(scene, engine.GetPlayer());
             const Entity lockTarget = state ? state->lockTarget : NullEntity;

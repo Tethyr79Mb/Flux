@@ -2,12 +2,14 @@
 
 #include "Navigation/Docking.hpp"
 #include "GameSim.hpp"
-#include "Player/Wallet.hpp"
+#include "Player/SpawnPoint.hpp"
 #include "Navigation/Warp.hpp"
 #include "Combat/Weapons.hpp"
 
 #include <Flux/Core/Log.hpp>
 #include <Flux/Core/Simulation.hpp>
+#include <Flux/Physics/PhysicsWorld.hpp>
+#include <Flux/Scene/Components/Character.hpp>
 #include <Flux/Scene/Components/Ship.hpp>
 #include <Flux/Scene/Scene.hpp>
 #include <Flux/Scene/Ships.hpp>
@@ -45,17 +47,18 @@ namespace Game::Rescue {
             if (!scene.IsValid(ship)) {
                 continue;
             }
-            // Les joueurs à bord perdent la mission suivie (son groupe repart) et paient le remorquage.
+            if (scene.TryGet<CharacterComponent>(ship)) {
+                Evacuate(simulation, ship);
+                continue;
+            }
+            // Les joueurs à bord perdent la mission suivie (son groupe repart).
             for (const Entity player : simulation.GetPlayers()) {
                 if (scene.GetShip(player) != ship && Ships::GetPilotedShip(scene, player) != ship) {
                     continue;
                 }
                 Missions::Abandon(simulation, player, GetPlayerState(scene, player).missions.tracked);
-                const std::int32_t before = Wallet::GetCredits(scene, player);
-                const std::int32_t paid = before - Wallet::Add(scene, player, -TowFee);
                 MissionState& missions = GetPlayerState(scene, player).missions;
-                missions.message = paid > 0 ? "Vaisseau détruit : remorqué à la station (−" + Wallet::Format(paid) + ")"
-                                            : std::string("Vaisseau détruit : remorqué à la station");
+                missions.message = "Vaisseau détruit : remorqué à la station";
                 missions.messageSeconds = Missions::MessageSeconds;
             }
             Warp::Stop(scene, ship);
@@ -72,5 +75,49 @@ namespace Game::Rescue {
             }
             Log::Info("« {} » remorqué{}", scene.Get<NameComponent>(ship).name, docked ? " à quai" : " (aucun quai : réparé sur place)");
         }
+    }
+
+    void Evacuate(Simulation& simulation, Entity player) {
+        Scene& scene = simulation.GetScene();
+        if (!scene.IsValid(player)) {
+            return;
+        }
+        Missions::Abandon(simulation, player, GetPlayerState(scene, player).missions.tracked);
+        MissionState& missions = GetPlayerState(scene, player).missions;
+        missions.message = "Blessé : évacué et soigné";
+        missions.messageSeconds = Missions::MessageSeconds;
+        if (auto* health = scene.TryGet<HealthComponent>(player)) {
+            health->health = GetMaxHealth(*health);
+        }
+        Entity spawn = NullEntity;
+        for (const auto [entity, point] : scene.GetRegistry().view<const SpawnPointComponent>().each()) {
+            spawn = entity;
+            break;
+        }
+        const auto* character = scene.TryGet<CharacterComponent>(player);
+        if (spawn == NullEntity || !character || character->seat != NullEntity) {
+            Log::Info("« {} » soigné sur place", scene.Get<NameComponent>(player).name);
+            return;
+        }
+        // Comme à l'arrivée (SpawnPoints::Spawn) : sous le parent du point, à sa place, puis directement sous le
+        // vaisseau qui le porte. Son corps physique est refait là, même s'il était déjà à bord de cette station.
+        const Entity parent = scene.GetParent(spawn);
+        scene.SetParent(player, parent);
+        const TransformComponent spot = scene.Get<TransformComponent>(spawn);
+        TransformComponent& transform = scene.Get<TransformComponent>(player);
+        transform.position = spot.position;
+        transform.rotation = spot.rotation;
+        if (const auto* sector = scene.TryGet<SectorComponent>(spawn)) {
+            scene.GetRegistry().emplace_or_replace<SectorComponent>(player, *sector);
+        } else {
+            scene.GetRegistry().remove<SectorComponent>(player);
+        }
+        if (const Entity ship = scene.GetShip(spawn); ship != parent) {
+            scene.SetParentKeepingWorld(player, ship);
+        }
+        if (PhysicsWorld* physics = simulation.GetPhysics()) {
+            physics->ResetCharacter(player);
+        }
+        Log::Info("« {} » évacué vers le point d'apparition", scene.Get<NameComponent>(player).name);
     }
 }

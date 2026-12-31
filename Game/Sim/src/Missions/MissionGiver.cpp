@@ -1,10 +1,12 @@
 #include "Missions/MissionGiver.hpp"
 
 #include "Combat/CombatAI.hpp"
+#include "Combat/GroundCombat.hpp"
 #include "Combat/Weapons.hpp"
 
 #include <Flux/Planetology/Planet.hpp>
 #include <Flux/Scene/ComponentRegistry.hpp>
+#include <Flux/Scene/Components/Character.hpp>
 #include <Flux/Scene/Components/Physics.hpp>
 #include <Flux/Scene/Components/Planet.hpp>
 #include <Flux/Scene/Components/Render.hpp>
@@ -199,19 +201,103 @@ namespace Game::Missions {
         return point;
     }
 
-    Math::WorldPosition GetLandingPoint(const Scene& scene, Entity planet, Entity station) {
-        const PlanetComponent& body = scene.Get<PlanetComponent>(planet);
-        Math::WorldPosition point = scene.GetWorldPosition(planet);
-        const Math::Vector3d up = Math::Normalize(Math::Delta(point, GetApproach(scene, planet, station)));
-        // Comme l'altitude affichée en vol (FlightSurroundings) : le même relief, et la mer là où elle le couvre.
-        const auto terrain = Planetology::MakeTerrain(body, scene.TryGet<CraterComponent>(planet), scene.TryGet<ErosionComponent>(planet), false);
-        const Math::Vector3d direction = scene.GetWorldRotation(planet).Conjugate().Rotate(up);
-        double ground = terrain->GetHeight(direction, terrain->GetOctaves(terrain->GetMaxLevel()));
-        if (body.ocean) {
-            ground = std::max(ground, body.seaLevel * 0.01 * body.relief);
+    namespace {
+        // Le sol d'une planète, ou la mer là où elle le couvre, comme l'altitude affichée en vol (FlightSurroundings).
+        class GroundHeights {
+            public:
+            GroundHeights(const Scene& scene, Entity planet, bool wait)
+                : m_body(scene.Get<PlanetComponent>(planet)),
+                  m_terrain(Planetology::MakeTerrain(m_body, scene.TryGet<CraterComponent>(planet), scene.TryGet<ErosionComponent>(planet), wait)),
+                  m_center(scene.GetWorldPosition(planet)), m_toPlanet(scene.GetWorldRotation(planet).Conjugate()) {}
+
+            // Point à above mètres du sol, dans cette direction (unitaire, repère du monde).
+            Math::WorldPosition At(const Math::Vector3d& up, double above) const {
+                double ground = m_terrain->GetHeight(m_toPlanet.Rotate(up), m_terrain->GetOctaves(m_terrain->GetMaxLevel()));
+                if (m_body.ocean) {
+                    ground = std::max(ground, m_body.seaLevel * 0.01 * m_body.relief);
+                }
+                Math::WorldPosition point = m_center;
+                point += up * (static_cast<double>(m_body.radius) + ground + above);
+                return point;
+            }
+
+            private:
+            const PlanetComponent& m_body;
+            std::shared_ptr<const Planetology::Terrain> m_terrain;
+            Math::WorldPosition m_center;
+            Math::Quaternionf m_toPlanet;
+        };
+
+        // Du centre de la planète vers la station, unitaire : le lieu des missions au sol.
+        Math::Vector3d GetApproachDirection(const Scene& scene, Entity planet, Entity station) {
+            return Math::Normalize(Math::Delta(scene.GetWorldPosition(planet), GetApproach(scene, planet, station)));
         }
-        point += up * (static_cast<double>(body.radius) + ground);
-        return point;
+    }
+
+    Math::WorldPosition GetLandingPoint(const Scene& scene, Entity planet, Entity station) {
+        return GroundHeights(scene, planet, false).At(GetApproachDirection(scene, planet, station), 0.0);
+    }
+
+    bool IsNearGroundEnemies(const Scene& scene, Entity player, Entity planet, Entity station) {
+        const PlanetComponent& body = scene.Get<PlanetComponent>(planet);
+        const Math::Vector3d direction = GetApproachDirection(scene, planet, station);
+        const Math::Vector3d offset = Math::Delta(scene.GetWorldPosition(planet), scene.GetWorldPosition(player));
+        const double along = Math::Dot(offset, direction);
+        return along > 0.0 && Math::Length(offset - direction * along) <= GroundSpawnDistance
+               && along <= static_cast<double>(body.radius) + static_cast<double>(std::max(body.relief, 0.0f)) + GroundSpawnAltitude;
+    }
+
+    std::expected<std::vector<Entity>, std::string> SpawnGroundEnemies(Scene& scene, const ComponentRegistry& components,
+                                                                       const SceneSerializer::PrefabReader& prefabs, Entity planet,
+                                                                       Entity station, const EnemyGroup& group) {
+        const Math::Vector3d direction = GetApproachDirection(scene, planet, station);
+        const double bodyRadius = static_cast<double>(scene.Get<PlanetComponent>(planet).radius);
+        const int count = std::clamp(group.count, 1, 50);
+        // Les places d'abord : la scène va grandir. Carte d'érosion attendue, sinon ils naîtraient au-dessus des vallées.
+        std::vector<Math::WorldPosition> places;
+        places.reserve(static_cast<std::size_t>(count));
+        {
+            const GroundHeights ground(scene, planet, true);
+            const Math::Vector3d axis = std::abs(direction.y) < 0.9 ? Math::Vector3d{0.0, 1.0, 0.0} : Math::Vector3d{1.0, 0.0, 0.0};
+            const Math::Vector3d east = Math::Normalize(Math::Cross(axis, direction));
+            const Math::Vector3d north = Math::Cross(direction, east);
+            const double radius = count > 1 ? static_cast<double>(std::max(group.spread, 0.0f)) : 0.0;
+            for (int i = 0; i < count; ++i) {
+                const double angle = 2.0 * std::numbers::pi * static_cast<double>(i) / static_cast<double>(count);
+                const Math::Vector3d side = east * std::cos(angle) + north * std::sin(angle);
+                places.push_back(ground.At(Math::Normalize(direction * bodyRadius + side * radius), 0.5)); // un peu au-dessus : il se pose
+            }
+        }
+        std::vector<Entity> enemies;
+        enemies.reserve(places.size());
+        for (std::size_t i = 0; i < places.size(); ++i) {
+            const auto placed = SceneSerializer::Instantiate(scene, components, group.prefab, prefabs);
+            if (!placed) {
+                for (const Entity spawned : enemies) {
+                    scene.DestroyEntity(spawned);
+                }
+                return std::unexpected(placed.error());
+            }
+            const Entity enemy = *placed;
+            scene.Get<TransformComponent>(enemy).position = places[i].offset;
+            if (places[i].sector != Math::Vector3i64{}) {
+                scene.GetRegistry().emplace_or_replace<SectorComponent>(enemy, places[i].sector);
+            } else {
+                scene.GetRegistry().remove<SectorComponent>(enemy);
+            }
+            if (auto* character = scene.TryGet<CharacterComponent>(enemy)) {
+                character->player = false;
+            }
+            if (!scene.TryGet<RaiderComponent>(enemy)) {
+                scene.Add<RaiderComponent>(enemy);
+            }
+            if (!scene.TryGet<HealthComponent>(enemy)) {
+                scene.Add<HealthComponent>(enemy, HealthComponent{.health = DefaultHealth});
+            }
+            scene.Get<RaiderComponent>(enemy).noise = 0x9e3779b9u * static_cast<std::uint32_t>(i + 1); // chacun ses écarts de tir
+            enemies.push_back(enemy);
+        }
+        return enemies;
     }
 
     bool HasLanded(const Scene& scene, Entity player, Entity planet) {

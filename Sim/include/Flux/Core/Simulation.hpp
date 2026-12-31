@@ -119,6 +119,9 @@ namespace Flux {
         void SetLocalCommand(const PlayerCommand& command) { m_localCommand = command; }
         // Commande d'un autre joueur (reçue par le serveur) pour le prochain pas seulement : à redonner à chaque pas.
         void SetPlayerCommand(Entity player, const PlayerCommand& command);
+        // Commande d'un personnage non joueur pour ce pas (IA à pied du jeu) : à donner à l'étape BeforePhysics, avant
+        // que la physique ne fasse marcher les personnages. Sans commande, il s'arrête.
+        void AddCharacterInput(Entity character, const CharacterInput& input) { m_characterInputs.emplace_back(character, input); }
         // Squelettes et graphes d'animation du projet, relus à chaque Start ou LoadScene (fichiers modifiés entre deux
         // parties). Le jeu y trouve le graphe d'un animateur pour poser ses paramètres (Animator::SetParameter).
         AnimationLibrary& GetAnimations() { return m_animations; }

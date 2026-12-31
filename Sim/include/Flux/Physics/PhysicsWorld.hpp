@@ -15,12 +15,16 @@ namespace Flux {
     class PhysicsContext;
     class Scene;
 
-    // Commandes du joueur pour les personnages qu'il dirige (CharacterComponent::player).
+    // Commandes d'un personnage : celles du joueur pour le sien (CharacterComponent::player), ou celles qu'un système
+    // du jeu donne à un personnage non joueur (IA à pied, Simulation::AddCharacterInput).
     struct CharacterInput
     {
         Math::Vector3f move; // direction voulue dans le plan du sol (repère du monde), longueur 0 à 1
         bool run = false;
         bool jump = false;
+        // Direction à regarder quand il ne marche pas (repère du monde, ramenée dans le plan du sol) : un tireur à
+        // l'arrêt se tourne vers sa cible. Nulle : il garde son cap.
+        Math::Vector3f face;
     };
 
     // Monde physique (Jolt) d'une scène : les entités avec ColliderComponent et CharacterComponent y ont
@@ -53,10 +57,14 @@ namespace Flux {
         // avance la simulation par pas fixes de 1/60 s, puis reporte positions et rotations dans la scène
         // (corps dynamiques et personnages). Les réglages d'une forme ou d'un corps modifiés après sa création
         // sont ignorés jusqu'au prochain monde.
-        // inputs : commande de chaque personnage joué (CharacterComponent::player) ; sans commande, il s'arrête.
+        // inputs : commande de chaque personnage qui en a une (joué ou mené par le jeu) ; sans commande, il s'arrête.
         void UpdatePlayers(Scene& scene, double deltaSeconds, std::span<const std::pair<Entity, CharacterInput>> inputs);
         // Un seul joueur : la commande de GetPlayer().
         void Update(Scene& scene, double deltaSeconds, const CharacterInput& input);
+
+        // Oublie le corps du personnage : il est refait à la prochaine mise à jour, là où le place sa
+        // TransformComponent (le jeu le déplace d'un coup : évacué vers la station).
+        void ResetCharacter(Entity character);
 
         // Dossier des assets de son contexte (voir PhysicsContext::SetAssetsDirectory).
         void SetAssetsDirectory(const std::filesystem::path& directory);

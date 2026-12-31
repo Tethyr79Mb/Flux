@@ -65,18 +65,6 @@
       }
     },
     {
-      "id": "b4204b8683ec0cb8",
-      "name": "MenuOptions",
-      "transform": {
-        "position": [0.0, 0.0, 0.0],
-        "rotation": [0.0, 0.0, 0.0, 1.0],
-        "scale": [1.0, 1.0, 1.0]
-      },
-      "interface": {
-        "file": "Interfaces/MenuOptions.fluxui"
-      }
-    },
-    {
       "id": "4e1b7c20a9d35f01",
       "name": "Menu principal",
       "transform": {
@@ -86,6 +74,18 @@
       },
       "interface": {
         "file": "Interfaces/MenuPrincipal.fluxui"
+      }
+    },
+    {
+      "id": "b4204b8683ec0cb8",
+      "name": "MenuOptions",
+      "transform": {
+        "position": [0.0, 0.0, 0.0],
+        "rotation": [0.0, 0.0, 0.0, 1.0],
+        "scale": [1.0, 1.0, 1.0]
+      },
+      "interface": {
+        "file": "Interfaces/MenuOptions.fluxui"
       }
     }
   ]

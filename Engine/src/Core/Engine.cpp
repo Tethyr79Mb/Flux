@@ -573,6 +573,7 @@ namespace Flux {
             m_interfaceWantsKeyboard = std::exchange(m_interfaceKeyboardNow, false);
             m_interfacePaused = std::exchange(m_interfacePausedNow, false);
             m_interfaceCovered = std::exchange(m_interfaceCoversNow, false);
+            m_coveringInterface = std::exchange(m_coveringInterfaceNow, NullEntity);
             m_cursorHeld = std::exchange(m_cursorHeldNow, false);
             const Input& mouse = m_window->GetInput();
             m_mouseMuted = m_cursorHeld
@@ -830,6 +831,7 @@ namespace Flux {
             m_interfaces->ClearInstances(); // cases cochées, fenêtres déplacées : le prochain jeu repart du fichier
             m_interfaceBindings->ClearActions();
             m_interfacePaused = m_interfacePausedNow = m_interfaceCovered = m_interfaceCoversNow = false;
+            m_coveringInterface = m_coveringInterfaceNow = NullEntity;
             m_gameSaves->SetScene({}, {}); // la scène éditée reprend (SetPlayedScene au prochain lancement)
         }
     }
@@ -1169,11 +1171,16 @@ namespace Flux {
                 // Écran de la scène : ni souris ni clavier tant qu'on ne vise pas les écrans (étape suivante).
                 Interface::Pointer pointer{.enabled = false};
                 if (!inScene) {
+                    // Sous le menu opaque : les boutons cachés ne prennent pas les clics faits sur lui.
+                    const bool covered = m_coveringInterface != NullEntity && owner != m_coveringInterface;
+                    if (owner == m_coveringInterface) {
+                        m_coveringInterface = NullEntity; // les suivantes sont dessinées par-dessus
+                    }
                     pointer = {.position = input.GetMousePosition(),
                                .down = input.IsMouseButtonDown(MouseButton::Left),
                                .pressed = input.WasMouseButtonPressed(MouseButton::Left),
                                .released = input.WasMouseButtonReleased(MouseButton::Left),
-                               .enabled = !m_ui->WantsMouse() && !m_window->IsCursorLocked(),
+                               .enabled = !covered && !m_ui->WantsMouse() && !m_window->IsCursorLocked(),
                                // Une seule interface par Échap : la première dessinée qui s'en sert.
                                .escape = input.WasKeyPressed(Key::Escape) && !m_ui->WantsKeyboard() && !m_escapeUsed
                                        && !m_cursorHeld,
@@ -1196,6 +1203,9 @@ namespace Flux {
                 m_interfaceKeyboardNow = m_interfaceKeyboardNow || interaction.wantsKeyboard;
                 m_interfacePausedNow = m_interfacePausedNow || interaction.pausesGame;
                 m_interfaceCoversNow = m_interfaceCoversNow || interaction.coversView;
+                if (interaction.coversView) {
+                    m_coveringInterfaceNow = owner;
+                }
                 m_escapeUsed = m_escapeUsed || interaction.escapeUsed;
                 if (interaction.action != Interface::ButtonAction::None) {
                     // Pas pendant le dessin : la scène est en cours de parcours.

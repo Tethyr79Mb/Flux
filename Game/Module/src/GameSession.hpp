@@ -11,7 +11,7 @@ namespace Flux {
 
 // Partie solo depuis le menu principal (MainMenu.hpp) : continuer (la sauvegarde la plus récente, automatique ou rapide)
 // ou recommencer, aussi en fonctions C++ des interfaces (« Continuer la partie », « Nouvelle partie »), et sauvegarde
-// automatique à chaque changement des crédits du joueur (mission accomplie, achat, remorquage).
+// automatique à chaque changement des crédits du joueur (mission accomplie, achat).
 namespace Game {
     inline constexpr std::string_view AutoSlot = "auto";
     inline constexpr std::string_view NewGameScene = "scenes/Partie.scene.json";

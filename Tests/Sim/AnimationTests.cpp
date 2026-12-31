@@ -480,6 +480,29 @@ namespace {
             CHECK(Close(Animator::GetTagDuration(library, aim, "long.glb", "once"), 1.0f));
             CHECK(!ParseAnimationGraph(R"({"states": [{"name": "A", "animation": "a", "start": 2, "end": 1}]})"));
         }
+
+        // Transition d'un état vers lui-même : chaque coup rapproché rejoue le tir du début, même en plein fondu.
+        {
+            auto shooting = ParseAnimationGraph(R"({"parameters": {"fire": 0}, "states": [{"name": "Tirer", "animation": "Viser", "loop": false}],
+                "transitions": [{"from": "Tirer", "to": "Tirer", "when": ["fire > 0.5"], "duration": 0.05}]})");
+            CHECK(shooting);
+            library.SetGraph("tir.fluxanim", std::move(*shooting));
+            const Entity shooter = scene.CreateEntity("Tireur");
+            scene.Add<ModelComponent>(shooter).model = "long.glb"; // clip de 4 s
+            scene.Add<AnimatorComponent>(shooter, AnimatorComponent{.graph = "tir.fluxanim"});
+            AnimatorComponent& shots = scene.Get<AnimatorComponent>(shooter);
+            const AnimationGraph& tir = *library.GetGraph("tir.fluxanim");
+            Animator::Update(scene, library, 2.0);
+            CHECK(shots.clipCount == 1 && Close(shots.clips[0].time, 2.0f));
+            for (int shot = 0; shot < 2; ++shot) {
+                Animator::SetParameter(shots, tir, "fire", 1.0f);
+                Animator::Update(scene, library, 0.02);
+                CHECK(Close(shots.clips[0].time, 0.02f)); // le plus récent d'abord
+                Animator::SetParameter(shots, tir, "fire", 0.0f);
+                Animator::Update(scene, library, 0.01);
+                CHECK(Close(shots.clips[0].time, 0.03f));
+            }
+        }
         return true;
     }
 

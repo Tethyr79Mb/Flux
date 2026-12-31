@@ -29,6 +29,9 @@ namespace Game {
     // Le verrou est sur le personnage du joueur (PilotWeaponsComponent).
     void RegisterPlayerWeaponsHud(Flux::Engine& engine);
     void UnregisterPlayerWeaponsHud(Flux::Engine& engine);
+    // Son des coups de feu à pied, et recul de la vue du joueur.
+    void RegisterGunshots(Flux::Engine& engine);
+    void UnregisterGunshots(Flux::Engine& engine);
     void RegisterLiftHud(Flux::Engine& engine);
     void UnregisterLiftHud(Flux::Engine& engine);
     // Fenêtre du terminal de service (réparer, réarmer, améliorer).

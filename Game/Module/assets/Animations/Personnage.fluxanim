@@ -3,7 +3,6 @@
   "version": 1,
   "files": [
     "Animations/Mixamo/PistoletTenir.glb",
-    "Animations/Mixamo/PistoletViser.glb",
     "Animations/Mixamo/PistoletTirer.glb"
   ],
   "parameters": {
@@ -49,11 +48,12 @@
       "start": "Tenir",
       "states": [
         { "name": "Tenir", "animation": "PistoletTenir" },
-        { "name": "Viser", "animation": "PistoletViser", "end": 1.25 },
-        { "name": "Tirer", "animation": "PistoletTirer", "loop": false }
+        { "name": "Viser", "animation": "PistoletTirer", "end": 0.07 },
+        { "name": "Tirer", "animation": "PistoletTirer", "start": 0.2, "loop": false }
       ],
       "transitions": [
         { "to": "Tirer", "when": ["fire > 0.5"], "duration": 0.05 },
+        { "from": "Tirer", "to": "Tirer", "when": ["fire > 0.5"], "duration": 0.05 },
         { "from": "Tirer", "to": "Viser", "atEnd": true, "when": ["aiming > 0.5"], "duration": 0.1 },
         { "from": "Tirer", "to": "Tenir", "atEnd": true, "when": ["aiming < 0.5"], "duration": 0.2 },
         { "from": "Tenir", "to": "Viser", "when": ["aiming > 0.5"], "duration": 0.15 },

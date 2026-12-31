@@ -143,7 +143,9 @@ namespace Flux::Animator {
         const Graph::Transition* FindTransition(const Graph::StateMachine& machine, std::span<const float> parameters, int current,
                                                 bool finished) {
             for (const Graph::Transition& transition : machine.transitions) {
-                if ((transition.from >= 0 && transition.from != current) || transition.to == current || (transition.atEnd && !finished)) {
+                // Vers l'état en cours : seulement si elle le nomme (from), pour le rejouer du début (coups rapprochés).
+                const bool applies = transition.from >= 0 ? transition.from == current : transition.to != current;
+                if (!applies || (transition.atEnd && !finished)) {
                     continue;
                 }
                 if (std::ranges::all_of(transition.conditions, [&](const Graph::Condition& c) { return Holds(c, parameters); })) {
@@ -198,15 +200,16 @@ namespace Flux::Animator {
 
         // Nouveau fondu en haut de la pile d'une couche, sur les autres en duration secondes. Pile pleine : le plus
         // ancien est lâché (un léger saut, rare : quatre transitions en un quart de seconde).
-        void Push(AnimatorLayer& layer, int state, float duration) {
+        void Push(AnimatorLayer& layer, int state, float duration, bool resumes = false) {
             if (layer.fadeCount == AnimatorLayer::MaxFades) {
                 std::shift_left(layer.fades.begin(), layer.fades.end(), 1);
                 --layer.fadeCount;
                 layer.fades[0].fade = 1.0f;
             }
             AnimatorFade fade{.state = static_cast<std::int16_t>(state)};
-            // Revenue à un état qui s'efface encore (repos, marche, repos) : son cycle continue au lieu de repartir.
-            for (std::size_t k = layer.fadeCount; k-- > 0;) {
+            // Revenue à un état en boucle qui s'efface encore (repos, marche, repos) : son cycle continue au lieu de
+            // repartir. Un état joué une fois (tirer) repart du début.
+            for (std::size_t k = resumes ? layer.fadeCount : 0; k-- > 0;) {
                 if (layer.fades[k].state == state) {
                     fade.phase = layer.fades[k].phase;
                     break;
@@ -297,7 +300,7 @@ namespace Flux::Animator {
                     if (fresh) {
                         top = AnimatorFade{.state = static_cast<std::int16_t>(transition->to)};
                     } else {
-                        Push(layer, transition->to, transition->duration);
+                        Push(layer, transition->to, transition->duration, machine->states[static_cast<std::size_t>(transition->to)].loop);
                     }
                 }
             }

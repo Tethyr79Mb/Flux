@@ -32,6 +32,10 @@ namespace Flux {
         // Caméra replacée d'un coup derrière le personnage (chargement d'une partie).
         void Snap() { m_followShown = -1.0f; }
 
+        // Secousse de la vue à pied (recul d'une arme) : elle monte de pitch et tourne de yaw (rad, vers le haut et la
+        // gauche) en 50 ms, puis revient où le joueur regardait. Plusieurs s'ajoutent.
+        void Kick(float pitch, float yaw);
+
         // Manche pour ShipInput (-1 à 1 ; lacet vers la gauche, tangage nez vers le haut), zone morte retirée.
         float GetSteerYaw() const;
         float GetSteerPitch() const;
@@ -57,6 +61,8 @@ namespace Flux {
         // Vue extérieure d'un vaisseau piloté depuis seat ; calcule sa boîte (m_chaseCenter, m_chaseRadius).
         void PlaceChase(Engine& engine, Entity seat, double deltaSeconds);
         void MeasureShip(Engine& engine, Entity ship);
+        // Secousse à cette image, à ajouter au lacet (x) et au tangage (y) de la caméra.
+        Math::Vector2f AdvanceKick(double deltaSeconds);
         // Vitesse (m/s, vers le haut) à laquelle ce qui porte le personnage le monte ; 0 en l'air.
         float MeasureLift(const Scene& scene, Entity player, const Math::Vector3f& up, double deltaSeconds);
         // Fait suivre à m_chaseFrame le cap du vaisseau sans son roulis, redressé sur la verticale d'une planète.
@@ -98,6 +104,8 @@ namespace Flux {
         bool m_followFrameSet = false;
         float m_followYaw = 0.0f;
         float m_followPitch = 0.0f;
+        Math::Vector2f m_kick;      // secousse en cours (rad) : lacet, tangage
+        Math::Vector2f m_kickSpeed; // rad/s
         // Aux commandes : vue depuis l'œil du pilote, ou de l'extérieur, et où il regarde (clic droit).
         bool m_cockpitView = true;
         float m_lookYaw = 0.0f;

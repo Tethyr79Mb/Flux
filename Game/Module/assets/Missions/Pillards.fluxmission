@@ -1,0 +1,25 @@
+{
+  "format": "flux.mission",
+  "version": 1,
+  "title": "Pillards aux portes",
+  "briefing": "Des pillards campent devant la citadelle. Descendez l'escalier de la terrasse, sortez l'arme (1) et abattez-les.",
+  "steps": [
+    { "id": "depart", "type": "start", "position": [0, 0], "next": { "done": ["approche"] } },
+    {
+      "id": "approche", "type": "groundSpawn", "position": [220, 0],
+      "settings": { "group": "pillards", "prefab": "Prefabs/Pillard.prefab.json", "count": 4, "planet": "Sol", "place": "Camp des pillards", "spread": 25 },
+      "next": { "done": ["alerte", "combat"] }
+    },
+    {
+      "id": "alerte", "type": "message", "position": [440, -100],
+      "settings": { "text": "Pillards repérés devant la citadelle. Suivez la marque." }
+    },
+    {
+      "id": "combat", "type": "destroy", "position": [440, 40],
+      "settings": { "group": "pillards" },
+      "next": { "done": ["prime"] }
+    },
+    { "id": "prime", "type": "pay", "position": [660, 40], "settings": { "reward": 6000 }, "next": { "done": ["fin"] } },
+    { "id": "fin", "type": "success", "position": [880, 40] }
+  ]
+}

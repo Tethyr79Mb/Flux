@@ -72,6 +72,7 @@ namespace Game::HandWeapons {
                 Shoot(simulation, player, weaponEntity, weapon, command);
                 weapon.cooldown = weapon.fireRate > 0.0f ? 1.0f / weapon.fireRate : 0.0f;
                 fired = true;
+                ++weapon.unheardShots;
             }
             if (auto* model = scene.TryGet<ModelComponent>(weaponEntity)) {
                 model->visible = state.drawn;
@@ -94,7 +95,9 @@ namespace Game::HandWeapons {
             .Field("range", "Portée (m)", &HandWeaponComponent::range, {.speed = 1.0, .min = 1.0, .max = 1.0e5, .decimals = 0})
             .Field("damage", "Dégâts", &HandWeaponComponent::damage, {.speed = 0.1, .min = 0.0, .max = 1.0e6, .decimals = 1})
             .Field("muzzle", "Bouche du canon (m)", &HandWeaponComponent::muzzle, {.speed = 0.005, .min = 0.0, .max = 10.0, .decimals = 3})
-            .Field("color", "Couleur des traçantes", &HandWeaponComponent::color, {.alpha = false});
+            .Field("color", "Couleur des traçantes", &HandWeaponComponent::color, {.alpha = false})
+            .Asset("sound", "Coup de feu", &HandWeaponComponent::sound, AssetType::Sound)
+            .Field("recoil", "Recul de la vue (°)", &HandWeaponComponent::recoil, {.speed = 0.05, .min = 0.0, .max = 20.0, .decimals = 2});
     }
 
     Actions DeclareActions(CommandActions& actions) {
@@ -111,6 +114,7 @@ namespace Game::HandWeapons {
         auto& registry = scene.GetRegistry();
         for (const auto [entity, weapon] : registry.view<HandWeaponComponent>().each()) {
             weapon.cooldown = 0.0f;
+            weapon.unheardShots = 0;
             if (auto* model = registry.try_get<ModelComponent>(entity)) {
                 model->visible = true;
             }

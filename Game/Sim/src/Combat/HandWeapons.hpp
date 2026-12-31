@@ -3,6 +3,8 @@
 #include <Flux/Math/Color.hpp>
 #include <Flux/Scene/PlayerCommand.hpp>
 
+#include <cstdint>
+#include <string>
 #include <string_view>
 
 namespace Flux {
@@ -26,7 +28,12 @@ namespace Game {
         float damage = 20.0f;           // par coup
         float muzzle = 0.12f;           // m, de l'origine de l'arme à la bouche du canon
         Flux::Math::LinearColor color{1.0f, 0.8f, 0.45f}; // traçante
-        float cooldown = 0.0f;          // pendant le jeu (non enregistré) : s avant le prochain coup
+        std::string sound = "Sons/CoupDeFeu.wav"; // coup de feu, relatif aux assets
+        float recoil = 1.5f;            // °, dont la vue du tireur monte à chaque coup avant de revenir
+        // Pendant le jeu (non enregistrés) : s avant le prochain coup, et coups tirés que l'écran n'a pas encore fait
+        // entendre (remis à 0 par l'affichage ; sans lui, sur un serveur, personne ne le lit).
+        float cooldown = 0.0f;
+        std::uint32_t unheardShots = 0;
     };
 
     // Sur le personnage d'un joueur, le temps du jeu (ni inspecteur ni sauvegarde) : un chargement repart arme rangée.
