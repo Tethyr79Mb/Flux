@@ -206,31 +206,6 @@ namespace Flux {
         // Chaque pixel les parcourt toutes : le coût croît avec leur nombre (voir SceneLights dans shaders/Mesh.slang).
         constexpr std::size_t MaxLights = 256;
 
-        // Carte d'ombres : 2 x 2 cascades de 2048 texels de côté (64 Mo en profondeur 32 bits).
-        constexpr std::uint32_t ShadowCascadeResolution = 2048;
-        constexpr std::uint32_t ShadowMapResolution = 2 * ShadowCascadeResolution;
-        // Lectures par pixel de la pénombre des ombres du soleil (recherche des obstacles, puis filtre) : 16 sur la
-        // configuration recommandée, 8 sur le minimum (bord un peu plus bruité avant l'anticrénelage).
-        constexpr std::uint32_t ShadowTaps = 16;
-        constexpr std::uint32_t ShadowTapsMinimum = 8;
-        // Relief au loin (2 cascades côte à côte) : 4096 texels sur la configuration recommandée (128 Mo), 2048 sur le
-        // minimum (32 Mo), reconnu à l'absence de mesh shaders (GTX 1060, RX 5700). De 200 m à 3 km, un texel fait
-        // environ 2 m en 4096 ; de 3 à 40 km, environ 25 m.
-        constexpr std::uint32_t TerrainShadowResolution = 4096;
-        constexpr std::uint32_t TerrainShadowResolutionMinimum = 2048;
-        // Une cascade du relief refaite au moins toutes les N images même immobile (tuiles arrivées), à tour de rôle.
-        constexpr std::uint32_t TerrainRefreshFrames = 30;
-        constexpr std::uint32_t TerrainRefreshFramesMinimum = 60;
-        // Écart visé entre deux sommets du relief dans ses cartes d'ombre, en texels. À 2, une carte redessinée
-        // comptait 3 à 3,6 millions de triangles de 2 à 4 texels (près de 2 ms sur une RX 7700 XT) ; à 4, quatre
-        // fois moins, et le bord de l'ombre reste à quelques mètres près (6 m à 3 km, 86 m à 40 km).
-        constexpr float TerrainShadowVertexTexels = 4.0f;
-        // Même écart pour le sol des cascades proches, plus serré : ce sol est vu de près, une ombre trop grossière s'y
-        // remarquerait (tache sur une bosse plus fine que l'écart). Sans lui, une tuile proche, découpée pour l'écran
-        // (quelques centimètres entre deux sommets), était dessinée en pleine finesse dans la cascade de 60 à 200 m
-        // (environ 20 cm par texel) : des triangles bien plus petits qu'un texel, que le GPU trace mal.
-        constexpr float NearShadowVertexTexels = 2.0f;
-
         // `entity` est `ancestor` ou l'un de ses descendants.
         bool IsInside(const Scene& scene, Entity entity, Entity ancestor) {
             if (ancestor == NullEntity) {
@@ -293,33 +268,11 @@ namespace Flux {
         }
         renderer->m_morphs = std::move(*morphs);
 
-        auto shadowMap = device.CreateRenderTarget(RHI::Format::D32Float, {ShadowMapResolution, ShadowMapResolution}, true);
-        if (!shadowMap) {
-            return std::unexpected(shadowMap.error());
+        auto shadows = SunShadows::Create(device);
+        if (!shadows) {
+            return std::unexpected(shadows.error());
         }
-        renderer->m_shadowMap = std::move(*shadowMap);
-        const bool recommended = device.HasMeshShaders();
-        renderer->m_terrainShadowResolution = recommended ? TerrainShadowResolution : TerrainShadowResolutionMinimum;
-        renderer->m_terrainRefreshFrames = recommended ? TerrainRefreshFrames : TerrainRefreshFramesMinimum;
-        auto terrainShadowMap = device.CreateRenderTarget(RHI::Format::D32Float,
-                                                          {2 * renderer->m_terrainShadowResolution, renderer->m_terrainShadowResolution}, true);
-        if (!terrainShadowMap) {
-            return std::unexpected(terrainShadowMap.error());
-        }
-        renderer->m_terrainShadowMap = std::move(*terrainShadowMap);
-        auto shadowSampler = device.CreateSampler({.filter = RHI::Filter::Linear, .mipFilter = RHI::Filter::Nearest,
-                                                   .address = RHI::AddressMode::ClampToEdge, .compare = true});
-        if (!shadowSampler) {
-            return std::unexpected(shadowSampler.error());
-        }
-        renderer->m_shadowSampler = std::move(*shadowSampler);
-        auto shadowDepthSampler = device.CreateSampler({.filter = RHI::Filter::Nearest, .mipFilter = RHI::Filter::Nearest,
-                                                        .address = RHI::AddressMode::ClampToEdge});
-        if (!shadowDepthSampler) {
-            return std::unexpected(shadowDepthSampler.error());
-        }
-        renderer->m_shadowDepthSampler = std::move(*shadowDepthSampler);
-        renderer->m_shadowTaps = recommended ? ShadowTaps : ShadowTapsMinimum;
+        renderer->m_shadows = std::move(*shadows);
 
         // Les pixels et l'éclairage des modèles opaques (LightingRenderer, en compute) lisent les mêmes données.
         constexpr RHI::ShaderStage pixels = RHI::ShaderStage::Fragment | RHI::ShaderStage::Compute;
@@ -370,7 +323,7 @@ namespace Flux {
             return std::unexpected(layout.error());
         }
         renderer->m_frameLayout = std::move(*layout);
-        auto ocean = Planetology::OceanSurface::Create(device, recommended ? Planetology::OceanCascadeCount : 2u);
+        auto ocean = Planetology::OceanSurface::Create(device, device.HasMeshShaders() ? Planetology::OceanCascadeCount : 2u);
         if (!ocean) {
             return std::unexpected(ocean.error());
         }
@@ -389,11 +342,10 @@ namespace Flux {
             }
             renderer->m_frameGroups[f]->SetBuffer(TileBoxSlot, renderer->m_planets->GetTiles().GetBoxes());
             renderer->m_frameGroups[f]->SetBuffer(MorphSlot, renderer->m_morphs->GetDeltas(f));
-            renderer->m_frameGroups[f]->SetTexture(ShadowMapSlot, *renderer->m_shadowMap, *renderer->m_shadowSampler);
-            renderer->m_frameGroups[f]->SetTexture(TerrainShadowMapSlot, *renderer->m_terrainShadowMap, *renderer->m_shadowSampler);
-            renderer->m_frameGroups[f]->SetTexture(ShadowDepthSlot, *renderer->m_shadowMap, *renderer->m_shadowDepthSampler);
-            renderer->m_frameGroups[f]->SetTexture(TerrainShadowDepthSlot, *renderer->m_terrainShadowMap, *renderer->m_shadowDepthSampler);
-            renderer->m_frameGroups[f]->SetTexture(ForestShadowMapSlot, renderer->m_trees->GetForestShadowMap(), *renderer->m_shadowSampler);
+            renderer->m_shadows->BindMaps(*renderer->m_frameGroups[f], ShadowMapSlot, TerrainShadowMapSlot, ShadowDepthSlot,
+                                          TerrainShadowDepthSlot);
+            renderer->m_frameGroups[f]->SetTexture(ForestShadowMapSlot, renderer->m_trees->GetForestShadowMap(),
+                                                   renderer->m_shadows->GetCompareSampler());
             renderer->m_frameGroups[f]->SetBuffer(TreeSlot, renderer->m_trees->GetVegetation().GetInstances(f));
             renderer->m_ocean->BindTextures(*renderer->m_frameGroups[f], FirstWaveDisplacementSlot, FirstWaveSlopesSlot);
         }
@@ -1023,10 +975,7 @@ namespace Flux {
         m_groundGroup = planets ? m_ground.Get(m_device, *m_models, assetsDirectory) : nullptr;
         const ViewCone view(camera, aspect);
         // Avant les entités : celles qui ne sont ni en vue ni dans une ombre sont écartées dès maintenant.
-        m_cascades = ComputeShadowCascades(camera, aspect, sky.toSun, ShadowCascadeResolution, ShadowDepthDistance);
-        m_shadowReceivers = ShadowReceivers(camera, aspect, sky.toSun);
-        ChooseShadowCascades(camera, sky.toSun);
-        ChooseTerrainCascades(camera, aspect, sky.toSun);
+        m_shadows->Prepare(camera, aspect, sky.toSun, m_preparedFrame, m_computedTiles);
         m_planets->BeginFrame(frameIndex);
         m_trees->BeginFrame(frameIndex);
         if (m_occlusionActive) {
@@ -1409,7 +1358,7 @@ namespace Flux {
         if (!draw.automaticLod) {
             return 0;
         }
-        const float tolerance = 0.5f * m_cascades[cascade].texelSize / std::max(draw.scale, 1.0e-6f);
+        const float tolerance = 0.5f * m_shadows->GetCascades()[cascade].texelSize / std::max(draw.scale, 1.0e-6f);
         std::uint32_t level = draw.lod;
         while (level < model.lods.size() && model.lods[level].error <= tolerance) {
             ++level;
@@ -1465,7 +1414,7 @@ namespace Flux {
         // Pas les animés : ils ne sont pas encore dans les rayons, et leur pose coûte.
         const bool reflected = m_rayTracing && m_rayTracedReflections && !draw.model->IsAnimated()
                             && Math::Length(relativeCenter) - radius < RayReflectionRange;
-        if (!draw.inView && !captured && !reflected && !CastsAnyShadow(relativeCenter, radius)) {
+        if (!draw.inView && !captured && !reflected && !m_shadows->CastsAnyShadow(relativeCenter, radius)) {
             return;
         }
         draw.kept = true;
@@ -1538,16 +1487,15 @@ namespace Flux {
         // dos, assombrit la vallée devant elle, seulement aux images où la carte est redessinée (les visiter à chaque
         // image doublait la préparation du rendu). Pas plus fines que deux texels de leur carte.
         const Planetology::PlanetRenderer::ViewTest castsShadow = [this](const Math::Vector3f& center, float radius) {
-            for (std::size_t pass = 2; pass < TilePassCount; ++pass) {
-                if (TileCastsShadow(center, radius, pass)) {
+            for (std::size_t cascade = 0; cascade < SunShadows::CascadeCount; ++cascade) {
+                if (m_shadows->TileCastsShadow(center, radius, cascade)) {
                     return true;
                 }
             }
             return false;
         };
         const Planetology::PlanetRenderer::ShadowSpacing shadowSpacing = [this](double distance) {
-            const std::size_t t = distance < static_cast<double>(TerrainShadowCascadeEnds[0]) ? 0 : 1;
-            return static_cast<double>(TerrainShadowVertexTexels * m_terrainCascades[t].texelSize);
+            return static_cast<double>(m_shadows->GetTerrainVertexSpacing(distance));
         };
         // Portée de la planète (réglage artistique) multipliée par la distance choisie par le joueur.
         const float treeRange = vegetation ? m_trees->GetRange(*vegetation) : 0.0f;
@@ -1719,7 +1667,7 @@ namespace Flux {
     // Arbres de la planète retenue par AddPlanet, et une entité neutre (teinte blanche, sans contour), lue par MeshColor.
     void MeshRenderer::PrepareTrees(const Camera& camera, float aspect, const std::filesystem::path& assetsDirectory,
                                     std::uint32_t frameIndex) {
-        m_trees->EndFrame(camera, aspect, assetsDirectory, frameIndex, m_cascades, m_shadowReceivers,
+        m_trees->EndFrame(camera, aspect, assetsDirectory, frameIndex, m_shadows->GetCascades(), m_shadows->GetReceivers(),
                           static_cast<std::uint32_t>(m_drawData.size()));
         const std::array<float, 2> leaves = m_trees->GetLeafLighting(); // surface.zw
         m_drawData.push_back({Math::Matrix4f::Identity(), {{{1.0f, 0.0f, 0.0f, 0.0f}, {0.0f, 1.0f, 0.0f, 0.0f}, {0.0f, 0.0f, 1.0f, 0.0f}}},
@@ -1907,17 +1855,19 @@ namespace Flux {
         frame.viewProjection = Jittered(viewProjection, temporal.jitter);
         frame.previousViewProjection = temporal.continuous ? temporal.previousViewProjection : viewProjection;
         frame.cameraDelta = ToArray(temporal.continuous ? temporal.cameraDelta : Math::Vector3f{});
+        const std::array<ShadowCascade, ShadowCascadeCount>& cascades = m_shadows->GetCascades();
         for (std::size_t c = 0; c < ShadowCascadeCount; ++c) {
-            frame.cascades[c] = m_cascades[c].lightViewProjection;
+            frame.cascades[c] = cascades[c].lightViewProjection;
             frame.cascadeEnds[c] = ShadowCascadeEnds[c];
-            frame.cascadeTexels[c] = m_cascades[c].texelSize;
-            frame.cascadeDepthRanges[c] = m_cascades[c].depthRange;
+            frame.cascadeTexels[c] = cascades[c].texelSize;
+            frame.cascadeDepthRanges[c] = cascades[c].depthRange;
         }
+        const std::array<ShadowCascade, TerrainShadowCascadeCount>& terrainCascades = m_shadows->GetTerrainCascades();
         for (std::size_t t = 0; t < TerrainShadowCascadeCount; ++t) {
-            frame.cascades[ShadowCascadeCount + t] = m_terrainCascades[t].lightViewProjection;
+            frame.cascades[ShadowCascadeCount + t] = terrainCascades[t].lightViewProjection;
             frame.terrainCascades[t] = TerrainShadowCascadeEnds[t];
-            frame.terrainCascades[2 + t] = m_terrainCascades[t].texelSize;
-            frame.terrainDepthRanges[t] = m_terrainCascades[t].depthRange;
+            frame.terrainCascades[2 + t] = terrainCascades[t].texelSize;
+            frame.terrainDepthRanges[t] = terrainCascades[t].depthRange;
         }
         for (std::size_t s = 0; s < Planetology::TreeRenderer::ForestShadowSlices; ++s) {
             frame.cascades[Planetology::TreeRenderer::ForestCascade + s] = m_trees->GetForestCascades()[s].lightViewProjection;
@@ -2034,7 +1984,7 @@ namespace Flux {
                 m_boundStructure[frameIndex] = structure;
             }
         }
-        frame.shadowOptions = {m_showShadowCascades ? 1u : 0u, m_shadowTaps, m_rayShadowsActive ? 1u : 0u,
+        frame.shadowOptions = {m_showShadowCascades ? 1u : 0u, m_shadows->GetTaps(), m_rayShadowsActive ? 1u : 0u,
                                m_rayReflectionsActive ? 1u : 0u};
         const std::uint64_t groundVertices = m_rayGround ? m_rayGround->GetVertexAddress() : 0;
         const std::uint64_t groundIndices = m_rayGround && m_planets->GetIndices() ? m_planets->GetIndices()->GetDeviceAddress() : 0;
@@ -2067,147 +2017,8 @@ namespace Flux {
         m_frameBuffers[frameIndex]->Write(&frame, sizeof(frame));
     }
 
-    // Les cascades proches à chaque image ; les lointaines (FirstAlternateCascade et suivantes) une image sur deux, à
-    // tour de rôle : l'ombre au-delà de 20 m suit à 30 images/s, sans perte de finesse, pour la moitié de leur coût
-    // (les arbres surtout). Refaites tout de suite si le soleil a tourné ou si la caméra a sauté (téléportation,
-    // changement de scène) : la carte gardée ne couvrirait plus la vue.
-    void MeshRenderer::ChooseShadowCascades(const Camera& camera, const Math::Vector3f& toSun) {
-        constexpr std::size_t FirstAlternateCascade = 2;
-        // Écart toléré entre la carte gardée et celle de l'image, en part de son rayon : le bord de la tranche, que
-        // la sphère serre au plus près, peut en sortir d'autant (il lit alors la cascade suivante, SunVisibility).
-        constexpr float KeptCascadeShift = 0.02f;
-        m_keepShadows = false;
-        for (std::size_t c = 0; c < ShadowCascadeCount; ++c) {
-            DrawnCascade& drawn = m_drawnCascades[c];
-            // Gardée seulement si elle couvre encore presque la même tranche : la carte est placée devant le regard,
-            // tourner la caméra la déplace autant que d'avancer. Avant, seul le déplacement comptait : en tournant,
-            // une image sur deux, le bord de la vue sortait de la carte gardée (et ses obstacles avaient été choisis
-            // pour l'ancien regard), d'où des ombres qui apparaissaient et disparaissaient selon la direction.
-            const Math::Vector3d moved = Math::Delta(drawn.eye, camera.position);
-            const ShadowCascade kept = drawn.valid ? MoveShadowCascade(drawn.cascade, Math::Vector3f(moved)) : ShadowCascade{};
-            const bool keep = c >= FirstAlternateCascade && drawn.valid && drawn.toSun == toSun
-                           && kept.radius == m_cascades[c].radius
-                           && Math::Length(kept.center - m_cascades[c].center) < KeptCascadeShift * kept.radius
-                           && m_preparedFrame % 2 != c % 2;
-            m_drawCascade[c] = !keep;
-            if (keep) {
-                m_cascades[c] = kept;
-                m_keepShadows = true;
-            } else {
-                drawn = {true, m_cascades[c], camera.position, toSun};
-            }
-        }
-    }
-
-    // Le relief au loin change peu d'une image à l'autre : sa carte est gardée (recalée sur la caméra) tant que la
-    // caméra reste dans la marge du carré dessiné (ComputeTerrainShadowCascades : 10 %) et que le soleil n'a pas tourné de plus d'un quart de texel au bout des obstacles. Les deux cascades sont refaites à tour de rôle
-    // toutes les m_terrainRefreshFrames images, seulement si des tuiles sont arrivées ou affinées entre-temps.
-    void MeshRenderer::ChooseTerrainCascades(const Camera& camera, float aspect, const Math::Vector3f& toSun) {
-        const auto fresh = ComputeTerrainShadowCascades(camera, aspect, toSun, m_terrainShadowResolution);
-        // Redessin obligé (carte qui ne couvre plus la vue, soleil tourné) ou souhaité (rafraîchi à intervalle, pour les
-        // tuiles arrivées ou affinées). Tourner la caméra ne demande rien : la carte ne dépend pas du regard. Les souhaités passent un à la fois, et seulement les images sans redessin obligé : redessiner
-        // les deux cartes la même image coûtait plus d'1 ms d'un coup (3 à 4 ms attendues sur une GTX 1060).
-        std::array<bool, TerrainShadowCascadeCount> must{};
-        std::array<bool, TerrainShadowCascadeCount> want{};
-        std::array<ShadowCascade, TerrainShadowCascadeCount> moved{};
-        for (std::size_t t = 0; t < TerrainShadowCascadeCount; ++t) {
-            const DrawnCascade& drawn = m_drawnTerrain[t];
-            if (!drawn.valid || drawn.cascade.radius != fresh[t].radius) {
-                must[t] = true;
-                continue;
-            }
-            moved[t] = MoveShadowCascade(drawn.cascade, Math::Vector3f(Math::Delta(drawn.eye, camera.position)));
-            const float sunTurn = Math::Length(Math::Cross(drawn.toSun, toSun));
-            must[t] = Math::Length(moved[t].center - fresh[t].center) >= 0.05f * fresh[t].radius
-                   || sunTurn >= 0.25f * fresh[t].texelSize / TerrainShadowCasterDistance;
-            const std::uint64_t phase = m_preparedFrame + t * (m_terrainRefreshFrames / 2);
-            want[t] = phase % m_terrainRefreshFrames == 0 && drawn.computedTiles != m_computedTiles;
-        }
-        bool busy = std::ranges::any_of(must, [](bool m) { return m; });
-        m_keepTerrainShadows = false;
-        for (std::size_t i = 0; i < TerrainShadowCascadeCount; ++i) {
-            // Priorité alternée d'une image à l'autre : en rotation continue, les deux cartes suivent à tour de rôle.
-            const std::size_t t = (i + m_preparedFrame) % TerrainShadowCascadeCount;
-            bool draw = must[t];
-            if (!draw && want[t] && !busy) {
-                draw = true;
-                busy = true;
-            }
-            m_drawTerrain[t] = draw;
-            if (draw) {
-                m_terrainCascades[t] = fresh[t];
-                m_drawnTerrain[t] = {true, fresh[t], camera.position, toSun, m_computedTiles};
-            } else {
-                m_terrainCascades[t] = moved[t];
-                m_keepTerrainShadows = true;
-            }
-        }
-    }
-
-    bool MeshRenderer::TerrainShadowsPending() const {
-        return std::ranges::any_of(m_drawTerrain, [](bool draw) { return draw; });
-    }
-
-    // L'entité peut faire de l'ombre dans la cascade : sa sphère touche le volume vu par la carte (le carré couvert,
-    // de casterDistance devant la tranche jusqu'à son arrière).
-    bool MeshRenderer::InCascade(const Math::Vector3f& center, float radius, std::size_t cascade) const {
-        return InShadowVolume(m_cascades[cascade], center, radius);
-    }
-
-    bool MeshRenderer::InShadowVolume(const ShadowCascade& c, const Math::Vector3f& center, float radius, float beyond) {
-        const auto& m = c.lightViewProjection.columns;
-        const Math::Vector3f p = center;
-        const float x = m[0][0] * p.x + m[1][0] * p.y + m[2][0] * p.z + m[3][0];
-        const float y = m[0][1] * p.x + m[1][1] * p.y + m[2][1] * p.z + m[3][1];
-        const float z = m[0][2] * p.x + m[1][2] * p.y + m[2][2] * p.z + m[3][2];
-        const float side = radius / c.radius;
-        const float depth = radius / c.depthRange;
-        return std::abs(x) <= 1.0f + side && std::abs(y) <= 1.0f + side && z >= -depth - beyond / c.depthRange
-            && z <= 1.0f + depth;
-    }
-
-    // L'entité fait une ombre visible dans la cascade : dans son volume (prolongé jusqu'à ShadowFlattenDistance vers le
-    // soleil, ces obstacles aplatis devant tout), son ombre peut tomber dans la tranche vue, et pas plus petite que
-    // quelques texels (au loin, un objet de quelques centimètres ne ferait qu'un point flou de la carte : il n'y est
-    // pas dessiné). Avant, un obstacle à plus de ShadowCasterDistance du centre de la carte, placée devant le regard,
-    // n'y était pas : l'ombre d'une tour à 350 m apparaissait ou disparaissait selon la direction de la caméra.
-    bool MeshRenderer::CastsShadow(const Math::Vector3f& center, float radius, std::size_t cascade) const {
-        constexpr float MinTexels = 1.5f; // rayon, en texels de la carte
-        return radius >= MinTexels * m_cascades[cascade].texelSize
-            && InShadowVolume(m_cascades[cascade], center, radius, ShadowFlattenDistance - ShadowDepthDistance)
-            && m_shadowReceivers.Reaches(center, radius, ShadowFlattenDistance, cascade);
-    }
-
-    bool MeshRenderer::TileCastsShadow(const Math::Vector3f& center, float radius, std::size_t pass, bool drawnOnly) const {
-        if (pass < FirstTerrainShadowPass) {
-            const std::size_t c = pass - 2;
-            return (m_drawCascade[c] || !drawnOnly) && InCascade(center, radius, c)
-                && m_shadowReceivers.Reaches(center, radius, ShadowCasterDistance, c);
-        }
-        const std::size_t t = pass - FirstTerrainShadowPass;
-        if ((!m_drawTerrain[t] && drawnOnly) || !InShadowVolume(m_terrainCascades[t], center, radius)) {
-            return false;
-        }
-        // Sans regarder le champ : l'ombre (segment de la tuile jusqu'à TerrainShadowCasterDistance à l'opposé du
-        // soleil) passe dans la sphère que couvre la carte autour de la caméra. La carte ne dépend pas du regard et
-        // n'est pas redessinée quand la caméra tourne.
-        const Math::Vector3f away = m_shadowReceivers.GetToSun() * -1.0f;
-        const float along = std::clamp(-Math::Dot(center, away), 0.0f, TerrainShadowCasterDistance);
-        const float reach = m_terrainCascades[t].radius + radius;
-        return Math::Dot(center + away * along, center + away * along) <= reach * reach;
-    }
-
     const MeshRenderer::ClusterDraw* MeshRenderer::FindCluster(const MeshDraw& draw, const ModelPrimitive& primitive) const {
         return draw.model->clusters.empty() ? nullptr : &m_clusters[draw.firstCluster + primitive.cluster];
-    }
-
-    bool MeshRenderer::CastsAnyShadow(const Math::Vector3f& center, float radius) const {
-        for (std::size_t c = 0; c < ShadowCascadeCount; ++c) {
-            if (CastsShadow(center, radius, c)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     MeshRenderer::PlanetTileStats MeshRenderer::GetPlanetTileStats() const {
@@ -2244,16 +2055,18 @@ namespace Flux {
 
     void MeshRenderer::BuildTileDraws(std::uint32_t frameIndex) {
         Planetology::PlanetTileDraws::Options options{
-            .castsShadow = [this](const Math::Vector3f& center, float radius, std::size_t pass) { return TileCastsShadow(center, radius, pass); },
+            .castsShadow = [this](const Math::Vector3f& center, float radius, std::size_t pass) {
+                return m_shadows->TileCastsShadow(center, radius, pass - 2);
+            },
             .groundMesh = m_planetMesh != nullptr,
             .grassMesh = m_grassMesh != nullptr || m_lawnTest.planet,
             .frameGroup = m_frameGroups[frameIndex].get(),
             .commandSlot = TileCommandSlot};
         for (std::size_t c = 0; m_lightShadowGround && c < ShadowCascadeCount; ++c) {
-            options.shadowSpacing[c] = NearShadowVertexTexels * m_cascades[c].texelSize;
+            options.shadowSpacing[c] = m_shadows->GetVertexSpacing(c);
         }
         for (std::size_t t = 0; t < TerrainShadowCascadeCount; ++t) {
-            options.shadowSpacing[ShadowCascadeCount + t] = TerrainShadowVertexTexels * m_terrainCascades[t].texelSize;
+            options.shadowSpacing[ShadowCascadeCount + t] = m_shadows->GetVertexSpacing(ShadowCascadeCount + t);
         }
         if (!m_tileDraws->Build(frameIndex, *m_planets, static_cast<std::uint32_t>(m_drawData.size()), options)) {
             m_tileDraws->Clear();
@@ -2440,7 +2253,7 @@ namespace Flux {
             for (std::uint32_t d = 0; d < m_draws.size(); ++d) {
                 const MeshDraw& draw = m_draws[d];
                 // Le niveau qui part d'un fondu n'a pas d'ombre : celle du niveau qui arrive suffit.
-                if (draw.fade < 0.0f || !CastsShadow(draw.center, draw.radius, c)) {
+                if (draw.fade < 0.0f || !m_shadows->CastsShadow(draw.center, draw.radius, c)) {
                     continue;
                 }
                 const Pipelines& pipelines = GetPipelines(draw);
@@ -2455,7 +2268,7 @@ namespace Flux {
                         continue;
                     }
                     if (const ClusterDraw* cluster = FindCluster(draw, primitive);
-                        cluster && !CastsShadow(cluster->center, cluster->radius, c)) {
+                        cluster && !m_shadows->CastsShadow(cluster->center, cluster->radius, c)) {
                         continue;
                     }
                     m_batchEntries.push_back({&pipelines.GetShadow(material), draw.model, &primitive, d, draw.distance});
@@ -2730,44 +2543,22 @@ namespace Flux {
         m_occlusion->BuildPyramid(commands, frameIndex, depth, size);
     }
 
-    RHI::RenderPassDesc MeshRenderer::GetShadowPassDesc() const {
-        // Une cascade gardée (ChooseShadowCascades) : la carte n'est pas effacée, seulement les cascades redessinées.
-        return {.clearColor = {}, .depth = m_shadowMap.get(), .clearDepth = 1.0f, .color = false, .loadDepth = m_keepShadows};
-    }
-
     void MeshRenderer::DrawShadowCascade(RHI::CommandList& commands, std::uint32_t frameIndex, std::uint32_t c) const {
         BindState state;
-        // Cascade c : colonne c % 2, ligne c / 2 de la carte.
-        const std::int32_t x = static_cast<std::int32_t>((c % 2) * ShadowCascadeResolution);
-        const std::int32_t y = static_cast<std::int32_t>((c / 2) * ShadowCascadeResolution);
-        constexpr auto size = static_cast<float>(ShadowCascadeResolution);
-        commands.SetViewport({static_cast<float>(x), static_cast<float>(y), size, size});
-        commands.SetScissor({x, y, ShadowCascadeResolution, ShadowCascadeResolution});
-        if (m_keepShadows) {
-            commands.ClearDepth({x, y, ShadowCascadeResolution, ShadowCascadeResolution}, 1.0f);
-        }
+        m_shadows->BeginCascade(commands, c);
         DrawBatches(commands, state, frameIndex, 2 + c);
         DrawTiles(commands, state, frameIndex, 2 + c, *m_planet.shadowDoubleSided); // jupes des tuiles comprises
         m_trees->DrawShadows(commands, state, *m_frameGroups[frameIndex], frameIndex, c);
     }
 
     void MeshRenderer::DrawTerrainShadows(RHI::CommandList& commands, std::uint32_t frameIndex) const {
-        commands.BeginRenderPass({.clearColor = {}, .depth = m_terrainShadowMap.get(), .clearDepth = 1.0f, .color = false,
-                                  .loadDepth = m_keepTerrainShadows});
+        commands.BeginRenderPass(m_shadows->GetTerrainPassDesc());
         BindState state;
-        const std::uint32_t size = m_terrainShadowResolution;
         for (std::uint32_t t = 0; t < TerrainShadowCascadeCount; ++t) {
-            if (!m_drawTerrain[t]) {
-                continue;
+            if (m_shadows->IsTerrainCascadeDrawn(t)) {
+                m_shadows->BeginTerrainCascade(commands, t);
+                DrawTiles(commands, state, frameIndex, FirstTerrainShadowPass + t, *m_planet.shadowDoubleSided);
             }
-            // Cascade t : colonne t de la carte.
-            const std::int32_t x = static_cast<std::int32_t>(t * size);
-            commands.SetViewport({static_cast<float>(x), 0.0f, static_cast<float>(size), static_cast<float>(size)});
-            commands.SetScissor({x, 0, size, size});
-            if (m_keepTerrainShadows) {
-                commands.ClearDepth({x, 0, size, size}, 1.0f);
-            }
-            DrawTiles(commands, state, frameIndex, FirstTerrainShadowPass + t, *m_planet.shadowDoubleSided);
         }
         commands.EndRenderPass();
     }

@@ -129,7 +129,7 @@ namespace Flux {
 
     ShadowReceivers::ShadowReceivers(const Camera& camera, float aspect, const Math::Vector3f& toSun)
         : m_forward(camera.GetForward()), m_toSun(Math::Normalize(toSun)) {
-        // Champ un peu élargi : les deux cascades lointaines servent deux images (MeshRenderer::ChooseShadowCascades),
+        // Champ un peu élargi : les deux cascades lointaines servent deux images (SunShadows::ChooseCascades),
         // la caméra peut avoir tourné entre-temps.
         const float tanY = std::tan(camera.verticalFov * 0.5f) * 1.1f + 0.05f;
         const float tanX = std::tan(camera.verticalFov * 0.5f) * aspect * 1.1f + 0.05f;
@@ -144,7 +144,7 @@ namespace Flux {
 
     bool ShadowReceivers::Reaches(const Math::Vector3f& center, float radius, float length, std::size_t cascade) const {
         // Depuis la caméra, pas depuis le début de la tranche : une pénombre large (gros soleil, obstacle haut) se filtre
-        // dans une cascade plus grossière que celle du point (NearVisibility, shaders/Mesh.slang). Sans l'obstacle dans
+        // dans une cascade plus grossière que celle du point (NearVisibility, shaders/SunShadows.slang). Sans l'obstacle dans
         // cette cascade, la partie large de l'ombre d'un arbre proche y était éclairée.
         return ReachesRange(center, radius, length, 0.0f, ShadowCascadeEnds[cascade]);
     }

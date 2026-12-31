@@ -621,8 +621,8 @@ namespace Flux {
             const auto airMie = texture("air : Mie", Lifetime::Previous, [this] { return &sky->GetAirMie(); });
             const auto reflections = texture("reflets du ciel", Lifetime::Previous, [this] { return &environment->GetReflections(); });
             const auto irradiance = texture("lumière du ciel", Lifetime::Previous, [this] { return &environment->GetIrradiance(); });
-            const auto shadowMap = texture("carte d'ombres", Lifetime::Previous, [this] { return &meshes->GetShadowMap(); });
-            const auto terrainShadowMap = texture("ombres du relief", Lifetime::Previous, [this] { return &meshes->GetTerrainShadowMap(); });
+            const auto shadowMap = texture("carte d'ombres", Lifetime::Previous, [this] { return &meshes->GetShadows().GetMap(); });
+            const auto terrainShadowMap = texture("ombres du relief", Lifetime::Previous, [this] { return &meshes->GetShadows().GetTerrainMap(); });
             const auto forestShadowMap = texture("ombres des forêts", Lifetime::Previous, [this] { return &meshes->GetTrees().GetForestShadowMap(); });
             // Textures de travail, créées par le graphe à la taille de la vue 3D. Profondeur lisible : l'anticrénelage
             // y retrouve où était chaque point. L'historique a deux exemplaires : l'anticrénelage lit l'un, écrit l'autre.
@@ -760,18 +760,18 @@ namespace Flux {
                 .Reads(tiles)
                 .Reads(culled)
                 .Writes(shadowMap)
-                .BeginParallel([this] { return meshes->GetShadowPassDesc(); })
+                .BeginParallel([this] { return meshes->GetShadows().GetPassDesc(); })
                 .Step("ombres 1", [this](RHI::CommandList& commands) { meshes->DrawShadowCascade(commands, frame.index, 0); },
-                      [this] { return meshes->IsCascadeDrawn(0); })
+                      [this] { return meshes->GetShadows().IsCascadeDrawn(0); })
                 .Step("ombres 2", [this](RHI::CommandList& commands) { meshes->DrawShadowCascade(commands, frame.index, 1); },
-                      [this] { return meshes->IsCascadeDrawn(1); })
+                      [this] { return meshes->GetShadows().IsCascadeDrawn(1); })
                 .Step("ombres 3", [this](RHI::CommandList& commands) { meshes->DrawShadowCascade(commands, frame.index, 2); },
-                      [this] { return meshes->IsCascadeDrawn(2); })
+                      [this] { return meshes->GetShadows().IsCascadeDrawn(2); })
                 .Step("ombres 4", [this](RHI::CommandList& commands) { meshes->DrawShadowCascade(commands, frame.index, 3); },
-                      [this] { return meshes->IsCascadeDrawn(3); });
-            // Relief au loin : seulement les images où une de ses cascades est refaite (MeshRenderer::ChooseTerrainCascades).
+                      [this] { return meshes->GetShadows().IsCascadeDrawn(3); });
+            // Relief au loin : seulement les images où une de ses cascades est refaite (SunShadows::ChooseTerrainCascades).
             graph.AddPass("ombres du relief")
-                .When([this] { return sceneVisible && meshes->TerrainShadowsPending(); })
+                .When([this] { return sceneVisible && meshes->GetShadows().IsTerrainPending(); })
                 .Reads(cpu)
                 .Reads(tiles)
                 .Writes(terrainShadowMap)
