@@ -242,7 +242,9 @@ namespace Flux {
             .Field("dustBlueHalo", "Poussières : halo bleu", &PlanetComponent::dustBlueHalo,
                    {.speed = 0.01, .min = -0.5, .max = 0.5, .decimals = 2})
             .Field("autoSpaceAlbedo", "Albédo vu de l'espace estimé", &PlanetComponent::autoSpaceAlbedo)
-            .Field("spaceAlbedo", "Albédo vu de l'espace", &PlanetComponent::spaceAlbedo, {.alpha = false});
+            .Field("spaceAlbedo", "Albédo vu de l'espace", &PlanetComponent::spaceAlbedo, {.alpha = false})
+            .Field("spaceVegetation", "Végétation vive vue de l'espace", &PlanetComponent::spaceVegetation,
+                   {.speed = 0.01, .min = 0.0, .max = 2.0, .decimals = 2});
         registry.Register<CraterComponent>("craters", "Cratères")
             .Field("density", "Densité", &CraterComponent::density, {.speed = 0.01, .min = 0.0, .max = 4.0, .decimals = 2})
             .Field("maxRadius", "Rayon des plus grands (m)", &CraterComponent::maxRadius,

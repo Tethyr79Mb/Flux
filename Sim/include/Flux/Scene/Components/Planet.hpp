@@ -164,6 +164,9 @@ namespace Flux {
         // spaceAlbedo quand autoSpaceAlbedo est décoché (la Terre : 0,3 environ).
         bool autoSpaceAlbedo = true;
         Math::LinearColor spaceAlbedo{0.3f, 0.3f, 0.32f};
+        // Prés et forêts plus vifs vus de l'espace, où l'air les voile de bleu : 0, comme au sol. Rien ne change sous la
+        // moitié de l'atmosphère (OrbitVegetation dans shaders/GroundCover.slang).
+        float spaceVegetation = 1.0f;
     };
 
     // Cratères d'une planète (modificateur du relief, sur l'entité de son PlanetComponent), pour les lunes et les

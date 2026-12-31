@@ -71,7 +71,8 @@ struct PlanetData
     float4 body;              // xyz : centre de la planète relatif à la caméra ; w : rayon du sol le plus bas (m, cache le soleil)
     float4 light;             // rgb : albédo vu de l'espace ; w : hauteur de l'air (m, 0 : sans air), voir PlanetBounce
     float4 shallowWater;      // rgb : couleur de l'eau près du bord (linéaire) ; w : profondeur du dégradé vers water (m)
-    float4 dry;               // x : 1 climat sec (PlanetComponent::dryClimate) ; y : neige sous cette température (°C)
+    float4 dry;               // x : 1 climat sec (PlanetComponent::dryClimate) ; y : neige sous cette température (°C) ;
+                              // z : végétation ravivée vue de l'espace (OrbitVegetation)
 };
 
 static const uint MaxPlanets = 4;
