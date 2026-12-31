@@ -3,6 +3,7 @@
 #include "Check.hpp"
 
 #include "Player/Appearance.hpp"
+#include "Player/Equipment.hpp"
 #include "Player/Attributes.hpp"
 #include "GameSim.hpp"
 #include "Combat/CombatAI.hpp"
@@ -765,6 +766,59 @@ namespace {
         Game::UnregisterSimulation(simulation);
         return true;
     }
+
+    // Équipement : un objet par emplacement, venu du dossier de l'équipement seulement ; la coiffure change sous un casque.
+    bool CharacterEquipment() {
+        using namespace Game::Equipment;
+        CHECK(ParseSlots("Torse Jambes Inconnu") == 0b110u);
+        CHECK(ParseSlots("") == 0u);
+        CHECK(IsItemPath(TestSuit));
+        CHECK(!IsItemPath("Prefabs/Joueur.prefab.json"));
+        CHECK(!IsItemPath("Prefabs/Equipement/../Joueur.prefab.json"));
+        CHECK(!IsItemPath("Prefabs/Equipement/Casque.scene.json"));
+
+        const auto project = ProjectFile::Load(std::filesystem::path(FLUX_GAME_ASSETS).parent_path() / "Game.fluxproject");
+        CHECK(project.has_value());
+        Simulation simulation;
+        const std::shared_ptr<Game::SimState> state = Game::RegisterSimulation(simulation);
+        simulation.SetProject(*project);
+        Scene& scene = simulation.GetScene();
+        const Entity character = scene.CreateEntity("Joueur");
+        const Entity hair = scene.CreateEntity("Cheveux", character);
+        scene.Add<ModelComponent>(hair).model = "models/Cheveux.glb";
+        scene.Add<Game::HairComponent>(hair, "models/Cheveux.glb", "models/Cheveux-Casque.glb");
+
+        const auto suit = Equip(simulation, character, TestSuit);
+        CHECK(suit.has_value() && scene.GetParent(*suit) == character);
+        CHECK(scene.Get<ModelComponent>(*suit).followParent);
+        CHECK(FindItem(scene, character, Game::EquipmentSlot::Legs) == *suit);
+        CHECK(FindItem(scene, character, Game::EquipmentSlot::Helmet) == NullEntity);
+        CHECK(Describe(scene, character) == std::string(TestSuit) + "\n");
+        CHECK(!Equip(simulation, character, "Prefabs/Joueur.prefab.json"));
+        CHECK(!Equip(simulation, character, "Prefabs/Equipement/Absent.prefab.json"));
+        // La même remise : l'ancienne retirée, une seule portée.
+        const auto again = Equip(simulation, character, TestSuit);
+        CHECK(again.has_value() && !scene.IsValid(*suit));
+        CHECK(Describe(scene, character) == std::string(TestSuit) + "\n");
+
+        // Casque (posé à la main : pas encore de modèle) : coiffure plaquée, rendue quand il est retiré.
+        const Entity helmet = scene.CreateEntity("Casque", character);
+        scene.Add<Game::EquipmentItemComponent>(helmet, "Casque");
+        UpdateHair(scene);
+        CHECK(scene.Get<ModelComponent>(hair).model == "models/Cheveux-Casque.glb");
+        CHECK(Unequip(scene, character, Game::EquipmentSlot::Helmet) && !scene.IsValid(helmet));
+        CHECK(scene.Get<ModelComponent>(hair).model == "models/Cheveux.glb");
+        CHECK(!Unequip(scene, character, Game::EquipmentSlot::Back));
+
+        // Texte du client : chaque objet vérifié, un seul par emplacement.
+        CHECK(Unequip(scene, character, Game::EquipmentSlot::Feet));
+        CHECK(Describe(scene, character).empty());
+        const std::string text = std::string(TestSuit) + "\n" + std::string(TestSuit) + "\nPrefabs/Joueur.prefab.json\n";
+        CHECK(Apply(simulation, character, text) == 1);
+        CHECK(Describe(scene, character) == std::string(TestSuit) + "\n");
+        Game::UnregisterSimulation(simulation);
+        return true;
+    }
 }
 
 namespace {
@@ -979,5 +1033,5 @@ bool RunGameSimTests() {
     Game::UnregisterSimulation(first);
     CHECK(state.use_count() == 1);
     return SpawnPoints() && HandWeapon() && StartupScene() && MissionReward() && TowWreck() && RetractableGear() && Lift()
-           && LiftOnSlope() && CharacterAppearance() && CharacterAttributes() && OtherMissions() && ServiceTerminal();
+           && LiftOnSlope() && CharacterAppearance() && CharacterEquipment() && CharacterAttributes() && OtherMissions() && ServiceTerminal();
 }

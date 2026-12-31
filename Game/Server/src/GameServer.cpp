@@ -1,6 +1,7 @@
 #include "GameServer.hpp"
 
 #include "Player/Appearance.hpp"
+#include "Player/Equipment.hpp"
 #include "GameProtocol.hpp"
 #include "GameSim.hpp"
 #include "Player/SpawnPoint.hpp"
@@ -26,6 +27,11 @@ namespace Game {
         void MarkSpawned(const Flux::Scene& scene, Flux::Entity entity, std::unordered_set<Flux::Uuid>& spawned) {
             spawned.insert(scene.GetId(entity));
             scene.ForEachChild(entity, [&](Flux::Entity child) { MarkSpawned(scene, child, spawned); });
+        }
+
+        void ForgetSpawned(const Flux::Scene& scene, Flux::Entity entity, std::unordered_set<Flux::Uuid>& spawned) {
+            spawned.erase(scene.GetId(entity));
+            scene.ForEachChild(entity, [&](Flux::Entity child) { ForgetSpawned(scene, child, spawned); });
         }
     }
 
@@ -125,6 +131,7 @@ namespace Game {
         std::string name = reader.ReadString();
         const std::string prefab = reader.ReadString();
         const std::string appearance = reader.ReadString();
+        const std::string equipment = reader.ReadString();
         if (!reader.IsValid()) {
             Flux::Log::Warning("Client {} : demande pour rejoindre abîmée", connection);
             return;
@@ -143,6 +150,8 @@ namespace Game {
         }
         // Avant EntitySpawn (instantané suivant) : les autres joueurs le reçoivent avec ses formes.
         Appearance::Apply(m_simulation.GetScene(), *spawned, appearance);
+        // Pas encore d'inventaire : tout objet du dossier de l'équipement est accepté (vérifié par Equip).
+        Equipment::Apply(m_simulation, *spawned, equipment);
         client.name = std::move(name);
         client.player = *spawned;
         Flux::Log::Info("{} a rejoint la zone (client {})", client.name, connection);
@@ -211,6 +220,16 @@ namespace Game {
     void GameServer::Step() {
         ApplyCommands();
         m_simulation.Step(Flux::SimulationClock::StepSeconds);
+        // Équipement changé : le personnage est renvoyé en entier (EntitySpawn) à chaque client, coiffure comprise ;
+        // l'objet retiré disparaît chez eux avec l'instantané qui ne l'a plus.
+        const Flux::Scene& scene = m_simulation.GetScene();
+        for (const Flux::Entity character : m_state->dressed) {
+            if (scene.IsValid(character)) {
+                for (auto& [connection, client] : m_clients) {
+                    ForgetSpawned(scene, character, client.spawned);
+                }
+            }
+        }
     }
 
     void GameServer::SendSpawns(Flux::Net::ConnectionId connection, Client& client, const Flux::Replication::WorldState& state) {

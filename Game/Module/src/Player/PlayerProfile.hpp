@@ -11,6 +11,7 @@ namespace Game {
         std::string name;       // « nom »
         std::string address;    // « serveur » : adresse[:port]
         std::string appearance; // « apparence » : formes du personnage (Appearance.hpp)
+        std::string equipment;  // « equipement » : prefab de chaque objet porté, un par ligne (Equipment.hpp)
     };
 
     // Profil vide au premier lancement, ou si le fichier est illisible (avertissement dans la console).

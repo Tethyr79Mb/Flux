@@ -521,8 +521,12 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
   proche tournée du même côté (4 os, normalisés), tissu repoussé hors de la peau, zones cachées calculées (93 % de la
   peau sous le tissu) et écrites dans le fichier (`fluxCovers` des extras d'un nœud), lues quand le champ est vide ;
   contrôles (os inconnus, sommets sans poids). Limites : même pose de repos que le personnage, zones par os et non
-  peintes. À faire : (3) objets d'équipement et emplacements (aussi le serveur), (4) éditeur, (5) tissu simulé par
-  le GPU (cape, manteau ; 2-3 PR), (6) inventaire en jeu.
+  peintes. Fait (3) : objets d'équipement (prefabs de `Prefabs/Equipement/`, « Objet d'équipement » et ses
+  emplacements), six emplacements (casque, torse, jambes, pieds, mains, dos), un objet par emplacement ; mis et ôtés
+  par le serveur seul, envoyés avec le personnage, gardés dans Joueur.json ; coiffure plaquée sous un casque
+  (« Cheveux ») ; touche Y d'essai (combinaison de vol). Limites : pas encore d'inventaire (tout objet du dossier
+  accepté), personnage renvoyé en entier à chaque changement, le solo ne reprend pas l'équipement de Joueur.json.
+  À faire : (4) éditeur, (5) tissu simulé par le GPU (cape, manteau ; 2-3 PR), (6) inventaire en jeu.
 - 🔨 Création du personnage par formes (Bruno, 2026-12-21 : menu de création, visage d'abord). Fait (1) : morph
   targets des modèles animés (positions et normales), réunies par nom, poids par objet (« Formes » de l'inspecteur,
   un curseur par forme), mélangés par le GPU seulement quand un poids change ; un vêtement suit les formes du corps

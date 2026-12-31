@@ -26,6 +26,7 @@ namespace Game {
             profile.name = json.value("nom", std::string{});
             profile.address = json.value("serveur", std::string{});
             profile.appearance = json.value("apparence", std::string{});
+            profile.equipment = json.value("equipement", std::string{});
         } catch (const nlohmann::json::exception& error) {
             Flux::Log::Warning("Joueur.json : {}", error.what());
         }
@@ -34,7 +35,8 @@ namespace Game {
 
     void SavePlayerProfile(const PlayerProfile& profile) {
         std::ofstream file(ProfileFile());
-        file << nlohmann::json{{"nom", profile.name}, {"serveur", profile.address}, {"apparence", profile.appearance}}.dump(2) << '\n';
+        file << nlohmann::json{{"nom", profile.name}, {"serveur", profile.address}, {"apparence", profile.appearance},
+                                {"equipement", profile.equipment}}.dump(2) << '\n';
         if (!file) {
             Flux::Log::Warning("Joueur.json : impossible d'écrire {}", Flux::Platform::ToGenericUtf8(ProfileFile()));
         }
