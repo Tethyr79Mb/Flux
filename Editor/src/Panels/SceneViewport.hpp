@@ -37,7 +37,7 @@ namespace FluxEditor {
         enum class GizmoMode { Move, Rotate, Scale };
 
         // view : rectangle de la vue 3D (retourné par EditorLayout::Update). clean : la scène telle que dans le jeu,
-        // sans grille, icônes, sélection, gizmo ni barre d'outils, et sans clic (vue seule, capture F12).
+        // sans grille, icônes, sélection, gizmo ni barre d'outils, et sans clic (vue seule, capture F3).
         void Update(Flux::Engine& engine, SceneEditor& sceneEditor, const Flux::UI::Rect& view, bool clean = false);
         // Bouton « Poser au sol » enfoncé : Placer y pose aussi les objets.
         bool IsDroppingToGround() const { return m_dropToGround; }

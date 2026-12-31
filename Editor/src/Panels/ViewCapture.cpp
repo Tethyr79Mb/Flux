@@ -61,7 +61,8 @@ namespace FluxEditor {
 
     void ViewCapture::HandleShortcuts(Engine& engine) {
         m_frameRequested = false;
-        if (m_pending || !engine.GetWindow().GetInput().WasKeyPressed(Key::F12) || engine.GetUi().WantsKeyboard()) {
+        // Pas F12 : Windows la réserve au débogueur, qui peut arrêter l'éditeur lancé avec F5 dans Visual Studio.
+        if (m_pending || !engine.GetWindow().GetInput().WasKeyPressed(Key::F3) || engine.GetUi().WantsKeyboard()) {
             return;
         }
         if (!engine.GetRenderer().RequestCapture()) {
@@ -86,12 +87,12 @@ namespace FluxEditor {
         if (!m_pending) {
             return;
         }
-        // Le serveur MCP relit la même capture du moteur : si elle part chez lui, F12 ne reste pas bloquée.
+        // Le serveur MCP relit la même capture du moteur : si elle part chez lui, F3 ne reste pas bloquée.
         std::optional<ImageData> image = engine.GetRenderer().TakeCapture();
         if (!image) {
             if (++m_waitedFrames > MaxWaitFrames) {
                 m_pending = false;
-                Log::Warning("capture perdue (demandée en même temps par Claude ?) : appuyer de nouveau sur F12");
+                Log::Warning("capture perdue (demandée en même temps par Claude ?) : appuyer de nouveau sur F3");
             }
             return;
         }

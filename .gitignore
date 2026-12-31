@@ -11,7 +11,7 @@ Game/Module/assets/Animations/Mixamo/
 Game/Module/assets/textures/vecteezy_*
 Game/Module/assets/scenes/*.avant-*
 
-# Captures F12 de l'éditeur (à côté du .fluxproject)
+# Captures F3 de l'éditeur (à côté du .fluxproject)
 Game/Module/Captures/
 
 # Vignettes de Contenu et de la bibliothèque de matériaux (refaites par l'éditeur, à côté du .fluxproject)

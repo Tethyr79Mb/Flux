@@ -248,7 +248,7 @@ int main(int argc, char** argv) {
     FluxEditor::ModelThumbnails modelThumbnails; // les modèles de ces aperçus, dessinés hors écran
     FluxEditor::ViewTabs viewTabs;
     FluxEditor::ConsolePanel console;
-    FluxEditor::ViewCapture capture; // F12
+    FluxEditor::ViewCapture capture; // F3
     // Pas de panneau « Moteur » (images/s, GPU...) : l'éditeur a son panneau Caméra et Fichier > Paramètres.
     Flux::Engine engine({.title = "Flux Editor", .windowSize = {1600, 900}, .maximized = true, .showDebugOverlay = false,
                           .drawScreenUi = false, .loadingScreen = false, // la vue dessine l'interface de la scène
