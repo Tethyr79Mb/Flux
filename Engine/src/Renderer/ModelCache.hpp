@@ -106,6 +106,7 @@ namespace Flux {
         std::vector<ModelLod> lods;
         std::vector<Math::Box3f> clusters;            // ModelData::clusters ; vide : un seul bloc
         Math::Box3f bounds;
+        std::string covers; // ModelData::covers : zones du corps cachées par ce vêtement
         bool animated = false; // page de modèles animés : os et poids (ModelSkinVertex) à côté des sommets
         // Formes (morph targets, ModelData::morphs) d'un modèle animé : noms et poids par défaut gardés sur le CPU, les
         // écarts sur le GPU (mots de 32 bits : offsets, puis les ModelMorphDelta à partir de morphDeltaWord), lus par

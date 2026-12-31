@@ -273,6 +273,21 @@ namespace Flux {
                 return std::clamp(found->get<float>(), 0.0f, 0.25f);
             }
 
+            // Zones cachées par un vêtement (ModelData::covers) : « fluxCovers » des extras du premier nœud qui en a.
+            void LoadCovers() {
+                for (std::size_t n = 0; n < gltf.nodes_count; ++n) {
+                    if (gltf.nodes[n].extras.data == nullptr) {
+                        continue;
+                    }
+                    const nlohmann::json json = nlohmann::json::parse(gltf.nodes[n].extras.data, nullptr, false);
+                    const auto found = json.is_object() ? json.find("fluxCovers") : json.end();
+                    if (found != json.end() && found->is_string()) {
+                        model.covers = found->get<std::string>();
+                        return;
+                    }
+                }
+            }
+
             void LoadMaterials() {
                 for (std::size_t i = 0; i < gltf.materials_count; ++i) {
                     const cgltf_material& source = gltf.materials[i];
@@ -813,6 +828,7 @@ namespace Flux {
             void Load() {
                 imageSlots.assign(gltf.images_count, -1);
                 LoadMaterials();
+                LoadCovers();
                 // La scène par défaut, sinon la première, sinon tous les nœuds racines.
                 const cgltf_scene* scene = gltf.scene ? gltf.scene : (gltf.scenes_count > 0 ? gltf.scenes : nullptr);
                 animated = gltf.skins_count > 0 || gltf.animations_count > 0;
