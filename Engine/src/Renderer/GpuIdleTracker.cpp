@@ -1,6 +1,7 @@
 #include "Renderer/GpuIdleTracker.hpp"
 
 #include <algorithm>
+#include <array>
 #include <span>
 
 namespace Flux {

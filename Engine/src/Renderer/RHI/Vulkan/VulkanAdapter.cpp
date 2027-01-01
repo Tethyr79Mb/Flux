@@ -5,8 +5,10 @@
 #include "Renderer/RHI/Vulkan/VulkanInstance.hpp"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace Flux::Vk {

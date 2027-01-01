@@ -6,6 +6,7 @@
 #include "Renderer/RHI/Vulkan/TimestampClock.hpp"
 
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 
 using namespace Flux;
