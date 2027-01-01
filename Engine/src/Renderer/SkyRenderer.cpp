@@ -464,6 +464,7 @@ namespace Flux {
         std::optional<Planetology::AtmosphereParameters> chosen;
         Math::Vector3d chosenCenter;
         double chosenGround = 0.0;
+        double chosenClarity = 0.0;
         double best = MaxDistance;
         for (const auto [entity, planet] : scene.GetRegistry().view<const PlanetComponent>().each()) {
             if (scene.GetShip(entity) != NullEntity) {
@@ -479,6 +480,7 @@ namespace Flux {
                 best = gap;
                 chosen = parameters;
                 chosenCenter = center;
+                chosenClarity = std::clamp(static_cast<double>(planet.spaceClarity), 0.0, 1.0);
                 // Le sol le plus bas possible (la mer, caméra au-dessus d'elle) : le rayon du ciel n'est pas le sol. Sous
                 // l'horizon de ce rayon, une plaine plus basse laissait voir le ciel peint en sol noir, en bande.
                 chosenGround = std::max(static_cast<double>(parameters.radius) - planet.relief
@@ -520,7 +522,11 @@ namespace Flux {
         }
         gpu.center = {static_cast<float>(chosenCenter.x), static_cast<float>(chosenCenter.y), static_cast<float>(chosenCenter.z), a.radius};
         gpu.rayleigh = ToArray(a.rayleigh, a.rayleighFalloff);
-        gpu.mie = {a.mieExtinction, a.mieFalloff, 0.0f, a.top};
+        // Voile allégé vu de l'espace : progressif de la moitié à une fois et demie l'atmosphère, pour quitter le sol sans à-coup.
+        const double air = static_cast<double>(a.top) - static_cast<double>(a.radius);
+        const double leaving = std::clamp((Math::Length(chosenCenter) - static_cast<double>(a.radius)) / air - 0.5, 0.0, 1.0);
+        const float clarity = static_cast<float>(chosenClarity * leaving * leaving * (3.0 - 2.0 * leaving));
+        gpu.mie = {a.mieExtinction, a.mieFalloff, clarity, a.top};
         gpu.mieScattering = ToArray(a.mie, 0.0f);
         gpu.mieAnisotropy = ToArray(a.mieAnisotropy, 0.0f);
         // Tables de l'air seulement dans l'air : vu de l'espace, il ne couvre qu'un anneau trop fin pour elles.

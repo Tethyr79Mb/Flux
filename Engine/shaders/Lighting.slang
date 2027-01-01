@@ -418,7 +418,7 @@ Surface RayGroundSurface(PlanetVertexOutput input, float3 toEye)
         surface.roughness = lerp(surface.roughness, 0.8, canopy);
         vegetation = max(vegetation, canopy);
     }
-    surface.diffuse = OrbitVegetation(planet, surface.diffuse, vegetation);
+    surface.diffuse = OrbitGround(planet, surface.diffuse, vegetation, 1.0 - cover.snow);
     return surface;
 }
 

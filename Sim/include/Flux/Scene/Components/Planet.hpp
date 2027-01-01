@@ -165,8 +165,14 @@ namespace Flux {
         bool autoSpaceAlbedo = true;
         Math::LinearColor spaceAlbedo{0.3f, 0.3f, 0.32f};
         // Prés et forêts plus vifs vus de l'espace, où l'air les voile de bleu : 0, comme au sol. Rien ne change sous la
-        // moitié de l'atmosphère (OrbitVegetation dans shaders/GroundCover.slang).
+        // moitié de l'atmosphère (OrbitGround dans shaders/GroundCover.slang).
         float spaceVegetation = 1.0f;
+        // Air plus clair vu de l'espace : la part du voile bleu retirée au-dessus du sol vu d'aplomb (0 : l'air réel). Le
+        // bord du disque garde son bleu, et rien ne change sous la moitié de l'atmosphère (SkyRenderer, AirOnlyTo).
+        float spaceClarity = 0.7f;
+        // Terres nues plus chaudes, mer plus bleue et côtes soulignées d'un liseré clair, vues de l'espace (OrbitGround,
+        // Ocean.slang) ; 0 : les couleurs du sol.
+        float spaceColors = 1.0f;
     };
 
     // Cratères d'une planète (modificateur du relief, sur l'entité de son PlanetComponent), pour les lunes et les

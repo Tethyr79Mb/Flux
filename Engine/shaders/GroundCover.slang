@@ -591,19 +591,20 @@ float MeadowLight(float distance, float againstSun)
     return GrassMeadowShade * lerp(1.0, 0.6, againstSun) * lerp(1.0, 1.3, smoothstep(20.0, 150.0, distance));
 }
 
-// Prés et forêts vus de l'espace (PlanetComponent::spaceVegetation) : plus saturés et plus clairs, l'air qui les voile de
-// bleu les rendait ternes. Selon l'altitude de la caméra et non la distance du point : au sol, un horizon lointain ne
-// change pas, et en montant toute la planète change ensemble. share : part de végétation du point.
-float3 OrbitVegetation(PlanetData planet, float3 color, float share)
+// Couleurs du sol vu de l'espace (OrbitShare), accordées au voile bleu de l'air qui reste devant lui :
+// - prés et forêts (share : leur part du point ; PlanetComponent::spaceVegetation) : plus clairs et un peu plus
+//   saturés, l'air les confondait avec la mer ;
+// - terres nues (bare : leur part, sans la neige ; spaceColors) : plus claires et plus chaudes, le même bleu les
+//   rendait mauves.
+float3 OrbitGround(PlanetData planet, float3 color, float share, float bare)
 {
-    const float air = planet.light.w > 0.0 ? planet.light.w : 30000.0;
-    const float altitude = length(planet.body.xyz) - planet.shape.x;
-    const float strength = planet.dry.z * share * smoothstep(0.5 * air, 1.5 * air, altitude);
-    if (strength <= 0.0) {
+    const float orbit = OrbitShare(planet);
+    if (orbit <= 0.0) {
         return color;
     }
+    const float green = orbit * planet.dry.z * share;
+    const float warm = orbit * planet.dry.w * bare * (1.0 - share);
     const float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
-    // Un peu de rouge en plus : l'air ajoute son bleu, un vert franc virait au turquoise.
-    const float3 vivid = max(luma + (color - luma) * (1.0 + 0.9 * strength), 0.1 * color);
-    return vivid * lerp(float3(1.0), float3(2.6, 2.4, 1.0), strength);
+    const float3 vivid = max(luma + (color - luma) * (1.0 + 0.3 * green + 0.15 * warm), 0.1 * color);
+    return vivid * lerp(float3(1.0), float3(1.35, 1.3, 0.9), green) * lerp(float3(1.0), float3(1.75, 1.6, 1.15), warm);
 }

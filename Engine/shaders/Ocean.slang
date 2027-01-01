@@ -42,6 +42,9 @@ static const float WaveTexels = 256.0;
 static const float WaveShoreDepth = 8.0;
 // Hauteur des jupes de la mer (m), vers le bas vue de dessus, vers le haut vue d'en dessous.
 static const float OceanSkirt = 3.0;
+// Vue de l'espace : teinte du large, et fond (m) où finit le liseré clair des côtes.
+static const float3 OrbitOpenWater = float3(0.6, 0.8, 1.5);
+static const float OrbitShoreDepth = 60.0;
 
 // La mer de cette tuile porte les vagues.
 bool HasWaves(DrawData draw)
@@ -396,7 +399,12 @@ OceanOutput fragmentOcean(OceanVertexOutput input, bool frontFacing : SV_IsFront
     // Sous la surface : la couleur de l'eau, claire près du bord et foncée au large (dégradé selon le fond), éclairée
     // par le soleil et le ciel.
     const float3 ambient = skyLight + f.environment.x * 0.05;
-    const float3 water = lerp(planet.shallowWater.rgb, planet.water.rgb, 1.0 - exp(-depth / planet.shallowWater.w));
+    // Vue de l'espace : le large plus bleu, et les hauts-fonds étirés en un liseré clair le long des côtes, que leurs
+    // quelques mètres de fond rendaient invisible (bien moins d'un pixel).
+    const float orbit = OrbitShare(planet) * planet.dry.w;
+    const float3 open = planet.water.rgb * lerp(float3(1.0), OrbitOpenWater, orbit);
+    const float3 shore = planet.shallowWater.rgb * lerp(1.0, 1.6, orbit);
+    const float3 water = lerp(shore, open, 1.0 - exp(-depth / lerp(planet.shallowWater.w, max(planet.shallowWater.w, OrbitShoreDepth), saturate(orbit))));
     const float3 body = water * (sunLight * saturate(sunFacing) + ambient);
     const float3 lit = Shade(surface, f.toSun.xyz, sunLight) + (sky * fresnel + body * (1.0 - fresnel)) * (1.0 - foam)
                      + surface.diffuse * ambient + SceneLights(v.worldPosition, surface);
