@@ -224,7 +224,10 @@ float CloudDensityAbove(CloudRayContext c, CloudFormationPoint formation, float3
         const float large = cloudShapeNoise.SampleLevel(q * 0.36, max(lod - 2.4, 0.0)).g;
         const float medium = cloudShapeNoise.SampleLevel(q * 1.15 + 0.37, max(lod - 0.8, 0.0)).g;
         const float small = detail ? cloudShapeNoise.SampleLevel(q * 3.1 + 0.71, lod + 0.6).g : 0.55; // sa moyenne : trop fin pour l'ombre
-        const float lumps = ((large - 0.55) * 2.3 + (medium - 0.55) * 0.85 + (small - 0.55) * 0.42) * formation.bulge;
+        // Une taille s'efface quand ses masses ne font plus que quelques pixels : vues du globe entier, elles ne donnaient
+        // qu'un semis de points clairs et sombres, du gravier.
+        const float lumps = ((large - 0.55) * lerp(2.3, 1.2, saturate((lod - 4.0) / 1.5)) + (medium - 0.55) * 0.85 * saturate((5.0 - lod) / 1.5)
+                             + (small - 0.55) * 0.42 * saturate((3.5 - lod) / 1.5)) * formation.bulge;
         // Bord adouci sur une bonne part de la masse : opaque dès le bord, un nuage vu de loin paraît découpé.
         const float soft = saturate((min(formation.strength, 0.75) + lumps - height * height * 0.95) / 0.75);
         density = soft * sqrt(soft) * smoothstep(0.0, 0.10, h);
@@ -483,6 +486,9 @@ CloudMarchOutput fragmentCloudMarch(CloudVertexOutput input)
                     + sky * AtmosphereNightSky(f.atmosphere, up * f.atmosphere.center.w, toSun);
         }
         // Diffusion multiple approchée (Wrenninge) : trois ordres, chacun moins atténué et moins orienté que le précédent.
+        // Vus de haut, des kilomètres d'épaisseur : la lumière y rebondit bien plus que ces trois ordres et ressort presque
+        // toute, comme sur la neige. Sans ce complément, les amas étaient deux fois plus sombres que les sommets enneigés.
+        const float softening = lerp(0.4, 0.27, c.above);
         float scattered = 0.0;
         float weight = 1.0;
         float extinction = 1.0;
@@ -492,13 +498,16 @@ CloudMarchOutput fragmentCloudMarch(CloudVertexOutput input)
             const float phase = lerp(CloudPhase(-0.2 * anisotropy, mu), CloudPhase(0.8 * anisotropy, mu), 0.5);
             scattered += weight * phase * exp(-opticalDepth * extinction);
             weight *= 0.5;
-            extinction *= 0.4;
+            extinction *= softening;
             anisotropy *= 0.5;
         }
         // Bords tournés vers le soleil un peu plus sombres (« powder ») : la lumière n'y a pas encore assez rebondi.
         // Vus de haut, leurs bords doux sont larges : assombris, ils feraient un liseré gris.
         const float powder = lerp(1.0, 1.0 - exp(-sigma * 120.0), saturate(0.5 - 0.5 * mu) * (1.0 - 0.85 * c.above));
-        const float3 source = c.planet.cloudColor.rgb * (sunLight * scattered * powder + ambient * lerp(0.35, 1.0, h));
+        scattered *= lerp(1.0, 2.3, c.above);
+        // Creux : éclairés aussi par les nuages voisins, pas seulement par le ciel qu'ils voient.
+        const float3 fill = ambient * lerp(lerp(0.35, 1.0, h), 1.2, c.above);
+        const float3 source = c.planet.cloudColor.rgb * (sunLight * scattered * powder + fill);
 
         // Intégrée sur le pas (Hillaire) : juste même pour un pas long dans un nuage dense.
         const float stepTransmittance = exp(-sigma * stepLength);
