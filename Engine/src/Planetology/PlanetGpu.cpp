@@ -108,13 +108,20 @@ namespace Flux::Planetology {
         // Dérive : l'angle parcouru depuis le lancement, en double (les secondes grandissent sans fin) et ramené à un
         // tour pour le float. Vers l'est : autour de +y, dans le sens direct vu du pôle nord.
         const double drift = std::fmod(seconds * static_cast<double>(clouds.speed) / radius, 2.0 * std::numbers::pi);
+        // Forme vue de haut : en entier à AboveFull mètres de la base, plus du tout à AboveStart. Entre les deux, le mélange
+        // se fait pendant que l'on descend ; en dessous, exactement les nuages du sol.
+        constexpr double AboveStart = 6000.0;
+        constexpr double AboveFull = 24000.0;
+        const float thickness = std::max(clouds.thickness, 10.0f);
+        const double way = std::clamp((Math::Length(position) - radius - AboveStart) / (AboveFull - AboveStart), 0.0, 1.0);
+        const float above = clouds.spaceRelief > 0.0f ? static_cast<float>(way * way * (3.0 - 2.0 * way)) : 0.0f;
         data.clouds = {static_cast<float>(position.x), static_cast<float>(position.y),
                        static_cast<float>(position.z), static_cast<float>(radius)};
         data.cloudRotation = {rotation.x, rotation.y, rotation.z, rotation.w};
         data.cloudShape = {coverage, opacity, 1.0f / std::max(clouds.size, 100.0f), static_cast<float>(drift)};
-        data.cloudColor = {clouds.color.r, clouds.color.g, clouds.color.b, std::max(clouds.thickness, 10.0f)};
+        data.cloudColor = {clouds.color.r, clouds.color.g, clouds.color.b, thickness * (1.0f + above * (std::max(clouds.spaceRelief, 1.0f) - 1.0f))};
         // Aux extrêmes, la carte s'efface : une couverture de 1 reste un ciel couvert partout, une de 0,05 reste rare.
         const float contrast = 0.75f * std::clamp(clouds.weatherContrast, 0.0f, 2.0f) * std::min(5.0f * coverage * (1.0f - coverage), 1.0f);
-        data.cloudRegions = {static_cast<float>(weatherLayer), contrast, 0.0f, 0.0f};
+        data.cloudRegions = {static_cast<float>(weatherLayer), contrast, thickness, above};
     }
 }

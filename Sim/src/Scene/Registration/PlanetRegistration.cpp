@@ -389,6 +389,8 @@ namespace Flux {
             .Field("speed", "Vitesse (m/s)", &CloudsComponent::speed,
                    {.speed = 0.1, .min = -1000.0, .max = 1000.0, .decimals = 1})
             .Field("color", "Couleur", &CloudsComponent::color, {.alpha = false})
+            .Field("spaceRelief", "Relief vu de haut", &CloudsComponent::spaceRelief,
+                   {.speed = 0.02, .min = 0.0, .max = 8.0, .decimals = 1})
             .Field("weatherContrast", "Météo : contraste des régions", &CloudsComponent::weatherContrast,
                    {.speed = 0.01, .min = 0.0, .max = 2.0, .decimals = 2})
             .Field("weatherScale", "Météo : taille des régions", &CloudsComponent::weatherScale,

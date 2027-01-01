@@ -21,7 +21,7 @@ namespace Flux::Planetology {
     // (DrawComposite), avant les transparents. Les textures de travail sont au graphe de rendu (Targets) ; ici, le bruit
     // 3D (CloudNoise), les pipelines et les groupes qui les désignent. Les données de l'image (planètes, soleil, air) sont celles de MeshRenderer.
     // Coût : la marche, jusqu'à 64 pas par pixel (6 de plus vers le soleil là où il y a du nuage) en qualité Élevée,
-    // moins dans le vide entre deux nuages (pas allongés), au quart du nombre de pixels de rendu (à tous au-dessus des
+    // moins dans le vide entre deux nuages (pas allongés ; vus de haut, fins seulement dans les nuages), au quart du nombre de pixels de rendu (à tous au-dessus des
     // nuages, où les rayons ne traversent que la couche) ; puis deux passes plein écran légères. Mémoire vidéo : 9,7 Mo
     // de bruit, et 40 octets par pixel de rendu de textures de travail (65 Mo en 1440p FSR Qualité) : à la taille de
     // rendu pour passer de la demi à la pleine résolution sans les recréer.

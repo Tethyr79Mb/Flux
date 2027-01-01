@@ -44,6 +44,7 @@ namespace Flux::Planetology {
         std::array<float, 4> cloudShape{};
         std::array<float, 4> cloudColor{};
         // Carte météo des nuages (WeatherMap) : son étage ; écart de couverture entre ses régions et la moyenne (0 : pas lue).
+        // z : épaisseur de la couche vue du sol (m) ; w : part de la forme vue de haut (0 au sol, 1 depuis l'espace).
         std::array<float, 4> cloudRegions{};
         // Forêts (VegetationComponent) : nombre de biomes, 1 s'il y a des forêts, cosinus de la pente maximale, distance
         // où leur couleur commence sur le sol ; les biomes (VegetationLibrary).

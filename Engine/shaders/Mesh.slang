@@ -63,7 +63,8 @@ struct PlanetData
     float4 cloudRotation;     // rotation de la planète (quaternion xyzw)
     float4 cloudShape;        // x : couverture ; y : opacité ; z : 1 / taille des formations (1/m) ; w : angle de dérive
     float4 cloudColor;        // rgb : couleur linéaire ; w : épaisseur de la couche (m)
-    float4 cloudRegions;      // x : étage de sa carte météo ; y : écart de couverture entre les régions et la moyenne (0 : aucun)
+    float4 cloudRegions;      // x : étage de sa carte météo ; y : écart de couverture entre les régions et la moyenne (0 : aucun) ;
+                              // z : épaisseur de la couche vue du sol (m) ; w : part de la forme vue de haut (CloudAbove)
     // Forêts (VegetationComponent), vues comme une couleur du sol au loin, jusqu'où les arbres s'arrêtent et au-delà :
     // x : nombre de biomes ; y : 1 s'il y a des forêts ; z : cosinus de la pente maximale (celle des espèces qui
     // montent le plus haut) ; w : distance où la couleur commence (m), entière au double.
@@ -1661,6 +1662,20 @@ float CloudRegion(PlanetData planet, float3 direction)
     return clamp(planet.cloudShape.x + region * planet.cloudRegions.y, -0.2, max(planet.cloudShape.x, 0.95));
 }
 
+// Part des nuages vus de haut (Clouds.slang, CloudDensityAbove) : 0 au sol, 1 depuis l'espace, selon la hauteur de la caméra.
+float CloudAbove(PlanetData planet) { return planet.cloudRegions.w; }
+
+// Force d'une formation vue de haut : amas morcelés de toutes tailles, posés par la carte météo. Négative dans le ciel
+// dégagé. p : comme CloudCoverage ; warped : p dans le domaine tordu, où lire le relief.
+float CloudFormation(PlanetData planet, float3 p, out float3 warped)
+{
+    warped = p + (float3(PlanetNoise(p * 0.45 + 2.0), PlanetNoise(p * 0.45 + 19.0), PlanetNoise(p * 0.45 + 43.0)) - 0.5) * 1.6;
+    const float clumps = PlanetNoise(warped * 0.42) * 0.45 + PlanetNoise(warped * 1.05 + 7.0) * 0.33 + PlanetNoise(warped * 2.6 + 13.0) * 0.22;
+    const float coverage = planet.cloudShape.x;
+    const float cover = coverage - 0.4 + (CloudRegion(planet, normalize(p)) - coverage) * 1.33;
+    return cover * 1.45 - 0.02 + (clumps - 0.5) * 2.0;
+}
+
 // Carte de couverture : où sont les nuages, vu d'au-dessus. Positive dans un nuage (d'autant plus qu'on va vers son
 // cœur), négative dans le ciel dégagé. p : la direction (dérivée) en tailles de formation. Des régions deux fois plus
 // grandes séparent ciel dégagé et ciel couvert ; le domaine est tordu (`warp`) pour des bords en volutes plutôt qu'en
@@ -1733,7 +1748,13 @@ float CloudShadow(float3 worldPosition)
         }
         const float3 direction = CloudDrift(planet, RotateInverse(planet.cloudRotation, normalize(origin + f.toSun.xyz * t)));
         const float3 p = direction * (planet.clouds.w * planet.cloudShape.z);
-        const float weather = CloudWeather(planet, p, CloudWarp(p), 2.0);
+        // La forme dessinée : celle du sol, celle vue de haut, ou leur mélange en descendant.
+        const float above = CloudAbove(planet);
+        float weather = above < 1.0 ? CloudWeather(planet, p, CloudWarp(p), 2.0) : 0.0;
+        if (above > 0.0) {
+            float3 warped;
+            weather = lerp(weather, smoothstep(0.05, 0.9, CloudFormation(planet, p, warped)) * 0.5, above);
+        }
         light *= 1.0 - (1.0 - exp(-weather * 5.0)) * planet.cloudShape.y * 0.85;
     }
     return light;

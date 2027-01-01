@@ -344,6 +344,9 @@ namespace Flux {
         float size = 8000.0f;      // m, taille des grandes formations
         float speed = 10.0f;       // m/s à l'équateur ; négatif : vers l'ouest
         Math::LinearColor color{1.0f, 1.0f, 1.0f};
+        // Vus de haut (Clouds.slang, CloudDensityAbove) : de combien la couche est plus haute que vue du sol, pour que les
+        // nuages y aient du relief. Passage progressif en descendant. 0 : la même forme qu'au sol.
+        float spaceRelief = 4.0f;
         // Carte météo (Planetology/WeatherMap) : régions couvertes et dégagées à l'échelle de la planète, autour de
         // `coverage` qui reste la moyenne.
         float weatherContrast = 1.0f;  // écart entre les régions (0 : la même couverture partout)
