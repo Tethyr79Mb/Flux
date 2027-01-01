@@ -511,6 +511,7 @@ namespace Flux {
             stats.Add(WaitImageCost, render.waitImage + render.present);
             stats.Add(GpuCost, render.gpuFrame);
             stats.AddGpu(render.gpu);
+            stats.AddFrame({.total = frameMilliseconds, .cpu = updateMilliseconds + render.prepare + render.record, .gpu = render.gpuFrame});
             // gameSteps : ceux de l'image précédente, celle qu'on compte ici.
             const bool playing = gameSteps >= 0 && m_gameState == GameState::Running && !m_loadingScreen->IsActive();
             if (!playing) {
