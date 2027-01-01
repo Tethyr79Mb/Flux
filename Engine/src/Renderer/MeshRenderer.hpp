@@ -22,6 +22,7 @@
 #include "Planetology/ErosionTestRenderer.hpp"
 #include "Planetology/RiverRenderer.hpp"
 #include "Planetology/TreeRenderer.hpp"
+#include "Planetology/WeatherMap.hpp"
 #include "Flux/Renderer/RHI/RHI.hpp"
 #include "Renderer/SkyRenderer.hpp"
 #include "Renderer/TemporalView.hpp"
@@ -130,6 +131,8 @@ namespace Flux {
         void MorphModels(RHI::CommandList& commands, std::uint32_t frameIndex);
         // Vagues de la mer la plus proche et caméra sous l'eau.
         Planetology::OceanSurface& GetOcean() { return *m_ocean; }
+        // Cartes météo des planètes de l'image, à calculer avant les dessins (WeatherMap::Compute).
+        Planetology::WeatherMap& GetWeather() { return *m_weather; }
         // Après la passe principale (sa profondeur lisible), de taille `size` : de quoi écarter à l'image suivante ce
         // qui sera caché (OcclusionCulling).
         void BuildDepthPyramid(RHI::CommandList& commands, std::uint32_t frameIndex, const RHI::Texture& depth, RHI::Extent size);
@@ -645,6 +648,7 @@ namespace Flux {
         // Océans : les mêmes tuiles, posées sur la sphère du niveau de la mer (vertexOcean, fragmentOcean).
         Pipelines m_oceanPipelines;
         std::unique_ptr<Planetology::OceanSurface> m_ocean;
+        std::unique_ptr<Planetology::WeatherMap> m_weather;
         bool m_hasClouds = false; // une planète de l'image a des nuages
         float m_cloudHeight = std::numeric_limits<float>::max();
         std::chrono::steady_clock::time_point m_start = std::chrono::steady_clock::now(); // FrameData::cameraForward.w

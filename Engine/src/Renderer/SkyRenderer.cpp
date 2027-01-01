@@ -283,6 +283,7 @@ namespace Flux {
             // Dans un Intérieur, ses bornes remplacent celles du Ciel (fondues près de ses bords).
             const InteriorExposure interior = GetInteriorExposure(scene, camera);
             float skyMinEv = sky.minEv100;
+            float skyMaxEv = sky.maxEv100;
             // Dans l'espace, l'œil reste réglé sur le soleil. Sans ce plancher, une vue où rien n'est au soleil (côté nuit
             // d'une planète) n'était éclairée que par la lumière ambiante du ciel, triche voulue pour déboucher les
             // ombres (Prepare), et l'exposition la remontait jusqu'à l'aspect du plein jour (EV100 8 au lieu de 15).
@@ -296,10 +297,16 @@ namespace Flux {
                 // EV100 où le gris moyen (18 %) au soleil est au gris moyen de l'image (L x 100 / 12,5, Lagarde 2014).
                 const float sunEv = std::log2(sunLux * 0.18f / std::numbers::pi_v<float> * 8.0f);
                 const float spaceMinEv = std::max(sky.minEv100, sunEv - std::max(sky.spaceAdaptation, 0.0f));
-                skyMinEv = std::lerp(sky.minEv100, spaceMinEv, GetSpaceWeight(scene, camera));
+                // Et un plafond : réglée sur une vue pleine de nuages au soleil, l'exposition les ramenait au gris moyen. Un
+                // demi-stop sous sunEv, ce que l'œil prend déjà devant le globe entier : le blanc au soleil reste blanc.
+                constexpr float SpaceHighlightStops = 0.5f;
+                const float spaceMaxEv = std::max(std::min(sky.maxEv100, sunEv - SpaceHighlightStops), spaceMinEv);
+                const float space = GetSpaceWeight(scene, camera);
+                skyMinEv = std::lerp(sky.minEv100, spaceMinEv, space);
+                skyMaxEv = std::lerp(sky.maxEv100, spaceMaxEv, space);
             }
             const float minEv = std::lerp(skyMinEv, interior.minEv100, interior.weight);
-            const float maxEv = std::max(std::lerp(sky.maxEv100, interior.maxEv100, interior.weight), minEv);
+            const float maxEv = std::max(std::lerp(skyMaxEv, interior.maxEv100, interior.weight), minEv);
             // La scène la plus claire donne l'exposition la plus basse.
             return {.automatic = sky.autoExposure, .compensation = sky.exposure + interior.compensation,
                     .minimum = std::log2(Photometry::ExposureFromEv100(maxEv)),

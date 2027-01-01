@@ -47,6 +47,7 @@ int main() {
         {"envois vers le GPU (file de transfert)", RunTransferTests},
         {"tuiles de planète sur le GPU", RunPlanetGpuTests, true},
         {"bruit 3D des nuages sur le GPU", RunCloudNoiseTests},
+        {"cartes météo des nuages sur le GPU", RunWeatherMapTests},
         {"vagues de l'océan sur le GPU (FFT)", RunOceanWavesGpuTests},
         {"arbres des planètes sur le GPU", RunVegetationGpuTests, true},
         {"armes des vaisseaux", RunWeaponsTests},

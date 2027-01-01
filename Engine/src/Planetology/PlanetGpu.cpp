@@ -99,7 +99,7 @@ namespace Flux::Planetology {
     }
 
     void SetPlanetClouds(PlanetGpu& data, const PlanetComponent& planet, const CloudsComponent& clouds, const Math::Vector3d& position,
-                         const Math::Quaternionf& rotation, double seconds) {
+                         const Math::Quaternionf& rotation, double seconds, std::uint32_t weatherLayer) {
         const float coverage = std::clamp(clouds.coverage, 0.0f, 1.0f);
         const float opacity = std::clamp(clouds.opacity, 0.0f, 1.0f);
         if (coverage <= 0.0f || opacity <= 0.0f) {
@@ -109,10 +109,20 @@ namespace Flux::Planetology {
         // Dérive : l'angle parcouru depuis le lancement, en double (les secondes grandissent sans fin) et ramené à un
         // tour pour le float. Vers l'est : autour de +y, dans le sens direct vu du pôle nord.
         const double drift = std::fmod(seconds * static_cast<double>(clouds.speed) / radius, 2.0 * std::numbers::pi);
+        // Forme vue de haut : en entier au-dessus de la couche du sol, plus du tout aux deux tiers de l'altitude des
+        // nuages. Entre les deux, le mélange se fait pendant que l'on traverse la couche : vus de côté, à leur hauteur, les
+        // nuages du sol ne sont que des traits. En dessous, exactement les nuages du sol.
+        const double aboveStart = -std::max(static_cast<double>(clouds.altitude), 0.0) / 3.0;
+        const float thickness = std::max(clouds.thickness, 10.0f);
+        const double way = std::clamp((Math::Length(position) - radius - aboveStart) / (thickness - aboveStart), 0.0, 1.0);
+        const float above = clouds.spaceRelief > 0.0f ? static_cast<float>(way * way * (3.0 - 2.0 * way)) : 0.0f;
         data.clouds = {static_cast<float>(position.x), static_cast<float>(position.y),
                        static_cast<float>(position.z), static_cast<float>(radius)};
         data.cloudRotation = {rotation.x, rotation.y, rotation.z, rotation.w};
         data.cloudShape = {coverage, opacity, 1.0f / std::max(clouds.size, 100.0f), static_cast<float>(drift)};
-        data.cloudColor = {clouds.color.r, clouds.color.g, clouds.color.b, std::max(clouds.thickness, 10.0f)};
+        data.cloudColor = {clouds.color.r, clouds.color.g, clouds.color.b, thickness * (1.0f + above * (std::max(clouds.spaceRelief, 1.0f) - 1.0f))};
+        // Aux extrêmes, la carte s'efface : une couverture de 1 reste un ciel couvert partout, une de 0,05 reste rare.
+        const float contrast = 0.75f * std::clamp(clouds.weatherContrast, 0.0f, 2.0f) * std::min(5.0f * coverage * (1.0f - coverage), 1.0f);
+        data.cloudRegions = {static_cast<float>(weatherLayer), contrast, thickness, above};
     }
 }

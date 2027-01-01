@@ -709,7 +709,9 @@ namespace Flux {
                 .Step("pelouse (essai) : tri", [this](RHI::CommandList& commands) { lawnTest->Compute(commands, frame.index); },
                       [this] { return lawnTest->IsActive(); })
                 .Step("vagues de l'océan", [this](RHI::CommandList& commands) { meshes->GetOcean().Simulate(commands); },
-                      [this] { return meshes->GetOcean().NeedsStep(); });
+                      [this] { return meshes->GetOcean().NeedsStep(); })
+                .Step("carte météo des nuages", [this](RHI::CommandList& commands) { meshes->GetWeather().Compute(commands); },
+                      [this] { return meshes->GetWeather().NeedsCompute(); });
             // Structures du ray tracing : celles des modèles qui viennent d'apparaître, puis celle de la scène, refaite à
             // chaque image. Avant les passes qui y lanceront des rayons.
             const auto rayScene = graph.AddResource("scène du ray tracing");

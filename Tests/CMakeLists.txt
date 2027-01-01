@@ -29,7 +29,8 @@ target_include_directories(FluxTests PRIVATE ${PROJECT_SOURCE_DIR}/Engine/src ${
 target_sources(FluxTests PRIVATE ${PROJECT_SOURCE_DIR}/Editor/src/Graph/GraphCanvas.cpp ${PROJECT_SOURCE_DIR}/Editor/src/Graph/GraphSheet.cpp)
 target_include_directories(FluxTests PRIVATE ${PROJECT_SOURCE_DIR}/Editor/src)
 flux_add_shaders(FluxTestShaders shaders/ComputeTests.slang shaders/CloudNoiseTests.slang shaders/TransferTests.slang
-                  shaders/EnvironmentTests.slang shaders/OceanWavesTests.slang shaders/PushedResourcesTests.slang)
+                  shaders/EnvironmentTests.slang shaders/OceanWavesTests.slang shaders/PushedResourcesTests.slang
+                  shaders/WeatherMapTests.slang)
 add_dependencies(FluxTests FluxTestShaders)
 flux_set_warnings(FluxTests)
 flux_precompile_headers(FluxTests)
