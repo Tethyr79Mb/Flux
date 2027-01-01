@@ -26,7 +26,7 @@ bool HasAtmosphere(AtmosphereData a)
     return a.mie.w > 0.0;
 }
 
-// Voile de l'air devant une surface vue de l'espace, allégé (PlanetComponent::spaceClarity, mie.z : 0 dans l'air) : il
+// Voile de l'air devant une surface vue de l'espace, allégé (PlanetComponent::spaceClarity, mie.z : 0 au sol) : il
 // rendait les déserts violets et la mer laiteuse. Entier au bord du disque, où il rejoint le halo du ciel. position :
 // la surface, relative à la caméra ; direction : le regard.
 void AtmosphereClear(AtmosphereData a, float3 position, float3 direction, inout float3 scattered, inout float3 transmittance)
