@@ -71,6 +71,7 @@ static const float CloudShapeMean = 0.75;
 static const float CloudExtinction = 0.03;
 // Longueur traversée au plus (m) : de biais, la couche peut faire des centaines de km ; au-delà, l'air voile tout.
 static const float CloudMaxPath = 60000.0;
+static const float CloudMaxPathAbove = 180000.0; // à la hauteur des nuages vus de haut : ceux de l'horizon ne disparaissent pas en entrant dans la couche
 // Jusqu'où (en épaisseurs de couche) les pas vers le soleil cherchent ce qui le cache, quel que soit leur nombre.
 static const float CloudLightReach = 1.2;
 // Distance qui veut dire « rien » (le ciel, pas de nuage) : finie, pour les comparaisons.
@@ -126,8 +127,11 @@ float CloudRemap(float value, float from, float to, float newFrom, float newTo)
 
 // La couche de nuages la plus proche sur le rayon : de son entrée à sa sortie, sans traverser la sphère de sa base ni
 // la planète. false : aucune.
-bool CloudLayer(FrameData f, float3 direction, out uint index, out float start, out float end)
+// `again` : le rayon passé sous la base sans toucher le sol rentre dans la couche plus loin, de x à y (vers l'horizon, caméra
+// à la hauteur des nuages ou au-dessus) ; vide sinon.
+bool CloudLayer(FrameData f, float3 direction, out uint index, out float start, out float end, out float2 again)
 {
+    again = float2(0.0);
     start = 3.0e38;
     end = 0.0;
     index = MaxPlanets;
@@ -140,19 +144,21 @@ bool CloudLayer(FrameData f, float3 direction, out uint index, out float start, 
         if (outer.x > outer.y || outer.y <= 0.0) {
             continue;
         }
+        // La planète arrête le rayon, même là où rien n'a écrit de profondeur (eau transparente, tuile pas prête).
+        const float solid = candidate.water.w > 0.0 ? candidate.water.w : candidate.shape.x - candidate.shape.y;
+        const float2 ground = RaySphere(candidate.clouds.xyz, direction, solid);
         const float2 inner = RaySphere(candidate.clouds.xyz, direction, candidate.clouds.w);
         float from = max(outer.x, 0.0);
         float to = outer.y;
+        float2 beyond = float2(0.0);
         if (inner.x <= inner.y && inner.y > 0.0) {
             if (inner.x > 0.0) {
                 to = inner.x;              // au-dessus de la base : jusqu'à elle
+                beyond = CloudAbove(candidate) > 0.0 && ground.x > ground.y ? float2(inner.y, outer.y) : float2(0.0);
             } else {
                 from = max(from, inner.y); // sous la base : à partir de sa sortie
             }
         }
-        // La planète arrête le rayon, même là où rien n'a écrit de profondeur (eau transparente, tuile pas prête).
-        const float solid = candidate.water.w > 0.0 ? candidate.water.w : candidate.shape.x - candidate.shape.y;
-        const float2 ground = RaySphere(candidate.clouds.xyz, direction, solid);
         if (ground.x <= ground.y && ground.x > 0.0) {
             to = min(to, ground.x);
         }
@@ -164,6 +170,7 @@ bool CloudLayer(FrameData f, float3 direction, out uint index, out float start, 
         if (to > from && from < start) {
             start = from;
             end = to;
+            again = beyond;
             index = i;
         }
     }
@@ -180,11 +187,14 @@ struct CloudRayContext
     float3 warp;   // torsion de la carte météo (CloudWarp), au milieu de la traversée
     float type;    // 0 : stratus (couche basse et plate) ; 1 : cumulus (tours)
     float above;   // part de la forme vue de haut (CloudAbove)
+    float lumps;   // finesse de ses masses : 1 pour des formations à la mesure de la couche, plus pour de plus grandes
 };
 
 // Nuages vus de haut. Ceux du sol, des plaques de 20 km pour 1,5 km de haut, n'y ont pas de relief : ici la couche est
 // plus haute (CloudsComponent::spaceRelief) et le bruit lu en vrai volume, des masses bombées empilées les unes sur les autres.
 // Ce qui ne change presque pas d'un pas vers le soleil à l'autre, lu une fois par pas de la vue :
+static const float CloudLumpsPerThickness = 13.3; // formations de 20 km pour 1,5 km d'épaisseur, les réglages par défaut
+
 struct CloudFormationPoint
 {
     float3 warp;    // torsion du domaine
@@ -203,8 +213,8 @@ CloudFormationPoint ReadCloudFormation(CloudRayContext c, float3 p)
     formation.top = 1.0;
     formation.bulge = 1.0;
     if (formation.strength > -0.35) {
-        const float variety = smoothstep(0.25, 0.75, PlanetNoise(warped * 0.3 + 71.0));
-        formation.top = lerp(0.35, 1.0, smoothstep(0.1, 1.1, formation.strength) * lerp(0.5, 1.0, variety));
+        const float variety = smoothstep(0.25, 0.75, PlanetNoise(warped * (0.3 * c.lumps) + 71.0));
+        formation.top = lerp(0.4, 1.0, smoothstep(0.0, 0.8, formation.strength) * lerp(0.5, 1.0, variety));
         formation.bulge = lerp(0.3, 1.2, variety);
     }
     return formation;
@@ -216,7 +226,7 @@ float CloudDensityAbove(CloudRayContext c, CloudFormationPoint formation, float3
     if (h <= 0.0 || h >= 1.0 || formation.strength <= -0.35) {
         return 0.0;
     }
-    const float3 q = (p + formation.warp) * (1.0 + h * c.thickness / c.baseRadius);
+    const float3 q = (p + formation.warp) * (c.lumps * (1.0 + h * c.thickness / c.baseRadius));
     float density = 0.0;
     const float height = h / formation.top;
     if (height < 1.0) {
@@ -230,11 +240,18 @@ float CloudDensityAbove(CloudRayContext c, CloudFormationPoint formation, float3
         const float fineLumps = (medium - 0.55) * 0.85 * saturate((5.0 - lod) / 1.5) + (small - 0.55) * 0.42 * saturate((3.5 - lod) / 1.5);
         const float lumps = (large - 0.55) * lerp(3.0, 1.5, saturate((lod - 4.0) / 1.5)) + fineLumps * formation.bulge;
         // Bord adouci sur une bonne part de la masse : opaque dès le bord, un nuage vu de loin paraît découpé.
-        const float soft = saturate((min(formation.strength, 0.75) + lumps - height * height * 0.95) / 0.75);
+        // De près, où ce fondu ferait des kilomètres de brume, il se resserre.
+        const float soft = saturate((min(formation.strength, 0.75) + lumps - height * height * 0.95) / lerp(0.3, 0.75, saturate(lod / 2.5)));
         density = soft * sqrt(soft) * smoothstep(0.0, 0.10, h);
         if (density > 0.0 && detail) {
             const float3 d = cloudDetailNoise.SampleLevel(q * 7.0, max(lod - 1.0, 0.0)).rgb;
-            const float bite = (1.0 - (d.r * 0.625 + d.g * 0.25 + d.b * 0.125)) * 0.55;
+            float worn = d.r * 0.625 + d.g * 0.25 + d.b * 0.125;
+            const float close = saturate(1.5 - lod);
+            if (close > 0.0) {
+                // À leur hauteur, des bosses de quelques centaines de mètres de plus : sans elles, des ballons lisses.
+                worn += (cloudDetailNoise.SampleLevel(q * 29.0, lod + 1.0).r - 0.5) * 0.5 * close;
+            }
+            const float bite = (1.0 - worn) * lerp(0.75, 0.55, saturate(lod / 2.5));
             density = saturate((density - bite) / (1.0 - bite));
         }
         density *= 0.6;
@@ -246,7 +263,7 @@ float CloudDensityAbove(CloudRayContext c, CloudFormationPoint formation, float3
                          + cloudShapeNoise.SampleLevel(q * 1.1, max(lod - 0.9, 0.0)).r * 0.3
                          + cloudShapeNoise.SampleLevel(q * 3.3 + 0.4, lod + 0.7).r * 0.2;
         const float veil = saturate(torn * 2.4 - 0.9);
-        density = max(density, sheet * sheet * 0.024 * veil * veil);
+        density = max(density, sheet * sheet * lerp(0.006, 0.024, saturate(lod / 3.0)) * veil * veil); // de près, un voile gris sur tout le sol
     }
     return density;
 }
@@ -272,7 +289,7 @@ float CloudDensity(CloudRayContext c, float3 fromCenter, float lod, float octave
     if (profile <= 0.0) {
         return 0.0;
     }
-    const float3 q = local * (radius * c.scale * CloudShapeRepeat);
+    const float3 q = local * (radius * c.scale * CloudShapeRepeat * c.lumps);
     const float4 shape = cloudShapeNoise.SampleLevel(q, lod);
     const float worley = shape.g * 0.625 + shape.b * 0.25 + shape.a * 0.125;
     // Au loin, les masses deviennent plus petites qu'un pixel : leur moyenne au lieu des derniers mips, dont les
@@ -332,10 +349,13 @@ CloudMarchOutput fragmentCloudMarch(CloudVertexOutput input)
     uint index;
     float start;
     float end;
-    if (!CloudLayer(f, direction, index, start, end)) {
+    float2 again;
+    if (!CloudLayer(f, direction, index, start, end, again)) {
         return output;
     }
-    end = min(min(end, geometry), start + CloudMaxPath);
+    const float reach = start + lerp(CloudMaxPath, CloudMaxPathAbove, CloudAbove(f.planets[index]));
+    end = min(min(end, geometry), reach);
+    again.y = min(min(again.y, geometry), reach);
     if (end <= start) {
         return output;
     }
@@ -346,8 +366,14 @@ CloudMarchOutput fragmentCloudMarch(CloudVertexOutput input)
     c.thickness = max(c.planet.cloudColor.w, 1.0);
     c.scale = c.planet.cloudShape.z;
     c.above = CloudAbove(c.planet);
+    // Des masses à la mesure de la hauteur de la couche : des formations de 100 km auraient sinon des bosses de 50 km pour
+    // 6 km de haut, des galettes. L'épaisseur réglée, pas celle du moment : en descendant, les masses glisseraient.
+    c.lumps = max(1.0 / (c.scale * c.planet.cloudRegions.z * CloudLumpsPerThickness), 1.0);
+    // Milieu de la traversée, borné : un rayon qui passe l'horizon va bien plus loin que son voisin arrêté par le sol, et la
+    // lumière prise à leurs milieux dessinait un trait sur les nuages proches.
+    const float halfway = start + 0.5 * min(end - start, CloudMaxPath);
     const float3 middle = CloudDrift(c.planet, RotateInverse(c.planet.cloudRotation,
-                                                             normalize(direction * (0.5 * (start + end)) - c.planet.clouds.xyz)));
+                                                             normalize(direction * halfway - c.planet.clouds.xyz)));
     const float3 p = middle * (c.baseRadius * c.scale);
     c.warp = CloudWarp(p);
     // Peu de couverture : surtout des cumulus ; ciel couvert : surtout des stratus.
@@ -358,6 +384,7 @@ CloudMarchOutput fragmentCloudMarch(CloudVertexOutput input)
     const float pixel = length(f.cameraRight.xyz) * 2.0 / CloudMarchSize().x;
     const float texel = 1.0 / (c.scale * CloudShapeRepeat * 128.0);
     const float lod = max(log2(max(start, 1.0) * pixel / texel), 0.0);
+    const float lumpsLod = max(log2(max(start, 1.0) * pixel / texel * c.lumps), 0.0);
     // Carte météo : moins d'octaves au loin, où ses détails sont plus petits qu'un pixel.
     const float octaves = clamp(log2(1.0 / (c.scale * max(4.0 * start * pixel, 1.0))) + 1.0, 1.0, 4.0);
 
@@ -368,17 +395,25 @@ CloudMarchOutput fragmentCloudMarch(CloudVertexOutput input)
     // pas à la même place d'une image à l'autre : l'historique le retrouve).
     // Vus de haut : pas larges dans le vide ; au premier nuage, un pas en arrière puis des pas fins tant qu'on y est. À
     // pas égaux, un rayon rasant (jusqu'à 170 km dans la couche) sautait des tours entières et rayait les nuages lointains.
-    const int steps = CloudSteps();
+    // Dans la couche, le rayon va jusqu'à l'horizon d'un seul trait : moitié plus de pas, là où la marche est en
+    // demi-résolution. Pas répartis comme si tous y allaient : ceux du rayon arrêté par le sol, plus serrés que ceux de
+    // son voisin qui passe l'horizon, dessinaient un trait sur les nuages proches.
+    const bool within = c.above > 0.0 && start <= 0.0;
+    if (within && again.y > again.x) {
+        end = again.y;
+    }
+    bool resume = !within && again.y > again.x; // au-dessus : la suite après la base, avec ses propres pas
+    int steps = within ? CloudSteps() * 3 / 2 : CloudSteps();
     const float fine = 1.0 / float(steps);
     const int lightSteps = CloudLightSteps();
     // Premier pas vers le soleil : les suivants grandissent de 1,8 fois et l'ensemble couvre CloudLightReach couches,
     // davantage soleil bas (jusqu'à 5 fois au terminateur) : le rayon vers lui y longe la couche, et une tour y jette
     // son ombre loin sur les nuages voisins, au lieu de s'arrêter dans son propre nuage.
-    const float sunHeight = dot(normalize(direction * (0.5 * (start + end)) - c.planet.clouds.xyz), f.toSun.xyz);
+    const float sunHeight = dot(normalize(direction * halfway - c.planet.clouds.xyz), f.toSun.xyz);
     const float lightReach = CloudLightReach / clamp(sunHeight, 0.2, 1.0);
     const float firstLightStep = c.thickness * lightReach * 0.8 / (pow(1.8, float(lightSteps)) - 1.0);
-    const float span = end - start;
-    const float k = lerp(1.0, 2.0, saturate(1.0 - start / c.thickness));
+    float span = within ? CloudMaxPathAbove : end - start;
+    float k = lerp(1.0, 2.0, saturate(1.0 - start / c.thickness));
     const float shift = float(f.lightCount.w % 1024u) * 0.61803398875;
     const float jitter = frac(PlanetHash(float3(input.position.xy, 1.0)) + shift);
     const float3 toSun = f.toSun.xyz;
@@ -405,12 +440,29 @@ CloudMarchOutput fragmentCloudMarch(CloudVertexOutput input)
     const float3 localSun = CloudDrift(c.planet, RotateInverse(c.planet.cloudRotation, toSun));
     float u = jitter * (fromAbove ? wide : fine);
     int empty = 0;
-    for (int s = 0; s < steps && u < 1.0; ++s) {
+    for (int s = 0; s < steps; ++s) {
+        if (u >= 1.0) {
+            if (!resume) {
+                break;
+            }
+            resume = false;
+            start = again.x;
+            span = again.y - again.x;
+            k = 1.0;
+            u = jitter * wide;
+            previous = start;
+            inside = false;
+            empty = 0;
+            steps = s + CloudSteps() / 2;
+        }
         const float t = start + span * pow(u, k);
+        if (within && t >= end) {
+            break;
+        }
         const float stepLength = t - previous;
         previous = t;
         const float3 fromCenter = direction * t - c.planet.clouds.xyz;
-        float density = c.above < 1.0 ? CloudDensity(c, fromCenter, lod, octaves, true) : 0.0;
+        float density = c.above < 1.0 ? CloudDensity(c, fromCenter, lumpsLod, octaves, true) : 0.0;
         CloudFormationPoint formation;
         float3 local;
         if (fromAbove) {
@@ -418,7 +470,7 @@ CloudMarchOutput fragmentCloudMarch(CloudVertexOutput input)
             local = CloudDrift(c.planet, RotateInverse(c.planet.cloudRotation, fromCenter));
             const float3 p = local * (c.baseRadius * c.scale / radius);
             formation = ReadCloudFormation(c, p);
-            density = lerp(density, CloudDensityAbove(c, formation, p, (radius - c.baseRadius) / c.thickness, lod, true), c.above);
+            density = lerp(density, CloudDensityAbove(c, formation, p, (radius - c.baseRadius) / c.thickness, lumpsLod, true), c.above);
         }
         density *= opacity;
         if (fromAbove) {
@@ -428,7 +480,7 @@ CloudMarchOutput fragmentCloudMarch(CloudVertexOutput input)
                 if (s > 0) {
                     // Entré dans un nuage quelque part dans ce pas large : on le reprend en pas fins.
                     u = max(u - wide, 0.0) + narrow;
-                    previous = start + span * (u - narrow);
+                    previous = start + span * pow(max(u - narrow, 0.0), k);
                     continue;
                 }
             }
@@ -462,12 +514,12 @@ CloudMarchOutput fragmentCloudMarch(CloudVertexOutput input)
         for (int l = 0; l < toSunSteps; ++l) {
             along += lightStep * lightShift;
             // Un demi-mip plus flou que la vue (pas un entier) : assez net pour que chaque tour s'ombre elle-même.
-            float toward = c.above < 1.0 ? CloudDensity(c, fromCenter + toSun * along, lod + 0.5, 1.0, false) : 0.0;
+            float toward = c.above < 1.0 ? CloudDensity(c, fromCenter + toSun * along, lumpsLod + 0.5, 1.0, false) : 0.0;
             if (fromAbove) {
                 const float3 at = local + localSun * along;
                 const float radius = length(at);
                 toward = lerp(toward, CloudDensityAbove(c, formation, at * (c.baseRadius * c.scale / radius),
-                                                        (radius - c.baseRadius) / c.thickness, lod + 0.5, false), c.above);
+                                                        (radius - c.baseRadius) / c.thickness, lumpsLod + 0.5, false), c.above);
             }
             depthToSun += toward * lightStep;
             along += lightStep * (1.0 - lightShift);

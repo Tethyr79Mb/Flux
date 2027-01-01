@@ -109,12 +109,12 @@ namespace Flux::Planetology {
         // Dérive : l'angle parcouru depuis le lancement, en double (les secondes grandissent sans fin) et ramené à un
         // tour pour le float. Vers l'est : autour de +y, dans le sens direct vu du pôle nord.
         const double drift = std::fmod(seconds * static_cast<double>(clouds.speed) / radius, 2.0 * std::numbers::pi);
-        // Forme vue de haut : en entier à AboveFull mètres de la base, plus du tout à AboveStart. Entre les deux, le mélange
-        // se fait pendant que l'on descend ; en dessous, exactement les nuages du sol.
-        constexpr double AboveStart = 6000.0;
-        constexpr double AboveFull = 24000.0;
+        // Forme vue de haut : en entier au-dessus de la couche du sol, plus du tout aux deux tiers de l'altitude des
+        // nuages. Entre les deux, le mélange se fait pendant que l'on traverse la couche : vus de côté, à leur hauteur, les
+        // nuages du sol ne sont que des traits. En dessous, exactement les nuages du sol.
+        const double aboveStart = -std::max(static_cast<double>(clouds.altitude), 0.0) / 3.0;
         const float thickness = std::max(clouds.thickness, 10.0f);
-        const double way = std::clamp((Math::Length(position) - radius - AboveStart) / (AboveFull - AboveStart), 0.0, 1.0);
+        const double way = std::clamp((Math::Length(position) - radius - aboveStart) / (thickness - aboveStart), 0.0, 1.0);
         const float above = clouds.spaceRelief > 0.0f ? static_cast<float>(way * way * (3.0 - 2.0 * way)) : 0.0f;
         data.clouds = {static_cast<float>(position.x), static_cast<float>(position.y),
                        static_cast<float>(position.z), static_cast<float>(radius)};
