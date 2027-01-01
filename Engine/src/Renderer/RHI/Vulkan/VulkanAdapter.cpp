@@ -255,11 +255,10 @@ namespace Flux::Vk {
             return std::ranges::contains(known, VK_TIME_DOMAIN_DEVICE_KHR)
                    && std::ranges::contains(known, VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR);
         };
-        if (adapter.m_physicalDevice.is_extension_present(VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)) {
-            if (canCalibrate(vkGetPhysicalDeviceCalibrateableTimeDomainsKHR)
-                && adapter.m_physicalDevice.enable_extension_if_present(VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)) {
-                adapter.m_calibration = Calibration::Khr;
-            }
+        if (adapter.m_physicalDevice.is_extension_present(VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)
+            && canCalibrate(vkGetPhysicalDeviceCalibrateableTimeDomainsKHR)
+            && adapter.m_physicalDevice.enable_extension_if_present(VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)) {
+            adapter.m_calibration = Calibration::Khr;
         } else if (adapter.m_physicalDevice.is_extension_present(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)
                    && canCalibrate(vkGetPhysicalDeviceCalibrateableTimeDomainsEXT)
                    && adapter.m_physicalDevice.enable_extension_if_present(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)) {
