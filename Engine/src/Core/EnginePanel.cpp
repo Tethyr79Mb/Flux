@@ -10,10 +10,12 @@
 #include <nlohmann/json.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <format>
 #include <string>
+#include <utility>
 
 namespace Flux {
     namespace {
@@ -47,6 +49,9 @@ namespace Flux {
             // Toujours visible : la cadence et qui la mène. Lecture : si « Attente écran » domine alors que le GPU
             // travaille peu, la cadence vient de l'extérieur (V-Sync, pilote) ; si le GPU est long, c'est le
             // dessin ; sinon, le CPU. Le détail est replié en sections, pour tenir dans l'écran.
+            DrawFrameChart(ui, stats.GetHistory(), {.total = stats.GetFrameMilliseconds(),
+                                                    .cpu = stats.Get(UpdateCost) + stats.Get(PrepareCost) + stats.Get(RecordCost),
+                                                    .gpu = stats.Get(GpuCost)});
             ui.LabelText("Images/s", std::format("{:.0f} ({:.2f} ms)", stats.GetFps(), stats.GetFrameMilliseconds()));
             // Moins de 60 : la machine ne suit plus, le jeu ralentit (au plus 4 pas par image).
             ui.LabelText("Pas de simulation/s", std::format("{:.0f}", stats.GetStepsPerSecond()));
@@ -62,10 +67,14 @@ namespace Flux {
 
             // Une ligne par passe du graphe de rendu ; ses étapes à part, repliées (une vingtaine de lignes).
             ui.LabelText("GPU", FormatCost(stats.Get(GpuCost)));
+            double longestPass = 0.0;
+            for (const FrameStats::Row& row : stats.GetGpu()) {
+                longestPass = std::max(longestPass, row.average);
+            }
             if (ui.CollapsingHeader("Temps du GPU")) {
                 for (const FrameStats::Row& row : stats.GetGpu()) {
                     if (!row.step) {
-                        ui.LabelText(row.name, FormatCost(row.average));
+                        DrawCostBar(ui, row.name, row.average, longestPass, CostKind::Gpu);
                     }
                 }
             }
@@ -75,8 +84,8 @@ namespace Flux {
                 for (std::size_t i = 0; i < rows.size(); ++i) {
                     const bool hasSteps = i + 1 < rows.size() && rows[i + 1].step;
                     if (rows[i].step || hasSteps) {
-                        ui.LabelText(rows[i].step ? std::format("  {}", rows[i].name) : std::string(rows[i].name),
-                                     FormatCost(rows[i].average));
+                        DrawCostBar(ui, rows[i].step ? std::format("  {}", rows[i].name) : std::string(rows[i].name),
+                                    rows[i].average, longestPass, CostKind::Gpu);
                     }
                 }
             }
@@ -84,11 +93,18 @@ namespace Flux {
             // Préparation du rendu, par partie : où partent les millisecondes avant l'enregistrement.
             if (ui.CollapsingHeader("Préparation (CPU)", false)) {
                 ui.LabelText("Total", std::format("{:.3f} ms", stats.Get(PrepareCost)));
-                ui.LabelText("Ciel et exposition", std::format("{:.3f} ms", stats.Get(PrepareSkyCost)));
-                ui.LabelText("Entités", std::format("{:.3f} ms", stats.Get(PrepareEntitiesCost)));
-                ui.LabelText("Sol des planètes", std::format("{:.3f} ms", stats.Get(PrepareGroundCost)));
-                ui.LabelText("Arbres", std::format("{:.3f} ms", stats.Get(PrepareTreesCost)));
-                ui.LabelText("Envois et lots", std::format("{:.3f} ms", stats.Get(PrepareUploadsCost)));
+                constexpr std::array<std::pair<const char*, Cost>, 5> Parts{{{"Ciel et exposition", PrepareSkyCost},
+                                                                             {"Entités", PrepareEntitiesCost},
+                                                                             {"Sol des planètes", PrepareGroundCost},
+                                                                             {"Arbres", PrepareTreesCost},
+                                                                             {"Envois et lots", PrepareUploadsCost}}};
+                double longest = 0.0;
+                for (const auto& [name, cost] : Parts) {
+                    longest = std::max(longest, stats.Get(cost));
+                }
+                for (const auto& [name, cost] : Parts) {
+                    DrawCostBar(ui, name, stats.Get(cost), longest, CostKind::Cpu, 3);
+                }
             }
 
             // Temps CPU d'enregistrement de chaque passe (moyenne glissante), sur le fil qui l'a faite : la somme dépasse
@@ -104,9 +120,13 @@ namespace Flux {
                 }
                 const RenderTimings& render = renderer.GetTimings();
                 ui.LabelText("Listes de commandes", std::format("{}", render.recordLists));
+                double longest = 0.0;
+                for (const RenderPassTiming& pass : render.gpu) {
+                    longest = pass.step ? longest : std::max(longest, pass.cpuMilliseconds);
+                }
                 for (const RenderPassTiming& pass : render.gpu) {
                     if (!pass.step && pass.cpuMilliseconds >= 0.0) {
-                        ui.LabelText(pass.name, std::format("{:.3f} ms", pass.cpuMilliseconds));
+                        DrawCostBar(ui, pass.name, pass.cpuMilliseconds, longest, CostKind::Cpu, 3);
                     }
                 }
             }

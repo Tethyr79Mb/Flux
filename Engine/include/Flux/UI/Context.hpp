@@ -154,6 +154,9 @@ namespace Flux::UI {
         // (cible d'un glisser-déposer).
         Rect GetItemRect() const;
         bool IsMouseOverItem() const;
+        // Position de la souris si elle est sur area, dans la partie visible du panneau en cours : pour lire la valeur
+        // survolée d'un dessin (Canvas). Vide sinon.
+        std::optional<Math::Vector2f> GetMouseOver(const Rect& area) const;
         // Vrai si la souris est sur le panneau en cours (entre BeginPanel et EndPanel), sans rien par-dessus : ses
         // raccourcis (Ctrl+Z...) passent avant ceux du reste du programme.
         bool IsPanelHovered() const;

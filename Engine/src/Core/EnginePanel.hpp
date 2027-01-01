@@ -3,6 +3,7 @@
 // Panneau « Moteur » du jeu : où passe le temps d'une image (CPU, GPU, attentes), ce que dessine la scène, la mémoire,
 // et le relevé des mesures dans un fichier (MeasureRecorder).
 
+#include "Core/EngineCharts.hpp"
 #include "Flux/Renderer/Renderer.hpp"
 
 #include <algorithm>
@@ -90,6 +91,10 @@ namespace Flux {
             }
         }
 
+        // L'image entière, pour le graphique du panneau.
+        void AddFrame(const FrameSample& frame) { m_history.Add(frame); }
+        const FrameHistory& GetHistory() const { return m_history; }
+
         // Passes et étapes du GPU (RenderTimings::gpu) : leur liste ne change pas d'une image à l'autre.
         void AddGpu(std::span<const RenderPassTiming> passes) {
             m_gpu.resize(passes.size());
@@ -134,6 +139,7 @@ namespace Flux {
         std::array<int, CostCount> m_counts{};
         std::array<double, CostCount> m_averages{};
         std::vector<Row> m_gpu;
+        FrameHistory m_history;
     };
 
     void DrawEnginePanel(UI::Context& ui, Renderer& renderer, const FrameStats& stats, MeasureRecorder& measures,

@@ -380,6 +380,10 @@ namespace Flux::UI {
         return m_impl->IsMouseOver(m_impl->lastBehaviorMin, m_impl->lastBehaviorMax);
     }
 
+    std::optional<Math::Vector2f> Context::GetMouseOver(const Rect& area) const {
+        return m_impl->IsMouseOver(area.min, area.max) ? std::optional(m_impl->mouse) : std::nullopt;
+    }
+
     DrawList* Context::GetPanelDrawList() {
         return m_impl->panel ? &m_impl->panel->content : nullptr;
     }
