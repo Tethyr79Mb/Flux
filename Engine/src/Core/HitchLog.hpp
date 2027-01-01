@@ -28,6 +28,7 @@ namespace Flux {
             double waitGpu = 0.0;
             double waitImage = 0.0;
             double gpu = -1.0; // image un peu plus ancienne (RenderTimings)
+            GpuIdleTimes idle; // même image que gpu
             std::span<const RenderPassTiming> passes;
             int steps = 0;
             std::uint32_t computedTiles = 0;
@@ -61,6 +62,7 @@ namespace Flux {
         int m_frames = 0;       // depuis Reset
         Frame m_hitch;          // en attente des heures du GPU
         double m_hitchGpu = -1.0;
+        GpuIdleTimes m_hitchIdle;
         int m_delay = 0;        // images avant d'écrire m_hitch, 0 : aucun à-coup en attente
         double m_quiet = 0.0;   // ms avant de pouvoir écrire un autre à-coup
         // Depuis la dernière ligne de cadence.

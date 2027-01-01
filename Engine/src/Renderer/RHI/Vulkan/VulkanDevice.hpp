@@ -91,7 +91,7 @@ namespace Flux::Vk {
         // compté dans le temps du GPU avec la V-Sync. signals : du dernier, graphique aussi, dont la valeur est celle de
         // tout le lot. S'arrête au premier échec.
         VkResult Submit(std::span<const SubmitPart> parts, std::span<const VkSemaphoreSubmitInfo> waits = {},
-                        std::span<const VkSemaphoreSubmitInfo> signals = {});
+                        std::span<const VkSemaphoreSubmitInfo> signals = {}, Transfer::CopyStamp* copyStamp = nullptr);
 
         // Envois vers la mémoire vidéo (VulkanTransfer) : copiés par la file de transfert, attendus par la prochaine
         // soumission à la file graphique (image ou ImmediateSubmit), sans attendre le GPU. Sans envois différés

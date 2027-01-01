@@ -57,6 +57,12 @@ namespace Flux {
         for (std::size_t i = 0; i < CpuCount; ++i) {
             m_cpu[i] = {CpuNames[i]};
         }
+        m_idle[0] = {"À l'arrêt"};
+        for (std::size_t i = 0; i < GpuIdleCauseCount; ++i) {
+            m_idle[i + 1] = {GpuIdleCauseLabels[i], 1};
+        }
+        m_idle.back() = {"Dessin attend les calculs"};
+        m_idlePeriod = 0.0;
         m_gpu.clear();
         constexpr std::array<const char*, CounterCount> counters{
             "Tuiles de planète", "  dont eau", "  gardées", "  calculées", "  en attente", "Arbres près",
@@ -124,6 +130,12 @@ namespace Flux {
         for (std::size_t i = 0; i < CpuCount; ++i) {
             m_cpu[i].Add(cpu[i]);
         }
+        m_idle[0].Add(render.gpuIdle.total);
+        for (std::size_t i = 0; i < GpuIdleCauseCount; ++i) {
+            m_idle[i + 1].Add(render.gpuIdle.causes[i]);
+        }
+        m_idle.back().Add(render.gpuIdle.graphicsWait);
+        m_idlePeriod += std::max(render.gpuIdle.period, 0.0);
         for (std::size_t i = 0; i < render.gpu.size(); ++i) {
             GpuStat(i, render.gpu[i]).Add(render.gpu[i].milliseconds);
         }
@@ -236,6 +248,12 @@ namespace Flux {
             text += '\n';
         };
         table("CPU (ms)", m_cpu, false);
+        if (m_idle[0].count == 0) {
+            text += "Arrêts du GPU : inconnus (horloges du CPU et du GPU non reliées)\n\n";
+        } else {
+            text += std::format("GPU à l'arrêt {:.1f} % du temps\n", m_idlePeriod > 0.0 ? 100.0 * m_idle[0].sum / m_idlePeriod : 0.0);
+            table("Arrêts du GPU (ms par image)", m_idle, false);
+        }
         double gpuTotal = 0.0;
         for (const Stat& stat : m_gpu) {
             gpuTotal += stat.depth == 0 && stat.count > 0 ? stat.sum / stat.count : 0.0;

@@ -44,6 +44,12 @@ namespace Flux {
         PrepareGroundCost,
         PrepareTreesCost,
         PrepareUploadsCost,
+        // GPU à l'arrêt (RenderTimings::gpuIdle), puis une valeur par GpuIdleCause.
+        IdleCost,
+        GraphicsWaitCost,
+        IdlePeriodCost,
+        IdleCauseCost,
+        LastIdleCauseCost = IdleCauseCost + GpuIdleCauseCount - 1,
         CostCount,
     };
 
@@ -90,6 +96,16 @@ namespace Flux {
                 ++m_counts[cost];
             }
         }
+
+        void AddIdle(const GpuIdleTimes& idle) {
+            Add(IdleCost, idle.total);
+            Add(GraphicsWaitCost, idle.graphicsWait);
+            Add(IdlePeriodCost, idle.period);
+            for (std::size_t i = 0; i < GpuIdleCauseCount; ++i) {
+                Add(static_cast<Cost>(IdleCauseCost + i), idle.causes[i]);
+            }
+        }
+        double GetIdle(std::size_t cause) const { return m_averages[IdleCauseCost + cause]; }
 
         // L'image entière, pour le graphique du panneau.
         void AddFrame(const FrameSample& frame) { m_history.Add(frame); }

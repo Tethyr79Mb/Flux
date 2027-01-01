@@ -37,9 +37,6 @@ namespace Flux::Vk {
         m_labelOpen = false;
         m_pendingImageCount = 0;
         m_memoryPending = false;
-        if (m_queryPool != VK_NULL_HANDLE) {
-            vkCmdResetQueryPool(m_commandBuffer, m_queryPool, 0, RHI::MaxTimestamps);
-        }
     }
 
     void RhiCommandList::BeginParallel(const CommandTarget& target, const RhiCommandList& main) {

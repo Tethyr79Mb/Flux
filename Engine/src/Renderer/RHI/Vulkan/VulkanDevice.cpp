@@ -241,9 +241,9 @@ namespace Flux::Vk {
     }
 
     VkResult Device::Submit(std::span<const SubmitPart> parts, std::span<const VkSemaphoreSubmitInfo> waits,
-                            std::span<const VkSemaphoreSubmitInfo> signals) {
+                            std::span<const VkSemaphoreSubmitInfo> signals, Transfer::CopyStamp* copyStamp) {
         // Les envois en attente d'abord : ces commandes les lisent peut-être.
-        Transfer::GraphicsPart uploads = m_transfer->TakeGraphics();
+        Transfer::GraphicsPart uploads = m_transfer->TakeGraphics(copyStamp);
         VkResult result = VK_SUCCESS;
         for (std::size_t p = 0; p < parts.size() && result == VK_SUCCESS; ++p) {
             const SubmitPart& part = parts[p];

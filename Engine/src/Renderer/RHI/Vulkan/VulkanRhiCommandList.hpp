@@ -39,7 +39,7 @@ namespace Flux::Vk {
     // Liste de commandes de l'image en cours, et l'image de la swapchain où dessine sa passe.
     class RhiCommandList final : public RHI::CommandList {
         public:
-        // queryPool : heures notées par WriteTimestamp (VK_NULL_HANDLE : pas d'heures), remise à zéro ici.
+        // queryPool : heures notées par WriteTimestamp (VK_NULL_HANDLE : pas d'heures), remise à zéro par CommandBatch::Begin.
         // image VK_NULL_HANDLE : commandes hors des images (Device::Submit), sans passe vers la swapchain.
         // batch : lot qui fournit les command buffers des Fork.
         void Begin(const CommandTarget& target, VkImage image, VkImageView view, VkExtent2D extent, VkQueryPool queryPool,

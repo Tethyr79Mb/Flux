@@ -90,6 +90,21 @@ namespace Flux {
                 }
             }
 
+            // Pourquoi le GPU s'arrête : il travaille tout le temps quand c'est lui qui limite la cadence.
+            if (ui.CollapsingHeader("Arrêts du GPU")) {
+                const double idle = stats.Get(IdleCost);
+                const double period = stats.Get(IdlePeriodCost);
+                if (idle < 0.0) {
+                    ui.LabelText("À l'arrêt", "? (horloges non reliées)");
+                } else {
+                    ui.LabelText("À l'arrêt", std::format("{:.2f} ms ({:.0f} %)", idle, period > 0.0 ? 100.0 * idle / period : 0.0));
+                    for (std::size_t i = 0; i < GpuIdleCauseCount; ++i) {
+                        DrawCostBar(ui, GpuIdleCauseLabels[i], stats.GetIdle(i), idle, CostKind::Gpu);
+                    }
+                    ui.LabelText("Dessin attend les calculs", FormatCost(stats.Get(GraphicsWaitCost)));
+                }
+            }
+
             // Préparation du rendu, par partie : où partent les millisecondes avant l'enregistrement.
             if (ui.CollapsingHeader("Préparation (CPU)", false)) {
                 ui.LabelText("Total", std::format("{:.3f} ms", stats.Get(PrepareCost)));
@@ -273,6 +288,15 @@ namespace Flux {
             }
         }
         json["gpu"] = {{"totalMs", stats.Get(GpuCost)}, {"passes", std::move(passes)}};
+        Json idleCauses;
+        for (std::size_t i = 0; i < GpuIdleCauseCount; ++i) {
+            constexpr std::array<const char*, GpuIdleCauseCount> Keys{"cpuUpdateMs", "cpuPrepareMs", "cpuRecordMs", "screenMs",
+                                                                      "copiesMs", "queuesMs", "unknownMs"};
+            idleCauses[Keys[i]] = stats.GetIdle(i);
+        }
+        json["gpuIdle"] = {{"totalMs", stats.Get(IdleCost)}, {"periodMs", stats.Get(IdlePeriodCost)},
+                           {"causes", std::move(idleCauses)}, {"graphicsWaitsComputeMs", stats.Get(GraphicsWaitCost)},
+                           {"clockErrorMs", render.gpuIdle.clockError}};
         json["recording"] = {{"parallel", renderer.IsParallelRecording()}, {"workers", renderer.IsUsingWorkers()},
                              {"lists", render.recordLists},
                              {"passes", std::move(recording)}};

@@ -16,6 +16,7 @@ namespace Flux {
         constexpr double Smoothing = 0.02;
         constexpr double PassSmoothing = 0.1; // peu d'images les donnent
         constexpr std::size_t ShownPasses = 3;
+        constexpr double MinIdle = 0.5; // ms : un arrêt du GPU plus court ne fait pas un à-coup
     }
 
     void HitchLog::Reset() {
@@ -76,6 +77,7 @@ namespace Flux {
             m_hitch = frame;
             m_hitch.passes = {}; // ne vit que jusqu'à l'image suivante
             m_hitchGpu = frame.gpu;
+            m_hitchIdle = {}; // celui de l'à-coup arrive deux images plus tard
             m_delay = GpuDelay;
             for (Pass& pass : m_passes) {
                 pass.worst = 0.0;
@@ -86,6 +88,9 @@ namespace Flux {
         AddPasses(frame);
         if (m_delay > 0) {
             m_hitchGpu = std::max(m_hitchGpu, frame.gpu);
+            if (m_delay < GpuDelay && frame.idle.total > m_hitchIdle.total) {
+                m_hitchIdle = frame.idle;
+            }
             if (--m_delay == 0) {
                 DescribeHitch();
                 m_quiet = QuietTime;
@@ -125,6 +130,20 @@ namespace Flux {
                             "+ commandes {:.1f} | attente GPU {:.1f}, écran {:.1f} | GPU {:.1f}",
                        m_hitch.total, m_average, m_hitch.update, m_hitch.game, m_hitch.steps, m_hitch.prepare, m_hitch.ground,
                        m_hitch.computedTiles, m_hitch.record, m_hitch.waitGpu, m_hitch.waitImage, m_hitchGpu);
+        // Ses deux plus longs arrêts : « GPU 6 ms » seul ne dit pas ce qu'il attendait le reste du temps.
+        if (m_hitchIdle.total >= MinIdle) {
+            std::format_to(out, ", à l'arrêt {:.1f}", m_hitchIdle.total);
+            GpuIdleTimes rest = m_hitchIdle;
+            for (int i = 0; i < 2; ++i) {
+                const std::size_t cause = rest.GetMainCause();
+                if (rest.causes[cause] < MinIdle) {
+                    break;
+                }
+                std::format_to(out, "{}{} {:.1f}", i == 0 ? " (" : ", ", GpuIdleCauseLabels[cause], rest.causes[cause]);
+                rest.causes[cause] = 0.0;
+            }
+            m_line += ')';
+        }
         // Les passes du GPU qui ont le plus dépassé leur durée habituelle.
         std::array<std::size_t, MaxPasses> order{};
         for (std::size_t i = 0; i < m_passCount; ++i) {

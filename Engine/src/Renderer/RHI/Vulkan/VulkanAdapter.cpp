@@ -5,8 +5,10 @@
 #include "Renderer/RHI/Vulkan/VulkanInstance.hpp"
 
 #include <algorithm>
+#include <array>
 #include <format>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace Flux::Vk {
@@ -26,6 +28,8 @@ namespace Flux::Vk {
         features12.drawIndirectCount = VK_TRUE;
         // Sémaphores à compteur : ordre entre la file de transfert et la file graphique (VulkanTransfer).
         features12.timelineSemaphore = VK_TRUE;
+        // Heure de fin des copies, remise à zéro par le CPU (Timestamps::BeginCopyStamp) ; exigé des pilotes depuis 1.2.
+        features12.hostQueryReset = VK_TRUE;
 
         VkPhysicalDeviceVulkan13Features features13{};
         features13.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES;
@@ -240,10 +244,45 @@ namespace Flux::Vk {
                                     && adapter.m_physicalDevice.enable_extension_if_present(VK_EXT_DEVICE_FAULT_EXTENSION_NAME);
         }
 
+        // Horloges du CPU et du GPU sur la même échelle (Timestamps), facultatif : sans elles, pas de cause aux arrêts du GPU.
+        const auto canCalibrate = [&](PFN_vkGetPhysicalDeviceCalibrateableTimeDomainsKHR getDomains) {
+            std::array<VkTimeDomainKHR, 16> domains{};
+            auto count = static_cast<std::uint32_t>(domains.size());
+            if (!getDomains || getDomains(adapter.GetHandle(), &count, domains.data()) < VK_SUCCESS) {
+                return false;
+            }
+            const auto known = std::span(domains).first(count);
+            return std::ranges::contains(known, VK_TIME_DOMAIN_DEVICE_KHR)
+                   && std::ranges::contains(known, VK_TIME_DOMAIN_QUERY_PERFORMANCE_COUNTER_KHR);
+        };
+        if (adapter.m_physicalDevice.is_extension_present(VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)
+            && canCalibrate(vkGetPhysicalDeviceCalibrateableTimeDomainsKHR)
+            && adapter.m_physicalDevice.enable_extension_if_present(VK_KHR_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)) {
+            adapter.m_calibration = Calibration::Khr;
+        } else if (adapter.m_physicalDevice.is_extension_present(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)
+                   && canCalibrate(vkGetPhysicalDeviceCalibrateableTimeDomainsEXT)
+                   && adapter.m_physicalDevice.enable_extension_if_present(VK_EXT_CALIBRATED_TIMESTAMPS_EXTENSION_NAME)) {
+            adapter.m_calibration = Calibration::Ext;
+        }
+
         adapter.m_apiVersion = std::format("{}.{} (GPU : {}.{}.{})", VK_API_VERSION_MAJOR(used), VK_API_VERSION_MINOR(used),
                                            VK_API_VERSION_MAJOR(supported), VK_API_VERSION_MINOR(supported),
                                            VK_API_VERSION_PATCH(supported));
         return adapter;
+    }
+
+    PFN_vkGetCalibratedTimestampsKHR Adapter::GetCalibratedTimestamps() const {
+        switch (m_calibration) {
+            case Calibration::Khr: return vkGetCalibratedTimestampsKHR;
+            case Calibration::Ext: return vkGetCalibratedTimestampsEXT;
+            case Calibration::None: break;
+        }
+        return nullptr;
+    }
+
+    std::uint32_t Adapter::GetTimestampBits(std::uint32_t family) const {
+        const std::vector<VkQueueFamilyProperties> families = m_physicalDevice.get_queue_families();
+        return family < families.size() ? families[family].timestampValidBits : 0;
     }
 
     float Adapter::GetTimestampPeriod(std::uint32_t family) const {

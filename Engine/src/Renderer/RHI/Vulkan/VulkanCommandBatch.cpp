@@ -1,6 +1,7 @@
 #include "Renderer/RHI/Vulkan/VulkanCommandBatch.hpp"
 
 #include "Renderer/RHI/Vulkan/VulkanDevice.hpp"
+#include "Renderer/RHI/Vulkan/VulkanTimestamps.hpp"
 
 #include <utility>
 
@@ -58,12 +59,22 @@ namespace Flux::Vk {
         return {buffer, slot.sets.get()};
     }
 
-    bool CommandBatch::Close(RhiCommandList& main) {
+    void CommandBatch::StampPart(VkCommandBuffer commands, std::uint32_t part, bool end) const {
+        if (m_queryPool == VK_NULL_HANDLE || (m_parts[part].compute && !m_device.HasComputeTimestamps())) {
+            return;
+        }
+        vkCmdWriteTimestamp2(commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, m_queryPool, Timestamps::GetPartQuery(part, end));
+    }
+
+    bool CommandBatch::Close(RhiCommandList& list, std::uint32_t endedPart) const {
         // Une étape ouverte finirait après les listes qui suivent : fermée ici, la suivante la remplace. Les barrières
         // en attente partent avant elles, comme elles ont été posées.
-        main.FlushBarriers();
-        main.EndStep();
-        return Check(vkEndCommandBuffer(main.GetHandle()), "vkEndCommandBuffer");
+        list.FlushBarriers();
+        list.EndStep();
+        if (endedPart != NoPart) {
+            StampPart(list.GetHandle(), endedPart, true);
+        }
+        return Check(vkEndCommandBuffer(list.GetHandle()), "vkEndCommandBuffer");
     }
 
     void CommandBatch::BeginPart(bool compute, bool waitsCompute) {
@@ -71,7 +82,8 @@ namespace Flux::Vk {
         m_partStarts.push_back(m_order.size());
     }
 
-    CommandTarget CommandBatch::Begin() {
+    CommandTarget CommandBatch::Begin(VkQueryPool queryPool) {
+        m_queryPool = queryPool;
         for (std::uint32_t i = 0; i < m_used; ++i) {
             Reset(m_slots[i]);
         }
@@ -95,7 +107,12 @@ namespace Flux::Vk {
         // Le plus grand lot possible, une fois : plus d'allocation ensuite.
         m_order.reserve(2 * RHI::MaxParallelCommandLists + 1 + 3 * RHI::MaxAsyncCommandLists);
         BeginPart(false, false);
-        return Open();
+        const CommandTarget first = Open();
+        if (m_queryPool != VK_NULL_HANDLE) {
+            vkCmdResetQueryPool(first.buffer, m_queryPool, 0, Timestamps::CopyQuery);
+        }
+        StampPart(first.buffer, 0, false);
+        return first;
     }
 
     std::span<RHI::CommandList* const> CommandBatch::Fork(RhiCommandList& main, std::uint32_t count) {
@@ -119,15 +136,18 @@ namespace Flux::Vk {
     RHI::CommandList* CommandBatch::ForkAsync(RhiCommandList& main) {
         if (!m_device.HasComputeQueue() || m_asyncUsed == RHI::MaxAsyncCommandLists
             || !Reserve(m_asyncSlots, m_asyncUsed + 1, VK_COMMAND_BUFFER_LEVEL_PRIMARY, m_device.GetComputeQueue().GetFamily())
-            || !Reserve(m_slots, m_used + 1, VK_COMMAND_BUFFER_LEVEL_PRIMARY, m_device.GetGraphicsQueueFamily()) || !Close(main)) {
+            || !Reserve(m_slots, m_used + 1, VK_COMMAND_BUFFER_LEVEL_PRIMARY, m_device.GetGraphicsQueueFamily())
+            || !Close(main, CurrentPart())) {
             return nullptr;
         }
         BeginPart(true, false);
         RhiCommandList& list = m_asyncLists[m_asyncUsed];
         list.BeginAsync(Open(m_asyncSlots[m_asyncUsed]), main, m_device.HasComputeTimestamps());
-        ++m_asyncUsed;
+        StampPart(list.GetHandle(), CurrentPart(), false);
+        m_asyncPartIndices[m_asyncUsed++] = CurrentPart();
         BeginPart(false, false);
         main.ContinueIn(Open());
+        StampPart(main.GetHandle(), CurrentPart(), false);
         m_asyncPending = true;
         return &list;
     }
@@ -137,12 +157,14 @@ namespace Flux::Vk {
             return;
         }
         m_asyncPending = false;
-        if (!Reserve(m_slots, m_used + 1, VK_COMMAND_BUFFER_LEVEL_PRIMARY, m_device.GetGraphicsQueueFamily()) || !Close(main)) {
+        if (!Reserve(m_slots, m_used + 1, VK_COMMAND_BUFFER_LEVEL_PRIMARY, m_device.GetGraphicsQueueFamily())
+            || !Close(main, CurrentPart())) {
             m_parts.back().waitsCompute = true; // sans nouveau morceau, celui-ci attend dès son début : juste, moins vite
             return;
         }
         BeginPart(false, true);
         main.ContinueIn(Open());
+        StampPart(main.GetHandle(), CurrentPart(), false);
     }
 
     std::span<RHI::CommandList* const> CommandBatch::OpenSecondaries(const RhiCommandList& owner,
@@ -184,12 +206,13 @@ namespace Flux::Vk {
             m_parts[p].commands = std::span(m_order).subspan(m_partStarts[p], end - m_partStarts[p]);
         }
         for (std::uint32_t i = 0; i < m_asyncUsed; ++i) {
-            ended = Close(m_asyncLists[i]) && ended;
+            ended = Close(m_asyncLists[i], m_asyncPartIndices[i]) && ended;
         }
         for (std::uint32_t i = 0; i < m_listCount; ++i) {
             ended = Close(m_lists[i]) && ended;
         }
         main.FlushBarriers();
+        StampPart(main.GetHandle(), CurrentPart(), true);
         return Check(vkEndCommandBuffer(main.GetHandle()), "vkEndCommandBuffer") && ended;
     }
 

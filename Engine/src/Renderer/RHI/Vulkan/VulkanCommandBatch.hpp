@@ -28,7 +28,8 @@ namespace Flux::Vk {
 
         // Le GPU a fini la soumission précédente de ce lot : pools vidés, premier command buffer ouvert, à donner à la
         // liste principale (RhiCommandList::Begin). Command buffer nul sur une erreur.
-        CommandTarget Begin();
+        // queryPool (Timestamps) : remis à zéro, puis l'heure du début et de la fin de chaque morceau y est notée.
+        CommandTarget Begin(VkQueryPool queryPool = VK_NULL_HANDLE);
         // RhiCommandList::Fork de la liste principale `main` : sa partie enregistrée est fermée, `count` listes
         // parallèles ouvertes à sa suite, et `main` continue dans un nouveau command buffer après elles.
         std::span<RHI::CommandList* const> Fork(RhiCommandList& main, std::uint32_t count);
@@ -67,8 +68,12 @@ namespace Flux::Vk {
         // Le command buffer suivant, ouvert et placé à la fin de l'ordre de soumission.
         CommandTarget Open() { return Open(m_slots[m_used++]); }
         CommandTarget Open(const Slot& slot);
-        // Ferme ce que `main` enregistre, avant de couper.
-        static bool Close(RhiCommandList& main);
+        // Ferme ce que `list` enregistre, avant de couper ; endedPart : le morceau qui finit avec elle.
+        static constexpr std::uint32_t NoPart = ~0u;
+        bool Close(RhiCommandList& list, std::uint32_t endedPart = NoPart) const;
+        std::uint32_t CurrentPart() const { return static_cast<std::uint32_t>(m_parts.size() - 1); }
+        // Heure du début (end faux) ou de la fin d'un morceau, quand tout ce qui précède est fini.
+        void StampPart(VkCommandBuffer commands, std::uint32_t part, bool end) const;
         // Commence un morceau au prochain command buffer ouvert.
         void BeginPart(bool compute, bool waitsCompute);
 
@@ -81,6 +86,8 @@ namespace Flux::Vk {
         std::vector<std::size_t> m_partStarts;
         std::vector<Slot> m_asyncSlots; // pools de la famille de calcul
         std::uint32_t m_asyncUsed = 0;
+        std::array<std::uint32_t, RHI::MaxAsyncCommandLists> m_asyncPartIndices{}; // morceau de chaque liste de calcul
+        VkQueryPool m_queryPool = VK_NULL_HANDLE;
         bool m_asyncPending = false; // un morceau de calcul que rien n'attend encore
         std::array<RhiCommandList, RHI::MaxAsyncCommandLists> m_asyncLists;
         std::array<RhiCommandList, RHI::MaxParallelCommandLists> m_lists;

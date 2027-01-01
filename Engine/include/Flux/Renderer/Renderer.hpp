@@ -11,6 +11,7 @@
 #include "Flux/Renderer/AmbientOcclusion.hpp"
 #include "Flux/Renderer/ContactShadows.hpp"
 #include "Flux/Renderer/GBufferView.hpp"
+#include "Flux/Renderer/GpuIdle.hpp"
 #include "Flux/Renderer/ModelDetail.hpp"
 #include "Flux/Renderer/Upscaling.hpp"
 #include "Flux/Scene/Components/Core.hpp"
@@ -71,6 +72,7 @@ namespace Flux {
         std::uint32_t asyncPasses = 0; // passes parties sur la file de calcul (SetAsyncCompute)
         std::uint32_t recordLists = 1; // listes de commandes enregistrées en même temps (SetParallelRecording)
         double gpuFrame = -1.0; // GPU : toute l'image de la vue principale, mesuré à chaque image
+        GpuIdleTimes gpuIdle;   // GPU à l'arrêt avant et pendant cette même image, et pourquoi
         // GPU : chaque passe du graphe de rendu dans l'ordre de l'image, suivie de ses étapes (step) quand elle en a
         // plusieurs. Rempli quand le panneau Moteur demande les heures (RequestDetailedTimings) ; valable jusqu'à
         // l'image suivante.

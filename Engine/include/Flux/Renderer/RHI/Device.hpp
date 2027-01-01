@@ -12,6 +12,7 @@
 #include "Flux/Renderer/RHI/Texture.hpp"
 #include "Flux/Renderer/RHI/Upscaler.hpp"
 
+#include <array>
 #include <cstdint>
 #include <expected>
 #include <functional>
@@ -29,6 +30,33 @@ namespace Flux::RHI {
         double frame = 0.0;   // attente que le GPU ait fini l'image qui utilisait les mêmes ressources
         double acquire = 0.0; // attente d'une image libre de la swapchain
         double present = 0.0; // appel de présentation
+    };
+
+    // Ce que le CPU et le GPU ont fait d'une image, sur la même horloge : millisecondes de std::chrono::steady_clock.
+    struct FrameTimeline
+    {
+        // Un morceau de l'image soumis à une file, du début à la fin de son travail, dans l'ordre des soumissions.
+        struct Span
+        {
+            bool compute = false; // file de calcul, sinon file graphique
+            double start = 0.0;
+            double end = 0.0;
+        };
+        std::array<Span, MaxSubmitParts> spans{};
+        std::uint32_t count = 0;   // 0 : heures du GPU inconnues pour cette image
+        std::uint64_t serial = 0;  // numéro de l'image soumise : deux qui se suivent n'ont rien eu entre elles
+        // CPU : attente du GPU, attente d'une image de la fenêtre, puis soumission et présentation.
+        double begin = 0.0;
+        double waitEnd = 0.0;
+        double acquireBegin = 0.0;
+        double acquireEnd = 0.0;
+        double submitted = 0.0;
+        double presentEnd = 0.0;
+        bool copies = false;       // l'image a attendu des copies vers la mémoire vidéo
+        double copiesEnd = -1.0;   // fin de ces copies ; négatif : inconnue
+        bool preparesImages = false; // textures reçues : niveaux réduits par le GPU avant le premier morceau
+        bool otherWork = false;    // autre travail envoyé à la file graphique depuis l'image d'avant
+        double clockError = 0.0;   // écart possible entre les deux horloges
     };
 
     // Mémoire réservée auprès du pilote par l'allocateur (octets) : celle du GPU, et celle de la RAM qu'il peut lire.
@@ -211,6 +239,8 @@ namespace Flux::RHI {
         // millisecondes depuis la case 0 ; négatif pour une case non écrite. Vide si le GPU ne note pas l'heure.
         virtual std::span<const double> GetTimestamps() const = 0;
         virtual const WaitTimes& GetWaitTimes() const = 0;
+        // Chronologie de la dernière image finie par le GPU, relue à BeginFrame (count 0 sans elle).
+        virtual const FrameTimeline& GetFrameTimeline() const = 0;
 
         // Capture d'écran : l'image de la fenêtre de la prochaine image présentée (interface comprise), copiée pour le
         // CPU. false si la fenêtre ne permet pas la copie.

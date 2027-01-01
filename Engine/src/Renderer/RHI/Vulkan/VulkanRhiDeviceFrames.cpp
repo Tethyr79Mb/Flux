@@ -135,6 +135,10 @@ namespace Flux::Vk {
         }
         const Clock::time_point acquireStart = Clock::now();
         m_waitTimes.frame = milliseconds(acquireStart - waitStart);
+        FinishTimeline();
+        RHI::FrameTimeline& timeline = m_timelines[m_frameIndex].timeline;
+        timeline.begin = milliseconds(waitStart.time_since_epoch());
+        timeline.waitEnd = milliseconds(acquireStart.time_since_epoch());
         if (m_pendingCapture && m_pendingCapture->frameIndex == m_frameIndex) {
             ReadCapture();
         }
@@ -143,8 +147,11 @@ namespace Flux::Vk {
         RunRetired(false);
 
         const Frames::Frame& frame = m_frames->Get(m_frameIndex);
+        timeline.acquireBegin = milliseconds(Clock::now().time_since_epoch());
         const VkResult acquire = m_swapchain->Acquire(frame.imageAvailable, m_imageIndex);
-        m_waitTimes.acquire = milliseconds(Clock::now() - acquireStart);
+        const Clock::time_point acquireEnd = Clock::now();
+        timeline.acquireEnd = milliseconds(acquireEnd.time_since_epoch());
+        m_waitTimes.acquire = milliseconds(acquireEnd - acquireStart);
         if (acquire == VK_ERROR_OUT_OF_DATE_KHR) {
             return RecreateSwapchain() ? RHI::FrameStatus::Skip : RHI::FrameStatus::Error; // on retentera à l'image suivante
         }
@@ -153,7 +160,7 @@ namespace Flux::Vk {
         }
 
         CommandBatch& batch = *m_batches[m_frameIndex];
-        const CommandTarget first = batch.Begin();
+        const CommandTarget first = batch.Begin(m_timestamps->GetPool(m_frameIndex));
         if (first.buffer == VK_NULL_HANDLE) {
             return RHI::FrameStatus::Error;
         }
@@ -161,6 +168,16 @@ namespace Flux::Vk {
                             m_swapchain->GetExtent(), m_timestamps->GetPool(m_frameIndex), batch);
         m_crash->BeginFrame(m_frameIndex, m_commandList);
         return RHI::FrameStatus::Ready;
+    }
+
+    void RhiDevice::FinishTimeline() {
+        PendingTimeline& pending = m_timelines[m_frameIndex];
+        m_finishedTimeline = pending.timeline;
+        m_finishedTimeline.count = 0;
+        if (pending.submitted) { // non : image sautée, ses heures sont celles d'avant
+            m_timestamps->ReadTimeline(m_frameIndex, m_batches[m_frameIndex]->GetParts(), pending.copiesStamped, m_finishedTimeline);
+        }
+        pending = {};
     }
 
     bool RhiDevice::EndFrame() {
@@ -198,16 +215,29 @@ namespace Flux::Vk {
         renderFinished.stageMask = VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT;
 
         // Image de la swapchain attendue avant tout le reste, rendue par le dernier morceau.
-        if (!m_crash->Check(m_device->Submit(batch.GetParts(), {&waitInfo, 1}, {&renderFinished, 1}), "vkQueueSubmit2")) {
+        PendingTimeline& pending = m_timelines[m_frameIndex];
+        pending.timeline.otherWork = m_device->GetGraphicsQueue().GetSubmitted() != m_lastFrameSubmission;
+        Transfer::CopyStamp copies = m_timestamps->BeginCopyStamp(m_frameIndex);
+        if (!m_crash->Check(m_device->Submit(batch.GetParts(), {&waitInfo, 1}, {&renderFinished, 1}, &copies), "vkQueueSubmit2")) {
             return false;
         }
+        m_lastFrameSubmission = m_device->GetGraphicsQueue().GetSubmitted();
+        pending.timeline.serial = ++m_frameSerial;
+        pending.timeline.copies = copies.copies;
+        pending.timeline.preparesImages = copies.images;
+        pending.copiesStamped = copies.written;
+        pending.submitted = true;
         ResolveRetired();
         m_frames->Submitted(m_frameIndex, m_device->GetGraphicsQueue().GetSubmitted());
         m_crash->Submitted(m_frameIndex);
 
         const auto presentStart = std::chrono::steady_clock::now();
+        const auto toMilliseconds = [](auto duration) { return std::chrono::duration<double, std::milli>(duration).count(); };
+        pending.timeline.submitted = toMilliseconds(presentStart.time_since_epoch());
         const VkResult present = m_swapchain->Present(m_device->GetPresentQueue(), m_imageIndex);
-        m_waitTimes.present = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - presentStart).count();
+        const auto presentEnd = std::chrono::steady_clock::now();
+        m_waitTimes.present = toMilliseconds(presentEnd - presentStart);
+        pending.timeline.presentEnd = toMilliseconds(presentEnd.time_since_epoch());
 
         m_frameIndex = (m_frameIndex + 1) % RHI::FramesInFlight;
 

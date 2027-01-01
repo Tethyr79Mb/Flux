@@ -90,7 +90,16 @@ namespace Flux::Vk {
             std::uint64_t transferValue = 0; // 0 : rien à attendre
             std::uint64_t asyncSerial = 0;   // dernier lot asynchrone emporté (0 : aucun)
         };
-        GraphicsPart TakeGraphics();
+        // stamp : heure de la fin des copies attendues, notée dans sa case déjà remise à zéro ; facultatif.
+        struct CopyStamp
+        {
+            VkQueryPool pool = VK_NULL_HANDLE; // nul : rien à noter (file de copie sans heures)
+            std::uint32_t query = 0;
+            bool copies = false;  // rendu : la soumission attend des copies
+            bool written = false; // rendu : leur fin sera dans la case
+            bool images = false;  // rendu : des textures à prendre et à réduire avant les commandes de la soumission
+        };
+        GraphicsPart TakeGraphics(CopyStamp* stamp = nullptr);
         // Attente à joindre à la soumission (timeline de transfert, toutes étapes) ; part.transferValue non nul.
         VkSemaphoreSubmitInfo GetWait(const GraphicsPart& part) const { return m_transfer.GetWait(part.transferValue); }
         // Après Queue::Submit sur la file graphique : submitted faux, la soumission n'a pas eu lieu.

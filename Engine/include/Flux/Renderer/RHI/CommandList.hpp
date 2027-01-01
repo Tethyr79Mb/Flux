@@ -61,6 +61,8 @@ namespace Flux::RHI {
 
     // Listes de calcul au plus par soumission (ForkAsync).
     inline constexpr std::uint32_t MaxAsyncCommandLists = 4;
+    // Morceaux d'une image soumis à part : le premier, et pour chaque ForkAsync le calcul, la suite et son JoinAsync.
+    inline constexpr std::uint32_t MaxSubmitParts = 1 + 3 * MaxAsyncCommandLists;
 
     // Commandes d'une image, enregistrées entre Device::BeginFrame et Device::EndFrame.
     class CommandList {
