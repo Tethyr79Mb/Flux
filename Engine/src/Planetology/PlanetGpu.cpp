@@ -51,7 +51,8 @@ namespace Flux::Planetology {
                        std::clamp(planet.groundMacroTint, 0.0f, 2.0f)};
         data.shallowWater = {planet.shallowWaterColor.r, planet.shallowWaterColor.g, planet.shallowWaterColor.b,
                              std::max(planet.shallowWaterDepth, 0.5f)};
-        data.dry = {planet.dryClimate ? 1.0f : 0.0f, planet.frostTemperature, 0.0f, 0.0f};
+        data.dry = {planet.dryClimate ? 1.0f : 0.0f, planet.frostTemperature,
+                    std::clamp(planet.spaceVegetation, 0.0f, 2.0f), std::clamp(planet.spaceColors, 0.0f, 2.0f)};
         return data;
     }
 

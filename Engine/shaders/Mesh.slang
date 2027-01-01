@@ -71,8 +71,18 @@ struct PlanetData
     float4 body;              // xyz : centre de la planète relatif à la caméra ; w : rayon du sol le plus bas (m, cache le soleil)
     float4 light;             // rgb : albédo vu de l'espace ; w : hauteur de l'air (m, 0 : sans air), voir PlanetBounce
     float4 shallowWater;      // rgb : couleur de l'eau près du bord (linéaire) ; w : profondeur du dégradé vers water (m)
-    float4 dry;               // x : 1 climat sec (PlanetComponent::dryClimate) ; y : neige sous cette température (°C)
+    float4 dry;               // x : 1 climat sec (PlanetComponent::dryClimate) ; y : neige sous cette température (°C) ;
+                              // z : végétation ravivée vue de l'espace ; w : terres et mers de même (OrbitGround, Ocean.slang)
 };
+
+// Part de la vue de l'espace : 0 sous la moitié de l'atmosphère, 1 au-delà d'une fois et demie. Selon l'altitude de la
+// caméra et non la distance du point : au sol, un horizon lointain ne change pas, et en montant toute la planète
+// change ensemble. Comme le voile allégé (SkyRenderer::PrepareAtmosphere).
+float OrbitShare(PlanetData planet)
+{
+    const float air = planet.light.w > 0.0 ? planet.light.w : 30000.0;
+    return smoothstep(0.5 * air, 1.5 * air, length(planet.body.xyz) - planet.shape.x);
+}
 
 static const uint MaxPlanets = 4;
 
@@ -1571,11 +1581,15 @@ float3 AirOnlyTo(float3 worldPosition, out float3 transmittance)
         const float2 far = AtmosphereAirTexel(uv, first + 1);
         const float4 rayleigh = lerp(airRayleigh.SampleLevel(near, 0.0), airRayleigh.SampleLevel(far, 0.0), t);
         const float4 mie = lerp(airMie.SampleLevel(near, 0.0), airMie.SampleLevel(far, 0.0), t);
-        return AtmosphereLight(f.atmosphere, AtmosphereTableRead(f.atmosphere, rayleigh, mie), direction, f.toSun.xyz,
-                               f.sunColor.rgb, transmittance);
+        float3 scattered = AtmosphereLight(f.atmosphere, AtmosphereTableRead(f.atmosphere, rayleigh, mie), direction,
+                                           f.toSun.xyz, f.sunColor.rgb, transmittance);
+        AtmosphereClear(f.atmosphere, worldPosition, direction, scattered, transmittance);
+        return scattered;
     }
-    return AtmosphereScatter(f.atmosphere, atmosphereMultiple, direction, distance, f.toSun.xyz, f.sunColor.rgb, 16, 0.5,
-                             transmittance);
+    float3 scattered = AtmosphereScatter(f.atmosphere, atmosphereMultiple, direction, distance, f.toSun.xyz, f.sunColor.rgb,
+                                         16, 0.5, transmittance);
+    AtmosphereClear(f.atmosphere, worldPosition, direction, scattered, transmittance);
+    return scattered;
 }
 
 // L'air, ou l'eau : caméra sous la mer, ce qui est dans l'eau en est voilé, pas par l'air. Ce qui est au-dessus se voit à

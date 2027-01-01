@@ -406,6 +406,7 @@ Surface RayGroundSurface(PlanetVertexOutput input, float3 toEye)
                              1.0 - smoothstep(0.3, 1.5, aboveSea));
     surface.diffuse *= 1.0 - 0.35 * soaked;
     surface.roughness = lerp(surface.roughness, 0.45, soaked);
+    float vegetation = saturate(GrassShare(cover) * 1.5);
     if (planet.forest.y > 0.0 && input.forest > 0.0) {
         const float relief = max(planet.shape.y, 1.0);
         const float treeLine = min(planet.shape.z - 0.1 * relief, planet.rocks.x);
@@ -415,7 +416,9 @@ Surface RayGroundSurface(PlanetVertexOutput input, float3 toEye)
                            * (1.0 - cover.rock) * (1.0 - cover.scree);
         surface.diffuse = lerp(surface.diffuse, input.forestColor, canopy);
         surface.roughness = lerp(surface.roughness, 0.8, canopy);
+        vegetation = max(vegetation, canopy);
     }
+    surface.diffuse = OrbitGround(planet, surface.diffuse, vegetation, 1.0 - cover.snow);
     return surface;
 }
 

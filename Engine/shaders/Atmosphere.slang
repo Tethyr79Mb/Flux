@@ -14,7 +14,7 @@ struct AtmosphereData
 {
     float4 center;   // xyz : centre de la planète relatif à la caméra ; w : rayon du sol (m)
     float4 rayleigh; // rgb : diffusion de Rayleigh au sol (1/m) ; w : 1 / hauteur d'échelle
-    float4 mie;      // x : extinction des poussières (Mie) au sol ; y : 1 / hauteur d'échelle ; w : rayon du haut (0 : aucune)
+    float4 mie;      // x : extinction des poussières (Mie) au sol ; y : 1 / hauteur d'échelle ; z : voile allégé (AtmosphereClear) ; w : rayon du haut (0 : aucune)
     float4 scale;    // x : intensité de la lumière diffusée ; z : rayon du sol le plus bas (AtmosphereGround)
     float4 mieScattering; // rgb : diffusion des poussières au sol (1/m), par couleur (le reste de l'extinction est absorbé)
     float4 mieAnisotropy; // rgb : g de Henyey-Greenstein, par couleur
@@ -24,6 +24,20 @@ struct AtmosphereData
 bool HasAtmosphere(AtmosphereData a)
 {
     return a.mie.w > 0.0;
+}
+
+// Voile de l'air devant une surface vue de l'espace, allégé (PlanetComponent::spaceClarity, mie.z : 0 dans l'air) : il
+// rendait les déserts violets et la mer laiteuse. Entier au bord du disque, où il rejoint le halo du ciel. position :
+// la surface, relative à la caméra ; direction : le regard.
+void AtmosphereClear(AtmosphereData a, float3 position, float3 direction, inout float3 scattered, inout float3 transmittance)
+{
+    if (a.mie.z <= 0.0) {
+        return;
+    }
+    const float facing = -dot(normalize(position - a.center.xyz), direction);
+    const float keep = 1.0 - a.mie.z * smoothstep(0.0, 0.6, facing);
+    scattered *= keep;
+    transmittance = pow(max(transmittance, float3(1.0e-6)), keep);
 }
 
 // Sphère sous laquelle un regard finit forcément au sol : le creux le plus bas du relief, ou la mer. Pas center.w
