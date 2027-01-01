@@ -5,4 +5,4 @@ This work is based on "Realistic fir trees pack (LODS, gameready)"
 (https://sketchfab.com/lolipop_1707) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
 
 Modifiés pour Ars Solaris : agrandis, amincis, branches basses retirées, normales et version légère refaites, textures
-réduites. À citer aussi dans les crédits du jeu.
+réduites et recolorées. À citer aussi dans les crédits du jeu.
