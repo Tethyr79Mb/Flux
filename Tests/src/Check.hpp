@@ -54,6 +54,7 @@ bool RunRayTracingTests();
 bool RunTransferTests();
 bool RunPlanetGpuTests();
 bool RunCloudNoiseTests();
+bool RunWeatherMapTests();
 bool RunOceanWavesGpuTests();
 bool RunVegetationGpuTests();
 bool RunWeaponsTests();

@@ -5,6 +5,7 @@
 #include "Planetology/VegetationLibrary.hpp"
 
 #include <array>
+#include <cstdint>
 
 namespace Flux {
     struct CloudsComponent;
@@ -42,6 +43,8 @@ namespace Flux::Planetology {
         std::array<float, 4> cloudRotation{0.0f, 0.0f, 0.0f, 1.0f};
         std::array<float, 4> cloudShape{};
         std::array<float, 4> cloudColor{};
+        // Carte météo des nuages (WeatherMap) : son étage ; écart de couverture entre ses régions et la moyenne (0 : pas lue).
+        std::array<float, 4> cloudRegions{};
         // Forêts (VegetationComponent) : nombre de biomes, 1 s'il y a des forêts, cosinus de la pente maximale, distance
         // où leur couleur commence sur le sol ; les biomes (VegetationLibrary).
         std::array<float, 4> forest{};
@@ -56,7 +59,7 @@ namespace Flux::Planetology {
         // Climat (PlanetComponent::dryClimate, frostTemperature) : 1 si sec ; température sous laquelle il neige (°C).
         std::array<float, 4> dry{0.0f, -2.0f, 0.0f, 0.0f};
     };
-    static_assert(sizeof(PlanetGpu) == 352 + 96 * VegetationSet::MaxBiomes);
+    static_assert(sizeof(PlanetGpu) == 368 + 96 * VegetationSet::MaxBiomes);
 
     // Son sol, son eau et son climat, sans rien de ce qui dépend de la caméra. textured : les textures du sol sont là, les
     // teintes remplacent les couleurs. lawnDistance : distance jusqu'où une pelouse instanciée garde tous ses brins (m), 0
@@ -69,7 +72,7 @@ namespace Flux::Planetology {
     void SetPlanetRim(PlanetGpu& data, const PlanetComponent& planet, const RimLightComponent& rim, float scale, const Math::Vector3d& position);
     // Couleur des forêts sur le sol au loin, à partir de `start` mètres.
     void SetPlanetForests(PlanetGpu& data, const VegetationSet& biomes, float start);
-    // Couche de nuages ; seconds : depuis le lancement, pour la dérive.
+    // Couche de nuages ; seconds : depuis le lancement, pour la dérive ; weatherLayer : WeatherMap::Use.
     void SetPlanetClouds(PlanetGpu& data, const PlanetComponent& planet, const CloudsComponent& clouds, const Math::Vector3d& position,
-                         const Math::Quaternionf& rotation, double seconds);
+                         const Math::Quaternionf& rotation, double seconds, std::uint32_t weatherLayer);
 }

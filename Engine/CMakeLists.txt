@@ -105,6 +105,7 @@ flux_add_shaders(FluxShaders
         shaders/Temporal.slang
         shaders/Tracer.slang
         shaders/Vegetation.slang
+        shaders/WeatherMap.slang
 )
 add_dependencies(FluxEngine FluxShaders)
 

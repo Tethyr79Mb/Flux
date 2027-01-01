@@ -98,7 +98,7 @@ namespace Flux::Planetology {
     }
 
     void SetPlanetClouds(PlanetGpu& data, const PlanetComponent& planet, const CloudsComponent& clouds, const Math::Vector3d& position,
-                         const Math::Quaternionf& rotation, double seconds) {
+                         const Math::Quaternionf& rotation, double seconds, std::uint32_t weatherLayer) {
         const float coverage = std::clamp(clouds.coverage, 0.0f, 1.0f);
         const float opacity = std::clamp(clouds.opacity, 0.0f, 1.0f);
         if (coverage <= 0.0f || opacity <= 0.0f) {
@@ -113,5 +113,8 @@ namespace Flux::Planetology {
         data.cloudRotation = {rotation.x, rotation.y, rotation.z, rotation.w};
         data.cloudShape = {coverage, opacity, 1.0f / std::max(clouds.size, 100.0f), static_cast<float>(drift)};
         data.cloudColor = {clouds.color.r, clouds.color.g, clouds.color.b, std::max(clouds.thickness, 10.0f)};
+        // Aux extrêmes, la carte s'efface : une couverture de 1 reste un ciel couvert partout, une de 0,05 reste rare.
+        const float contrast = 0.75f * std::clamp(clouds.weatherContrast, 0.0f, 2.0f) * std::min(5.0f * coverage * (1.0f - coverage), 1.0f);
+        data.cloudRegions = {static_cast<float>(weatherLayer), contrast, 0.0f, 0.0f};
     }
 }

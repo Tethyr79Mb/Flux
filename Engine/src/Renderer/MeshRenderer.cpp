@@ -105,6 +105,7 @@ namespace Flux {
 
         // Planètes dessinées au plus dans une image (leur sol) : au-delà, les suivantes prennent la première.
         constexpr std::size_t MaxPlanets = 4;
+        static_assert(MaxPlanets <= Planetology::WeatherMap::Layers);
         // Doit correspondre à FrameData dans shaders/Mesh.slang.
         struct FrameData
         {
@@ -187,6 +188,7 @@ namespace Flux {
         constexpr std::uint32_t FirstWaveSlopesSlot = 28;
         constexpr std::uint32_t TileBoxSlot = 31; // boîtes des sommets compacts des tuiles (PlanetTileCompute::GetBoxes)
         constexpr std::uint32_t MorphSlot = 32;   // écarts des formes des modèles animés (MorphTargets)
+        constexpr std::uint32_t WeatherSlot = 33; // cartes météo des nuages (Planetology::WeatherMap)
         constexpr float LawnMaxPlanetRange = 300.0f; // m, comme l'herbe (PlanetTileDraws::MakeGrass)
         // Près de la capture d'une sonde, les faces du cube commencent à ce point (m) : plus près, un objet est coupé.
         constexpr float ProbeNearPlane = 0.05f;
@@ -359,6 +361,7 @@ namespace Flux {
             RHI::Binding{FirstWaveSlopesSlot + 2, RHI::BindingType::Texture, pixels},
             RHI::Binding{TileBoxSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex | RHI::ShaderStage::Compute},
             RHI::Binding{MorphSlot, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
+            RHI::Binding{WeatherSlot, RHI::BindingType::Texture, pixels},
             // En dernier : absente sans ray tracing.
             RHI::Binding{SceneStructureSlot, RHI::BindingType::AccelerationStructure, pixels},
         };
@@ -375,6 +378,11 @@ namespace Flux {
             return std::unexpected(ocean.error());
         }
         renderer->m_ocean = std::move(*ocean);
+        auto weather = Planetology::WeatherMap::Create(device);
+        if (!weather) {
+            return std::unexpected(weather.error());
+        }
+        renderer->m_weather = std::move(*weather);
         for (std::uint32_t f = 0; f < RHI::FramesInFlight; ++f) {
             renderer->m_frameGroups[f] = device.CreateBindGroup(*renderer->m_frameLayout);
             if (!renderer->m_frameGroups[f]) {
@@ -396,6 +404,7 @@ namespace Flux {
             renderer->m_frameGroups[f]->SetTexture(ForestShadowMapSlot, renderer->m_trees->GetForestShadowMap(), *renderer->m_shadowSampler);
             renderer->m_frameGroups[f]->SetBuffer(TreeSlot, renderer->m_trees->GetVegetation().GetInstances(f));
             renderer->m_ocean->BindTextures(*renderer->m_frameGroups[f], FirstWaveDisplacementSlot, FirstWaveSlopesSlot);
+            renderer->m_frameGroups[f]->SetTexture(WeatherSlot, renderer->m_weather->GetTexture(), renderer->m_weather->GetSampler());
         }
         // Trois buffers de sommets lus par les shaders : page de modèles.
         constexpr std::array pageBindings{RHI::Binding{0, RHI::BindingType::StorageBuffer, RHI::ShaderStage::Vertex},
@@ -1009,6 +1018,7 @@ namespace Flux {
         m_hasClouds = false;
         m_cloudHeight = std::numeric_limits<float>::max();
         m_ocean->Begin();
+        m_weather->Begin();
         ++m_preparedFrame;
         // Image précédente prise juste sous la mer : sa surface est dans la profondeur, et cacherait pour une image tout ce
         // qui est au-dessus si la caméra vient d'en sortir. Pas de test, donc, à moins de SurfacingDepth.
@@ -1601,7 +1611,8 @@ namespace Flux {
             }
             if (clouds) {
                 const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - m_start).count();
-                Planetology::SetPlanetClouds(data, planet, *clouds, transform.position, transform.rotation, seconds);
+                Planetology::SetPlanetClouds(data, planet, *clouds, transform.position, transform.rotation, seconds,
+                                              m_weather->Use(*clouds));
                 if (data.clouds[3] > 0.0f) {
                     m_hasClouds = true;
                     const Math::Vector3d center{data.clouds[0], data.clouds[1], data.clouds[2]};

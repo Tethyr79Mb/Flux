@@ -63,6 +63,7 @@ struct PlanetData
     float4 cloudRotation;     // rotation de la planète (quaternion xyzw)
     float4 cloudShape;        // x : couverture ; y : opacité ; z : 1 / taille des formations (1/m) ; w : angle de dérive
     float4 cloudColor;        // rgb : couleur linéaire ; w : épaisseur de la couche (m)
+    float4 cloudRegions;      // x : étage de sa carte météo ; y : écart de couverture entre les régions et la moyenne (0 : aucun)
     // Forêts (VegetationComponent), vues comme une couleur du sol au loin, jusqu'où les arbres s'arrêtent et au-delà :
     // x : nombre de biomes ; y : 1 s'il y a des forêts ; z : cosinus de la pente maximale (celle des espèces qui
     // montent le plus haut) ; w : distance où la couleur commence (m), entière au double.
@@ -321,6 +322,8 @@ struct MaterialLayerData
 [[vk::binding(30, 1)]] Sampler2D waveSlopes2;
 // Boîtes des sommets compacts des tuiles de planète, par case (PlanetTileCompute : deux float4, TileBox).
 [[vk::binding(31, 1)]] StructuredBuffer<float4> tileBoxes;
+// Cartes météo des nuages (Planetology::WeatherMap), un étage par planète ; voir CloudRegion.
+[[vk::binding(33, 1)]] Sampler2D weatherMap;
 
 // Groupe 2 : tables de tous les modèles chargés (ModelCache). Images des matériaux, choisies par indice : couleurs en
 // sRGB (le GPU les ramène en linéaire à la lecture), données (métal-rugosité, normales, occlusion) telles quelles.
@@ -1640,6 +1643,24 @@ float3 CloudDrift(PlanetData planet, float3 direction)
     return float3(c * direction.x + s * direction.z, direction.y, c * direction.z - s * direction.x);
 }
 
+static const float WeatherMapSize = 1024.0;  // WeatherMap::Size
+static const float WeatherMapLayers = 4.0;   // WeatherMap::Layers
+
+// Couverture de la région (carte météo de la planète) : autour de la couverture réglée, plus dans les zones couvertes,
+// moins dans les dégagées. Sous 0, pas un nuage ; au plus 0,95, pour garder des trouées dans les plus couvertes.
+// direction : repère de la planète, dérivée (CloudDrift) : la météo avance avec ses nuages.
+float CloudRegion(PlanetData planet, float3 direction)
+{
+    if (planet.cloudRegions.y <= 0.0) {
+        return planet.cloudShape.x;
+    }
+    // Du centre du premier texel à celui du dernier : le filtrage ne déborde pas sur l'étage voisin.
+    const float2 texel = EncodeOctahedron(direction) * (WeatherMapSize - 1.0) + 0.5;
+    const float2 uv = float2(texel.x, texel.y + planet.cloudRegions.x * WeatherMapSize) / float2(WeatherMapSize, WeatherMapSize * WeatherMapLayers);
+    const float region = weatherMap.SampleLevel(uv, 0.0).r * 2.0 - 1.0;
+    return clamp(planet.cloudShape.x + region * planet.cloudRegions.y, -0.2, max(planet.cloudShape.x, 0.95));
+}
+
 // Carte de couverture : où sont les nuages, vu d'au-dessus. Positive dans un nuage (d'autant plus qu'on va vers son
 // cœur), négative dans le ciel dégagé. p : la direction (dérivée) en tailles de formation. Des régions deux fois plus
 // grandes séparent ciel dégagé et ciel couvert ; le domaine est tordu (`warp`) pour des bords en volutes plutôt qu'en
@@ -1649,9 +1670,10 @@ float3 CloudDrift(PlanetData planet, float3 direction)
 // deux bruits au lieu de cinq, pour la même image.
 float CloudCoverage(PlanetData planet, float3 p, float3 warp, float octaves, float minimum)
 {
+    const float threshold = lerp(0.72, 0.28, CloudRegion(planet, normalize(p)));
     p += warp;
     // Comparé avant la division par la somme des amplitudes (0,96875), avec une marge contre les arrondis.
-    const float needed = (minimum + lerp(0.72, 0.28, planet.cloudShape.x)) * 0.96875 - 1.0e-4;
+    const float needed = (minimum + threshold) * 0.96875 - 1.0e-4;
     float value = PlanetNoise(p * 0.5 + 31.0) * 0.5;
     // Le plus que peuvent encore ajouter les octaves pas encore lues : une octave effacée n'ajoute que sa moyenne.
     float remaining = 0.0;
@@ -1674,7 +1696,7 @@ float CloudCoverage(PlanetData planet, float3 p, float3 warp, float octaves, flo
         frequency *= 2.0;
     }
     value /= 0.96875; // somme des amplitudes : de 0 à 1
-    return value - lerp(0.72, 0.28, planet.cloudShape.x);
+    return value - threshold;
 }
 
 // Torsion du domaine, une fois par pixel (ou par sommet) : les volutes à l'échelle des formations.

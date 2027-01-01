@@ -388,7 +388,17 @@ namespace Flux {
                    {.speed = 100.0, .min = 100.0, .max = 1.0e7, .decimals = 0})
             .Field("speed", "Vitesse (m/s)", &CloudsComponent::speed,
                    {.speed = 0.1, .min = -1000.0, .max = 1000.0, .decimals = 1})
-            .Field("color", "Couleur", &CloudsComponent::color, {.alpha = false});
+            .Field("color", "Couleur", &CloudsComponent::color, {.alpha = false})
+            .Field("weatherContrast", "Météo : contraste des régions", &CloudsComponent::weatherContrast,
+                   {.speed = 0.01, .min = 0.0, .max = 2.0, .decimals = 2})
+            .Field("weatherScale", "Météo : taille des régions", &CloudsComponent::weatherScale,
+                   {.speed = 0.01, .min = 0.25, .max = 4.0, .decimals = 2})
+            .Field("weatherWind", "Météo : étirement par les vents", &CloudsComponent::weatherWind,
+                   {.speed = 0.01, .min = 0.0, .max = 3.0, .decimals = 2})
+            .Field("cyclones", "Météo : dépressions", &CloudsComponent::cyclones,
+                   {.speed = 0.05, .min = 0.0, .max = 16.0, .decimals = 0})
+            .Field("weatherSeed", "Météo : graine", &CloudsComponent::weatherSeed,
+                   {.speed = 0.1, .min = 0.0, .max = 1.0e6, .decimals = 0});
         registry.Register<VegetationComponent>("vegetation", "Végétation")
             .Asset("biome1", "Biome 1", &VegetationComponent::biome1, AssetType::Biome)
             .Asset("biome2", "Biome 2", &VegetationComponent::biome2, AssetType::Biome)
