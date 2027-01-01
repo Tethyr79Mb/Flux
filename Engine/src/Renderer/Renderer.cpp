@@ -9,6 +9,7 @@
 #include "Renderer/ExposureRenderer.hpp"
 #include "Renderer/AmbientOcclusionRenderer.hpp"
 #include "Renderer/ContactShadowRenderer.hpp"
+#include "Renderer/GpuIdleTracker.hpp"
 #include "Renderer/LightingRenderer.hpp"
 #include "Renderer/DecalRenderer.hpp"
 #include "Renderer/LawnTestRenderer.hpp"
@@ -1319,6 +1320,9 @@ namespace Flux {
         bool frameBegun = false;
         Clock::time_point prepareStart;
         Clock::time_point recordStart;
+        GpuIdleTracker gpuIdle;
+        // Début de l'enregistrement de chaque image en vol, pour quand le GPU l'aura finie.
+        std::array<double, RHI::FramesInFlight> recordStarts{};
         bool detailedTimings = false; // heures du GPU demandées pour cette image seulement
         JobSystem* jobs = nullptr;     // Renderer::SetJobSystem
         bool parallelRecording = true;
@@ -1549,6 +1553,9 @@ namespace Flux {
             }
             frameBegun = true;
             prepareStart = Clock::now();
+            const RHI::PresentMode mode = device->GetPresentMode();
+            main.timings.gpuIdle = gpuIdle.Add(device->GetFrameTimeline(), recordStarts[device->GetFrameIndex()],
+                                               mode == RHI::PresentMode::Fifo || mode == RHI::PresentMode::FifoRelaxed);
             // Copies des vues demandées par ReadViewImage, écrites par l'image qui avait ce numéro : finie, le GPU
             // vient de la rendre.
             for (const std::unique_ptr<RenderView>& view : views) {
@@ -1605,6 +1612,7 @@ namespace Flux {
                 return false;
             }
             recordStart = Clock::now();
+            recordStarts[frameIndex] = Milliseconds(recordStart.time_since_epoch());
             main.timings.prepare = Milliseconds(recordStart - prepareStart);
             const GpuStamps stamps = std::exchange(detailedTimings, false) ? GpuStamps::Steps : GpuStamps::Frame;
             main.Record(commands, ++presentedFrame, stamps, workers);

@@ -367,14 +367,22 @@ namespace Flux::Vk {
         return true;
     }
 
-    Transfer::GraphicsPart Transfer::TakeGraphics() {
+    Transfer::GraphicsPart Transfer::TakeGraphics(CopyStamp* stamp) {
         Stream& stream = m_streams[0];
-        Flush(stream);
+        const bool stamped = stamp && stamp->pool != VK_NULL_HANDLE && stream.batch.commands != VK_NULL_HANDLE;
+        if (stamped) {
+            vkCmdWriteTimestamp2(stream.batch.commands, VK_PIPELINE_STAGE_2_ALL_COMMANDS_BIT, stamp->pool, stamp->query);
+        }
+        const bool flushed = Flush(stream);
         m_takenCommands.clear();
         m_takenAsync.clear();
         m_takenSync = VK_NULL_HANDLE;
         GraphicsPart part;
         part.transferValue = std::exchange(m_graphicsNeeds, 0);
+        if (stamp) {
+            stamp->copies = part.transferValue > 0;
+            stamp->written = stamped && flushed;
+        }
         if (stream.graphics != VK_NULL_HANDLE) {
             if (Check(vkEndCommandBuffer(stream.graphics), "vkEndCommandBuffer")) {
                 m_takenSync = stream.graphics;
@@ -400,6 +408,9 @@ namespace Flux::Vk {
             }
         }
         part.commands = m_takenCommands;
+        if (stamp) {
+            stamp->images = !part.commands.empty();
+        }
         return part;
     }
 

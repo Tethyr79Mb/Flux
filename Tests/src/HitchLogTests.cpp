@@ -14,6 +14,7 @@ bool RunHitchLogTests() {
     std::array<RenderPassTiming, 3> passes{{{"ombres", 1.0, false}, {"G-buffer", 3.0, false}, {"scène", 2.0, false}}};
     // Les heures des passes n'arrivent que si le journal les a demandées, comme dans le moteur (-1 sinon).
     int asked = 0;
+    GpuIdleTimes idle;
     const auto frame = [&](double total) {
         const std::array<RenderPassTiming, 3> known = passes;
         if (log.WantsPasses()) {
@@ -23,7 +24,7 @@ bool RunHitchLogTests() {
                 pass.milliseconds = -1.0;
             }
         }
-        const std::string line = log.Add({.total = total, .update = 1.0, .game = 0.5, .gpu = 6.0, .passes = passes, .steps = 1, .computedTiles = 4});
+        const std::string line = log.Add({.total = total, .update = 1.0, .game = 0.5, .gpu = 6.0, .idle = idle, .passes = passes, .steps = 1, .computedTiles = 4});
         passes = known;
         return line;
     };
@@ -40,14 +41,17 @@ bool RunHitchLogTests() {
     CHECK(frame(33.4).empty());
     CHECK(frame(16.7).empty());
     passes[0].milliseconds = 14.0;
+    idle = {.total = 9.0, .causes = {7.0, 0.0, 0.2, 1.8, 0.0, 0.0, 0.0}};
     CHECK(frame(16.7).empty());
     passes[0].milliseconds = 1.0;
+    idle = {};
     CHECK(frame(16.7).empty());
     CHECK(frame(16.7).empty());
     const std::string line = frame(16.7);
     CHECK(line.starts_with("À-coup : 33.4 ms"));
     CHECK(line.contains("ombres 14.0 au lieu de 1.0"));
     CHECK(line.contains("4 tuiles"));
+    CHECK(line.contains("à l'arrêt 9.0 (CPU : mise à jour 7.0, Écran (V-Sync) 1.8)"));
 
     // Juste après : compté, mais pas écrit.
     for (int i = 0; i < 10; ++i) {

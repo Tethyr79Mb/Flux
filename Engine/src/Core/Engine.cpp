@@ -511,6 +511,7 @@ namespace Flux {
             stats.Add(WaitImageCost, render.waitImage + render.present);
             stats.Add(GpuCost, render.gpuFrame);
             stats.AddGpu(render.gpu);
+            stats.AddIdle(render.gpuIdle);
             stats.AddFrame({.total = frameMilliseconds, .cpu = updateMilliseconds + render.prepare + render.record, .gpu = render.gpuFrame});
             // gameSteps : ceux de l'image précédente, celle qu'on compte ici.
             const bool playing = gameSteps >= 0 && m_gameState == GameState::Running && !m_loadingScreen->IsActive();
@@ -519,7 +520,7 @@ namespace Flux {
             } else if (const std::string& line = hitches.Add({.total = frameMilliseconds, .update = updateMilliseconds, .game = gameMilliseconds,
                                                               .prepare = render.prepare, .ground = render.prepareGround, .record = render.record,
                                                               .waitGpu = render.waitGpu, .waitImage = render.waitImage + render.present,
-                                                              .gpu = render.gpuFrame, .passes = render.gpu, .steps = gameSteps,
+                                                              .gpu = render.gpuFrame, .idle = render.gpuIdle, .passes = render.gpu, .steps = gameSteps,
                                                               .computedTiles = render.planetComputedTiles});
                        !line.empty()) {
                 Log::Info("{}", line);

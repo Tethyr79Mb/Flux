@@ -27,6 +27,8 @@ namespace Flux::Vk {
         std::uint32_t GetApiVersionNumber() const { return m_apiVersionNumber; }
         // Nanosecondes par tic des heures du GPU sur cette famille de files ; 0 si elle ne note pas l'heure.
         float GetTimestampPeriod(std::uint32_t family) const;
+        // Bits utiles de ces heures (36 à 64) : au-delà, elles repartent de zéro.
+        std::uint32_t GetTimestampBits(std::uint32_t family) const;
 
         // samplerAnisotropy activé : SamplerDesc::anisotropy permis.
         bool HasAnisotropy() const { return m_anisotropy; }
@@ -50,6 +52,9 @@ namespace Flux::Vk {
         bool HasBufferMarkers() const { return m_bufferMarkers; }
         // VK_EXT_device_fault activée : le pilote décrit la panne après la perte du device.
         bool HasDeviceFault() const { return m_deviceFault; }
+        // Heures du GPU et de QueryPerformanceCounter lues au même instant (VK_KHR_calibrated_timestamps, ou son ancêtre
+        // EXT, même signature) ; nulle si le pilote ne sait pas le faire.
+        PFN_vkGetCalibratedTimestampsKHR GetCalibratedTimestamps() const;
 
         private:
         vkb::PhysicalDevice m_physicalDevice;
@@ -63,6 +68,8 @@ namespace Flux::Vk {
         std::uint32_t m_scratchAlignment = 256;
         bool m_bufferMarkers = false;
         bool m_deviceFault = false;
+        enum class Calibration : std::uint8_t { None, Ext, Khr };
+        Calibration m_calibration = Calibration::None;
         bool m_inlineShaders = false;
         bool m_pushDescriptors = false;
     };

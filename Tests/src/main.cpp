@@ -29,6 +29,7 @@ int main() {
         {"reflets et lumière du ciel sur le GPU", RunEnvironmentGpuTests},
         {"graphiques du panneau Moteur", RunEngineChartsTests},
         {"à-coups écrits dans le journal", RunHitchLogTests},
+        {"arrêts du GPU et leurs causes", RunGpuIdleTests},
         {"exposition automatique et courbe de tons", RunExposureTests},
         {"mesure de la lumière sur le GPU", RunExposureGpuTests},
         {"images de l'interface sur le GPU", RunOverlayGpuTests},

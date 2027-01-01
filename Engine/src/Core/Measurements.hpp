@@ -96,6 +96,9 @@ namespace Flux {
         // sous 64k images).
         std::vector<double> m_frames;
         std::array<Stat, CpuCount> m_cpu;
+        // Arrêts du GPU : total, une ligne par GpuIdleCause, dessin en attente des calculs.
+        std::array<Stat, GpuIdleCauseCount + 2> m_idle;
+        double m_idlePeriod = 0.0; // somme des GpuIdleTimes::period
         std::vector<Stat> m_gpu; // passes et étapes, dans l'ordre de l'image
         static constexpr std::size_t CounterCount = 30;
         std::array<Stat, CounterCount> m_counters;

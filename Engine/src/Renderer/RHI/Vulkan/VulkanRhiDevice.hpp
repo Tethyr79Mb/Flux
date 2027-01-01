@@ -104,6 +104,7 @@ namespace Flux::Vk {
         bool EndFrame() override;
         std::span<const double> GetTimestamps() const override;
         const RHI::WaitTimes& GetWaitTimes() const override { return m_waitTimes; }
+        const RHI::FrameTimeline& GetFrameTimeline() const override { return m_finishedTimeline; }
         bool RequestCapture() override;
         std::optional<ImageData> TakeCapture() override;
 
@@ -133,12 +134,25 @@ namespace Flux::Vk {
         RhiCommandList m_commandList;
         RhiCommandList m_submitList;
         RHI::WaitTimes m_waitTimes;
+        // Chronologies des images en vol (heures du CPU, puis celles du GPU quand il a fini), et la dernière finie.
+        struct PendingTimeline
+        {
+            RHI::FrameTimeline timeline;
+            bool submitted = false;
+            bool copiesStamped = false;
+        };
+        std::array<PendingTimeline, RHI::FramesInFlight> m_timelines;
+        RHI::FrameTimeline m_finishedTimeline;
+        std::uint64_t m_frameSerial = 0;
+        std::uint64_t m_lastFrameSubmission = 0; // valeur de la file graphique après la dernière image
         struct Retired
         {
             Vk::Transfer::Marks marks;
             std::move_only_function<void()> release;
         };
         std::deque<Retired> m_retired;
+        // Relit la chronologie de l'image en vol m_frameIndex, que le GPU vient de finir.
+        void FinishTimeline();
         bool m_asyncUploads = false; // entre BeginAsyncUploads et EndAsyncUploads, avec une fenêtre
         // Capture d'écran : demandée, copiée par l'image frameIndex (relue quand elle a fini), puis prête.
         bool m_captureRequested = false;
