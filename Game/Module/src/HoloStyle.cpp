@@ -124,12 +124,16 @@ namespace Game {
         s.relief.outline = C::FromSrgb8(90, 196, 214, 0.4f);
     }
 
-    const UI::Style& HoloStyle::Get(Engine& engine) {
+    const UI::Style& HoloStyle::Get(Engine& engine, float scale) {
         if (!m_style.titleFont.font) {
             if (const std::optional<UI::FontRef> font = engine.LoadAssetFont("Polices/Rajdhani-Bold.ttf")) {
                 m_style.titleFont = *font;
             }
         }
-        return m_style;
+        if (scale == 1.0f) {
+            return m_style;
+        }
+        m_scaled = m_style.Scaled(scale);
+        return m_scaled;
     }
 }

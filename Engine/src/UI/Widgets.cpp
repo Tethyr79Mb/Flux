@@ -479,7 +479,7 @@ namespace Flux::UI {
             return -1;
         }
         const Style& style = ui.style;
-        // Chevron dessiné en traits : la police n'a que le Latin-1, sans « › ».
+        // Chevron dessiné en traits.
         const float separatorWidth = std::round(style.fontSize * 0.7f);
         float width = 0.0f;
         for (const std::string& segment : segments) {

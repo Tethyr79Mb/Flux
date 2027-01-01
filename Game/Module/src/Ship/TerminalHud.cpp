@@ -2,6 +2,7 @@
 
 #include "GameSim.hpp"
 #include "HoloStyle.hpp"
+#include "HudBar.hpp"
 #include "Ship/Terminal.hpp"
 #include "Player/Wallet.hpp"
 #include "Combat/Weapons.hpp"
@@ -41,11 +42,12 @@ namespace Game {
                 return;
             }
             bool open = true;
+            const float width = WindowWidth * view.GetTextScale();
             UI::Context& ui = engine.GetUi();
             Simulation& simulation = engine.GetSimulation();
             ui.PushStyle(style);
-            if (ui.BeginPanel("TERMINAL DE SERVICE###terminal", {view.GetCenter().x - WindowWidth * 0.5f, view.min.y + view.GetSize().y * 0.2f},
-                              WindowWidth, 0.0f, &open)) {
+            if (ui.BeginPanel("TERMINAL DE SERVICE###terminal", {view.GetCenter().x - width * 0.5f, view.min.y + view.GetSize().y * 0.2f},
+                              width, 0.0f, &open)) {
                 ui.BeginCard("crédits", true);
                 ui.Stat("Crédits", Wallet::Format(Wallet::GetCredits(scene, player)), HoloStyle::Amber());
                 ui.EndCard();
@@ -94,24 +96,17 @@ namespace Game {
         }
 
         void DrawHud(Engine& engine, HoloStyle& holo) {
-            const UI::Style& style = holo.Get(engine); // même fenêtre fermée : la police se charge d'avance
+            const HudView view = engine.GetHudView();
+            const UI::Style& style = holo.Get(engine, view.GetTextScale()); // même fenêtre fermée : la police se charge d'avance
             const Entity player = engine.GetPlayer();
             PlayerStateComponent* state = FindPlayerState(engine.GetScene(), player);
             if (!state) {
                 return;
             }
-            const HudView view = engine.GetHudView();
             if (state->terminal == NullEntity) {
                 // Près d'un terminal, fenêtre fermée : comment s'en servir.
                 if (Terminals::FindTerminal(engine.GetScene(), player) != NullEntity) {
-                    UI::DrawList& list = engine.GetRenderer().GetOverlay();
-                    constexpr float Size = 18.0f;
-                    const std::string text = "F : utiliser le terminal";
-                    const Math::Vector2f extent = list.MeasureText(text, Size);
-                    const Math::Vector2f topLeft{view.GetCenter().x - extent.x * 0.5f, view.min.y + view.GetSize().y * 0.62f};
-                    list.AddRoundedRect(topLeft - Math::Vector2f{14.0f, 8.0f}, topLeft + extent + Math::Vector2f{14.0f, 8.0f},
-                                        {0.0f, 0.0f, 0.0f, 0.45f}, 8.0f);
-                    list.AddText(topLeft, text, Size, {1.0f, 1.0f, 1.0f, 1.0f});
+                    DrawPrompt(engine.GetRenderer().GetOverlay(), view, "F : utiliser le terminal");
                 }
                 return;
             }

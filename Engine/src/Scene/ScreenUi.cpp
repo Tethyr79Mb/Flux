@@ -172,7 +172,7 @@ namespace Flux::ScreenUi {
                 if (label.background) {
                     context.list.AddRect(topLeft - padding, topLeft + size + padding, {0.0f, 0.0f, 0.0f, 0.55f});
                 }
-                context.list.AddText(font, topLeft, label.text, pixelSize, label.color);
+                context.list.AddText(font, topLeft, label.text, pixelSize, label.color, UI::TextSnap::Free); // suit un objet
                 AddRect(context, entity, topLeft - padding, topLeft + size + padding);
             }
         }

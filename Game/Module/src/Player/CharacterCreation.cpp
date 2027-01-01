@@ -224,7 +224,7 @@ namespace Game {
             const auto* name = scene.TryGet<NameComponent>(hovered);
             if (name && !name->name.empty()) {
                 const float size = 18.0f * view.scale;
-                list.AddText(hoveredPoint + Math::Vector2f{hoveredRadius + 8.0f, -size * 0.5f}, name->name, size, HoverColor);
+                list.AddText(hoveredPoint + Math::Vector2f{hoveredRadius + 8.0f, -size * 0.5f}, name->name, size, HoverColor, UI::TextSnap::Free);
             }
             if (input.WasMouseButtonPressed(MouseButton::Left)) {
                 OpenZone(engine, state, scene.Get<FaceZoneComponent>(hovered).window);

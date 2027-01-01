@@ -204,14 +204,15 @@ Station, vaisseau ou décor : le moteur s'adapte au modèle, sans fusion des pi�
 - ✅ Composant « Monde » (comme les World Settings d'Unreal) : gravité et air hors planètes, freinage par l'air des objets et des personnages (aussi dans l'atmosphère des planètes).
 
 ### Interface (FluxUI)
-- 🔧 Mode immédiat partagé éditeur/jeu, texte MSDF, formes SDF, thèmes, panneaux inclinés en perspective, souris comprise (`UI::Perspective`, `DrawList::ApplyPerspective`). À améliorer : pas de DPI (mise à l'échelle 100 % seulement), police Latin-1.
+- 🔧 Mode immédiat partagé éditeur/jeu, texte MSDF, formes SDF, thèmes, panneaux inclinés en perspective, souris comprise (`UI::Perspective`, `DrawList::ApplyPerspective`). À améliorer : pas de DPI (mise à l'échelle 100 % seulement), pas de crénage (écart propre à chaque paire de lettres), caractères limités au Latin-1 et à `Font::ExtraCodepoints`.
+- 🔧 Textes du HUD à la taille de la vue (`HudView::GetTextScale`, 2 en 4K) et calés au pixel (`UI::TextSnap`). À améliorer : journal des missions et sa carte toujours à taille fixe.
 - 🔨 Style « hologramme » des fenêtres du jeu (Bruno, 2026-12-29) : dans FluxUI, relief, coins coupés, sections, cartes, police de titre, style propre à une fenêtre (`PushStyle`) ; terminal de service et fenêtre des missions faits (`HoloStyle`), avec la carte hologramme de la mission (planète d'après son vrai relief, station, ennemis et portrait du donneur photographiés dans une vue à part) ; menu principal en tuiles inclinées (`MainMenuView`). Reste : flou de la scène derrière les fenêtres, HUD, menus `.fluxui`.
 - 🔨 Menu du jeu à icônes (Bruno, 2026-12-29) : caché en jeu, F1 l'ouvre en bas de l'écran, une touche directe par fenêtre (C personnage, L missions, O options) ; curseur libre et clics retenus tant qu'une fenêtre est ouverte (`Engine::HoldCursor`). Reste, en gris : inventaire, vaisseau, carte, marché, alliance ; pas encore à la manette ; en 720p, une fenêtre ouverte recouvre une partie du menu.
 - ✅ Interfaces du jeu en fichiers `.fluxui` : fenêtres, boutons à actions, liaisons de valeurs (rangées par catégorie), onglets (pages qui peuvent défiler), défilement, listes déroulantes (choix tapés ou donnés par la valeur liée, comme « Détail du sol »), champs de texte (le clavier ne va plus au jeu pendant la saisie ; liés à un texte du jeu, comme « Nom du joueur »).
 - ✅ Textes et images à l'écran, changement de scène.
 - 🔧 Polices du projet pour les textes à l'écran (`.ttf`, `.otf` du dossier `Polices/`), atlas MSDF construit sur un
   autre fil au premier usage, attendu par l'écran de chargement. À améliorer : 0,3 à 0,5 s de processeur par police
-  à chaque lancement (pas de cache disque), Latin-1 seulement, pas relue si le fichier change, pas encore dans les
+  à chaque lancement (pas de cache disque), pas relue si le fichier change, pas encore dans les
   interfaces `.fluxui`.
 
 ### Outillage
@@ -659,7 +660,7 @@ Référence : PCG d'Unreal. But : régler sans code le placement du décor des p
 - Un processeur sans AVX2 s'arrête net au lancement, sans message (à ajouter avec la configuration de distribution).
 - Les lumières sont parcourues pixel par pixel, sans tuiles (lent au-delà de quelques dizaines).
 - Hors des sondes de reflets, les reflets viennent seulement du ciel ; dedans, d'une capture fixe (objets qui bougent absents ou figés).
-- L'atlas de police est régénéré au démarrage et limité au Latin-1.
+- L'atlas de police est régénéré au démarrage.
 - Le mode Jouer copie la scène en JSON (lent sur une grosse scène).
 - Pas de DPI : l'interface suppose une mise à l'échelle Windows de 100 %.
 - Les textures du sol pèsent 45 Mo dans le dépôt (2K, 5 matières).
