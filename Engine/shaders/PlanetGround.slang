@@ -244,6 +244,7 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
                              1.0 - smoothstep(0.3, 1.5, aboveSea));
     surface.diffuse *= 1.0 - 0.35 * soaked;
     surface.roughness = lerp(surface.roughness, 0.45, soaked);
+    float vegetation = saturate(GrassShare(cover) * 1.5);
     // Forêts au loin : la cime des arbres de la moitié de leur portée, où elle comble les trous entre les imposteurs, à
     // la portée, où ils s'arrêtent, et au-delà. Mêmes limites que computeTrees : pente, plage, neige, roche.
     if (planet.forest.y > 0.0 && input.forest > 0.0) {
@@ -255,7 +256,9 @@ GBufferOutput PlanetGBuffer(PlanetVertexOutput input)
                            * (1.0 - cover.scree);
         surface.diffuse = lerp(surface.diffuse, input.forestColor, canopy);
         surface.roughness = lerp(surface.roughness, 0.8, canopy);
+        vegetation = max(vegetation, canopy);
     }
+    surface.diffuse = OrbitGround(planet, surface.diffuse, vegetation, 1.0 - snow);
     // Contour d'une planète sans air (PlanetRim) en lumière propre : la passe d'éclairage la voile de l'air, qui n'y est pas.
     const float3 worldUp = normalize(draw.normal[0].xyz * up.x + draw.normal[1].xyz * up.y + draw.normal[2].xyz * up.z);
     const float3 rim = PlanetRim(planet, worldUp, surface.toEye);
