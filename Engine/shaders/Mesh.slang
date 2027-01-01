@@ -75,13 +75,13 @@ struct PlanetData
                               // z : végétation ravivée vue de l'espace ; w : terres et mers de même (OrbitGround, Ocean.slang)
 };
 
-// Part de la vue de l'espace : 0 sous la moitié de l'atmosphère, 1 au-delà d'une fois et demie. Selon l'altitude de la
+// Part de la vue de l'espace : 0 sous 5 % de l'atmosphère, 1 au-delà du double (1,5 à 60 km pour 30). Selon l'altitude de la
 // caméra et non la distance du point : au sol, un horizon lointain ne change pas, et en montant toute la planète
 // change ensemble. Comme le voile allégé (SkyRenderer::PrepareAtmosphere).
 float OrbitShare(PlanetData planet)
 {
     const float air = planet.light.w > 0.0 ? planet.light.w : 30000.0;
-    return smoothstep(0.5 * air, 1.5 * air, length(planet.body.xyz) - planet.shape.x);
+    return smoothstep(0.05 * air, 2.0 * air, length(planet.body.xyz) - planet.shape.x);
 }
 
 static const uint MaxPlanets = 4;

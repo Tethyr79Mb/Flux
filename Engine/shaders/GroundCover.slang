@@ -594,8 +594,8 @@ float MeadowLight(float distance, float againstSun)
 // Couleurs du sol vu de l'espace (OrbitShare), accordées au voile bleu de l'air qui reste devant lui :
 // - prés et forêts (share : leur part du point ; PlanetComponent::spaceVegetation) : plus clairs et un peu plus
 //   saturés, l'air les confondait avec la mer ;
-// - terres nues (bare : leur part, sans la neige ; spaceColors) : plus claires et plus chaudes, le même bleu les
-//   rendait mauves.
+// - terres nues (bare : leur part, sans la neige ; spaceColors) : un peu plus claires et plus chaudes, le même
+//   bleu les rendait mauves. Peu : à 1,75 de rouge, elles viraient à l'orange et changeaient trop en descendant.
 float3 OrbitGround(PlanetData planet, float3 color, float share, float bare)
 {
     const float orbit = OrbitShare(planet);
@@ -605,6 +605,6 @@ float3 OrbitGround(PlanetData planet, float3 color, float share, float bare)
     const float green = orbit * planet.dry.z * share;
     const float warm = orbit * planet.dry.w * bare * (1.0 - share);
     const float luma = dot(color, float3(0.2126, 0.7152, 0.0722));
-    const float3 vivid = max(luma + (color - luma) * (1.0 + 0.3 * green + 0.15 * warm), 0.1 * color);
-    return vivid * lerp(float3(1.0), float3(1.35, 1.3, 0.9), green) * lerp(float3(1.0), float3(1.75, 1.6, 1.15), warm);
+    const float3 vivid = max(luma + (color - luma) * (1.0 + 0.2 * green), 0.1 * color);
+    return vivid * lerp(float3(1.0), float3(1.2, 1.2, 0.9), green) * lerp(float3(1.0), float3(1.35, 1.28, 1.02), warm);
 }

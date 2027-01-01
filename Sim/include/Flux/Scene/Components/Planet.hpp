@@ -164,11 +164,11 @@ namespace Flux {
         // spaceAlbedo quand autoSpaceAlbedo est décoché (la Terre : 0,3 environ).
         bool autoSpaceAlbedo = true;
         Math::LinearColor spaceAlbedo{0.3f, 0.3f, 0.32f};
-        // Prés et forêts plus vifs vus de l'espace, où l'air les voile de bleu : 0, comme au sol. Rien ne change sous la
-        // moitié de l'atmosphère (OrbitGround dans shaders/GroundCover.slang).
+        // Prés et forêts plus vifs vus de l'espace, où l'air les voile de bleu : 0, comme au sol. Progressif en
+        // montant, nul au sol (OrbitShare dans shaders/Mesh.slang).
         float spaceVegetation = 1.0f;
         // Air plus clair vu de l'espace : la part du voile bleu retirée au-dessus du sol vu d'aplomb (0 : l'air réel). Le
-        // bord du disque garde son bleu, et rien ne change sous la moitié de l'atmosphère (SkyRenderer, AirOnlyTo).
+        // bord du disque garde son bleu, et rien ne change au sol (progressif en montant : SkyRenderer, AtmosphereClear).
         float spaceClarity = 0.7f;
         // Terres nues plus chaudes, mer plus bleue et côtes soulignées d'un liseré clair, vues de l'espace (OrbitGround,
         // Ocean.slang) ; 0 : les couleurs du sol.

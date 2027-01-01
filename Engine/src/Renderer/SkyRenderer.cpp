@@ -522,9 +522,10 @@ namespace Flux {
         }
         gpu.center = {static_cast<float>(chosenCenter.x), static_cast<float>(chosenCenter.y), static_cast<float>(chosenCenter.z), a.radius};
         gpu.rayleigh = ToArray(a.rayleigh, a.rayleighFalloff);
-        // Voile allégé vu de l'espace : progressif de la moitié à une fois et demie l'atmosphère, pour quitter le sol sans à-coup.
+        // Voile allégé vu de haut : progressif de 3 % à 45 % de l'atmosphère (1 à 13 km pour 30). Commencé plus haut, les
+        // terres restaient mauves jusqu'à 30 km puis viraient d'un coup à leur couleur de l'espace.
         const double air = static_cast<double>(a.top) - static_cast<double>(a.radius);
-        const double leaving = std::clamp((Math::Length(chosenCenter) - static_cast<double>(a.radius)) / air - 0.5, 0.0, 1.0);
+        const double leaving = std::clamp(((Math::Length(chosenCenter) - static_cast<double>(a.radius)) / air - 0.03) / 0.42, 0.0, 1.0);
         const float clarity = static_cast<float>(chosenClarity * leaving * leaving * (3.0 - 2.0 * leaving));
         gpu.mie = {a.mieExtinction, a.mieFalloff, clarity, a.top};
         gpu.mieScattering = ToArray(a.mie, 0.0f);
