@@ -116,6 +116,9 @@ namespace Flux {
         float scale = DefaultHudScale; // Engine::SetHudScale : à multiplier aux tailles des affichages
         Math::Vector2f GetSize() const { return max - min; }
         Math::Vector2f GetCenter() const { return (min + max) * 0.5f; }
+        // À multiplier aux tailles données en pixels pour un écran de 1080 lignes : 2 en 4K. Jamais moins de 1, un petit texte
+        // ne se lirait plus dans une petite fenêtre.
+        float GetTextScale() const { return std::max(1.0f, GetSize().y / 1080.0f); }
     };
 
     class FLUX_API Engine {

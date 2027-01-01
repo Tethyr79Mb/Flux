@@ -37,26 +37,27 @@ namespace Game {
         }
 
         void Draw(Engine& engine, CharacterSheet& sheet) {
-            const UI::Style& style = sheet.holo.Get(engine); // même fenêtre fermée : la police se charge d'avance
+            const HudView view = engine.GetHudView();
+            const UI::Style& style = sheet.holo.Get(engine, view.GetTextScale()); // même fenêtre fermée : la police se charge d'avance
             const Scene& scene = engine.GetScene();
             const Entity player = engine.GetPlayer();
             if (!sheet.open || !scene.IsValid(player)) {
                 return;
             }
-            const HudView view = engine.GetHudView();
-            const Math::Vector2f size{std::min(Width, view.GetSize().x), std::min(Height, view.GetSize().y)};
+            const float scale = view.GetTextScale();
+            const Math::Vector2f size{std::min(Width * scale, view.GetSize().x), std::min(Height * scale, view.GetSize().y)};
             const Math::Vector2f corner = view.GetCenter() - size * 0.5f;
             UI::Context& ui = engine.GetUi();
             ui.PushStyle(style);
             if (ui.BeginPanel("PERSONNAGE###personnage", corner, size.x, size.y, &sheet.open)) {
                 ui.BeginSection("IDENTITÉ");
-                constexpr float Side = 56.0f;
+                const float side = 56.0f * scale;
                 UI::Rect area;
-                if (UI::DrawList* list = ui.Canvas({0.0f, Side}, area)) {
-                    HoloStyle::DrawEmblem(*list, {area.min, area.min + Math::Vector2f{Side, Side}}, style.checkMark);
-                    const Math::Vector2f text = area.min + Math::Vector2f{Side + 14.0f, 6.0f};
+                if (UI::DrawList* list = ui.Canvas({0.0f, side}, area)) {
+                    HoloStyle::DrawEmblem(*list, {area.min, area.min + Math::Vector2f{side, side}}, style.checkMark);
+                    const Math::Vector2f text = area.min + Math::Vector2f{side + 14.0f * scale, 6.0f * scale};
                     list->AddText(text, "La Concorde", style.fontSize, style.text);
-                    list->AddText(text + Math::Vector2f{0.0f, 23.0f}, "Faction", 14.0f, style.textDisabled);
+                    list->AddText(text + Math::Vector2f{0.0f, 23.0f * scale}, "Faction", 14.0f * scale, style.textDisabled);
                 }
                 ui.Stat("Crédits", Wallet::Format(Wallet::GetCredits(scene, player)), HoloStyle::Amber());
                 ui.EndSection();

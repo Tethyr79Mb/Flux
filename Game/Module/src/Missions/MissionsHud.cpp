@@ -1,6 +1,7 @@
 #include "Hud.hpp"
 
 #include "GameSim.hpp"
+#include "HudBar.hpp"
 #include "Missions/MissionGiver.hpp"
 #include "Missions/MissionNodes.hpp"
 #include "Player/Wallet.hpp"
@@ -92,7 +93,9 @@ namespace Game {
             bool open = true;
             MissionRequest request; // fermer
             UI::Context& ui = engine.GetUi();
-            if (ui.BeginPanel(NameOf(scene, giver) + "###mission", {view.GetCenter().x - WindowWidth * 0.5f, view.min.y + view.GetSize().y * 0.3f}, WindowWidth,
+            const float width = WindowWidth * view.GetTextScale();
+            ui.PushStyle(ui.GetStyle().Scaled(view.GetTextScale()));
+            if (ui.BeginPanel(NameOf(scene, giver) + "###mission", {view.GetCenter().x - width * 0.5f, view.min.y + view.GetSize().y * 0.3f}, width,
                               0.0f, &open)) {
                 ui.Text(offer.title);
                 ui.Separator();
@@ -131,6 +134,7 @@ namespace Game {
                 }
             }
             ui.EndPanel();
+            ui.PopStyle();
             if (!open) {
                 Missions::AnswerWindow(missions, request, engine.GetSimulation().IsReplicated());
             }
@@ -139,23 +143,15 @@ namespace Game {
         void DrawInfo(Engine& engine, MissionState& missions, Entity player, const HudView& view, double deltaSeconds) {
             const Scene& scene = engine.GetScene();
             UI::DrawList& list = engine.GetRenderer().GetOverlay();
-            constexpr float Size = 18.0f;
-            const auto box = [&](const std::string& text, float y, Math::LinearColor color) {
-                const Math::Vector2f extent = list.MeasureText(text, Size);
-                const Math::Vector2f topLeft{view.GetCenter().x - extent.x * 0.5f, view.min.y + y};
-                list.AddRoundedRect(topLeft - Math::Vector2f{14.0f, 8.0f}, topLeft + extent + Math::Vector2f{14.0f, 8.0f},
-                                    {0.0f, 0.0f, 0.0f, 0.45f}, 8.0f);
-                list.AddText(topLeft, text, Size, color);
-            };
             // À pied près d'un donneur, fenêtre fermée : comment lui parler.
             if (missions.window == NullEntity) {
                 if (const Entity giver = Missions::FindGiver(scene, player); giver != NullEntity) {
-                    box("F : parler à " + NameOf(scene, giver), view.GetSize().y * 0.62f, {1.0f, 1.0f, 1.0f, 1.0f});
+                    DrawPrompt(list, view, "F : parler à " + NameOf(scene, giver));
                 }
             }
             if (missions.messageSeconds > 0.0) {
                 missions.messageSeconds -= deltaSeconds;
-                box(missions.message, 20.0f, {0.6f, 1.0f, 0.6f, 1.0f});
+                DrawTextBox(list, view, {view.GetCenter().x, view.min.y + 20.0f * view.GetTextScale()}, missions.message, {0.6f, 1.0f, 0.6f, 1.0f});
             }
         }
 
@@ -167,12 +163,14 @@ namespace Game {
             UI::DrawList& list = engine.GetRenderer().GetOverlay();
             const ScreenProjection projection(engine.GetCamera(), view.min, view.max);
             const Math::WorldPosition eye = engine.GetCamera().position;
-            Math::Vector2f at = view.min + Math::Vector2f{ListLeft, view.GetSize().y * ListTop};
+            const float scale = view.GetTextScale();
+            Math::Vector2f at = view.min + Math::Vector2f{ListLeft * scale, view.GetSize().y * ListTop};
             const auto line = [&](const std::string& text, Math::LinearColor color) {
-                const Math::Vector2f extent = list.MeasureText(text, ListTextSize);
-                list.AddRoundedRect(at - Math::Vector2f{10.0f, 4.0f}, at + extent + Math::Vector2f{10.0f, 4.0f}, {0.0f, 0.0f, 0.0f, 0.45f}, 6.0f);
-                list.AddText(at, text, ListTextSize, color);
-                at.y += ListLine;
+                const Math::Vector2f extent = list.MeasureText(text, ListTextSize * scale);
+                const Math::Vector2f padding = Math::Vector2f{10.0f, 4.0f} * scale;
+                list.AddRoundedRect(at - padding, at + extent + padding, {0.0f, 0.0f, 0.0f, 0.45f}, 6.0f * scale);
+                list.AddText(at, text, ListTextSize * scale, color);
+                at.y += ListLine * scale;
             };
             line(mission.graph->title, MissionColor);
             ForEachObjective(engine, mission, [&](const MissionObjective& objective) {
@@ -186,15 +184,15 @@ namespace Game {
                     return;
                 }
                 if (!objective.enemy) {
-                    list.AddCircleOutline(*point, 10.0f, MissionColor, 2.0f);
+                    list.AddCircleOutline(*point, 10.0f * scale, MissionColor, 2.0f * scale);
                     return;
                 }
-                constexpr float Half = 10.0f;
+                const float half = 10.0f * scale;
                 const Math::Vector2f c = *point;
-                list.AddLine({c.x, c.y - Half}, {c.x + Half, c.y}, MissionColor, 2.0f);
-                list.AddLine({c.x + Half, c.y}, {c.x, c.y + Half}, MissionColor, 2.0f);
-                list.AddLine({c.x, c.y + Half}, {c.x - Half, c.y}, MissionColor, 2.0f);
-                list.AddLine({c.x - Half, c.y}, {c.x, c.y - Half}, MissionColor, 2.0f);
+                list.AddLine({c.x, c.y - half}, {c.x + half, c.y}, MissionColor, 2.0f * scale);
+                list.AddLine({c.x + half, c.y}, {c.x, c.y + half}, MissionColor, 2.0f * scale);
+                list.AddLine({c.x, c.y + half}, {c.x - half, c.y}, MissionColor, 2.0f * scale);
+                list.AddLine({c.x - half, c.y}, {c.x, c.y - half}, MissionColor, 2.0f * scale);
             });
         }
 
@@ -204,14 +202,8 @@ namespace Game {
             if (!wallet) {
                 return;
             }
-            UI::DrawList& list = engine.GetRenderer().GetOverlay();
-            constexpr float Size = 18.0f;
-            const std::string text = Wallet::Format(wallet->credits);
-            const Math::Vector2f extent = list.MeasureText(text, Size);
-            const Math::Vector2f topLeft{view.max.x - extent.x - 34.0f, view.min.y + 20.0f};
-            list.AddRoundedRect(topLeft - Math::Vector2f{14.0f, 8.0f}, topLeft + extent + Math::Vector2f{14.0f, 8.0f},
-                                {0.0f, 0.0f, 0.0f, 0.45f}, 8.0f);
-            list.AddText(topLeft, text, Size, {1.0f, 0.85f, 0.4f, 1.0f});
+            const Math::Vector2f corner = Math::Vector2f{view.max.x, view.min.y} + Math::Vector2f{-34.0f, 20.0f} * view.GetTextScale();
+            DrawTextBox(engine.GetRenderer().GetOverlay(), view, corner, Wallet::Format(wallet->credits), {1.0f, 0.85f, 0.4f, 1.0f}, 1.0f);
         }
 
         // Missions et crédits du joueur de cet écran.
@@ -242,7 +234,7 @@ namespace Game {
         if (tracked) {
             ForEachObjective(engine, *tracked, [&](const MissionObjective&) { ++lines; });
         }
-        return view.min.y + view.GetSize().y * ListTop + ListLine * static_cast<float>(lines);
+        return view.min.y + view.GetSize().y * ListTop + ListLine * view.GetTextScale() * static_cast<float>(lines);
     }
 
     void RegisterMissionsHud(Engine& engine) {

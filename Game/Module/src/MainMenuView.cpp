@@ -73,7 +73,7 @@ namespace Game::MainMenuView {
                 list.AddRoundedRect(At(min), At(max), color, 0.01f);
             }
             void Text(const UI::FontRef& font, Vector2f point, std::string_view text, float size, C color) const {
-                list.AddText(font, At(point), text, size * scale, color);
+                list.AddText(font, At(point), text, size * scale, color, UI::TextSnap::Free); // panneaux inclinés
             }
             void Image(const UI::TextureInfo& sheet, const Sprite& sprite, Vector2f place, C tint) const {
                 const auto uv = [](Vector2f p) { return Vector2f{p.x / SheetSize.x, p.y / SheetSize.y}; };

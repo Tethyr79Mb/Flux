@@ -362,13 +362,20 @@ namespace Flux::UI {
         return {widest, lines * lineHeight};
     }
 
-    Math::Vector2f DrawList::AddText(Math::Vector2f topLeft, std::string_view utf8, float pixelSize, Math::LinearColor color) {
-        return AddText({m_font, FontTexture}, topLeft, utf8, pixelSize, color);
+    Math::Vector2f DrawList::AddText(Math::Vector2f topLeft, std::string_view utf8, float pixelSize, Math::LinearColor color,
+                                     TextSnap snap) {
+        return AddText({m_font, FontTexture}, topLeft, utf8, pixelSize, color, snap);
     }
 
     Math::Vector2f DrawList::AddText(const FontRef& font, Math::Vector2f topLeft, std::string_view utf8, float pixelSize,
-                                     Math::LinearColor color) {
+                                     Math::LinearColor color, TextSnap snap) {
+        // Seul le début de ligne est calé en x : arrondir chaque lettre rendrait leurs écarts inégaux.
+        const float shift = snap == TextSnap::Pixel ? std::round(topLeft.x) - topLeft.x : 0.0f;
         return LayoutText(*font.font, topLeft, utf8, pixelSize, [&](const Glyph& glyph, Math::Vector2f pen) {
+            pen.x += shift;
+            if (snap == TextSnap::Pixel) {
+                pen.y = std::round(pen.y);
+            }
             const Math::Vector2f min{pen.x + glyph.planeMin.x * pixelSize, pen.y + glyph.planeMin.y * pixelSize};
             const Math::Vector2f max{pen.x + glyph.planeMax.x * pixelSize, pen.y + glyph.planeMax.y * pixelSize};
             AddQuad({.min = min, .max = max, .uvMin = glyph.uvMin, .uvMax = glyph.uvMax, .top = color, .bottom = color,

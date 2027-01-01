@@ -1,6 +1,7 @@
 #include "Hud.hpp"
 
 #include "GameSim.hpp"
+#include "HudBar.hpp"
 
 #include <Flux/Core/Engine.hpp>
 #include <Flux/Platform/Window.hpp>
@@ -32,7 +33,8 @@ namespace Game {
             const HudView view = engine.GetHudView();
             const Camera& camera = engine.GetCamera();
             UI::DrawList& list = engine.GetRenderer().GetOverlay();
-            constexpr float Size = 16.0f;
+            const float scale = view.GetTextScale();
+            const float size = 16.0f * scale;
             constexpr Math::LinearColor DestinationColor{0.55f, 0.8f, 1.0f, 0.85f};
             constexpr Math::LinearColor AimColor{0.75f, 0.95f, 1.0f, 1.0f};
             const ScreenProjection projection(camera, view.min, view.max);
@@ -56,12 +58,12 @@ namespace Game {
                     continue;
                 }
                 const Math::LinearColor color = aimed || stage != WarpStage::Off ? AimColor : DestinationColor;
-                list.AddCircleOutline(*point, aimed ? 12.0f : 8.0f, color, aimed ? 2.0f : 1.5f);
+                list.AddCircleOutline(*point, (aimed ? 12.0f : 8.0f) * scale, color, (aimed ? 2.0f : 1.5f) * scale);
                 std::string text = std::format("{}  {}", Navigation::GetDestinationName(scene, state, destination), FormatDistance(Math::Length(offset)));
                 if (aimed) {
                     text += "   J : warp";
                 }
-                list.AddText(*point + Math::Vector2f{16.0f, -Size * 0.5f}, text, Size, color);
+                list.AddText(*point + Math::Vector2f{16.0f * scale, -size * 0.5f}, text, size, color, UI::TextSnap::Free);
             }
             if (stage == WarpStage::Off) {
                 return;
@@ -71,10 +73,7 @@ namespace Game {
                                          ? std::format("Warp vers {} : charge {:.0f} %", state.warpName,
                                                        std::min(drive->charge / Warp::ChargeTime, 1.0f) * 100.0f)
                                          : std::format("Warp vers {} : {}", state.warpName, FormatDistance(Warp::GetRemaining(scene, ship)));
-            const Math::Vector2f extent = list.MeasureText(text, 18.0f);
-            const Math::Vector2f topLeft{view.GetCenter().x - extent.x * 0.5f, view.min.y + view.GetSize().y * 0.7f};
-            list.AddRoundedRect(topLeft - Math::Vector2f{14.0f, 8.0f}, topLeft + extent + Math::Vector2f{14.0f, 8.0f}, {0.0f, 0.0f, 0.0f, 0.45f}, 8.0f);
-            list.AddText(topLeft, text, 18.0f, AimColor);
+            DrawTextBox(list, view, {view.GetCenter().x, view.min.y + view.GetSize().y * 0.7f}, text, AimColor);
         }
 
         constexpr const char* HudSystem = "Navigation : affichage";

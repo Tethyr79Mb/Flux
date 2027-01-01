@@ -1258,6 +1258,37 @@ namespace {
         return true;
     }
 
+    // Caractères hors Latin-1, remplaçants, et calage des textes au pixel.
+    bool RunTextTests(const UI::Font& font) {
+        for (const char32_t codepoint : UI::Font::ExtraCodepoints) {
+            CHECK(font.FindGlyph(codepoint) != nullptr); // Arimo les a tous
+        }
+        CHECK(font.FindGlyph(U'œ') != font.FindGlyph(U'?') && font.FindGlyph(U'œ')->visible);
+        CHECK(font.FindGlyph(U'\u202F') == font.FindGlyph(U' ')); // espace fine insécable
+        CHECK(font.FindGlyph(U'\u4E2D') == nullptr);
+
+        constexpr float Size = 15.0f;
+        constexpr Math::LinearColor White{1.0f, 1.0f, 1.0f};
+        const UI::Glyph& glyph = *font.FindGlyph(U'H');
+        // Ligne de base et début de ligne, retrouvés depuis le coin haut gauche du premier quad.
+        const auto origin = [&](const UI::DrawList& list, std::size_t vertex) {
+            return list.GetVertices()[vertex].position - glyph.planeMin * Size;
+        };
+        const auto isWhole = [](float value) { return std::abs(value - std::round(value)) < 0.001f; };
+        UI::DrawList snapped(font);
+        const Vector2f extent = snapped.AddText({10.4f, 20.3f}, "H\nH", Size, White);
+        for (const std::size_t vertex : {std::size_t{0}, std::size_t{6}}) {
+            const Vector2f pen = origin(snapped, vertex);
+            CHECK(isWhole(pen.x) && isWhole(pen.y));
+            CHECK(std::abs(pen.x - 10.4f) <= 0.5f);
+        }
+        UI::DrawList free(font);
+        CHECK(free.AddText({10.4f, 20.3f}, "H\nH", Size, White, UI::TextSnap::Free) == extent); // même taille, calé ou non
+        CHECK(std::abs(origin(free, 0).x - 10.4f) < 0.001f);
+        CHECK(std::abs(origin(free, 0).y - (20.3f + font.GetAscender() * Size)) < 0.001f);
+        return true;
+    }
+
     bool RunIconFontTests() {
         const std::filesystem::path fonts = Platform::GetExecutableDirectory() / "assets" / "fonts";
         auto font = UI::Font::Load(fonts / "Arimo.ttf", {.icons = fonts / "Icons.ttf"});
@@ -1287,5 +1318,5 @@ bool RunUiTests() {
     return RunRotationTests() && RunWidgetTests(**font) && RunTreeTests(**font) && RunTreeExtrasTests(**font) && RunListRowTests(**font) && RunMenuTests(**font)
         && RunChoiceTests(**font) && RunPopupTests(**font) && RunColorPickerTests(**font) && RunDockTests(**font) && RunTileTests(**font)
         && RunIconTabTests(**font) && RunIconTabStabilityTests(**font) && RunSettingsWidgetTests(**font) && RunWindowTests(**font) && RunShapeTests(**font) && RunDockFocusTests(**font) && RunHelperTests(**font)
-        && RunUnitTests(**font) && RunCardTests(**font) && RunPerspectiveTests(**font) && RunIconFontTests();
+        && RunUnitTests(**font) && RunCardTests(**font) && RunPerspectiveTests(**font) && RunTextTests(**font) && RunIconFontTests();
 }

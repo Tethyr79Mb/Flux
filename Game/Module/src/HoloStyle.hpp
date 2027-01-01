@@ -20,10 +20,11 @@ namespace Game {
 
         HoloStyle();
         // La police des titres se charge sur un autre fil : à appeler à chaque image, fenêtre fermée aussi, pour qu'elle soit
-        // prête à l'ouverture. Celle du texte sert en attendant.
-        const Flux::UI::Style& Get(Flux::Engine& engine);
+        // prête à l'ouverture. Celle du texte sert en attendant. scale : HudView::GetTextScale, si le contenu de la fenêtre suit.
+        const Flux::UI::Style& Get(Flux::Engine& engine, float scale = 1.0f);
 
         private:
         Flux::UI::Style m_style;
+        Flux::UI::Style m_scaled;
     };
 }

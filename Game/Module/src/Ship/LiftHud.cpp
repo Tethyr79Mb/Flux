@@ -1,6 +1,7 @@
 // À pied près d'un ascenseur : ce que fera Interagir (Lift.hpp).
 #include "Hud.hpp"
 
+#include "HudBar.hpp"
 #include "Ship/Lift.hpp"
 
 #include <Flux/Core/Engine.hpp>
@@ -33,14 +34,7 @@ namespace Game {
             if (text.empty()) {
                 return;
             }
-            const HudView view = engine.GetHudView();
-            UI::DrawList& list = engine.GetRenderer().GetOverlay();
-            constexpr float Size = 18.0f; // comme « F : parler à » (MissionsHud)
-            const Math::Vector2f extent = list.MeasureText(text, Size);
-            const Math::Vector2f topLeft{view.GetCenter().x - extent.x * 0.5f, view.min.y + view.GetSize().y * 0.62f};
-            list.AddRoundedRect(topLeft - Math::Vector2f{14.0f, 8.0f}, topLeft + extent + Math::Vector2f{14.0f, 8.0f},
-                                {0.0f, 0.0f, 0.0f, 0.45f}, 8.0f);
-            list.AddText(topLeft, text, Size, {1.0f, 1.0f, 1.0f, 1.0f});
+            DrawPrompt(engine.GetRenderer().GetOverlay(), engine.GetHudView(), text);
         }
     }
 

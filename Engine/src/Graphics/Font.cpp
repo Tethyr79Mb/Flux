@@ -96,15 +96,45 @@ namespace Flux::UI {
             return true;
         }
 
+        static_assert(std::ranges::is_sorted(Font::ExtraCodepoints)); // recherche par dichotomie
+
+        // Place du caractère dans m_glyphs ; nullopt s'il n'y est pas.
+        std::optional<std::size_t> GetGlyphSlot(char32_t codepoint) {
+            if (codepoint <= Font::LastLatin1) {
+                return codepoint;
+            }
+            const auto found = std::ranges::lower_bound(Font::ExtraCodepoints, codepoint);
+            if (found == Font::ExtraCodepoints.end() || *found != codepoint) {
+                return std::nullopt;
+            }
+            return Font::LastLatin1 + 1 + static_cast<std::size_t>(found - Font::ExtraCodepoints.begin());
+        }
+
+        // Caractère du Latin-1 le plus proche, pour une police qui n'a pas le vrai ; 0 : aucun.
+        char32_t GetSubstitute(char32_t codepoint) {
+            switch (codepoint) {
+                case U'\u2010': case U'\u2011': // traits d'union, l'insécable compris
+                case U'–': case U'—': case U'−': return U'-';
+                case U'‘': case U'’': case U'‚': return U'\'';
+                case U'“': case U'”': case U'„': return U'"';
+                case U'\u2009': case U'\u202F': return U' '; // espaces fines, l'insécable compris
+                case U'•': return U'·';
+                case U'‹': return U'<';
+                case U'›': return U'>';
+                default: return 0;
+            }
+        }
+
         // Emplacement d'un glyphe rendu, avant empaquetage dans l'atlas.
         struct PendingGlyph {
             char32_t codepoint = 0;
+            std::size_t slot = 0; // dans m_glyphs, ou numéro de l'icône
             int width = 0;
             int height = 0;
             msdfgen::Bitmap<float, 3> bitmap;
             int x = 0;
             int y = 0;
-            bool icon = false; // codepoint = numéro de l'icône
+            bool icon = false;
         };
 
         std::uint8_t ToByte(float value) {
@@ -164,7 +194,7 @@ namespace Flux::UI {
             const double originX = left - padding / scale;
             const double originY = bottom - padding / scale;
 
-            rendered.emplace(PendingGlyph{codepoint, width, height, msdfgen::Bitmap<float, 3>(width, height)});
+            rendered.emplace(PendingGlyph{codepoint, 0, width, height, msdfgen::Bitmap<float, 3>(width, height)});
             const msdfgen::Projection projection(msdfgen::Vector2(scale), msdfgen::Vector2(-originX, -originY));
             msdfgen::generateMSDF(rendered->bitmap, shape, projection, msdfgen::Range(distanceRange / scale));
 
@@ -194,13 +224,15 @@ namespace Flux::UI {
         font->m_distanceRange = settings.distanceRange;
 
         std::vector<PendingGlyph> pending;
-        for (char32_t codepoint = FirstCodepoint; codepoint <= LastCodepoint; ++codepoint) {
+        for (std::size_t slot = 0; slot < GlyphCount; ++slot) {
+            const char32_t codepoint = slot <= LastLatin1 ? static_cast<char32_t>(slot) : ExtraCodepoints[slot - LastLatin1 - 1];
             std::optional<PendingGlyph> rendered;
-            if (!RenderGlyph(face, codepoint, settings.pixelsPerEm, settings.distanceRange, false, font->m_glyphs[codepoint], rendered)) {
+            if (!RenderGlyph(face, codepoint, settings.pixelsPerEm, settings.distanceRange, false, font->m_glyphs[slot], rendered)) {
                 continue;
             }
-            font->m_hasGlyph[codepoint] = true;
+            font->m_hasGlyph[slot] = true;
             if (rendered) {
+                rendered->slot = slot;
                 pending.push_back(std::move(*rendered));
             }
         }
@@ -218,7 +250,7 @@ namespace Flux::UI {
                     if (RenderGlyph(iconFace, FirstIconCodepoint + static_cast<char32_t>(index), settings.iconPixelsPerEm,
                                     settings.distanceRange, true, font->m_icons[static_cast<std::size_t>(index)], rendered)
                         && rendered) {
-                        rendered->codepoint = static_cast<char32_t>(index);
+                        rendered->slot = static_cast<std::size_t>(index);
                         rendered->icon = true;
                         pending.push_back(std::move(*rendered));
                     }
@@ -273,7 +305,7 @@ namespace Flux::UI {
                     destination[3] = 255;
                 }
             }
-            Glyph& metrics = glyph.icon ? font->m_icons[glyph.codepoint] : font->m_glyphs[glyph.codepoint];
+            Glyph& metrics = glyph.icon ? font->m_icons[glyph.slot] : font->m_glyphs[glyph.slot];
             metrics.uvMin = {static_cast<float>(glyph.x) / atlasWidth, static_cast<float>(glyph.y) / atlasHeight};
             metrics.uvMax = {static_cast<float>(glyph.x + glyph.width) / atlasWidth,
                              static_cast<float>(glyph.y + glyph.height) / atlasHeight};
@@ -289,9 +321,10 @@ namespace Flux::UI {
     }
 
     const Glyph* Font::FindGlyph(char32_t codepoint) const {
-        if (codepoint > LastCodepoint || !m_hasGlyph[codepoint]) {
-            return nullptr;
+        if (const std::optional<std::size_t> slot = GetGlyphSlot(codepoint); slot && m_hasGlyph[*slot]) {
+            return &m_glyphs[*slot];
         }
-        return &m_glyphs[codepoint];
+        const char32_t substitute = GetSubstitute(codepoint);
+        return substitute != 0 && m_hasGlyph[substitute] ? &m_glyphs[substitute] : nullptr;
     }
 }

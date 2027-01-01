@@ -64,6 +64,10 @@ namespace Flux::UI {
         TextureId texture = FontTexture;
     };
 
+    // Calage d'un texte. Pixel : ligne de base et début de ligne sur un pixel entier, pour des petits textes nets. Free : où
+    // il est demandé, pour un texte qui suit un point du monde (calé, il avancerait par à-coups d'un pixel) ou qui est incliné.
+    enum class TextSnap : std::uint8_t { Pixel, Free };
+
     // Suite de sommets consécutifs qui utilisent la même texture : un appel de dessin chacune.
     struct DrawCommand
     {
@@ -129,14 +133,15 @@ namespace Flux::UI {
         void ApplyPerspective(std::size_t firstVertex, const Perspective& perspective);
 
         // topLeft : coin haut-gauche de la première ligne ; '\n' passe à la ligne. Retourne la taille du texte.
-        Math::Vector2f AddText(Math::Vector2f topLeft, std::string_view utf8, float pixelSize, Math::LinearColor color);
+        Math::Vector2f AddText(Math::Vector2f topLeft, std::string_view utf8, float pixelSize, Math::LinearColor color,
+                               TextSnap snap = TextSnap::Pixel);
         Math::Vector2f MeasureText(std::string_view utf8, float pixelSize) const;
         // Un glyphe de la police de la liste (pictogramme, Font::FindIcon), sa ligne de base commençant à origin.
         void AddGlyph(const Glyph& glyph, Math::Vector2f origin, float pixelSize, Math::LinearColor color);
         // Idem dans une autre police (font.font non nul). Son atlas est une autre texture : le texte coupe la
         // commande en cours, un appel de dessin de plus par changement de police.
         Math::Vector2f AddText(const FontRef& font, Math::Vector2f topLeft, std::string_view utf8, float pixelSize,
-                               Math::LinearColor color);
+                               Math::LinearColor color, TextSnap snap = TextSnap::Pixel);
         static Math::Vector2f MeasureText(const Font& font, std::string_view utf8, float pixelSize);
 
         std::span<const Vertex> GetVertices() const { return m_vertices; }

@@ -45,7 +45,8 @@ namespace Game {
         void DrawEnemies(Engine& engine, const HudView& view, Entity lockTarget) {
             constexpr double Range = 6000.0; // m, la portée de vue des ennemis par défaut (CombatAIComponent)
             constexpr Math::LinearColor EnemyColor{1.0f, 0.45f, 0.3f, 0.85f};
-            constexpr float LabelSize = 13.0f;
+            const float scale = view.GetTextScale();
+            const float labelSize = 13.0f * scale;
             const Scene& scene = engine.GetScene();
             if (Ships::GetPilotedShip(scene, engine.GetPlayer()) == NullEntity) {
                 return;
@@ -61,13 +62,15 @@ namespace Game {
                 }
                 const auto point = projection.ToScreen(offset);
                 if (point && point->x > view.min.x && point->x < view.max.x && point->y > view.min.y && point->y < view.max.y) {
-                    const Math::Vector2f tip{point->x, point->y - 12.0f};
-                    list.AddLine(tip, {tip.x - 6.0f, tip.y - 9.0f}, EnemyColor, 2.0f);
-                    list.AddLine({tip.x - 6.0f, tip.y - 9.0f}, {tip.x + 6.0f, tip.y - 9.0f}, EnemyColor, 2.0f);
-                    list.AddLine({tip.x + 6.0f, tip.y - 9.0f}, tip, EnemyColor, 2.0f);
+                    const Math::Vector2f tip{point->x, point->y - 12.0f * scale};
+                    const Math::Vector2f left = tip + Math::Vector2f{-6.0f, -9.0f} * scale;
+                    const Math::Vector2f right = tip + Math::Vector2f{6.0f, -9.0f} * scale;
+                    list.AddLine(tip, left, EnemyColor, 2.0f * scale);
+                    list.AddLine(left, right, EnemyColor, 2.0f * scale);
+                    list.AddLine(right, tip, EnemyColor, 2.0f * scale);
                     const std::string label = FormatDistance(distance);
-                    const Math::Vector2f extent = list.MeasureText(label, LabelSize);
-                    list.AddText({tip.x - extent.x * 0.5f, tip.y - 12.0f - extent.y}, label, LabelSize, EnemyColor);
+                    const Math::Vector2f extent = list.MeasureText(label, labelSize);
+                    list.AddText({tip.x - extent.x * 0.5f, tip.y - 12.0f * scale - extent.y}, label, labelSize, EnemyColor, UI::TextSnap::Free);
                     continue;
                 }
                 const Math::Vector3f direction(offset / distance);
@@ -76,8 +79,8 @@ namespace Game {
                 side = length > 1.0e-3f ? side * (1.0f / length) : Math::Vector2f{0.0f, 1.0f}; // droit derrière
                 const Math::Vector2f across{-side.y, side.x};
                 const Math::Vector2f tip = view.GetCenter() + side * (0.36f * std::min(view.GetSize().x, view.GetSize().y));
-                list.AddLine(tip, tip - side * 14.0f + across * 9.0f, EnemyColor, 2.5f);
-                list.AddLine(tip, tip - side * 14.0f - across * 9.0f, EnemyColor, 2.5f);
+                list.AddLine(tip, tip - (side * 14.0f - across * 9.0f) * scale, EnemyColor, 2.5f * scale);
+                list.AddLine(tip, tip - (side * 14.0f + across * 9.0f) * scale, EnemyColor, 2.5f * scale);
             }
         }
 
@@ -99,22 +102,23 @@ namespace Game {
                 return;
             }
             UI::DrawList& list = engine.GetRenderer().GetOverlay();
-            constexpr float Half = 22.0f;
-            constexpr float Corner = 9.0f;
+            const float scale = view.GetTextScale();
+            const float half = 22.0f * scale;
+            const float corner = 9.0f * scale;
             constexpr Math::LinearColor LockColor{1.0f, 0.35f, 0.2f, 0.95f};
             for (const float sx : {-1.0f, 1.0f}) {
                 for (const float sy : {-1.0f, 1.0f}) {
-                    const Math::Vector2f tip{point->x + sx * Half, point->y + sy * Half};
-                    list.AddLine(tip, {tip.x - sx * Corner, tip.y}, LockColor, 2.0f);
-                    list.AddLine(tip, {tip.x, tip.y - sy * Corner}, LockColor, 2.0f);
+                    const Math::Vector2f tip{point->x + sx * half, point->y + sy * half};
+                    list.AddLine(tip, {tip.x - sx * corner, tip.y}, LockColor, 2.0f * scale);
+                    list.AddLine(tip, {tip.x, tip.y - sy * corner}, LockColor, 2.0f * scale);
                 }
             }
             const std::string label = FormatDistance(Math::Length(offset));
-            constexpr float LabelSize = 15.0f;
-            const Math::Vector2f labelExtent = list.MeasureText(label, LabelSize);
-            list.AddText({point->x - labelExtent.x * 0.5f, point->y + Half + 4.0f}, label, LabelSize, LockColor);
+            const float labelSize = 15.0f * scale;
+            const Math::Vector2f labelExtent = list.MeasureText(label, labelSize);
+            list.AddText({point->x - labelExtent.x * 0.5f, point->y + half + 4.0f * scale}, label, labelSize, LockColor, UI::TextSnap::Free);
             if (const auto* health = scene.TryGet<HealthComponent>(lockTarget)) {
-                DrawBar(list, {point->x - Half, point->y - Half - 10.0f}, {2.0f * Half, 4.0f}, GetFraction(*health), LockColor);
+                DrawBar(list, {point->x - half, point->y - half - 10.0f * scale}, {2.0f * half, 4.0f * scale}, GetFraction(*health), LockColor);
             }
         }
 

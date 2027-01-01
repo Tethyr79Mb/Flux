@@ -1,5 +1,6 @@
 #include "Ship/FlightInfo.hpp"
 
+#include "HudBar.hpp"
 #include "Ship/LandingGear.hpp"
 #include "Combat/Weapons.hpp"
 
@@ -195,7 +196,6 @@ namespace Game {
                 AppendDistance(g_label, flight.altitude, "m");
                 AddHudText(list, {rightX, center.y - valueSize * 0.5f}, g_label, valueSize, color);
                 // Vitesse verticale, puis l'air et la pente du sol.
-                // (flèche dessinée : la police n'a que le Latin-1).
                 const double vertical = Math::Dot(g_velocity, flight.up);
                 const float lineY = center.y + valueSize * 0.6f;
                 const float arrow = labelSize * 0.32f;
@@ -364,12 +364,11 @@ namespace Game {
             const Math::Vector2f screen = view.GetSize();
             UI::DrawList& list = engine.GetRenderer().GetOverlay();
             if (!g_text.empty()) {
-                const float textSize = 20.0f;
-                const Math::Vector2f extent = list.MeasureText(g_text, textSize);
-                const Math::Vector2f topLeft{view.GetCenter().x - extent.x * 0.5f, view.max.y - extent.y - 40.0f};
-                list.AddRoundedRect(topLeft - Math::Vector2f{14.0f, 10.0f}, topLeft + extent + Math::Vector2f{14.0f, 10.0f},
-                                    {0.0f, 0.0f, 0.0f, 0.45f}, 8.0f);
-                list.AddText(topLeft, g_text, textSize, {0.85f, 0.95f, 1.0f, 1.0f});
+                constexpr float TextSize = 20.0f;
+                const float scale = view.GetTextScale();
+                const float bottom = view.max.y - 40.0f * scale;
+                DrawTextBox(list, view, {view.GetCenter().x, bottom - list.MeasureText(g_text, TextSize * scale).y}, g_text,
+                            {0.85f, 0.95f, 1.0f, 1.0f}, 0.5f, TextSize);
             }
 
             // Manche de la souris : un petit cercle au centre (zone morte), le pointeur et un trait qui l'y relie. Plus le
