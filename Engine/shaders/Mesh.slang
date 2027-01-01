@@ -1679,17 +1679,6 @@ float CloudRegion(PlanetData planet, float3 direction)
 // Part des nuages vus de haut (Clouds.slang, CloudDensityAbove) : 0 au sol, 1 depuis l'espace, selon la hauteur de la caméra.
 float CloudAbove(PlanetData planet) { return planet.cloudRegions.w; }
 
-// Force d'une formation vue de haut : amas morcelés de toutes tailles, posés par la carte météo. Négative dans le ciel
-// dégagé. p : comme CloudCoverage ; warped : p dans le domaine tordu, où lire le relief.
-float CloudFormation(PlanetData planet, float3 p, out float3 warped)
-{
-    warped = p + (float3(PlanetNoise(p * 0.45 + 2.0), PlanetNoise(p * 0.45 + 19.0), PlanetNoise(p * 0.45 + 43.0)) - 0.5) * 1.6;
-    const float clumps = PlanetNoise(warped * 0.42) * 0.45 + PlanetNoise(warped * 1.05 + 7.0) * 0.33 + PlanetNoise(warped * 2.6 + 13.0) * 0.22;
-    const float coverage = planet.cloudShape.x;
-    const float cover = coverage - 0.4 + (CloudRegion(planet, normalize(p)) - coverage) * 1.33;
-    return cover * 1.45 - 0.02 + (clumps - 0.5) * 2.0;
-}
-
 // Carte de couverture : où sont les nuages, vu d'au-dessus. Positive dans un nuage (d'autant plus qu'on va vers son
 // cœur), négative dans le ciel dégagé. p : la direction (dérivée) en tailles de formation. Des régions deux fois plus
 // grandes séparent ciel dégagé et ciel couvert ; le domaine est tordu (`warp`) pour des bords en volutes plutôt qu'en
@@ -1732,6 +1721,21 @@ float CloudCoverage(PlanetData planet, float3 p, float3 warp, float octaves, flo
 float3 CloudWarp(float3 p)
 {
     return (float3(PlanetNoise(p * 0.7 + 3.1), PlanetNoise(p * 0.7 + 11.7), PlanetNoise(p * 0.7 + 23.3)) - 0.5) * 0.9;
+}
+
+static const float CloudFormationSlope = 4.0;
+static const float CloudFormationOffset = 0.08;
+
+// Force d'une formation vue de haut, négative dans le ciel dégagé. Les mêmes bruits que CloudCoverage, torsion comprise : en
+// descendant, les masses vues de haut laissent place aux nuages du sol là où elles sont, au lieu de s'effacer pendant que
+// d'autres naissent à côté. p : comme CloudCoverage ; warped : p dans le domaine tordu, où lire le relief.
+float CloudFormation(PlanetData planet, float3 p, out float3 warped)
+{
+    const float threshold = lerp(0.72, 0.28, CloudRegion(planet, normalize(p)));
+    warped = p + CloudWarp(p);
+    // La quatrième octave, plus petite que les bosses du relief, vaut sa moyenne.
+    const float value = PlanetNoise(warped * 0.5 + 31.0) * 0.5 + PlanetNoise(warped) * 0.25 + PlanetNoise(warped * 2.0 + 7.31) * 0.125 + 0.046875;
+    return (value / 0.96875 - threshold) * CloudFormationSlope + CloudFormationOffset;
 }
 
 // Carte météo des nuages (shaders/Clouds.slang) : la part de nuage vue d'au-dessus, 0 au bord d'une formation, 1 dans

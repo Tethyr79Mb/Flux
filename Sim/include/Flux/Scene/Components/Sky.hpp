@@ -42,7 +42,7 @@ namespace Flux {
         // Scène la plus sombre suivie (au-delà, l'image s'assombrit). Plus bas, dans le noir de l'espace, l'exposition
         // s'ouvrait tant que le reflet d'une verrière voilait tout l'écran.
         float minEv100 = 3.0f;
-        float maxEv100 = 17.0f; // scène la plus claire suivie (au-delà, l'image se brûle)
+        float maxEv100 = 17.0f; // scène la plus claire suivie (au-delà, l'image se brûle) ; dans l'espace, au plus le plein soleil
         float adaptationSpeed = 3.0f; // par seconde, vers plus clair (3 : presque fini en une seconde) ; 3 fois moins vite vers plus sombre
         // Dans l'espace (hors de l'air d'une planète et d'un Intérieur), l'œil ne s'habitue pas au noir plus de ce nombre
         // de stops sous le gris moyen au soleil : le côté nuit d'une planète reste sombre.

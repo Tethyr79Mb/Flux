@@ -198,14 +198,14 @@ CloudFormationPoint ReadCloudFormation(CloudRayContext c, float3 p)
     CloudFormationPoint formation;
     float3 warped;
     formation.strength = CloudFormation(c.planet, p, warped);
-    // Un quart de la torsion : entière, elle étirait les masses en écailles.
-    formation.warp = (warped - p) * 0.25;
+    // Une part de la torsion : entière, elle étirait les masses en écailles.
+    formation.warp = (warped - p) * 0.4;
     formation.top = 1.0;
     formation.bulge = 1.0;
     if (formation.strength > -0.35) {
         const float variety = smoothstep(0.25, 0.75, PlanetNoise(warped * 0.3 + 71.0));
         formation.top = lerp(0.35, 1.0, smoothstep(0.1, 1.1, formation.strength) * lerp(0.5, 1.0, variety));
-        formation.bulge = lerp(0.6, 1.15, variety);
+        formation.bulge = lerp(0.3, 1.2, variety);
     }
     return formation;
 }
@@ -221,13 +221,14 @@ float CloudDensityAbove(CloudRayContext c, CloudFormationPoint formation, float3
     const float height = h / formation.top;
     if (height < 1.0) {
         // Trois tailles de masses ; chacune au mip de sa fréquence.
-        const float large = cloudShapeNoise.SampleLevel(q * 0.36, max(lod - 2.4, 0.0)).g;
+        const float2 wide = cloudShapeNoise.SampleLevel(q * 0.36, max(lod - 2.4, 0.0)).gb;
+        const float large = wide.x * 0.75 + wide.y * 0.25;
         const float medium = cloudShapeNoise.SampleLevel(q * 1.15 + 0.37, max(lod - 0.8, 0.0)).g;
         const float small = detail ? cloudShapeNoise.SampleLevel(q * 3.1 + 0.71, lod + 0.6).g : 0.55; // sa moyenne : trop fin pour l'ombre
         // Une taille s'efface quand ses masses ne font plus que quelques pixels : vues du globe entier, elles ne donnaient
         // qu'un semis de points clairs et sombres, du gravier.
-        const float lumps = ((large - 0.55) * lerp(2.3, 1.2, saturate((lod - 4.0) / 1.5)) + (medium - 0.55) * 0.85 * saturate((5.0 - lod) / 1.5)
-                             + (small - 0.55) * 0.42 * saturate((3.5 - lod) / 1.5)) * formation.bulge;
+        const float fineLumps = (medium - 0.55) * 0.85 * saturate((5.0 - lod) / 1.5) + (small - 0.55) * 0.42 * saturate((3.5 - lod) / 1.5);
+        const float lumps = (large - 0.55) * lerp(3.0, 1.5, saturate((lod - 4.0) / 1.5)) + fineLumps * formation.bulge;
         // Bord adouci sur une bonne part de la masse : opaque dès le bord, un nuage vu de loin paraît découpé.
         const float soft = saturate((min(formation.strength, 0.75) + lumps - height * height * 0.95) / 0.75);
         density = soft * sqrt(soft) * smoothstep(0.0, 0.10, h);
@@ -504,7 +505,7 @@ CloudMarchOutput fragmentCloudMarch(CloudVertexOutput input)
         // Bords tournés vers le soleil un peu plus sombres (« powder ») : la lumière n'y a pas encore assez rebondi.
         // Vus de haut, leurs bords doux sont larges : assombris, ils feraient un liseré gris.
         const float powder = lerp(1.0, 1.0 - exp(-sigma * 120.0), saturate(0.5 - 0.5 * mu) * (1.0 - 0.85 * c.above));
-        scattered *= lerp(1.0, 2.3, c.above);
+        scattered *= lerp(1.0, 2.7, c.above);
         // Creux : éclairés aussi par les nuages voisins, pas seulement par le ciel qu'ils voient.
         const float3 fill = ambient * lerp(lerp(0.35, 1.0, h), 1.2, c.above);
         const float3 source = c.planet.cloudColor.rgb * (sunLight * scattered * powder + fill);

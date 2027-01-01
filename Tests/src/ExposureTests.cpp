@@ -153,6 +153,13 @@ bool RunExposureTests() {
     // À mi-hauteur de l'air : entre les deux.
     const float halfway = darkest(1.0e7 - 600000.0 - 0.5 * PlanetComponent{}.atmosphereHeight);
     CHECK(halfway < darkest(1.0e7 - 600000.0) && halfway > darkest(0.0));
+    // Et pas plus d'un demi-stop sous sunEv devant des nuages au soleil (ils virent au gris) ; au sol, jusqu'à maxEv100.
+    const auto brightest = [&](double x) {
+        camera.position = Math::WorldPosition{{}, {x, 0.0, 0.0}};
+        return SkyRenderer::GetExposureSettings(space, camera).minimum;
+    };
+    CHECK(NearStops(std::exp2(brightest(0.0)), Photometry::ExposureFromEv100(sunEv - 0.5f), 0.001f));
+    CHECK(NearStops(std::exp2(brightest(1.0e7 - 600000.0)), Photometry::ExposureFromEv100(sky.maxEv100), 0.001f));
     return true;
 }
 
